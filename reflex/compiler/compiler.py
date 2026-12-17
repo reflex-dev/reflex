@@ -200,7 +200,7 @@ def _compile_app(
         window_libraries=window_libraries,
         lazy_window_libraries=lazy_window_libraries,
         render=app_root.render(),
-        dynamic_imports=app_root._get_all_dynamic_imports(),
+        dynamic_imports=sorted(app_root._get_all_dynamic_imports()),
         hydrate_fallback_export=hydrate_fallback_export,
     )
 
@@ -239,6 +239,28 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
         ):
             return appearance_var._var_value
     return get_config().default_color_mode
+
+
+def _head_components(
+    head_components: Sequence[Component], plugins: Sequence[Plugin]
+) -> list[Component]:
+    """The components of the document head.
+
+    Args:
+        head_components: The app's ``head_components``, which come first.
+        plugins: The configured plugins, asked in order.
+
+    Returns:
+        The app's head components, then those of each plugin.
+    """
+    return [
+        *head_components,
+        *(
+            component
+            for plugin in plugins
+            for component in plugin.get_head_components()
+        ),
+    ]
 
 
 def _compile_contexts(
@@ -720,6 +742,7 @@ def compile_document_root(
     html_lang: str | None = None,
     html_custom_attrs: dict[str, Var | Any] | None = None,
     default_color_mode: str = "system",
+    scroll_restoration: bool = True,
 ) -> tuple[str, str]:
     """Compile the document root.
 
@@ -729,6 +752,7 @@ def compile_document_root(
         html_custom_attrs: custom attributes added to the html root element.
         default_color_mode: The color mode applied before hydration when no theme
             is saved in the browser.
+        scroll_restoration: Whether to render React Router's ScrollRestoration.
 
     Returns:
         The path and code of the compiled document root.
@@ -744,6 +768,7 @@ def compile_document_root(
         html_lang=html_lang,
         html_custom_attrs=html_custom_attrs,
         default_color_mode=default_color_mode,
+        scroll_restoration=scroll_restoration,
     )
 
     # Compile the document root.
@@ -1008,7 +1033,7 @@ def into_component(component: Component | ComponentCallable) -> Component:
         key = e.args[0] if e.args else None
         if key is not None and isinstance(key, Var):
             raise TypeError(
-                "Cannot access a primitive map with a Var. Consider calling rx.Var.create() on the map."
+                "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
             ).with_traceback(e.__traceback__) from None
         raise
     except TypeError as e:
@@ -1365,8 +1390,8 @@ def _check_no_state_reads(
             var.tag == "useStateContext" for var in imports.get(_CONTEXT_REGISTRY, ())
         ):
             msg = (
-                "To access rx.State in frontend components, at least one "
-                "subclass of rx.State must be defined in the app."
+                "To access rx.State in frontend components, the app must "
+                "enable state: remove enable_state=False from rx.App()."
             )
             raise ReflexRuntimeError(msg)
         for library, fields in imports.items():
@@ -1402,6 +1427,7 @@ def compile_app(
     from reflex_base.components.dynamic import _reset_bundled_libraries_for_compile
 
     app._apply_decorated_pages()
+    app._check_routes_conflict()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
@@ -1507,7 +1533,6 @@ def compile_app(
         )
 
     for route, page_ctx in compile_ctx.compiled_pages.items():
-        app._check_routes_conflict(route)
         if not isinstance(page_ctx.root_component, Component):
             msg = (
                 f"Compiled page {route!r} root must be a Component before it can "
@@ -1578,6 +1603,9 @@ def compile_app(
             ]
         })
 
+    # Before the memo snapshot: a plugin's head hook may register a memo.
+    head_components = _head_components(app.head_components, config.plugins)
+
     # A snapshot: evaluating a memo body may register another memo.
     memos = [
         scope_memo_body_hooks(memo, compile_ctx)
@@ -1598,7 +1626,7 @@ def compile_app(
 
     compile_results.append(
         compile_document_root(
-            app.head_components,
+            head_components,
             html_lang=app.html_lang,
             html_custom_attrs=(
                 {"suppressHydrationWarning": True, **app.html_custom_attrs}
@@ -1608,6 +1636,7 @@ def compile_app(
             default_color_mode=_resolve_default_color_mode(
                 radix_themes_plugin.get_theme()
             ),
+            scroll_restoration=app.scroll_restoration,
         )
     )
     progress.advance(task)

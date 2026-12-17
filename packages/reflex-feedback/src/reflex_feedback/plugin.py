@@ -2,7 +2,8 @@
 
 Every page gets a "Feedback" button. It records the current tab, with the
 user's microphone when they allow it, while a toolbar lets them draw boxes over
-the page and write a note for each. When they stop, the browser POSTs one
+the page and write a note for each. That UI is the one in ``ui.py``, or the app's
+own, over the browser module's recorder. When the user stops, the browser POSTs one
 multipart form to the app's backend: ``metadata`` (JSON), ``video-<n>`` for
 each video (one per capture of the tab, as a reload ends a capture), and
 ``frame-<comment id>`` for each comment's frame. The request carries the
@@ -15,6 +16,7 @@ tab. The tab cannot send that event over its socket itself: the plugin drops it.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import importlib
 import json
 import os
@@ -24,12 +26,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from reflex_base.components.component import Component
 from reflex_base.config import get_config
 from reflex_base.event import Event, EventCallback, EventHandler
-from reflex_base.plugins import Plugin
+from reflex_base.plugins import CompilerHooks, Plugin
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.format import format_event_handler
+
+import reflex as rx
 
 from .metadata import (
     FRAME_TYPES,
@@ -39,8 +42,11 @@ from .metadata import (
     FeedbackMetadata,
     FeedbackRecording,
 )
+from .recorder import _FeedbackRoot
+from .ui import feedback_ui
 
 if TYPE_CHECKING:
+    from reflex_base.components.component import Component
     from reflex_base.plugins.base import CommonContext, PostCompileContext
     from reflex_base.plugins.compiler import PageContext
     from starlette.datastructures import FormData
@@ -55,6 +61,14 @@ if TYPE_CHECKING:
 FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
 HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
+# The environment variables Reflex Build sets in every app it deploys or
+# previews: the app's id and its own access token.
+APP_ID_ENV_VAR = "REFLEX_APP_ID"
+ACCESS_TOKEN_ENV_VAR = "REFLEX_ACCESS_TOKEN"
+# The handler of an app Reflex Build runs that names none, which sends the
+# feedback to the app's owner on Reflex Build.
+_REFLEX_BUILD_MODULE = "reflex_feedback.reflex_build"
+REFLEX_BUILD_HANDLER = f"{_REFLEX_BUILD_MODULE}.ReflexBuildFeedback.receive"
 MAX_METADATA_SIZE = 1 << 20
 # The form fields: the metadata, each video, and each comment's frame.
 METADATA_FIELD = "metadata"
@@ -62,18 +76,11 @@ VIDEO_FIELD_PREFIX = "video-"
 FRAME_FIELD_PREFIX = "frame-"
 # The most files a submission may hold: the videos and a frame for each comment.
 _MAX_FILES = 1000
-# Wraps every page, just inside the app's providers.
-_WRAP_KEY = (1, "FeedbackLauncher")
+# Follows the app's pages, inside its providers: the innermost wraps share the
+# priority of the one that holds the pages, and come after them.
+_WRAP_KEY = (0, "FeedbackUI")
 # The browser module, written into each app's .web directory.
-_BROWSER_MODULE = Path("utils/feedback.js")
-_BROWSER_MODULE_SOURCE = Path(__file__).with_name("feedback.js")
-
-
-class _FeedbackLauncher(Component):
-    """Renders the app and the button that starts recording feedback."""
-
-    library = "$/utils/feedback"
-    tag = "FeedbackLauncher"
+_BROWSER_ASSETS = ("feedback.js", "feedback_controls.js", "feedback.css")
 
 
 def _import_path(path: str) -> Any:
@@ -105,6 +112,15 @@ def _import_path(path: str) -> Any:
         return resolved
     msg = f"No module named {parts[0]!r}"
     raise ImportError(msg)
+
+
+def _in_reflex_build() -> bool:
+    """Check whether Reflex Build deploys or previews this app.
+
+    Returns:
+        Whether the app's id and its own access token are set.
+    """
+    return bool(os.environ.get(APP_ID_ENV_VAR) and os.environ.get(ACCESS_TOKEN_ENV_VAR))
 
 
 def _resolve_handler(
@@ -160,8 +176,9 @@ class FeedbackPlugin(Plugin):
 
     # The background event handler each submission is dispatched to, as an
     # event of the tab that sent it. When unset, REFLEX_FEEDBACK_HANDLER names
-    # it. A string is an import path, read when the backend starts, so the
-    # handler may live in the app's own module.
+    # it, else an app Reflex Build runs sends it to the app's owner there
+    # (``reflex_build``). A string is an import path, read when the backend
+    # starts, so the handler may live in the app's own module.
     on_feedback_received: EventHandler | EventCallback | str | None = None
     # Seconds after which a recording stops and is submitted on its own.
     max_duration: int = 600
@@ -170,28 +187,69 @@ class FeedbackPlugin(Plugin):
     # The largest submission the backend accepts, in bytes. The backend spools
     # each file to disk past 1 MiB.
     max_upload_size: int = 512 << 20
+    # Returns the UI shown on every page, in place of ``ui.feedback_ui``. Write
+    # it with the Vars and actions of ``recorder``, and any of the parts in
+    # ``ui``. A string is its import path, read when the app compiles and when
+    # the backend starts.
+    ui: Callable[[], Component] | str | None = None
+
+    @functools.cached_property
+    def _root(self) -> Component:
+        """The element that holds the UI, created once per app.
+
+        Raises:
+            ConfigError: When the UI cannot be imported.
+        """
+        # Reflex may still be importing when it loads the plugin.
+        from reflex.compiler.compiler import into_component
+
+        ui: Any = feedback_ui if self.ui is None else self.ui
+        if isinstance(ui, str):
+            try:
+                ui = _import_path(ui)
+            except (ImportError, AttributeError, ValueError) as error:
+                msg = f"FeedbackPlugin could not import the feedback UI {ui!r}: {error}"
+                raise ConfigError(msg) from error
+        return _FeedbackRoot.create(into_component(ui))
 
     def get_static_assets(
         self, **context: Unpack[CommonContext]
     ) -> list[tuple[Path, str]]:
-        """Get the browser module that records feedback.
+        """Get the recorder and the default controls.
 
         Args:
             context: The context for the plugin.
 
         Returns:
-            The module's path in ``.web`` and its source.
+            Each asset's path in ``.web`` and its source.
         """
-        return [(_BROWSER_MODULE, _BROWSER_MODULE_SOURCE.read_text())]
+        return [
+            (Path("utils") / name, Path(__file__).with_name(name).read_text())
+            for name in _BROWSER_ASSETS
+        ]
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:
-        """Render the feedback button around every page, so it survives navigation.
+        """Render the feedback UI beside the pages, so it survives navigation.
 
         Args:
             page_ctx: The page being compiled.
             kwargs: The compiler's context.
         """
-        page_ctx.app_wrap_components[_WRAP_KEY] = _FeedbackLauncher.create()
+        compile_context = kwargs["compile_context"]
+        # The first page brings it to the app.
+        if _WRAP_KEY in compile_context.app_wrap_components:
+            return
+        # Unlike a page's, an app wrap's components are not styled by the compiler.
+        root = self._root._add_style_recursive(compile_context.app.style)
+        # Nor are they among the components that turn Radix Themes on, for an app
+        # whose config does not: show them to its plugin, as a page's are.
+        for plugin in compile_context.hooks.plugins:
+            if isinstance(plugin, rx.plugins.RadixThemesPlugin) and not plugin.enabled:
+                CompilerHooks(plugins=(plugin,)).compile_component(
+                    root, page_context=page_ctx, compile_context=compile_context
+                )
+        # In a fragment, as any wrap after it becomes its child.
+        page_ctx.app_wrap_components[_WRAP_KEY] = rx.fragment(root)
 
     def update_env_json(self, **context: Unpack[CommonContext]) -> dict[str, Any]:
         """Tell the browser where to send feedback and how to record it.
@@ -212,26 +270,51 @@ class FeedbackPlugin(Plugin):
             }
         }
 
+    def _handler(self) -> EventHandler | EventCallback | str:
+        """Get the handler to dispatch submissions to, or its import path.
+
+        Returns:
+            ``on_feedback_received``, else the one ``REFLEX_FEEDBACK_HANDLER``
+            names, else Reflex Build's in an app Reflex Build runs.
+
+        Raises:
+            ConfigError: When there is none.
+        """
+        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
+        if handler:
+            return handler
+        if _in_reflex_build():
+            return REFLEX_BUILD_HANDLER
+        msg = (
+            "FeedbackPlugin needs an event handler to send feedback to: pass "
+            f"on_feedback_received or set {HANDLER_ENV_VAR}."
+        )
+        raise ConfigError(msg)
+
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the feedback endpoint to the backend.
+
+        A backend that starts without compiling the app creates the UI here, for
+        the states the UI defines.
 
         Args:
             context: The context for the plugin.
 
         Raises:
-            ConfigError: When no usable feedback handler is configured.
+            ConfigError: When no usable feedback handler or UI is configured.
         """
         app = context["app"]
         if app._api is None:
             return
-        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
-        if not handler:
+        _ = self._root
+        resolved, metadata_type = _resolve_handler(self._handler())
+        if resolved.fn.__module__ == _REFLEX_BUILD_MODULE and not _in_reflex_build():
             msg = (
-                "FeedbackPlugin needs an event handler to send feedback to: pass "
-                f"on_feedback_received or set {HANDLER_ENV_VAR}."
+                f"The feedback handler {format_event_handler(resolved)} sends "
+                f"feedback to Reflex Build, which needs {APP_ID_ENV_VAR} and "
+                f"{ACCESS_TOKEN_ENV_VAR} set."
             )
             raise ConfigError(msg)
-        resolved, metadata_type = _resolve_handler(handler)
         event_name = format_event_handler(resolved)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),

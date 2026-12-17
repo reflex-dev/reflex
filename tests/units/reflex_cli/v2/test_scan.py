@@ -17,7 +17,11 @@ from reflex_build_sdk import (
 )
 from reflex_build_sdk.types import SecurityReviewResult, SecurityViolation
 from reflex_cli.v2.deployments import hosting_cli
-from reflex_cli.v2.scan import _POLL_INTERVAL_SECONDS, _POLL_TIMEOUT_SECONDS
+from reflex_cli.v2.scan import (
+    _POLL_INTERVAL_SECONDS,
+    _POLL_TIMEOUT_SECONDS,
+    _zip_app_source,
+)
 
 from .utils import api_error, as_click_command, fake_client
 
@@ -136,6 +140,23 @@ def test_scan_zip_excludes_dotfiles(mocker: MockFixture, tmp_path: Path):
     # _RESULT has findings, so the scan exits non-zero.
     assert result.exit_code == 1, result.output
     with zipfile.ZipFile(io.BytesIO(submitted[0])) as archive:
+        assert sorted(archive.namelist()) == ["app.py", "pkg/mod.py"]
+
+
+def test_scan_zip_excludes_sqlite_db_files(tmp_path: Path):
+    """SQLite ``.db`` files hold app data, not source, and never leave the machine.
+
+    Args:
+        tmp_path: Temporary directory path.
+    """
+    (tmp_path / "app.py").write_text("import reflex as rx\n")
+    (tmp_path / "reflex.db").write_bytes(b"SQLite format 3\x00user@example.com")
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "mod.py").write_text("x = 1\n")
+    (package / "cache.db").write_bytes(b"SQLite format 3\x00")
+
+    with zipfile.ZipFile(io.BytesIO(_zip_app_source(tmp_path))) as archive:
         assert sorted(archive.namelist()) == ["app.py", "pkg/mod.py"]
 
 

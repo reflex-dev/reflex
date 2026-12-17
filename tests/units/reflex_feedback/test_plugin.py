@@ -14,12 +14,19 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base.config import Config
 from reflex_base.event import Event
+from reflex_base.plugins import CompilerHooks, Plugin
 from reflex_base.plugins.compiler import PageContext
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import ConfigError
-from reflex_base.utils.imports import ImportVar
-from reflex_feedback import FeedbackArtifact, FeedbackMetadata, FeedbackPlugin
+from reflex_feedback import (
+    FeedbackArtifact,
+    FeedbackMetadata,
+    FeedbackPlugin,
+    recorder,
+    ui,
+)
 from reflex_feedback import plugin as feedback
+from reflex_feedback.reflex_build import ReflexBuildFeedback
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -169,12 +176,13 @@ EVENT_NAME = f"{FeedbackTestState.get_full_name()}.receive"
 
 @pytest.fixture(autouse=True)
 def no_handler_env(monkeypatch: pytest.MonkeyPatch):
-    """Configure no feedback handler in the environment.
+    """Configure no feedback handler in the environment, and no Reflex Build app.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
     """
-    monkeypatch.delenv("REFLEX_FEEDBACK_HANDLER", raising=False)
+    for name in ("REFLEX_FEEDBACK_HANDLER", "REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
@@ -540,6 +548,59 @@ def test_handler_resolved_from_path_and_environment(
     ] * 3
 
 
+def test_reflex_build_handler_by_default_in_its_apps(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """An app Reflex Build runs sends its feedback there, unless it names a handler."""
+    _configure(mocker)
+    endpoint = mocker.spy(feedback, "_endpoint")
+    app = _app(Starlette())
+    monkeypatch.setenv("REFLEX_APP_ID", "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01")
+    monkeypatch.setenv("REFLEX_ACCESS_TOKEN", "app-token")
+    FeedbackPlugin().post_compile(app=app)
+    FeedbackPlugin(on_feedback_received=HANDLER_PATH).post_compile(app=app)
+    monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", HANDLER_PATH)
+    FeedbackPlugin().post_compile(app=app)
+    assert [call.args[1:3] for call in endpoint.call_args_list] == [
+        (f"{ReflexBuildFeedback.get_full_name()}.receive", FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+    ]
+
+
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Without both the app's id and its token, the plugin has no handler."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin().post_compile(app=_app(Starlette()))
+    assert str(error.value) == (
+        "FeedbackPlugin needs an event handler to send feedback to: pass "
+        "on_feedback_received or set REFLEX_FEEDBACK_HANDLER."
+    )
+
+
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_named_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Naming Reflex Build's handler outside an app it runs fails at startup."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin(on_feedback_received=ReflexBuildFeedback.receive).post_compile(
+            app=_app(Starlette())
+        )
+    assert str(error.value) == (
+        f"The feedback handler {ReflexBuildFeedback.get_full_name()}.receive sends "
+        "feedback to Reflex Build, which needs REFLEX_APP_ID and "
+        "REFLEX_ACCESS_TOKEN set."
+    )
+
+
 def test_submission_built_as_handlers_metadata_class(mocker: MockerFixture):
     """A handler annotated with a FeedbackMetadata subclass gets an instance of it."""
     _configure(mocker)
@@ -653,23 +714,13 @@ def test_handler_module_missing_a_dependency(
 
 
 def test_frontend_hooks(mocker: MockerFixture):
-    """The plugin writes its module, wraps every page in it, and configures it."""
+    """The plugin writes its module and configures it."""
     _configure(mocker, backend_path="/api")
     plugin = FeedbackPlugin(max_duration=90, microphone=False)
     assert plugin.get_static_assets() == [
-        (
-            Path("utils/feedback.js"),
-            Path(feedback.__file__).with_name("feedback.js").read_text(),
-        )
+        (Path("utils") / name, Path(feedback.__file__).with_name(name).read_text())
+        for name in ("feedback.js", "feedback_controls.js", "feedback.css")
     ]
-    page_ctx = PageContext(name="index", route="/", root_component=mocker.Mock())
-    plugin.compile_page(page_ctx)
-    ((key, launcher),) = page_ctx.app_wrap_components.items()
-    assert key == (1, "FeedbackLauncher")
-    assert str(launcher) == "jsx(FeedbackLauncher,{},)"
-    assert launcher._get_imports() == {
-        "$/utils/feedback": [ImportVar(tag="FeedbackLauncher")]
-    }
     assert plugin.update_env_json() == {
         "FEEDBACK": {
             "endpoint": "http://localhost:8000/api/_reflex/feedback",
@@ -677,3 +728,120 @@ def test_frontend_hooks(mocker: MockerFixture):
             "microphone": False,
         }
     }
+
+
+def feedback_ui() -> rx.Component:
+    """A feedback UI of the app's own.
+
+    Returns:
+        The UI.
+    """
+    return rx.el.button("Tell us", on_click=recorder.start)
+
+
+def _compile_pages(
+    mocker: MockerFixture,
+    plugin: FeedbackPlugin,
+    style: dict | None = None,
+    plugins: tuple[Plugin, ...] = (),
+) -> dict[tuple[int, str], rx.Component]:
+    """Run the plugin's hook on two pages of an app, as the compiler does.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        plugin: The plugin.
+        style: The app's style.
+        plugins: The other plugins of the app.
+
+    Returns:
+        The app wraps the pages brought.
+    """
+    context = SimpleNamespace(
+        app=SimpleNamespace(style=style or {}),
+        app_wrap_components={},
+        hooks=CompilerHooks(plugins=plugins),
+    )
+    for route in ("/", "/other"):
+        page_ctx = PageContext(name="page", route=route, root_component=mocker.Mock())
+        plugin.compile_page(page_ctx, compile_context=context)
+        context.app_wrap_components.update(page_ctx.app_wrap_components)
+    return context.app_wrap_components
+
+
+@pytest.mark.parametrize("app_ui", [feedback_ui, f"{__name__}.feedback_ui"])
+def test_app_ui_replaces_default(mocker: MockerFixture, app_ui: Any):
+    """The app's UI, given or named by its import path, is shown with the app's style."""
+    wraps = _compile_pages(
+        mocker, FeedbackPlugin(ui=app_ui), {rx.el.button: {"color": "red"}}
+    )
+    assert {key: str(wrap) for key, wrap in wraps.items()} == {
+        (0, "FeedbackUI"): (
+            'jsx(Fragment,{},jsx(FeedbackRoot,{},jsx("button",'
+            '{css:({ ["color"] : "red" }),'
+            'onClick:((_e) => (startFeedback(_e)))},"Tell us")))'
+        )
+    }
+
+
+def test_default_ui(mocker: MockerFixture):
+    """Without a UI of the app's own, the plugin shows the default one."""
+    ((_, wrap),) = _compile_pages(mocker, FeedbackPlugin()).items()
+    expected = FeedbackPlugin(ui=ui.feedback_ui)._root._add_style_recursive({})
+    assert str(wrap) == f"jsx(Fragment,{{}},{expected})"
+
+
+def test_ui_created_once_per_app(mocker: MockerFixture):
+    """Compiling the pages and starting the backend create the UI once.
+
+    A state the UI defines as it is created is then the same in both. A backend
+    that starts without compiling creates the UI as well.
+    """
+    _configure(mocker)
+    create = mocker.Mock(side_effect=feedback_ui)
+    compiled = FeedbackPlugin(on_feedback_received=HANDLER_PATH, ui=create)
+    _compile_pages(mocker, compiled)
+    compiled.post_compile(app=_app(Starlette()))
+    assert create.call_count == 1
+
+    started = FeedbackPlugin(on_feedback_received=HANDLER_PATH, ui=create)
+    started.post_compile(app=_app(Starlette()))
+    assert create.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        (
+            f"{__name__}.no_such_ui",
+            f"module '{__name__}' has no attribute 'no_such_ui'",
+        ),
+        ("", "No module named ''"),
+    ],
+)
+def test_missing_ui(mocker: MockerFixture, path: str, reason: str):
+    """A UI that cannot be imported fails the compile, naming it."""
+    with pytest.raises(ConfigError) as error:
+        _compile_pages(mocker, FeedbackPlugin(ui=path))
+    assert str(error.value) == (
+        f"FeedbackPlugin could not import the feedback UI {path!r}: {reason}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("create", "enabled"),
+    [
+        (lambda: rx.match(recorder.status, ("idle", rx.button("Go")), rx.el.p()), True),
+        (feedback_ui, False),
+    ],
+)
+def test_radix_component_in_ui_enables_radix(
+    mocker: MockerFixture, create: Any, enabled: bool
+):
+    """A UI with a Radix component turns Radix Themes on, as a page with one does."""
+    deprecate = mocker.patch("reflex_components_radix.plugin.console.deprecate")
+    radix = rx.plugins.RadixThemesPlugin.create_implicit()
+    _compile_pages(mocker, FeedbackPlugin(ui=create), plugins=(radix,))
+    assert radix.enabled is enabled
+    assert [call.kwargs["feature_name"] for call in deprecate.call_args_list] == (
+        ["Implicit Radix Themes enablement"] if enabled else []
+    )

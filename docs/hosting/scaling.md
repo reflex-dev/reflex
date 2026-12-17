@@ -7,7 +7,9 @@ meta_description: Horizontal scaling for Reflex apps, durable jobs, regional sta
 
 Scale the interactive backend by adding small, replaceable replicas behind a load balancer. Keep UI events quick and give long-running jobs their own workers and durable storage.
 
-This guide uses a report-export application to explain the boundaries: a user requests a report, leaves the page, and later retrieves the result through any healthy backend. Choose capacity and recovery settings from production-mode tests of your exact versions. Managed hosting may expose different controls.
+For a hosted app, start with [machine size](/docs/hosting/machine-types/) and [regions](/docs/hosting/regions/). If the app runs in a connected Google Cloud project, you can also adjust [Cloud Run instance bounds](/docs/hosting/cloud-providers/#what-runs-where). Check CPU and memory in [Usage](/docs/ai/organization/usage/#cloud-usage) before and after changing capacity.
+
+For an architecture you operate yourself, this guide follows a report export from request to download. A user starts a report, leaves the page, and later retrieves the result through any healthy backend. Choose capacity and recovery settings from production-mode tests of your exact versions.
 
 ## Reference production architecture
 

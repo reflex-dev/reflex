@@ -21,6 +21,7 @@ from reflex_site_shared.meta.meta import (
 )
 
 from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
+from reflex_docs.cookie_consent import CookieBanner, consent_head
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -80,7 +81,7 @@ app = rxe.App(
         "/docs-header-theme.css",
         "/docs-overlays-theme.css",
     ],
-    app_wraps={},
+    app_wraps={(0, "CookieBanner"): lambda _: rx.fragment(CookieBanner.create())},
     theme=rx.theme(
         _llms_txt_directive(),
         has_background=True,
@@ -88,7 +89,7 @@ app = rxe.App(
         accent_color="violet",
     ),
     head_components=[
-        *get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR"),
+        *consent_head(*get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR")),
         *favicons_links(),
         rx.el.meta(
             name="referrer",
@@ -254,10 +255,19 @@ redirects.extend([
     ("/ai-builder/features/ide/", "/ai/features/editor-modes/"),
     ("/ai/features/customization/", "/ai/features/design-systems/"),
     ("/ai-builder/features/customization/", "/ai/features/design-systems/"),
-    ("/overview/", "/hosting/overview/"),
-    ("/hosting/adding-members/", "/hosting/project-members/"),
-    ("/hosting/projects/", "/hosting/project-members/"),
+    # Build with AI and Cloud merged into the Platform section.
+    ("/overview/", "/platform/"),
+    ("/ai/", "/platform/"),
+    ("/ai-builder/", "/platform/"),
+    ("/hosting/overview/", "/platform/"),
+    ("/ai/features/security-scanner/", "/hosting/security-scan/"),
+    ("/ai-builder/features/security-scanner/", "/hosting/security-scan/"),
+    ("/hosting/project-members/", "/ai/organization/project-access/"),
+    ("/hosting/adding-members/", "/ai/organization/project-access/"),
+    ("/hosting/projects/", "/ai/organization/project-access/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
+    ("/substates/overview/", "/state-structure/overview/"),
+    ("/substates/component-state/", "/state-structure/component-state/"),
     ("/custom-components/", "/wrapping-react/overview/"),
     ("/custom-components/overview/", "/wrapping-react/overview/"),
     ("/custom-components/command-reference/", "/wrapping-react/overview/"),

@@ -6,37 +6,28 @@ Use environment variables for API keys, database URLs, tokens, and other values 
 import reflex as rx
 ```
 
-## Project Secrets in Reflex Build
+## Project Secrets
 
-Open **Secrets** in the project sidebar to add, edit, or remove project-level values. Access is controlled by project permissions:
+Open **Developer tools → Secrets** in the project to add, edit, or remove project-level values. Access is controlled by project permissions:
 
 - **View secret names** allows a member to see which variables exist.
 - **Reveal secret values** allows reading stored values.
 - **Edit secrets** allows adding and changing values.
 
-An app can also open **Secrets** from its more menu to manage values for that app only. An app-level secret overrides a project secret with the same name. Store credentials in Secrets or an integration form, never in a prompt or source file.
+From a thread, use the **+** menu in the workspace and open **Secrets** to manage values for that app only. An app-level secret overrides a project secret with the same name. Store credentials in Secrets or an integration form, never in a prompt or source file.
 
 ## Hosted App Secrets
 
-For a deployed app, open **Deployments**, select the app, and go to **Settings > Secrets**. From this page you can:
+Open **Apps** and select your app. For an app built in a thread, open **Secrets**. For a CLI deployment, open **Settings → Secrets**.
 
-- Search existing environment-variable names.
-- Add or edit one variable.
-- Use **Raw editor** to update multiple `NAME=value` entries.
-- Choose whether to restart the app so a changed value takes effect immediately.
+- Choose **Add secret** to enter individual names and values or paste a `.env` file.
+- To update one value, find its name in the list and edit that secret.
+- To replace the entire set, open **More secret actions → Edit as .env**. Review every line before saving. Removing a line deletes that secret.
+- Select **Restart the app now** to apply changes immediately when available. Otherwise the published app keeps its current values until you publish again.
 
-Enable **Sensitive** when no team member should be able to view, edit, or delete the stored values. Sensitive mode availability and who can change it depend on the organization's plan and project permissions.
+Choose **Lock values** from the same actions menu to leave names visible and prevent anyone from viewing, changing, or deleting the values. The app keeps using them. Someone with permission to edit the app's secrets can select **Unlock** to make changes.
 
-Never expose a real value while preparing screenshots or support material.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/settings_secrets.webp",
-    alt="Hosted app secret settings with values concealed",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Keep values hidden in screenshots and support requests.
 
 ## Deploy with an Environment File
 
@@ -52,7 +43,7 @@ Or pass an individual value:
 reflex deploy --project <project-id> --env OPENAI_API_KEY=<value>
 ```
 
-Repeat `--env` for multiple values. When both are provided, values from `--envfile` take precedence.
+Repeat `--env` for multiple values. When you supply `--envfile`, the CLI uses the file's assignments and discards the list passed with `--env`. Include every required value in the file.
 
 ## Read a Value in the App
 
@@ -66,7 +57,8 @@ database_url = os.environ["ASYNC_DB_URL"]
 
 Some SDKs read standard names automatically, such as `OPENAI_API_KEY`.
 
-```md alert warning
-# Keep secrets out of source control
-Do not commit `.env` files, paste credentials into Build prompts, or include real values in screenshots and logs.
-```
+````md guide-callout warning
+### Keep secrets out of source control
+
+Do not commit `.env` files, paste credentials into threads, or include real values in screenshots and logs.
+````

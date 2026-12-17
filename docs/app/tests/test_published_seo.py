@@ -152,6 +152,7 @@ class PageSections(HTMLParser):
         self.tabs = []
         self.mobile_tabs = []
         self.categories = []
+        self.current_links = []
         self._label = None
         self.feed(html)
 
@@ -166,6 +167,8 @@ class PageSections(HTMLParser):
             self._label = self.tabs
         elif current == "page" and "docs-navbar-mobile-link" in classes:
             self._label = self.mobile_tabs
+        elif current == "page":
+            self.current_links.append(attrs["href"])
         elif current == "true" and (label := attrs.get("aria-label", "")).startswith(
             "Navigate to "
         ):
@@ -187,15 +190,17 @@ class PageSections(HTMLParser):
     ("route", "tab", "categories"),
     [
         ("", "Overview", []),
-        ("ai", "Build with AI", ["Build with AI"]),
-        ("ai/integrations/okta", "Build with AI", ["AI Builder"]),
+        ("platform", "Platform", ["Platform"]),
+        ("platform/first-thread", "Platform", ["Platform"]),
+        ("ai/organization/overview", "Platform", ["Administration"]),
+        ("ai/integrations/okta", "Platform", ["Integrations"]),
+        ("ai/integrations/mcp-overview", "Platform", ["Platform"]),
         ("getting-started/introduction", "Framework", ["Framework"]),
         ("wrapping-react/library-and-tags", "Framework", ["Framework"]),
         ("library/forms/button", "Framework", ["Components"]),
         ("changelog/reflex-hosting-cli", "Framework", ["API Reference"]),
         ("enterprise/overview", "Framework", ["Enterprise"]),
-        ("hosting/overview", "Cloud", []),
-        ("hosting/deploy-quick-start", "Cloud", []),
+        ("hosting/deploy-quick-start", "Platform", ["Platform"]),
     ],
 )
 def test_prerendered_pages_mark_their_section(route, tab, categories):
@@ -206,3 +211,5 @@ def test_prerendered_pages_mark_their_section(route, tab, categories):
     """
     page = PageSections((WEB / "build/client/docs" / route / "index.html").read_text())
     assert (page.tabs, page.mobile_tabs, page.categories) == ([tab], [tab], categories)
+    if tab == "Platform":
+        assert page.current_links == [f"/docs/{route}/"]

@@ -19,6 +19,15 @@ from agent_files._plugin import (
     markdown_path_for_trailing_slash_url,
 )
 
+AGENT_DIRECTIVE = (
+    "> For AI agents: the complete documentation index is at "
+    "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
+    "remove the trailing slash from the page URL and append `.md`. "
+    "The docs home is available at [index.md]({base}/index.md). "
+    "For large or multi-page apps, start with [Scaling State]"
+    "(https://reflex.dev/docs/state-structure/scaling-state.md).\n\n"
+)
+
 
 def _patch_config(monkeypatch, deploy_url: str, frontend_path: str = "/docs"):
     """Patch the site config everywhere it is read.
@@ -54,13 +63,13 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/overview/best-practices.md"),
-            title="Reflex Build: Best Practices",
-            section="AI Builder",
+            title="Prompting Best Practices",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/resend.md"),
             title="Resend Integration",
-            section="AI Builder",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/mcp-overview.md"),
@@ -85,54 +94,69 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         MarkdownIndexEntry(
             url_path=Path("ai/features/editor-modes.md"),
             title="Code and Review",
-            section="AI Builder",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/onboard-team.md"),
+            title="Onboard Your Team",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/first-thread.md"),
+            title="First Thread",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/connect-data.md"),
+            title="Connect Data",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform.md"),
+            title="Platform Overview",
+            section="Platform",
         ),
     ])
 
     assert path == Path("llms.txt")
-    assert content.startswith(
+    assert content == (
         "# Reflex Documentation\n\n"
-        "> Reflex is a Python framework for building full-stack web apps. "
+        "> Ask questions and build apps and automations with Reflex Platform. "
+        "Build full-stack web apps in Python with Reflex Framework. "
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
+        "## Large App Architecture\n\n"
+        "For multi-page apps or apps with substantial state, read these guides "
+        "before choosing module and State boundaries:\n\n"
+        "1. [Scaling State]"
+        "(https://reflex.dev/docs/state-structure/scaling-state.md)\n"
+        "2. [Project Structure (Advanced)]"
+        "(https://reflex.dev/docs/advanced-onboarding/code-structure.md)\n"
+        "3. [State Structure]"
+        "(https://reflex.dev/docs/state-structure/overview.md)\n\n"
         "## Docs\n\n"
+        "### Components\n\n"
+        "- [Props](https://reflex.dev/docs/components/props.md)\n"
+        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)\n\n"
+        "### State\n\n"
+        "- [State Overview](https://reflex.dev/docs/state/overview.md)\n\n"
+        "### Platform\n\n"
+        "- [Platform Overview](https://reflex.dev/docs/platform.md)\n"
+        "- [Connect Data](https://reflex.dev/docs/platform/connect-data.md)\n"
+        "- [First Thread](https://reflex.dev/docs/platform/first-thread.md)\n"
+        "- [Onboard Your Team](https://reflex.dev/docs/platform/onboard-team.md)\n"
+        "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)\n"
+        "- [Resend Integration](https://reflex.dev/docs/ai/integrations/resend.md)\n"
+        "- [Code and Review](https://reflex.dev/docs/ai/features/editor-modes.md)\n\n"
+        "### Agent Toolkit\n\n"
+        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)\n\n"
+        "### MCP\n\n"
+        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)\n"
+        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)\n\n"
+        "### Skills\n\n"
+        "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)\n"
     )
-    assert "### Components\n\n" in content
-    assert "- [Props](https://reflex.dev/docs/components/props.md)" in content
-    assert (
-        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)"
-        in content
-    )
-    assert "### State\n\n" in content
-    assert "- [State Overview](https://reflex.dev/docs/state/overview.md)" in content
-    assert "### AI Builder\n\n" in content
-    assert (
-        "- [Reflex Build: Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)"
-        in content
-    )
-    assert "Resend Integration" in content
-    assert "Code and Review" in content
-    assert "### Agent Toolkit\n\n" in content
-    assert (
-        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)"
-        in content
-    )
-    assert "### MCP\n\n" in content
-    assert (
-        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)"
-        in content
-    )
-    assert (
-        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)"
-        in content
-    )
-    assert "### Skills\n\n" in content
-    assert "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)" in content
-    assert content.index("### AI Builder") < content.index("### Agent Toolkit")
-    assert content.index("### Agent Toolkit") < content.index("### MCP")
-    assert content.index("### MCP") < content.index("### Skills")
-    assert content.index("mcp-overview.md") < content.index("mcp-installation.md")
 
 
 def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_path):
@@ -154,11 +178,53 @@ def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_pa
     )
 
     assert content.startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](http://localhost:3000/docs/index.md).\n\n"
-        "# Overview"
+        AGENT_DIRECTIVE.format(base="http://localhost:3000/docs") + "# Overview"
+    )
+
+
+@pytest.mark.parametrize(
+    ("deploy_url", "frontend_path", "asset_base"),
+    [
+        ("https://example.org", "/guide", "https://example.org/guide"),
+        ("", "/docs", "https://reflex.dev/docs"),
+    ],
+)
+def test_integration_screenshots_use_public_assets_in_both_exports(
+    monkeypatch, tmp_path, deploy_url, frontend_path, asset_base
+):
+    """Individual and combined Markdown exports load packaged integration images."""
+    _patch_config(monkeypatch, deploy_url=deploy_url, frontend_path=frontend_path)
+    base = deploy_url + frontend_path
+    source = tmp_path / "google.md"
+    source.write_text(
+        "# Google\n\n![Clients](https://raw.githubusercontent.com/reflex-dev/"
+        "integrations-docs/refs/heads/main/images/docs/google_1.webp)\n",
+        encoding="utf-8",
+    )
+    entry = MarkdownFileEntry(
+        url_path=Path("ai/integrations/google.md"),
+        source_path=source,
+        title="Google",
+        section="Platform",
+    )
+    image = f"![Clients]({asset_base}/external/integrations_docs/docs/google_1.webp)\n"
+    assert generate_markdown_file_content(entry) == (
+        AGENT_DIRECTIVE.format(base=base) + f"# Google\n\n{image}"
+    )
+    assert generate_llms_full_txt([entry]) == (
+        Path("llms-full.txt"),
+        f"# Reflex Documentation\nSource: {base}/\n\n"
+        "This file stitches together the full Reflex documentation as Markdown "
+        "for AI agents and LLM indexing.\n\n"
+        "For a navigable index with links to individual docs pages, see "
+        f"[llms.txt]({base}/llms.txt).\n\n"
+        "For multi-page apps or apps with substantial state, start with "
+        f"[Scaling State]({base}/state-structure/scaling-state.md), then review "
+        f"[Project Structure (Advanced)]({base}/advanced-onboarding/code-structure.md) "
+        f"and [State Structure]({base}/state-structure/overview.md) before choosing "
+        "module and State boundaries.\n\n"
+        f"# Google\nSource: {base}/ai/integrations/google.md\n\n"
+        f"{image}",
     )
 
 
@@ -223,11 +289,7 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
 
     assert Path("api-reference/var.md") in files
     assert files[Path("api-reference/var.md")].startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Var\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Var\n\n"
     )
     assert "## Methods" in files[Path("api-reference/var.md")]
     assert "`reflex_base.vars.base.Var`" in files[Path("api-reference/var.md")]
@@ -236,11 +298,7 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
     # Dynamic API markdown files match the existing lowercase page routes.
     assert Path("api-reference/eventhandler.md") in files
     assert files[Path("api-reference/eventhandler.md")].startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Eventhandler\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Eventhandler\n\n"
     )
     assert Path("api-reference/event-handler.md") not in files
     assert Path("api-reference/componentstate.md") in files
@@ -249,11 +307,8 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
 
     env_vars = files[Path("api-reference/environment-variables.md")]
     assert env_vars.startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Environment Variables\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+        + "# Environment Variables\n\n"
     )
     assert (
         f"`{EnvironmentVariables.__module__}.{EnvironmentVariables.__qualname__}`"
@@ -332,11 +387,8 @@ def test_generate_llms_full_txt_stitches_markdown_docs(monkeypatch, tmp_path):
                     title="Eventhandler",
                     section="API Reference",
                 ),
-                "> For AI agents: the complete documentation index is at "
-                "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-                "remove the trailing slash from the page URL and append `.md`. "
-                "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-                "# Eventhandler\n\n"
+                AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+                + "# Eventhandler\n\n"
                 "`reflex_base.event.EventHandler`\n",
             )
         ],
@@ -349,6 +401,18 @@ def test_generate_llms_full_txt_stitches_markdown_docs(monkeypatch, tmp_path):
         "This file stitches together the full Reflex documentation as Markdown"
     )
     assert "[llms.txt](https://reflex.dev/docs/llms.txt)" in content
+    assert (
+        "[Scaling State](https://reflex.dev/docs/state-structure/scaling-state.md)"
+        in content
+    )
+    assert (
+        "[Project Structure (Advanced)]"
+        "(https://reflex.dev/docs/advanced-onboarding/code-structure.md)" in content
+    )
+    assert (
+        "[State Structure](https://reflex.dev/docs/state-structure/overview.md)"
+        in content
+    )
     assert (
         "# Introduction\n"
         "Source: https://reflex.dev/docs/getting-started/introduction.md\n\n"
