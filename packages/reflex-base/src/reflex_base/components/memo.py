@@ -1009,15 +1009,15 @@ def _var_placeholder(
 
 
 def _unannotated_passthrough_spec(
-    arg_count: int,
+    *arg_types: Any,
 ) -> Callable[..., tuple[Var[Any], ...]]:
-    """Build an untyped passthrough args spec for an unannotated spec callable.
+    """Build a passthrough args spec with parameter types and no return annotation.
 
     Args:
-        arg_count: Number of positional event arguments emitted by the spec.
+        *arg_types: Output Var types produced by the unannotated spec callable.
 
     Returns:
-        A passthrough callable matching ``arg_count`` without a return annotation.
+        A passthrough callable matching ``arg_types`` without a return annotation.
     """
 
     def inner(*values: Var[Any]):
@@ -1028,13 +1028,13 @@ def _unannotated_passthrough_spec(
             inspect.Parameter(
                 f"ev_{i}",
                 kind=inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                annotation=Var[Any],
+                annotation=Var[arg_type],
             )
-            for i in range(arg_count)
+            for i, arg_type in enumerate(arg_types)
         ],
     )
-    for i in range(arg_count):
-        inner.__annotations__[f"ev_{i}"] = Var[Any]
+    for i, arg_type in enumerate(arg_types):
+        inner.__annotations__[f"ev_{i}"] = Var[arg_type]
     return inner
 
 
@@ -1053,6 +1053,10 @@ def _forwarded_single_event_spec(spec: Callable[..., Any]) -> Callable[..., Any]
     parsed_args, annotations = parse_args_spec(spec)
     if not parsed_args:
         return no_args_event_spec
+    parsed_arg_types = [
+        arg._var_type if isinstance(arg, Var) else LiteralVar.create(arg)._var_type
+        for arg in parsed_args
+    ]
     ret_ann = annotations[0].get("return") if annotations else None
     if (
         ret_ann is not None
@@ -1060,17 +1064,17 @@ def _forwarded_single_event_spec(spec: Callable[..., Any]) -> Callable[..., Any]
         and len(ret_items := get_args(ret_ann)) == len(parsed_args)
     ):
         arg_types = []
-        for item, arg in zip(ret_items, parsed_args, strict=True):
+        for item, parsed_type in zip(ret_items, parsed_arg_types, strict=True):
             unwrapped = unwrap_var_annotation(item)
             unwrapped_origin = get_origin(unwrapped) or unwrapped
             arg_types.append(
-                arg._var_type
+                parsed_type
                 if isinstance(unwrapped_origin, type)
                 and safe_issubclass(unwrapped_origin, Var)
                 else unwrapped
             )
         return passthrough_event_spec(*arg_types)
-    return _unannotated_passthrough_spec(len(parsed_args))
+    return _unannotated_passthrough_spec(*parsed_arg_types)
 
 
 def _forwarded_event_spec(args_spec: Any) -> Any:

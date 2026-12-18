@@ -1752,6 +1752,12 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
         return rx.input(on_change=on_val)
 
     @rx.memo
+    def typed_lambda_spec_pad(
+        on_key: rx.EventHandler[lambda e: [e.key.to(str)]],
+    ) -> rx.Component:
+        return rx.input(on_key_down=on_key)
+
+    @rx.memo
     def multi_spec_pad(
         on_press: rx.EventHandler[
             rx.event.pointer_event_spec, rx.event.no_args_event_spec
@@ -1804,6 +1810,18 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
     lambda_spec_render = lambda_spec_pad(on_val=MemoPointerState.handle_str).render()
     assert lambda_spec_render["props"] == [
         f'onVal:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_str", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+    typed_lambda_render = typed_lambda_spec_pad(
+        on_key=lambda key: MemoPointerState.handle_str(key.upper())
+    ).render()
+    assert typed_lambda_render["props"] == [
+        f'onKey:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_str", ({{ ["value"] : _ev_0.toUpperCase() }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+    assert typed_lambda_spec_pad(on_key=MemoPointerState.handle_x).render()[
+        "props"
+    ] == [
+        f'onKey:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_x", ({{ ["x"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
     ]
 
     multi_render = multi_spec_pad(on_press=MemoPointerState.handle_empty).render()
