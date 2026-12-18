@@ -79,9 +79,16 @@ def test_demo_request_tracking_includes_the_phone_number() -> None:
     assert f'"{PHONE_NUMBER_KEY}": "+15551234567"' in script
 
 
-def test_demo_form_no_longer_carries_a_scheduler_form_id() -> None:
-    """The form is no longer marked for Default.com's importer."""
-    rendered = str(demo_form())
+def test_demo_form_element_has_exactly_its_class_and_submit_props() -> None:
+    """The form carries no scheduler form ID (Default.com is retired)."""
+    form = cast(rx.Component, demo_form().children[0])
 
-    assert "data-default-form-id" not in rendered
-    assert "965991" not in rendered
+    assert form.custom_attrs == {}
+    props = [
+        re.sub(r"handleSubmit_[0-9a-f]+", "handleSubmit_<hash>", prop)
+        for prop in form.render()["props"]
+    ]
+    assert props == [
+        'className:(twMerge((clsx("@container flex flex-col lg:gap-6 gap-2 p-6", ""))))',
+        "onSubmit:handleSubmit_<hash>",
+    ]
