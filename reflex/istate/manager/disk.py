@@ -439,14 +439,26 @@ class StateManagerDisk(StateManager):
         await self._flush_write_queue()
 
     async def _flush_write_queue(self):
-        """Flush any remaining items in the write queue to disk."""
+        """Flush all queued states before propagating the first write failure.
+
+        Raises:
+            Exception: The first error encountered while flushing a state.
+        """
+        first_error: Exception | None = None
         while self._write_queue:
             # Saves during disk I/O go into the next batch, including updates
             # to a token whose previous value is still being written.
             batch, self._write_queue = self._write_queue, {}
             logger.debug("Flushing %d queued states to disk", len(batch))
             for item in batch.values():
-                await self.set_state_for_substate(item.token, item.state)
+                try:
+                    await self.set_state_for_substate(item.token, item.state)
+                except Exception as exc:
+                    # Keep only one traceback if the entire disk is full.
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     async def _schedule_process_write_queue(self):
         """Schedule the write queue processing task if not already running."""
