@@ -8,10 +8,10 @@ def get_sidebar_items_learn():
         create_item(
             "Getting Started",
             children=[
-                getting_started.installation,
                 getting_started.introduction,
-                getting_started.what_you_can_build,
+                getting_started.installation,
                 getting_started.basics,
+                getting_started.what_you_can_build,
                 getting_started.project_structure,
             ],
         ),

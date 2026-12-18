@@ -307,7 +307,7 @@ jobs:
     runs-on: ubuntu-22.04
     services:
       redis:
-        image: ${{ matrix.state_manager == 'redis' && 'redis' || '' }}
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -344,7 +344,7 @@ jobs:
     runs-on: ubuntu-22.04
     services:
       redis:
-        image: ${{ matrix.state_manager == 'redis' && 'redis' || '' }}
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
