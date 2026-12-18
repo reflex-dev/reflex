@@ -250,7 +250,7 @@ function bindToolbar(root, panel, on) {
     layoutFrame = requestAnimationFrame(layout);
   }
   on(window, "resize", scheduleLayout);
-  const resize = new ResizeObserver(layout);
+  const resize = new ResizeObserver(scheduleLayout);
   resize.observe(controls);
   resize.observe(progress);
   resize.observe(confirmation);
