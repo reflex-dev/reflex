@@ -5,7 +5,8 @@ import os
 import sys
 from collections.abc import Callable
 from copy import deepcopy
-from functools import cache, partial, wraps
+from dataclasses import dataclass
+from functools import cached_property, partial, wraps
 
 import reflex as rx
 import reflex_enterprise as rxe
@@ -33,6 +34,22 @@ WINDOWS_MAX_ROUTES = int(os.environ.get("REFLEX_WEB_WINDOWS_MAX_ROUTES", "100"))
 LLMS_TXT_PATH = "/llms.txt"
 
 
+@dataclass
+class _PageTemplate:
+    """Fingerprint the factory and keep its mutable result out of the registration."""
+
+    component: Callable[[], rx.Component]
+
+    @cached_property
+    def pristine(self) -> rx.Component:
+        """Instantiate the demo states once per registration.
+
+        Returns:
+            The original tree to copy for each compiler or plugin.
+        """
+        return self.component()
+
+
 def _stable_page_factory(
     component: Callable[[], rx.Component],
 ) -> Callable[[], rx.Component]:
@@ -44,7 +61,7 @@ def _stable_page_factory(
     Returns:
         A factory yielding independent copies of the pristine component tree.
     """
-    build_once = cache(component)
+    template = _PageTemplate(component)
 
     @wraps(component)
     def page() -> rx.Component:
@@ -53,7 +70,7 @@ def _stable_page_factory(
         Returns:
             A fresh component tree retaining the original state classes.
         """
-        return deepcopy(build_once())
+        return deepcopy(template.pristine)
 
     return page
 
@@ -255,10 +272,19 @@ redirects.extend([
     ("/ai-builder/features/ide/", "/ai/features/editor-modes/"),
     ("/ai/features/customization/", "/ai/features/design-systems/"),
     ("/ai-builder/features/customization/", "/ai/features/design-systems/"),
-    ("/overview/", "/hosting/overview/"),
-    ("/hosting/adding-members/", "/hosting/project-members/"),
-    ("/hosting/projects/", "/hosting/project-members/"),
+    # Build with AI and Cloud merged into the Platform section.
+    ("/overview/", "/platform/"),
+    ("/ai/", "/platform/"),
+    ("/ai-builder/", "/platform/"),
+    ("/hosting/overview/", "/platform/"),
+    ("/ai/features/security-scanner/", "/hosting/security-scan/"),
+    ("/ai-builder/features/security-scanner/", "/hosting/security-scan/"),
+    ("/hosting/project-members/", "/ai/organization/project-access/"),
+    ("/hosting/adding-members/", "/ai/organization/project-access/"),
+    ("/hosting/projects/", "/ai/organization/project-access/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
+    ("/substates/overview/", "/state-structure/overview/"),
+    ("/substates/component-state/", "/state-structure/component-state/"),
     ("/custom-components/", "/wrapping-react/overview/"),
     ("/custom-components/overview/", "/wrapping-react/overview/"),
     ("/custom-components/command-reference/", "/wrapping-react/overview/"),

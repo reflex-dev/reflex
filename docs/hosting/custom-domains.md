@@ -1,28 +1,21 @@
 # Custom Domains
 
-Add a domain you control to a deployed Reflex Cloud app. Custom domains are available on the Pro and Enterprise plans.
-
-```python exec
-import reflex as rx
-```
+Add a domain you control to a published app. Custom domains are available on the Pro and Enterprise plans. On Google Cloud Run, custom domains are incompatible with [`full_deploy`](/docs/hosting/config-file/#full-deploy). Serve the frontend from the Reflex CDN to use a custom domain.
 
 ## Add the Domain
 
-1. Open **Deployments** and select the app.
-2. Select **Custom Domain**.
+1. Open **Apps** in the project and select your app.
+2. In **Production**, select **Add your domain** in the **Domains** row. For an app deployed from the CLI, open **Custom domain**.
 3. Enter the domain, such as `app.example.com` or `example.com`.
 4. Select **Add domain**.
 
-An app serves one custom domain. To reach it from both `example.com` and `www.example.com`, add one of them here and set up a redirect for the other at your DNS provider.
+````md guide-frame
+![Custom domain for a CLI deployment, with the domain field, DNS changes and verification steps.](/docs/platform-guides/domains.png)
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/custom_domain.webp",
-    alt="Custom domain configuration and DNS records for a hosted app",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+This example shows the Custom domain screen for a CLI deployment. Enter the exact hostname visitors will use, including any subdomain.
+````
+
+An app serves one custom domain. To reach it from both `example.com` and `www.example.com`, add one of them here and set up a redirect for the other at your DNS provider.
 
 ## Change DNS Records
 

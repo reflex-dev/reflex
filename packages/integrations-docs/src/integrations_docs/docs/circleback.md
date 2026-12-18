@@ -1,40 +1,25 @@
 ---
 tags: Communication
-description: Connect your apps to Circleback to read meeting notes, transcripts, action items, and calendar events.
+description: Find meeting notes, transcripts, and action items in Circleback.
 ---
-# Circleback Integration
 
-The **Circleback Integration** allows your app to connect to [Circleback](https://circleback.ai/) to read the meetings it records: notes, transcripts, attendees, action items, and upcoming calendar events. Once connected, your app can search past meetings, build dashboards on top of them, or turn action items into workflows.
+# Circleback
 
-## What You Can Do
+Find meeting notes, transcripts, and action items in Circleback. Anyone you share the connection with can read meetings the key owner owns or can access.
 
-With Circleback, your app can:
-- **List and search meetings** by date, attendee, tag, or a phrase said in the transcript.
-- **Read meeting notes and transcripts** to summarize, classify, or answer questions about them.
-- **Track action items** and mark them done as work is completed.
-- **Show upcoming calendar events** alongside what was discussed in earlier meetings.
-- Power intelligent workflows (e.g., weekly meeting digests or follow-up reminders).
+## Connect Circleback
 
-## Step 1: Obtain a Circleback API Key
+1. In [Circleback settings](https://circleback.ai/settings?tab=api-access), open **API keys** and create a key using the account whose meetings you intend to share. Copy the key now. Circleback shows it only once.
+2. In your project, open **Data & integrations → Explore → Circleback**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection.
 
-1. Go to your [Circleback settings](https://circleback.ai/settings?tab=api-access).
-2. Open **API keys** and create a new key.
-3. Copy the key now: Circleback shows it only once.
+## Check the connection
 
-> 💡 A key is personal: it reads the meetings of the person who created it, plus meetings shared with them. Create it from the account whose meetings your app should see.
+Open **Threads** in the same project and ask the agent to use the saved connection. Keep the key out of prompts and client-side code.
 
-   * **Example:** `cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+```text prompt
+List the three most recent Circleback meetings and show the action items for the most recent one.
+```
 
-## Step 2: Connect the integration to your project
-
-1. In your project, open **Data & integrations → Explore** and select the **Circleback** card.
-2. Paste your API key into **API key**.
-3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
-
-Once connected, your app can read your Circleback meetings and action items.
-
-## Step 3: Notes
-
-* **Keep your key secure:** Never expose your Circleback API key in client-side code.
-* **Mind the rate limits:** Limits apply per Circleback account, across all of its keys: 3 requests per second and 20 per minute on the free plan, 20 per second and 300 per minute on paid plans. Cache results rather than refetching them on every page load.
-* **Share it across projects:** Move the connection to your organization to reuse one Circleback key in every project.
+Compare one meeting in the reply with its notes in Circleback. If it is missing, check whether the key owner can open that meeting. Cache repeated reads if the app reaches the account’s request limit.

@@ -51,8 +51,8 @@ def _docs_landing() -> rx.Component:
 
 docs_landing = Route(
     path="/",
-    title="Reflex Documentation - Build Web Apps in Pure Python",
-    description="Reflex documentation: tutorials, API reference, and guides for building full-stack Python web apps. Get started in minutes.",
+    title="Reflex Documentation | Platform and Framework",
+    description="Ask questions about company data and create apps and automations with Reflex Platform. Build full-stack Python apps with Reflex Framework.",
     image=OG_IMAGE_URL,
     component=_docs_landing,
 )

@@ -1,41 +1,28 @@
 ---
 tags: AI
-description: Connect your apps to Hugging Face to access thousands of open models for text, vision, and multimodal tasks.
+description: Call a hosted Hugging Face model from your app using an access token.
 ---
-# Hugging Face Integration
 
-The **Hugging Face Integration** allows your app to use [Hugging Face](https://huggingface.co/) models for a wide range of AI tasks — including text generation, embeddings, translation, classification, image processing, and more. Your app calls hosted models through the `huggingface_hub` client.
+# Hugging Face
 
-## What You Can Do
+Call a hosted Hugging Face model from your app using an access token.
 
-With Hugging Face, your app can:
-- Access thousands of pre-trained **text, vision, and multimodal models**.  
-- Run **text generation**, summarization, translation, and classification tasks.  
-- Use **embeddings** for search, retrieval, and similarity.  
-- Call hosted models through Hugging Face Inference Providers or your own Inference Endpoints.  
-- Fine-tune or customize open models for your specific use cases.  
-- Integrate community and enterprise models seamlessly into workflows.
+## Connect Hugging Face
 
-## Step 1: Obtain a Hugging Face Access Token
+1. Create an [access token](https://huggingface.co/settings/tokens) with permission to call your chosen inference provider. Check that the account can access the model.
+2. In your project, open **Data & integrations → Explore → Hugging Face**.
+3. Enter the credential in **Huggingface API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-1. Go to [Hugging Face](https://huggingface.co/).  
-2. Log in or create a free account.  
-3. Navigate to **Settings → [Access Tokens](https://huggingface.co/settings/tokens)**.  
-4. Click **New token**, choose a role (**fine-grained**, **read**, or **write**) and a name, and copy it.
-   * **Example:** `hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+## Check the connection
 
+Ask the agent in the app’s thread to try a small example. Keep the token out of prompts and client-side code.
 
-## Step 2: Connect the integration to your project
+```text prompt copy-only
+Add a sentiment classifier using a model available to my Hugging Face account. Show the model ID, label, and confidence for each of these sentences.
 
-1. In your project, open **Data & integrations → Explore** and select the **Hugging Face** card.
-2. Paste your access token into **Huggingface API key** (required).
-3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
+- I loved the quick delivery.
+- I hated the long wait.
+```
 
-Once connected, your app can use Hugging Face models directly in workflows, UI actions, or automations.
-
-## Step 3: Notes
-
-* **Keep your token secure:** Never expose your Hugging Face token in client-side code.  
-* **Use environment-specific tokens:** Separate dev, staging, and production access.  
-* **Hosted inference:** Requests run on Hugging Face’s hosted infrastructure, so your app needs no GPU.  
-* **Broad ecosystem:** Hugging Face supports thousands of community and commercial models for rapid prototyping and production use.
+Compare a positive and a negative example in **Preview**. If the model exists but the request fails, check its access conditions and whether an inference provider serves it.
