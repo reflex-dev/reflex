@@ -915,3 +915,40 @@ def test_unserialized_hybrid_property_on_sqlalchemy_dataclass(monkeypatch):
     # A custom serializer can choose its keys at runtime.
     assert not is_unserialized_property(User, "upper_name")
     assert ObjectVar[User]("user", _var_type=User | None).upper_name._var_type is str
+
+
+def test_hybrid_on_abstract_base_with_concrete_serializer(monkeypatch):
+    """A concrete serializer can supply hybrids declared by an unmapped base."""
+    pytest.importorskip("sqlalchemy")
+    from reflex_base.utils import serializers
+    from reflex_base.vars.object import ObjectVar
+    from sqlalchemy.ext.hybrid import hybrid_property
+    from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+    class Base(DeclarativeBase):
+        pass
+
+    class AbstractUser(Base):
+        __abstract__ = True
+        name: Mapped[str]
+
+        @hybrid_property
+        def upper_name(self) -> str:
+            return self.name.upper()
+
+    class User(AbstractUser):
+        __tablename__ = "test_abstract_hybrid"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    monkeypatch.setattr(serializers, "SERIALIZERS", serializers.SERIALIZERS.copy())
+    monkeypatch.setattr(
+        serializers, "SERIALIZER_TYPES", serializers.SERIALIZER_TYPES.copy()
+    )
+
+    @serializers.serializer
+    def serialize_user(user: User) -> dict:
+        return {"upper_name": user.upper_name}
+
+    assert serializers.serialize(User(id=1, name="Ada")) == {"upper_name": "ADA"}
+    user = ObjectVar[AbstractUser]("user", _var_type=AbstractUser | None)
+    assert user.upper_name._var_type is str
