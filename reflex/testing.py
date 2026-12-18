@@ -523,6 +523,10 @@ class AppHarness:
         Safe to call more than once, and after a ``start()`` that failed part
         way: only what is still running is stopped, and the heap is unfrozen only
         once after the ``start()`` that froze it.
+
+        Raises:
+            ExceptionGroup: If a browser failed to quit, once everything else is
+                stopped.
         """
         # First, so the collector can free this app even if a step below raises.
         if self._froze_heap:
@@ -538,8 +542,14 @@ class AppHarness:
             raise ImportError(msg) from exc
 
         # Quit browsers first to avoid any lingering events being sent during shutdown.
+        # A browser that already crashed can fail to quit; the rest of the teardown
+        # still runs, and the errors are raised once it is done.
+        quit_errors = []
         for driver in self._frontends:
-            driver.quit()
+            try:
+                driver.quit()
+            except Exception as exc:
+                quit_errors.append(exc)
         self._frontends.clear()
 
         # Only a harness that registered an app of its own has states to forget;
@@ -585,6 +595,9 @@ class AppHarness:
             self.backend_thread.join()
         if self.frontend_output_thread is not None:
             self.frontend_output_thread.join()
+        if quit_errors:
+            msg = "Quitting the browsers of the harness failed"
+            raise ExceptionGroup(msg, quit_errors)
 
     def __exit__(self, *excinfo) -> None:
         """Contextmanager protocol for `stop()`.
@@ -1010,6 +1023,8 @@ class AppHarnessProd(AppHarness):
         """Stop the frontend and backend servers."""
         if self.frontend_server is not None:
             self.frontend_server.should_exit = True
-        super().stop()
-        if self.frontend_thread is not None:
-            self.frontend_thread.join()
+        try:
+            super().stop()
+        finally:
+            if self.frontend_thread is not None:
+                self.frontend_thread.join()
