@@ -314,6 +314,8 @@ function bindToolbar(root, panel, on) {
   }
   function finish(commit, e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
+    // A child losing capture to the toolbar is part of the drag.
+    if (e?.type === "lostpointercapture" && e.target !== drag.el) return;
     const { el, moving, id } = drag;
     drag = null;
     if (!moving) return;

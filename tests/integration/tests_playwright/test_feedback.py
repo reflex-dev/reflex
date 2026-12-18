@@ -551,13 +551,25 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     page.emulate_media(reduced_motion="reduce")
     _open_app(feedback_app, page)
     launcher = page.get_by_role("button", name="Feedback", exact=True)
-    launcher.hover()
+    # The button can hold pointer capture before the toolbar takes over the drag.
+    launcher.evaluate(
+        """button => button.addEventListener("pointerdown", event => {
+            button.setPointerCapture(event.pointerId);
+        }, {once: true})"""
+    )
+    launcher.hover(position={"x": 20, "y": 20})
     page.mouse.down()
     page.mouse.move(670, 420, steps=4)
     page.mouse.up()
     position = launcher.bounding_box()
     assert position is not None
-    assert position["x"] < 670
+    assert (position["x"], position["y"]) == (650, 400)
+    page.mouse.down()
+    page.mouse.move(350, 240, steps=4)
+    assert launcher.bounding_box() == {**position, "x": 330, "y": 220}
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert launcher.bounding_box() == position
     page.evaluate("localStorage.setItem('reflex-feedback:color', '#ff8d28')")
     page.reload()
     expect(launcher).to_be_visible()
@@ -1169,13 +1181,16 @@ def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     card = page.locator(".rxfb-card")
     expect(card).to_have_css("opacity", "0")
     pin = page.get_by_role("button", name="Edit comment 1")
+    page.emulate_media(reduced_motion="no-preference")
     pin.hover()
     expect(card).to_have_css("opacity", "1")
+    expect(card).to_have_css("width", "200px")
     preview = card.bounding_box()
     assert preview is not None
     assert (preview["x"], preview["width"]) == (108, 200)
     pin.click()
     expect(note).to_be_focused()
+    expect(card).to_have_css("width", "264px")
     editor = card.bounding_box()
     assert editor is not None
     assert (editor["x"], editor["width"]) == (44, 264)
