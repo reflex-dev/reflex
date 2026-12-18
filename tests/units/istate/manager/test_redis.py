@@ -1076,6 +1076,41 @@ async def test_oplock_lease_waits_for_lock_updates_subscriber(
 
 
 @pytest.mark.asyncio
+async def test_keyspace_notifications_enabled_again_after_reconnect():
+    """Test that keyspace notifications are enabled again after redis restarts.
+
+    A restarted redis server forgets the notify-keyspace-events config. redis-py
+    reconnects the lock subscriber's pubsub connection on its own, and a
+    subscriber task that gave up is restarted, so both must set it again.
+    """
+    redis = mock_redis()
+    config_set = cast(AsyncMock, redis.config_set)
+    state_manager = StateManagerRedis(redis=redis)
+    try:
+        await state_manager._ensure_lock_task_subscribed()
+        assert config_set.await_count == 1
+
+        # redis-py runs the connect callbacks when the pubsub connection reconnects.
+        (connection,) = redis._internals["pubsub_connections"]  # pyright: ignore[reportAttributeAccessIssue]
+        for callback in list(connection.connect_callbacks):
+            await callback(connection)
+        assert config_set.await_count == 2
+
+        # The subscriber task stops, e.g. redis stayed down longer than the retries.
+        lock_task = state_manager._lock_task
+        assert lock_task is not None
+        lock_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await lock_task
+        assert connection.connect_callbacks == []
+
+        await state_manager._ensure_lock_task_subscribed()
+        assert config_set.await_count == 3
+    finally:
+        await state_manager.close()
+
+
+@pytest.mark.asyncio
 async def test_lock_task_runs_on_the_serving_loop():
     """Test that the lock task starts on the loop that uses the manager, not the one that built it.
 
