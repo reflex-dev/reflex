@@ -906,8 +906,12 @@ def test_unserialized_hybrid_property_on_sqlalchemy_dataclass(monkeypatch):
 
     @serializers.serializer
     def serialize_derived(user: Derived) -> dict:
+        if not user.first:
+            return {}
         return {"upper_name": user.upper_name}
 
     assert serializers.serialize(Derived(id=1, first="Ada")) == {"upper_name": "ADA"}
+    assert serializers.serialize(Derived(id=2, first="")) == {}
+    # A custom serializer can choose its keys at runtime.
     assert not is_unserialized_property(User, "upper_name")
     assert ObjectVar[User]("user", _var_type=User | None).upper_name._var_type is str

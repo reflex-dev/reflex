@@ -1,1 +1,1 @@
-Warn in development when an expired SQLAlchemy model serializes without mapped values, and reject hybrid properties that are not included in serialized state.
+Warn in development when an expired SQLAlchemy model serializes without mapped values. Reject hybrid properties omitted by the default serializer. If the model or a mapped subclass has a custom serializer, Reflex allows access because the serializer can choose its keys at runtime. Make sure every value used by the page supplies the property.
