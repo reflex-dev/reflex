@@ -1992,21 +1992,30 @@ def test_production_startup_locks_compile_and_build_before_serving(
 
 @pytest.mark.parametrize("runner_name", ["_run_prod", "_run_preview"])
 @pytest.mark.parametrize(
-    ("frontend_path", "url"),
-    [("", "http://127.0.0.1:8000/"), ("/docs", "http://127.0.0.1:8000/docs/")],
+    ("running_mode", "frontend_path", "url"),
+    [
+        (constants.RunningMode.FULLSTACK, "", "http://127.0.0.1:8000/"),
+        (constants.RunningMode.FULLSTACK, "/docs", "http://127.0.0.1:8000/docs/"),
+        (constants.RunningMode.FRONTEND_ONLY, "/docs", "http://127.0.0.1:8000/docs/"),
+        (constants.RunningMode.BACKEND_ONLY, "/docs", "http://127.0.0.1:8000/"),
+    ],
 )
-def test_production_startup_announces_the_frontend_path(
-    patched_production_startup, runner_name: str, frontend_path: str, url: str
+def test_production_startup_announces_app_url(
+    patched_production_startup,
+    runner_name: str,
+    running_mode: constants.RunningMode,
+    frontend_path: str,
+    url: str,
 ):
-    """The announced app URL is where the app is served, under its frontend path."""
+    """Only include the frontend path when serving the frontend."""
     patched_production_startup["config"].prepend_frontend_path = Config(
         app_name="app", frontend_path=frontend_path
     ).prepend_frontend_path
 
-    getattr(reflex, runner_name)(constants.RunningMode.FULLSTACK, 8000, "127.0.0.1")
+    getattr(reflex, runner_name)(running_mode, 8000, "127.0.0.1")
 
     patched_production_startup["notify_frontend"].assert_called_once_with(
-        url, backend_present=True
+        url, backend_present=running_mode.has_backend()
     )
 
 
