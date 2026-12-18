@@ -1733,6 +1733,20 @@ async def test_superseding_event_cancels_previous_chain(
     assert _CALL_LOG == [{"value": "stale_cancelled"}, {"value": "fresh"}]
 
 
+async def test_superseding_event_cancels_requeued_run(processor: EventProcessor):
+    """A task waiting for hydration has finished without running its handler."""
+    key = ("search", "client")
+    previous = EventFuture(txid="older", root_gen=1)
+    processor._superseded[key] = {previous.txid: previous}
+    task = asyncio.create_task(asyncio.sleep(0, result=processor_module._REQUEUED))
+    processor._tasks[previous.txid] = task
+    await task
+
+    # The newer event arrives before _finish_task removes the completed task.
+    processor._cancel_older_chains(key, root_gen=2)
+    assert previous.cancelled()
+
+
 async def test_superseding_event_keeps_the_result_of_a_finished_run(
     processor: EventProcessor,
     token: str,

@@ -176,6 +176,22 @@ class EventQueueEntry:
 _REQUEUED = object()
 
 
+def _has_run_outcome(task: asyncio.Task) -> bool:
+    """Check whether a task finished with an outcome for its event future.
+
+    Args:
+        task: The event task awaiting its completion callback.
+
+    Returns:
+        False while running or when deferred for client hydration.
+    """
+    return task.done() and (
+        task.cancelled()
+        or task.exception() is not None
+        or task.result() is not _REQUEUED
+    )
+
+
 @dataclasses.dataclass(kw_only=True, slots=True)
 class EventProcessor:
     """Responsible for queuing and processing events.
@@ -931,7 +947,7 @@ class EventProcessor:
         )
         for previous in slot.values():
             task = self._tasks.get(previous.txid)
-            if task is not None and task.done() and not previous.done():
+            if task is not None and not previous.done() and _has_run_outcome(task):
                 # The run finished, and its done callback has yet to resolve
                 # the future with its outcome: only the events it chained
                 # are left to supersede.
