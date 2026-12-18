@@ -69,6 +69,16 @@ end
 return 0
 """
 
+# Like _EXTEND_LOCK_SCRIPT, but replies with the ID the token's state was last
+# written under (KEYS[2], empty if none) instead of 1, and nil instead of 0.
+_EXTEND_LEASE_LOCK_SCRIPT = """
+if redis.call("get", KEYS[1]) ~= ARGV[1] then
+    return nil
+end
+redis.call("pexpire", KEYS[1], ARGV[2])
+return redis.call("get", KEYS[2]) or ""
+"""
+
 # Counts the instances in a lock's contender set (KEYS[1]) other than ARGV[1].
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
@@ -177,16 +187,30 @@ class OplockFound(Exception):  # noqa: N818
     """Indicates that an opportunistic lock was found."""
 
 
-# KEYS: the lock key, then the state keys. ARGV: the lock id, the state
-# expiration in seconds, then the serialized states in KEYS order. Writes only
-# while the lock is held by ARGV[1], and returns the lock's remaining PTTL, or
-# nil when the lock changed hands or expired and nothing was written.
+# KEYS: the lock key, the writer key, then the state keys. ARGV: the lock id,
+# the state expiration in seconds, the expiration in milliseconds to take the
+# lock again with (0: never), the writer that allows it, then the serialized
+# states in KEYS order. Writes only while the lock is held by ARGV[1], or after
+# taking it again when nobody holds it and the state was last written under
+# ARGV[4] or ARGV[1]. Records ARGV[1] as the writer, and returns the lock's
+# remaining PTTL, or nil when nothing was written.
 _FENCED_SAVE_SCRIPT = """
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then
-    return nil
+local owner = redis.call('GET', KEYS[1])
+if owner ~= ARGV[1] then
+    if owner or ARGV[3] == '0' then
+        return nil
+    end
+    local writer = redis.call('GET', KEYS[2]) or ''
+    if writer ~= ARGV[4] and writer ~= ARGV[1] then
+        return nil
+    end
+    redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
 end
-for i = 2, #KEYS do
-    redis.call('SET', KEYS[i], ARGV[i + 1], 'EX', ARGV[2])
+if #KEYS > 2 then
+    redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
+end
+for i = 3, #KEYS do
+    redis.call('SET', KEYS[i], ARGV[i + 2], 'EX', ARGV[2])
 end
 return redis.call('PTTL', KEYS[1])
 """
@@ -605,6 +629,7 @@ class StateManagerRedis(StateManager):
         state: TOKEN_TYPE,
         *,
         lock_id: bytes | None = None,
+        last_writer: bytes | None = None,
         **context: Unpack[StateModificationContext],
     ):
         """Set the state for a token.
@@ -613,6 +638,9 @@ class StateManagerRedis(StateManager):
             token: The token to set the state for.
             state: The state to set.
             lock_id: If provided, the lock must be held with this value to set the state.
+            last_writer: With lock_id, an expired lock that nobody holds is
+                taken again to set the state, as long as the state was last
+                written under this ID (empty if it never was) or lock_id.
             context: The event context.
 
         Raises:
@@ -631,6 +659,13 @@ class StateManagerRedis(StateManager):
         if lock_id is None:
             if writes:
                 pipeline = self.redis.pipeline(transaction=False)
+                # Ahead of the states, so that a lease taking its lapsed lock
+                # again cannot write over them.
+                pipeline.set(
+                    self._writer_key(token),
+                    uuid.uuid4().hex.encode(),
+                    ex=self.token_expiration,
+                )
                 for key, pickle_state in writes:
                     pipeline.set(key, pickle_state, ex=self.token_expiration)
                 await pipeline.execute()
@@ -651,11 +686,14 @@ class StateManagerRedis(StateManager):
         fenced_save = cast("Callable[..., Awaitable[int | None]]", self.redis.eval)
         pttl = await fenced_save(
             _FENCED_SAVE_SCRIPT,
-            1 + len(writes),
+            2 + len(writes),
             lock_key,
+            self._writer_key(token),
             *(key for key, _ in writes),
             lock_id,
             self.token_expiration,
+            0 if last_writer is None else self.lock_expiration,
+            last_writer or b"",
             *(pickle_state for _, pickle_state in writes),
         )
         if pttl is None:
@@ -1034,11 +1072,12 @@ class StateManagerRedis(StateManager):
                 state = await self._get_state_to_modify(token)
                 # The lease may start long after the lock was taken (behind the
                 # previous lease's flush), so it gets a full expiration of its
-                # own, unless the lock already expired.
+                # own, unless the lock already expired. A lock still held was
+                # held since the state was read, so its last writer is the one
+                # of the state read.
                 extended_at = time.monotonic()
-                if not await self._extend_lock(
-                    redis_lock_key, lock_id, self.lock_expiration
-                ):
+                last_writer = await self._extend_lease_lock(token, lock_id)
+                if last_writer is None:
                     return None
                 # The lease owns the lock from here, with no await left that
                 # could fail before it does.
@@ -1052,6 +1091,7 @@ class StateManagerRedis(StateManager):
                     cleanup_ctx.pop_all(),
                     context,
                     lock_deadline=extended_at + self.lock_expiration / 1000,
+                    last_writer=last_writer,
                 )
                 self._local_leases[lock_key] = task = lease.start_task()
                 return task
@@ -1085,6 +1125,44 @@ class StateManagerRedis(StateManager):
             The redis lock key for the token.
         """
         return f"{token.lock_key}_lock".encode()
+
+    @staticmethod
+    def _writer_key(token: StateToken[Any]) -> bytes:
+        """Get the redis key holding the ID of the last write of a token's state.
+
+        A locked write is recorded under its lock ID.
+
+        Args:
+            token: The token to get the writer key for.
+
+        Returns:
+            The redis writer key for the token.
+        """
+        return f"{token.lock_key}_writer".encode()
+
+    async def _extend_lease_lock(
+        self, token: StateToken[Any], lock_id: bytes
+    ) -> bytes | None:
+        """Give a lease's lock a full expiration, if it is still held by the given ID.
+
+        Args:
+            token: The token of the lease.
+            lock_id: The ID of the lock.
+
+        Returns:
+            The ID the token's state was last written under (empty if never),
+            or None if the lock was not extended.
+        """
+        # redis-py types EVAL arguments as str; the keys and ID are bytes here.
+        extend = cast("Callable[..., Awaitable[bytes | None]]", self.redis.eval)
+        return await extend(
+            _EXTEND_LEASE_LOCK_SCRIPT,
+            2,
+            self._lock_key(token),
+            self._writer_key(token),
+            lock_id,
+            self.lock_expiration,
+        )
 
     async def _extend_lock(self, lock_key: bytes, lock_id: bytes, px: int) -> bool:
         """Set the lock's expiration, if it is still held by the given ID.
@@ -1557,8 +1635,17 @@ class _Lease:
     # The earliest monotonic time the lock may expire at, as far as this
     # instance knows.
     lock_deadline: float
+    # The ID the token's state was last written under when the lease read it
+    # (empty if never). As long as it stays the last writer, the write-back
+    # takes the lock again when it lapsed.
+    last_writer: bytes
     # Whether the task ran; one cancelled before its first step did not.
     started: bool = False
+    # When the lease first found its lock gone or held by another.
+    lock_lost_at: float | None = None
+    # Whether a use of the cached state ran past its lock expiration, which
+    # lets the lock expire.
+    use_overran: bool = False
     # When a contention notice broke the lease before its hold time.
     broken_at: float | None = None
     # The failure the flush reported, which the task raises as well.
@@ -1681,32 +1768,52 @@ class _Lease:
                 await keep_alive
 
     async def _store(self, state: Any) -> None:
-        """Write the cached state back, again after a redis error while the lock may hold.
+        """Write the cached state back, again after a redis error, for up to one lock expiration.
 
-        The write only lands while the lease holds the lock, so sending it again
-        is safe whether or not the failed attempt reached redis.
+        The write only lands while the lease holds the lock, or takes it again
+        while nobody else wrote since, so sending it again is safe whether or
+        not the failed attempt reached redis, also once the lock may have expired.
 
         Args:
             state: The cached state.
         """
         manager = self.manager
-        # Renewals that succeed move the lock deadline, but a write that keeps
-        # failing gives up one lock expiration after it started.
         give_up_at = time.monotonic() + manager.lock_expiration / 1000
         failures = 0
         while True:
             try:
                 await manager.set_state(
-                    self.token, state, lock_id=self.lock_id, **self.context
+                    self.token,
+                    state,
+                    lock_id=self.lock_id,
+                    last_writer=self._writer_to_retake_after(),
+                    **self.context,
                 )
             except RedisError:
                 failures += 1
                 delay = _LEASE_RETRY_BACKOFF.compute(failures)
-                if time.monotonic() + delay >= min(self.lock_deadline, give_up_at):
+                if time.monotonic() + delay >= give_up_at:
                     raise
                 await asyncio.sleep(delay)
             else:
                 return
+
+    def _writer_to_retake_after(self) -> bytes | None:
+        """Get the last writer under which the write-back may take the lock again.
+
+        Only a lock that may have lapsed past the deadline the lease set, as
+        after a stall of this process, is taken again. One that a use of the
+        cached state let expire, or that was gone before the deadline (taken
+        by another or lost by redis), stays lost.
+
+        Returns:
+            The last writer the lease read, or None when it may not.
+        """
+        if self.use_overran or time.monotonic() < self.lock_deadline:
+            return None
+        if self.lock_lost_at is not None and self.lock_lost_at < self.lock_deadline:
+            return None
+        return self.last_writer
 
     async def keep_lock_alive(self) -> None:
         """Renew the lease's lock for each use of the cached state and for the flush.
@@ -1736,6 +1843,7 @@ class _Lease:
                     ) + expiration
                 ttl_ms = int((deadline - now) * 1000)
                 if ttl_ms <= 0:
+                    self.use_overran = True
                     return
                 try:
                     extended = await manager._extend_lock(
@@ -1749,16 +1857,19 @@ class _Lease:
                     await asyncio.sleep(_LEASE_RETRY_BACKOFF.compute(failures))
                     continue
                 if not extended:
-                    self.lock_deadline = now
+                    # The deadline stays: it tells a lock that lapsed after it
+                    # from one that was gone before.
+                    self.lock_lost_at = time.monotonic()
                     return
                 self.lock_deadline = deadline
                 failures = 0
                 # The lock may now expire with the current user's deadline, so
-                # renew it as soon as the next user takes over. Not
+                # renew it as soon as the next user takes over, and check at
+                # that deadline whether the user ran past it. Not
                 # `asyncio.wait_for`, which can swallow the cancellation that
                 # ends this loop on Python 3.11.
                 renew_later = asyncio.get_running_loop().call_later(
-                    expiration / 3, handoff.set
+                    min(expiration / 3, ttl_ms / 1000), handoff.set
                 )
                 try:
                     await handoff.wait()

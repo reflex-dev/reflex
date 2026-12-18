@@ -13,6 +13,7 @@ from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
     _COUNT_OTHER_CONTENDERS_SCRIPT,
+    _EXTEND_LEASE_LOCK_SCRIPT,
     _EXTEND_LOCK_SCRIPT,
     _FENCED_SAVE_SCRIPT,
     _RELEASE_LOCK_SCRIPT,
@@ -200,14 +201,19 @@ def mock_redis() -> Redis:
     async def mock_eval(script: str, numkeys: int, *keys_and_args: Any) -> Any:
         """Emulate the scripts the redis state manager runs.
 
-        The fenced save checks the lock held in KEYS[1] against ARGV[1], writes
-        the remaining keys with the expiration in ARGV[2], and returns the
-        lock's PTTL, or None without writing when the lock is not held. The
-        lock release deletes the lock in KEYS[1] only while it holds ARGV[1],
-        and returns the ID that held it. The lock extension sets the lock's
-        expiration to ARGV[2] milliseconds only while it holds ARGV[1], and
-        returns 1 when it did. The contender count returns the size of the set
-        in KEYS[1], less one when ARGV[1] is a member.
+        The fenced save checks the lock held in KEYS[1] against ARGV[1]. A free
+        lock it takes again for ARGV[3] milliseconds, unless that is 0 or the
+        writer in KEYS[2] is neither ARGV[4] (missing counts as empty) nor
+        ARGV[1]. It then records ARGV[1] as the writer if there is a state to
+        write, writes the remaining keys with the expiration in ARGV[2], and
+        returns the lock's PTTL, or None without writing when it does not hold
+        the lock. The lock release deletes the lock in KEYS[1] only while it
+        holds ARGV[1], and returns the ID that held it. The lock extension sets
+        the lock's expiration to ARGV[2] milliseconds only while it holds
+        ARGV[1], and returns 1 when it did; the lease lock extension returns
+        the writer in KEYS[2] (empty if missing) instead, and None instead of 0.
+        The contender count returns the size of the set in KEYS[1], less one
+        when ARGV[1] is a member.
 
         Args:
             script: The Lua source, which must be one of the state manager's.
@@ -231,6 +237,12 @@ def mock_redis() -> Redis:
             if await redis_mock.get(lock_key) != lock_id:
                 return 0
             return int(await redis_mock.pexpire(lock_key, int(px)))
+        if script == _EXTEND_LEASE_LOCK_SCRIPT:
+            lock_key, writer_key, lock_id, px = keys_and_args
+            if await redis_mock.get(lock_key) != lock_id:
+                return None
+            await redis_mock.pexpire(lock_key, int(px))
+            return await redis_mock.get(writer_key) or b""
         if script == _COUNT_OTHER_CONTENDERS_SCRIPT:
             waiters_key, instance_id = keys_and_args
             contenders = await redis_mock.scard(waiters_key)
@@ -238,10 +250,16 @@ def mock_redis() -> Redis:
         if script != _FENCED_SAVE_SCRIPT:
             msg = "mock_redis only emulates the state manager's scripts."
             raise NotImplementedError(msg)
-        lock_key, *state_keys = keys_and_args[:numkeys]
-        lock_id, expiration, *payloads = keys_and_args[numkeys:]
-        if await redis_mock.get(lock_key) != lock_id:
-            return None
+        lock_key, writer_key, *state_keys = keys_and_args[:numkeys]
+        lock_id, expiration, retake_px, last_writer, *payloads = keys_and_args[numkeys:]
+        if (owner := await redis_mock.get(lock_key)) != lock_id:
+            if owner is not None or not int(retake_px):
+                return None
+            if (await redis_mock.get(writer_key) or b"") not in {last_writer, lock_id}:
+                return None
+            await redis_mock.set(lock_key, lock_id, px=int(retake_px))
+        if state_keys:
+            await redis_mock.set(writer_key, lock_id, ex=int(expiration))
         for key, payload in zip(state_keys, payloads, strict=True):
             await redis_mock.set(key, payload, ex=int(expiration))
         return await redis_mock.pttl(lock_key)
