@@ -368,6 +368,29 @@ async def test_close_stops_waiting_for_stuck_disk_write(
     assert await StateManagerDisk().get_state(token) == 2
 
 
+async def test_close_flushes_other_tokens_after_a_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed write must not discard another client's pending state.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    broken = StateToken(ident="broken", cls=int)
+    healthy = StateToken(ident="healthy", cls=int)
+    # A directory cannot be replaced by the writer's temporary file.
+    manager.token_path(broken).mkdir(parents=True)
+    await manager.set_state(broken, 1)
+    await manager.set_state(healthy, 42)
+
+    with pytest.raises(OSError):
+        await manager.close()
+    assert await StateManagerDisk().get_state(healthy) == 42
+
+
 async def test_close_propagates_writer_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
