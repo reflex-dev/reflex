@@ -1405,12 +1405,12 @@ def _analyze_params(
     for parameter in signature.parameters.values():
         _check_parameter_kind(parameter, fn.__name__)
 
-        # React strips ``key`` from a component's props, so the compiled body
-        # would always destructure it as undefined.
-        if for_component and parameter.name == "key":
+        # React strips ``key`` even when the Python name is ``key_``.
+        js_prop_name = format.to_camel_case(parameter.name)
+        if for_component and js_prop_name == "key":
             msg = (
-                f"`{fn.__name__}` cannot declare a parameter named `key`: React "
-                "reserves `key` and never passes it to the component as a prop, "
+                f"`{fn.__name__}` cannot declare a parameter named `{parameter.name}`: "
+                "React reserves `key` and never passes it to the component as a prop, "
                 "so the memo body would always read it as undefined. Rename the "
                 "parameter (for example `item_id`). To key the memo under "
                 "`rx.foreach`, declare an `rx.RestProp` and pass `key=` at the "
@@ -1468,7 +1468,6 @@ def _analyze_params(
                 msg = f"`@rx.memo` only supports one `rx.RestProp` in `{fn.__name__}`."
                 raise TypeError(msg)
 
-        js_prop_name = format.to_camel_case(parameter.name)
         placeholder_name = spec.placeholder_name(
             parameter.name, js_prop_name, for_component
         )
