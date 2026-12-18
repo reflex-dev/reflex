@@ -70,19 +70,24 @@ def _deserialize_timedelta(value: str) -> timedelta:
         ValueError: If the value is not the output of str() for a timedelta.
     """
     if (match := _TIMEDELTA_PATTERN.fullmatch(value)) is not None:
-        days, hours, minutes, seconds, microseconds = (
-            int(group or 0) for group in match.groups()
-        )
-        result = timedelta(
-            days=days,
-            hours=hours,
-            minutes=minutes,
-            seconds=seconds,
-            microseconds=microseconds,
-        )
-        # The pattern also matches clock fields out of range and other digits.
-        if str(result) == value:
-            return result
+        try:
+            days, hours, minutes, seconds, microseconds = (
+                int(group or 0) for group in match.groups()
+            )
+            result = timedelta(
+                days=days,
+                hours=hours,
+                minutes=minutes,
+                seconds=seconds,
+                microseconds=microseconds,
+            )
+        except (OverflowError, ValueError):
+            # A day count beyond what a timedelta, or int() itself, takes.
+            pass
+        else:
+            # The pattern also matches clock fields out of range and other digits.
+            if str(result) == value:
+                return result
     msg = f"Invalid timedelta format: {value!r}"
     raise ValueError(msg)
 

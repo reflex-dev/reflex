@@ -2449,6 +2449,11 @@ def test_transform_event_arg_serialized_scalars(value: Any, hint: Any, expected:
             "Received a string value (2 hours) but expected a <class 'datetime.timedelta'>",
         ),
         (
+            "1000000000 days, 0:00:00",
+            datetime.timedelta,
+            "Received a string value (1000000000 days, 0:00:00) but expected a <class 'datetime.timedelta'>",
+        ),
+        (
             "2:00:00 ",
             datetime.timedelta,
             "Received a string value (2:00:00 ) but expected a <class 'datetime.timedelta'>",
