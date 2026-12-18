@@ -982,6 +982,14 @@ def test_sitemap_plugin_normalizes_paths():
                 "'sitemap.xml', got 'sitemap.xml'."
             ),
         ),
+        (
+            {"path": "/./maps/", "index_path": "maps/index.xml"},
+            "SitemapPlugin cannot use 'maps' and 'maps/index.xml' as files because one is a directory of the other.",
+        ),
+        (
+            {"path": "maps/site.xml", "index_path": "maps"},
+            "SitemapPlugin cannot use 'maps/site.xml' and 'maps' as files because one is a directory of the other.",
+        ),
     ],
 )
 def test_sitemap_plugin_rejects_paths(kwargs, message):
@@ -989,3 +997,9 @@ def test_sitemap_plugin_rejects_paths(kwargs, message):
     with pytest.raises(ValueError) as err:
         SitemapPlugin(**kwargs)
     assert str(err.value) == message
+
+
+def test_sitemap_path_prefix_can_be_part_of_a_directory_name():
+    """Only complete directory components conflict with files."""
+    plugin = SitemapPlugin(path="maps", index_path="maps-other/index.xml")
+    assert plugin.index_path == "maps-other/index.xml"
