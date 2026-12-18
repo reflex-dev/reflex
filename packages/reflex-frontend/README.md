@@ -80,10 +80,14 @@ without it appearing in its arguments. What there is, and where it is pinned:
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
 - **The loaded route on the root element**: `data-reflex-loaded-route` on
-  `<html>` names the route (path and query) once the newest on_load chain set
-  `is_hydrated`, and is absent while a redirect leaves the page or a new chain
-  runs. Browser tests wait for it instead of the load event, which fires
-  before on_load runs.
+  `<html>` names the route (path and query, below `frontend_path`) once the
+  newest on_load chain set `is_hydrated` and React rendered the state up to
+  it. The page's on_load handlers ran by then, except background ones; events
+  they return or yield can still run after it. The attribute is absent while
+  the page leaves the route (a redirect, a link, pagehide) or a new chain
+  runs, and an app embedded in another page (`MOUNT_TARGET`) does not set it.
+  Browser tests wait for it instead of the load event, which fires before
+  on_load runs.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.

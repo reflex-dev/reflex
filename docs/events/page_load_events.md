@@ -90,3 +90,30 @@ def index():
         ),
     )
 ```
+
+## Waiting for the Page Load in Browser Tests
+
+The browser's load event fires before `on_load` runs, so a browser test that
+waits for it can act on a page whose `on_load` handlers did not run yet, or
+that one of them is about to redirect away from. Once they ran, set
+`is_hydrated` and the page rendered the result, the root element names the
+route it loaded, as path and query below `frontend_path`:
+
+```html
+<html data-reflex-loaded-route="/dashboard?tab=2">
+```
+
+The attribute goes away as soon as the page leaves the route or starts
+another page load. Background `on_load` handlers, and events an `on_load`
+handler returns or yields, can still run after it appears: a redirect a test
+should wait for belongs in a regular `on_load` handler. An app embedded in
+another page leaves the host's root element alone.
+
+With Playwright:
+
+```python
+await page.goto(f"{frontend_url}/dashboard?tab=2")
+await page.wait_for_selector(
+    'html[data-reflex-loaded-route="/dashboard?tab=2"]', state="attached"
+)
+```

@@ -3,7 +3,13 @@ import io from "socket.io-client";
 import { mergician } from "mergician";
 import env from "$/env.json";
 import Cookies from "universal-cookie";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   useLocation,
   useNavigate,
@@ -1185,20 +1191,23 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
-    // Before the next page shows, the on_load chain of this one can still
-    // set is_hydrated.
-    leavePageLoad();
     const url = urlFrom(event.payload.path);
     let pathname = event.payload.path;
     if (url) {
       if (url.host !== window.location.host) {
-        // External URL
+        // External URL; mailto: and tel: open another app and keep the page.
+        if (url.protocol === "http:" || url.protocol === "https:") {
+          leavePageLoad();
+        }
         window.location.assign(event.payload.path);
         return;
       } else {
         pathname = url.pathname + url.search + url.hash;
       }
     }
+    // Before the next page shows, the on_load chain of this one can still
+    // set is_hydrated.
+    leavePageLoad();
     if (event.payload.replace) {
       navigate(pathname, { replace: true });
     } else {
@@ -1468,40 +1477,62 @@ const currentRouteKey = () => {
 
 const LOADED_ROUTE_ATTRIBUTE = "data-reflex-loaded-route";
 
-// The newest on_load chain: the route it loads, whether the backend started
-// it (every is_hydrated sent after that is this chain's, older chains are
-// superseded), and whether a redirect is taking the page away from the route.
+// The newest on_load chain: the route it loads, whether it counts yet (every
+// is_hydrated sent after that is this chain's, older chains are superseded),
+// whether it is the connect's, and whether the page is leaving the route.
 let pageLoad;
 // The main state's is_hydrated, as the backend last sent it.
 let pageHydrated = false;
+// Renders the event loop, whose layout effect then sets the attribute.
+let renderLoadedRoute;
+
+/**
+ * The route of the newest on_load chain, once it set is_hydrated and while
+ * the page stays on it.
+ * @returns {string | undefined}
+ */
+const loadedRoute = () =>
+  pageLoad?.started && !pageLoad.leaving && pageHydrated
+    ? pageLoad.route
+    : undefined;
+
+/**
+ * The element that carries the loaded route: none for an app embedded in
+ * another page, whose root element belongs to the host.
+ * @returns {HTMLElement | undefined}
+ */
+const loadedRouteRoot = () =>
+  env.MOUNT_TARGET ? undefined : document.documentElement;
 
 /**
  * Show on the root element whether the current route finished loading.
  *
  * The load event fires before on_load runs, so a browser test that waits for
  * it can be interrupted by a redirect from on_load. The attribute names the
- * route once the newest on_load chain set is_hydrated, and never a route a
- * redirect is leaving: such a chain still sets is_hydrated as it finishes.
+ * route once the newest on_load chain set is_hydrated and React rendered the
+ * updates up to it, and never a route the page is leaving: a chain that
+ * redirected still sets is_hydrated as it finishes. It goes away at once.
  */
 const showLoadedRoute = () => {
-  const root = document.documentElement;
-  if (pageLoad?.started && !pageLoad.leaving && pageHydrated) {
-    root.setAttribute(LOADED_ROUTE_ATTRIBUTE, pageLoad.route);
+  if (loadedRoute() === undefined) {
+    loadedRouteRoot()?.removeAttribute(LOADED_ROUTE_ATTRIBUTE);
   } else {
-    root.removeAttribute(LOADED_ROUTE_ATTRIBUTE);
+    // A new object renders even when the route is the same.
+    renderLoadedRoute?.({});
   }
 };
 
 /**
  * Track a new on_load chain of the current route.
  * @param {ResultStream} [request] The on_load_internal request that starts
- *   the chain, until the backend answers it; none for the connect's hydrate,
- *   which comes before anything else the backend sends on the connection.
+ *   the chain, which counts once the backend answered it; none for the
+ *   connect's hydrate, which counts from its snapshot on.
  */
 const startPageLoad = (request) => {
   const load = {
     route: currentRouteKey(),
-    started: request === undefined,
+    started: false,
+    connect: request === undefined,
     leaving: false,
   };
   pageLoad = load;
@@ -1509,23 +1540,28 @@ const startPageLoad = (request) => {
   showLoadedRoute();
   request?.pipe({
     push() {},
-    close(cancelled) {
-      if (!cancelled && pageLoad === load) {
-        load.started = true;
-        showLoadedRoute();
-      }
+    // A cancelled request counts too: the hydrate that superseded it sets
+    // is_hydrated for the route.
+    close() {
+      load.started = true;
+      showLoadedRoute();
     },
     fail() {},
   });
 };
 
-/**
- * Mark whether the page is leaving the route of its on_load chain.
- * @param {boolean} leaving False when a navigation kept the route after all.
- */
-const leavePageLoad = (leaving = true) => {
+/** Mark the page as leaving the route of its on_load chain. */
+const leavePageLoad = () => {
   if (pageLoad !== undefined) {
-    pageLoad.leaving = leaving;
+    pageLoad.leaving = true;
+    showLoadedRoute();
+  }
+};
+
+/** Return to the on_load chain of the route a navigation kept, e.g. to an anchor. */
+const resumePageLoad = () => {
+  if (pageLoad?.route === currentRouteKey()) {
+    pageLoad.leaving = false;
     showLoadedRoute();
   }
 };
@@ -2000,6 +2036,8 @@ export const connect = async (
   };
 
   const pagehideHandler = (event) => {
+    // A page restored from the bfcache shows its route again once reconnected.
+    leavePageLoad();
     if (!socket.current?.connected) {
       return;
     }
@@ -2180,6 +2218,11 @@ export const connect = async (
         applyClientStorageDelta(client_storage, delta);
         const hydrated = delta[app.state_name]?.is_hydrated_rx_state_;
         if (hydrated !== undefined) {
+          // The connect's snapshot is unhydrated: an is_hydrated before it is
+          // the previous connection's.
+          if (!hydrated && pageLoad?.connect) {
+            pageLoad.started = true;
+          }
           pageHydrated = hydrated;
           showLoadedRoute();
         }
@@ -2574,6 +2617,22 @@ export const useEventLoop = (
   const prevLocationRef = useRef(location);
   const [searchParams] = useSearchParams();
   const [connectErrors, setConnectErrors] = useState([]);
+  const [loadedRouteRender, setLoadedRouteRender] = useState({});
+  useEffect(() => {
+    renderLoadedRoute = setLoadedRouteRender;
+    return () => {
+      if (renderLoadedRoute === setLoadedRouteRender) {
+        renderLoadedRoute = undefined;
+      }
+    };
+  }, []);
+  // The state updates of the deltas so far render with this one or before it.
+  useLayoutEffect(() => {
+    const route = loadedRoute();
+    if (route !== undefined) {
+      loadedRouteRoot()?.setAttribute(LOADED_ROUTE_ATTRIBUTE, route);
+    }
+  }, [loadedRouteRender]);
   // A splat route's segments are kept as a list, so the values are not all strings.
   const params = useRef(
     /** @type {Record<string, string | string[] | undefined>} */ (paramsR),
@@ -2816,7 +2875,7 @@ export const useEventLoop = (
     ) {
       if (location.hash) {
         // Only the hash changed: the route's on_load chain still holds.
-        leavePageLoad(false);
+        resumePageLoad();
         return;
       }
     }
