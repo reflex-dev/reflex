@@ -1856,7 +1856,12 @@ class BaseState(StateNode, state_root=True):
             d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
             }
-            for v in self.substates.values():
+            substates = self.substates
+            if initial:
+                # A default is created when it is first read: read them in the same
+                # order in every process, for default factories that count their calls.
+                substates = dict(sorted(substates.items()))
+            for v in substates.values():
                 d.update(
                     v.dict(include_computed=include_computed, initial=initial, **kwargs)
                 )
@@ -2281,9 +2286,10 @@ def is_building_initial_state() -> bool:
     client's first hydrate against it. A default factory can return a stable
     placeholder here instead of a value that differs per call, such as a random
     id or the current time, which would change the frontend on every build and
-    never match the backend's own defaults. Each build runs in a copy of the
-    current context, so a context variable that a default factory sets while
-    building, such as a counter for placeholder ids, starts over with the next.
+    never match the backend's own defaults. Each build reads the defaults in the
+    same order, in a copy of the current context, so a counter that a default
+    factory keeps in a context variable, e.g. for placeholder ids, numbers them
+    alike in every build.
 
     Returns:
         Whether the initial state is being built.

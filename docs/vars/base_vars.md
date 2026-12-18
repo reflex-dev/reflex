@@ -173,9 +173,9 @@ def opened_at() -> float:
     return 0.0 if is_building_initial_state() else time.time()
 ```
 
-Each build runs in a copy of the current context, so a context variable that a
-factory sets while building, such as a counter that keeps placeholders distinct,
-starts over with the next build.
+Each build reads the defaults in the same order, in a copy of the current
+context, so a counter that a factory keeps in a context variable, such as one
+that keeps placeholders distinct, numbers them alike in every build.
 
 ## Backend-only Vars
 
