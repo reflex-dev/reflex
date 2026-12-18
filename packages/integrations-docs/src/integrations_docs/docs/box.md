@@ -1,20 +1,21 @@
 ---
 tags: Data Infrastructure
-description: Connect your apps to Box to browse, search, upload, and download files and folders.
+description: Browse files, search folders, and share links from Box.
 ---
-# Box Integration
 
-The **Box Integration** allows your app to connect to [Box](https://www.box.com/) to work with the files and folders stored there. Once connected, your app can browse folders, search content, upload and download files, and manage shared links.
+# Box
 
-## What You Can Do
+Browse files, search folders, and share links from Box. Choose the identity that should own these requests.
 
-With Box, your app can:
-- **Browse folders** and list the files in them.
-- **Search content** by name or by text inside documents.
-- **Upload and download files** from your app.
-- **Create shared links** and read comments and metadata.
+## Connect Box to your project
 
-## Step 1: Create a Box Platform App
+In your project, open **Data & integrations → Explore** and select the **Box** card.
+
+### Sign in with Box
+
+If the card offers **Connect account**, select it and sign in with Box. Your app uses the signed-in account's access, limited to the permissions you grant. Enable the saved connection in the app that will use it.
+
+### Use a Box Platform App
 
 1. Open the [Box Developer Console](https://app.box.com/developers/console) and click **Create Platform App**.
 2. Choose **Custom App**, then **Server Authentication (Client Credentials Grant)**.
@@ -22,18 +23,12 @@ With Box, your app can:
 4. Copy the **Client ID** and **Client Secret** from **Configuration**, and the **Enterprise ID** from **General Settings**.
 5. On **Authorization**, submit the app for approval. A Box admin has to authorize it in the Admin Console before it can get a token.
 
-> 💡 The app acts as its own service account, which starts with an empty Box. Invite that account as a collaborator on each folder the app should see. Its email is on the app's **General Settings** tab.
 
-## Step 2: Configure the Integration in Your App
+Return to the **Box** card and select **Paste an API key** if the card has tabs. Paste the values you copied into **Client ID**, **Client secret**, and **Enterprise ID**. Select **Connect**, then enable the saved connection in the app that will use it.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Box** card.
-2. Click **Add connection** and paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.
-3. Click **Connect** to save the connection.
+## Check the connection
 
-Once connected, your app can read and write the Box content its service account can reach.
+Open a test folder from your app and compare a filename with Box. If the listing is empty, check how you connected.
 
-## Step 3: Notes
-
-* **Keep your client secret secure:** Never expose it in client-side code.
-* **An empty folder list is usually a sharing gap:** If the app sees no files, check that the service account was invited to the folder.
-* **Re-authorize after changing scopes:** A Box admin has to authorize the app again for new scopes to take effect.
+- **Signed in with Box** — Check that the same account can open the folder in Box.
+- **Platform App** — Find the service account email under **General Settings** and invite it as a collaborator on the folder. A Box admin must approve any new scopes before they take effect.

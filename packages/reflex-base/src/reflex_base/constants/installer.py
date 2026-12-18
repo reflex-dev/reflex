@@ -96,7 +96,7 @@ fetch-retries=0
 def _determine_react_router_version() -> str:
     # Requires Node >= 22.22.0 and React >= 19.2.7; keep Node.MIN_VERSION and
     # _determine_react_version in step when bumping.
-    default_version = "8.5.3"
+    default_version = "8.5.5"
     if (version := os.getenv("REACT_ROUTER_VERSION")) and version != default_version:
         logger.warning(
             f"You have requested react-router@{version} but the supported version is {default_version}, abandon all hope ye who enter here."
@@ -156,11 +156,16 @@ class PackageJson(SimpleNamespace):
     DEV_DEPENDENCIES = {
         "@emotion/react": "11.14.0",
         "autoprefixer": "10.6.1",
-        "postcss": "8.5.30",
+        "postcss": "8.5.35",
         "postcss-import": "17.0.1",
         "@react-router/dev": _react_router_version,
         "@react-router/fs-routes": _react_router_version,
-        "vite": "8.3.4",
+        "vite": "8.3.8",
+    }
+
+    # Installed when the app's frontend_css_minifier is "esbuild".
+    ESBUILD_CSS_MINIFIER_DEV_DEPENDENCIES = {
+        "esbuild": "0.28.2",
     }
 
     REACT_COMPILER_DEV_DEPENDENCIES = {
