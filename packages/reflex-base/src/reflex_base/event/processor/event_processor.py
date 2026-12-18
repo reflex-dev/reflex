@@ -248,8 +248,8 @@ class EventProcessor:
     _disconnect_watchers: set[asyncio.Task] = dataclasses.field(
         default_factory=set, init=False, repr=False
     )
-    _watched_disconnects: set[tuple[asyncio.Task, str]] = dataclasses.field(
-        default_factory=set, init=False, repr=False
+    _watched_disconnects: dict[tuple[asyncio.Task, str], asyncio.Task] = (
+        dataclasses.field(default_factory=dict, init=False, repr=False)
     )
 
     def configure(
@@ -1212,8 +1212,6 @@ class EventProcessor:
             task.cancel()
             return None
 
-        self._watched_disconnects.add(key)
-
         async def _cancel_on_disconnect() -> None:
             """Cancel the event handler task when the client disconnects."""
             await disconnect_event.wait()
@@ -1224,13 +1222,17 @@ class EventProcessor:
             _cancel_on_disconnect(),
             name=f"reflex_disconnect_watcher|{token}|{task.get_name()}",
         )
+        self._watched_disconnects[key] = watcher
         self._disconnect_watchers.add(watcher)
 
         def _cleanup_watcher(_: asyncio.Task) -> None:
+            """Remove the finished watcher from processor tracking."""
             self._disconnect_watchers.discard(watcher)
-            self._watched_disconnects.discard(key)
+            if self._watched_disconnects.get(key) is watcher:
+                del self._watched_disconnects[key]
 
         def _cancel_watcher(_: asyncio.Task) -> None:
+            """Cancel the disconnect watcher when the watched task completes."""
             watcher.cancel()
 
         watcher.add_done_callback(_cleanup_watcher)
@@ -1255,6 +1257,9 @@ class EventProcessor:
             if watched is not None:
                 watcher, cancel_cb = watched
                 task.remove_done_callback(cancel_cb)
+                key = (task, token)
+                if self._watched_disconnects.get(key) is watcher:
+                    del self._watched_disconnects[key]
                 watcher.cancel()
 
     def _enqueue_for_token(

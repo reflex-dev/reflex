@@ -2419,6 +2419,7 @@ class _DisconnectTestNamespace(_FakeEventNamespace):
     """Fake namespace backed by a real LocalTokenManager for disconnect tests."""
 
     def __init__(self):
+        """Initialize the fake namespace with a local token manager."""
         from reflex.utils.token_manager import LocalTokenManager
 
         super().__init__()

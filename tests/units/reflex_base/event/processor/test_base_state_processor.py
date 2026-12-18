@@ -8169,6 +8169,7 @@ async def test_cancel_on_disconnect_nested_inline_no_duplicate_watchers(
         @event(cancel=rx.Cancel.ON_DISCONNECT)
         async def opted_in_outer(self):
             self.trace.append("outer_start")
+            await asyncio.sleep(0)
             await NestedInlineState.opted_in_mid()
             await NestedInlineState.opted_in_mid()
             self.trace.append("outer_end")
@@ -8246,3 +8247,89 @@ async def test_cancel_on_disconnect_nested_inline_no_duplicate_watchers(
         "inner_cleaned",
         "mid_cleaned",
     ]
+
+
+async def test_cancel_on_disconnect_sequential_inline_handlers(
+    wired_app: App,
+    token: str,
+):
+    """An unmarked caller awaiting two opted-in inline handlers sequentially cancels the second on disconnect."""
+    from reflex.utils.token_manager import LocalTokenManager
+
+    second_started = asyncio.Event()
+    second_cleaned = asyncio.Event()
+    caller_cleaned = asyncio.Event()
+
+    class SequentialInlineState(State):
+        trace: list[str] = []
+        other_count: int = 0
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def quick_opted_in(self):
+            self.trace.append("quick_done")
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def slow_opted_in(self):
+            self.trace.append("slow_start")
+            second_started.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.trace.append("slow_cleaned")
+                second_cleaned.set()
+
+        @event
+        async def unmarked_caller(self):
+            try:
+                await SequentialInlineState.quick_opted_in()
+                await SequentialInlineState.slow_opted_in()
+            finally:
+                self.trace.append("caller_cleaned")
+                caller_cleaned.set()
+
+        @event
+        def bump(self):
+            self.other_count += 1
+
+    namespace = unittest.mock.MagicMock(spec=EventNamespace)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit_update = unittest.mock.AsyncMock()
+    await namespace._token_manager.link_token_to_sid(token, "sid1")
+
+    processor = BaseStateEventProcessor().configure(
+        state_manager=wired_app.state_manager,
+        event_namespace=namespace,
+    )
+
+    async with processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(SequentialInlineState.unmarked_caller())[0]
+        )
+        await second_started.wait()
+
+        await namespace._token_manager.disconnect_token(token, "sid1")
+        await second_cleaned.wait()
+        await caller_cleaned.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await future
+
+        # State lock was released so subsequent events execute cleanly.
+        await namespace._token_manager.link_token_to_sid(token, "sid2")
+        bump_future = await processor.enqueue(
+            token, Event.from_event_type(SequentialInlineState.bump())[0]
+        )
+        await bump_future
+
+    root_state = await wired_app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=SequentialInlineState)
+    )
+    state = await root_state.get_state(SequentialInlineState)
+    assert state.trace == [
+        "quick_done",
+        "slow_start",
+        "slow_cleaned",
+        "caller_cleaned",
+    ]
+    assert state.other_count == 1
+    assert processor._disconnect_watchers == set()
+    assert processor._watched_disconnects == {}
