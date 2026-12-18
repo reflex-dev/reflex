@@ -543,20 +543,34 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         def on_submit(self, form_data: EmailData):
             pass
 
-    def email_form(field_name: str | Var) -> Component:
+    def email_form(field_name: str | Var, **control_props) -> Component:
         return Form.create(
             rx.form.field(
-                rx.form.control(rx.input(type="email"), as_child=True),
+                rx.form.control(rx.input(type="email"), as_child=True, **control_props),
                 name=field_name,
             ),
             on_submit=EmailState.on_submit,
         )
 
     email_form("email")
+    email_form("email", name="")
+    email_form("wrong_field", name="wrong_control", custom_attrs={"name": "email"})
+    email_form("email", name="wrong_control", custom_attrs={"name": ""})
+    Form.create(
+        rx.form.field(
+            rx.form.control(),
+            name="wrong_field",
+            custom_attrs={"name": "email"},
+        ),
+        on_submit=EmailState.on_submit,
+    )
     # A dynamic field name could resolve to "email" at runtime.
     email_form(Var(_js_expr="dynamic_name", _var_type=str))
+    with pytest.raises(EventHandlerValueError) as overridden:
+        email_form("email", name="email", custom_attrs={"name": "wrong_field"})
     with pytest.raises(EventHandlerValueError) as excinfo:
         email_form("wrong_field")
+    assert str(overridden.value) == str(excinfo.value)
     assert str(excinfo.value) == (
         "Form field mismatch for on_submit handler "
         "`test_on_submit_typed_dict_accepts_form_field_name.<locals>.EmailState"
