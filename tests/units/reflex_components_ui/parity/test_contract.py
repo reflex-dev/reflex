@@ -138,16 +138,28 @@ def test_record_keeps_warnings_and_errors_but_not_firefoxs_reordering_notice():
     for message in [
         _Message("log", "Hydrated"),
         _Message("warning", "Each child in a list should have a unique key"),
+        # As Firefox 159 words it, wrapped with the page it was reported on.
         _Message(
             "warning",
+            '[JavaScript Warning: "The execution of microtasks on this page was'
+            ' reordered to avoid unsafe execution." {file:'
+            ' "http://127.0.0.1:33577/contract/accordion/rx/" line: 0}]',
+        ),
+        # The same words as part of another message are still a problem.
+        _Message(
+            "error",
             "The execution of microtasks on this page was reordered to avoid"
-            " unsafe execution.",
+            " unsafe execution. Then the page broke.",
         ),
         _Message("error", "Minified React error #418"),
     ]:
         _record(problems, message)  # pyright: ignore[reportArgumentType]
     assert problems == [
         "console warning: Each child in a list should have a unique key",
+        (
+            "console error: The execution of microtasks on this page was reordered"
+            " to avoid unsafe execution. Then the page broke."
+        ),
         "console error: Minified React error #418",
     ]
 

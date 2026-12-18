@@ -9,6 +9,7 @@ engine and the step.
 from __future__ import annotations
 
 import dataclasses
+import re
 import urllib.request
 from collections.abc import Callable
 from html.parser import HTMLParser
@@ -324,9 +325,11 @@ class Contract:
 
 
 # Firefox 159 reports on every page that it delayed resolving a promise: what
-# it says of its own scheduling, not of the page.
-_FIREFOX_REORDERING = (
-    "The execution of microtasks on this page was reordered to avoid unsafe execution."
+# it says of its own scheduling, not of the page. The whole message, with the
+# address of whichever page it was reported on.
+_FIREFOX_REORDERING = re.compile(
+    r'\[JavaScript Warning: "The execution of microtasks on this page was'
+    r' reordered to avoid unsafe execution\." \{file: "[^"]*" line: \d+\}\]'
 )
 
 
@@ -337,7 +340,9 @@ def _record(problems: list[str], message: ConsoleMessage) -> None:
         problems: Where the problems of the page are collected.
         message: The message.
     """
-    if message.type in ("warning", "error") and message.text != _FIREFOX_REORDERING:
+    if message.type in ("warning", "error") and not _FIREFOX_REORDERING.fullmatch(
+        message.text
+    ):
         problems.append(f"console {message.type}: {message.text}")
 
 
