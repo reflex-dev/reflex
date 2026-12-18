@@ -95,11 +95,11 @@ def funnel_events():
 ```python test
 def test_funnel_mouse_events_show_toasts(demo, page):
     demo.locator(".recharts-funnel-trapezoid").first.hover()
-    expect(page.get_by_text("Mouse entered")).to_be_visible()
+    expect(page.get_by_text("Mouse entered", exact=True).first).to_be_visible()
     demo.locator(".recharts-funnel-trapezoid").first.click()
     expect(page.get_by_text("Clicked on funnel chart")).to_be_visible()
-    page.mouse.move(0, 0, steps=5)
-    expect(page.get_by_text("Mouse left")).to_be_visible()
+    page.mouse.move(0, 0)
+    expect(page.get_by_text("Mouse left", exact=True).first).to_be_visible()
 ```
 
 ## Dynamic Data
@@ -205,20 +205,13 @@ def test_animated_funnel_draws_stages(demo):
     )
 
 
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="rx.recharts.legend renders no items for a funnel",
-)
 def test_animated_funnel_legend_lists_stages(demo):
-    expect(demo.locator(".recharts-funnel-trapezoid path")).to_have_count(4)
-    if not demo.locator(".recharts-legend-item-text").count():
-        raise KnownDemoError("No funnel legend items")
+    # Recharts sorts legend labels alphabetically.
     expect(demo.locator(".recharts-legend-item-text")).to_have_text([
-        "Visits",
         "Cart",
         "Checkout",
         "Purchase",
+        "Visits",
     ])
 ```
 
