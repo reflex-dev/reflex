@@ -155,6 +155,65 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     ]
 
 
+def test_on_submit_warns_for_select_with_only_an_id(caplog):
+    """rx.select moves its id onto the trigger, but the select is still unnamed."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["apple", "grape"], id="only_id_select"),
+            rx.select(["apple", "grape"], id="named_select", name="named_select"),
+            rx.select(["apple", "grape"], custom_attrs={"id": "attrs_id_select"}),
+            rx.select(["apple"], id="original", custom_attrs={"id": "rendered"}),
+            rx.select(
+                ["apple"],
+                id="hidden",
+                custom_attrs={"id": _SubmitState.router.page.path},
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id="nested_trigger_select"),
+                ),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(),
+                    rx.select.trigger(id="fallback_select"),
+                ),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id=_SubmitState.router.page.path),
+                    rx.select.trigger(custom_attrs={"id": "static_select"}),
+                ),
+            ),
+            # A dynamic id can't be named in the warning.
+            rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
+            # An unnamed select doesn't take the id of a select nested in it.
+            rx.select.root(
+                rx.select.content(
+                    rx.select(["apple"], id="inner_select", name="inner_select")
+                ),
+            ),
+            rx.select.root(
+                rx.box(rx.select(["apple"], id="boxed_select")),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert [record.getMessage() for record in caplog.records] == [
+        _id_only_warning("only_id_select"),
+        _id_only_warning("attrs_id_select"),
+        _id_only_warning("rendered"),
+        _id_only_warning("nested_trigger_select"),
+        _id_only_warning("fallback_select"),
+        _id_only_warning("static_select"),
+        _id_only_warning("boxed_select"),
+    ]
+
+
 def _native_control(tag: str) -> Component:
     """Create a custom component rendering a native form control.
 

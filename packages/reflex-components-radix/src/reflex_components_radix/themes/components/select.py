@@ -1,5 +1,6 @@
 """Interactive components provided by @radix-ui/themes."""
 
+from collections import deque
 from collections.abc import Sequence
 from typing import ClassVar, Literal
 
@@ -7,6 +8,7 @@ from reflex_base.components.component import Component, ComponentNamespace, fiel
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
+from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 
@@ -129,6 +131,33 @@ class SelectRoot(RadixThemesComponent):
             "(like a sidebar or tooltip) when the menu appears."
         )
     )
+
+    def _get_form_control_id(self) -> str | None:
+        """Get the id of the trigger, where rx.select puts its id.
+
+        Returns:
+            The first static trigger id, or None when no branch supplies one.
+        """
+        components = deque(self.children)
+        while components:
+            component = components.popleft()
+            if isinstance(component, SelectTrigger):
+                # A conditional can render another trigger in its other branch.
+                # Rendering applies custom attributes after the id prop.
+                trigger_id = component.custom_attrs.get("id", component.id)
+                if isinstance(trigger_id, LiteralStringVar):
+                    return trigger_id._var_value
+                if isinstance(trigger_id, str):
+                    return trigger_id
+                continue
+            # The trigger is never in the content (which can hold many items) or
+            # in another select.
+            if isinstance(component, Component) and not isinstance(
+                component, (SelectContent, SelectRoot)
+            ):
+                components.extend(component.children)
+                components.extend(component._get_components_in_props())
+        return None
 
 
 class SelectTrigger(RadixThemesComponent):
