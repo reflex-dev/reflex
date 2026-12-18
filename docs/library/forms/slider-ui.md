@@ -93,7 +93,11 @@ def test_ui_slider_sizes_and_variants(demo):
     sliders = demo.get_by_role("slider")
     expect(sliders).to_have_count(3)
     tracks = demo.locator('[data-slot="slider-track"]')
-    for index, (value, height) in enumerate([("25", "6px"), ("50", "8px"), ("75", "10px")]):
+    for index, (value, height) in enumerate([
+        ("25", "6px"),
+        ("50", "8px"),
+        ("75", "10px"),
+    ]):
         expect(sliders.nth(index)).to_have_value(value)
         expect(tracks.nth(index)).to_have_css("height", height)
 ```

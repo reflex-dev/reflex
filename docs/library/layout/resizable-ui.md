@@ -47,7 +47,10 @@ rx.ui.resizable.root(
 ```python test
 def test_ui_resizable_keyboard(demo, page):
     group = demo.locator('[data-slot="resizable"]')
-    expect(group.locator('[data-slot="resizable-panel"]')).to_have_text(["Files", "page.py"])
+    expect(group.locator('[data-slot="resizable-panel"]')).to_have_text([
+        "Files",
+        "page.py",
+    ])
     handle = demo.get_by_role("separator", name="Resize files")
     expect(handle).to_have_attribute("aria-valuenow", "35")
     expect(handle).to_have_attribute("aria-valuemin", "20")
@@ -232,5 +235,8 @@ def test_ui_resizable_styled_handle(demo):
     handle = demo.get_by_role("separator", name="Resize")
     expect(handle).to_have_attribute("aria-valuenow", "50")
     expect(handle).to_have_css("width", "4px")
-    expect(demo.locator('[data-slot="resizable-panel"]')).to_have_text(["Left", "Right"])
+    expect(demo.locator('[data-slot="resizable-panel"]')).to_have_text([
+        "Left",
+        "Right",
+    ])
 ```

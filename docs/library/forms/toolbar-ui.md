@@ -49,7 +49,9 @@ rx.ui.toolbar.root(
 def test_ui_toolbar_arrow_keys_move_between_items(demo):
     toolbar = demo.get_by_role("toolbar", name="Editor")
     expect(toolbar).to_have_attribute("aria-orientation", "horizontal")
-    expect(toolbar.get_by_role("group", name="Format").get_by_role("button")).to_have_text([
+    expect(
+        toolbar.get_by_role("group", name="Format").get_by_role("button")
+    ).to_have_text([
         "Bold",
         "Italic",
         "Underline",
@@ -265,7 +267,9 @@ def test_ui_toolbar_vertical(demo):
     toolbar = demo.get_by_role("toolbar", name="Tools")
     expect(toolbar).to_have_attribute("aria-orientation", "vertical")
     expect(toolbar.get_by_role("button")).to_have_text(["Select", "Draw", "Erase"])
-    expect(toolbar.get_by_role("separator")).to_have_attribute("aria-orientation", "horizontal")
+    expect(toolbar.get_by_role("separator")).to_have_attribute(
+        "aria-orientation", "horizontal"
+    )
     select = toolbar.get_by_role("button", name="Select")
     select.focus()
     select.press("ArrowRight")

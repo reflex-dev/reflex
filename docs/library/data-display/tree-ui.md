@@ -76,8 +76,17 @@ def test_ui_tree_select_and_expand(demo, page):
     expect(tree.get_by_role("treeitem").nth(1)).to_be_focused()
     tree.get_by_text("assets", exact=True).click()
     expect(selected).to_have_text("Selected: assets")
-    expect(labels).to_have_text(["app", "page.py", "state.py", "assets", "logo.svg", "rxconfig.py"])
-    expect(tree.get_by_role("treeitem").nth(3)).to_have_attribute("aria-expanded", "true")
+    expect(labels).to_have_text([
+        "app",
+        "page.py",
+        "state.py",
+        "assets",
+        "logo.svg",
+        "rxconfig.py",
+    ])
+    expect(tree.get_by_role("treeitem").nth(3)).to_have_attribute(
+        "aria-expanded", "true"
+    )
 ```
 
 Right Arrow opens a branch or enters it, Left Arrow closes it or goes to its parent, and typing finds a row. An item is a dict with a `value`, a `label` and, for a branch, its `children`. The items can also be a list in state.
@@ -190,7 +199,9 @@ def test_ui_tree_composed_parts(demo):
     expect(items.first).to_have_attribute("aria-expanded", "true")
     expect(tree.locator('[aria-current="page"]')).to_have_count(1)
     expect(items.nth(1)).to_have_attribute("aria-current", "page")
-    expect(tree.get_by_role("link", name="Reflex")).to_have_attribute("href", "https://reflex.dev")
+    expect(tree.get_by_role("link", name="Reflex")).to_have_attribute(
+        "href", "https://reflex.dev"
+    )
 ```
 
 ```text

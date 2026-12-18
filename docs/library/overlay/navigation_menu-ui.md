@@ -84,8 +84,13 @@ def test_ui_navigation_menu_panels(demo, page):
     expect(nav.get_by_role("link", name=re.compile("^Analytics"))).to_have_text(
         "AnalyticsMeasure what matters."
     )
-    panel_links = nav.locator('[data-slot="navigation-menu-content"]').get_by_role("link")
-    expect(panel_links).to_have_text(["AnalyticsMeasure what matters.", "StorageFiles and databases."])
+    panel_links = nav.locator('[data-slot="navigation-menu-content"]').get_by_role(
+        "link"
+    )
+    expect(panel_links).to_have_text([
+        "AnalyticsMeasure what matters.",
+        "StorageFiles and databases.",
+    ])
     expect(panel_links.first).to_have_attribute("href", "#analytics")
     page.keyboard.press("Escape")
     expect(products).to_have_attribute("aria-expanded", "false")
@@ -98,7 +103,9 @@ def test_ui_navigation_menu_hover_and_arrow_keys(demo, page):
     learn = nav.get_by_role("button", name="Learn")
     learn.hover()
     expect(learn).to_have_attribute("aria-expanded", "true")
-    expect(nav.locator('[data-slot="navigation-menu-content"]').get_by_role("link")).to_have_text([
+    expect(
+        nav.locator('[data-slot="navigation-menu-content"]').get_by_role("link")
+    ).to_have_text([
         "Guides",
         "Examples",
     ])
@@ -142,7 +149,9 @@ def test_ui_navigation_menu_without_viewport(demo, page):
     expect(trigger).to_have_attribute("aria-expanded", "true")
     panel = page.locator('[data-slot="navigation-menu-content"]')
     expect(panel.get_by_role("link")).to_have_text(["Profile", "Billing"])
-    expect(panel.get_by_role("link", name="Billing")).to_have_attribute("href", "#billing")
+    expect(panel.get_by_role("link", name="Billing")).to_have_attribute(
+        "href", "#billing"
+    )
     expect(nav.locator('[data-slot="navigation-menu-viewport"]')).to_have_count(0)
     page.mouse.click(5, 5)
     expect(trigger).to_have_attribute("aria-expanded", "false")
@@ -204,7 +213,9 @@ def test_ui_navigation_menu_controlled(demo, page):
     expect(nav.get_by_role("link", name="Forum")).to_be_visible()
     page.keyboard.press("Escape")
     expect(open_item).to_have_text("Open:")
-    expect(nav.get_by_role("button", name="Community")).to_have_attribute("aria-expanded", "false")
+    expect(nav.get_by_role("button", name="Community")).to_have_attribute(
+        "aria-expanded", "false"
+    )
 ```
 
 ## Vertical
@@ -304,7 +315,13 @@ rx.ui.navigation_menu.root(
 def test_ui_navigation_menu_indicator_style(demo):
     nav = demo.get_by_role("navigation", name="Marketing")
     expect(nav.get_by_role("link")).to_have_text(["Home", "Pricing"])
-    expect(nav.get_by_role("link", name="Home")).to_have_attribute("aria-current", "page")
-    expect(nav.get_by_role("link", name="Pricing")).not_to_have_attribute("aria-current", "page")
-    expect(nav.locator('[data-slot="navigation-menu-indicator"]')).to_have_css("height", "3px")
+    expect(nav.get_by_role("link", name="Home")).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(nav.get_by_role("link", name="Pricing")).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(nav.locator('[data-slot="navigation-menu-indicator"]')).to_have_css(
+        "height", "3px"
+    )
 ```

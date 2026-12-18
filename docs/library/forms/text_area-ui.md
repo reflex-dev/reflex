@@ -128,7 +128,9 @@ def ui_chat_example():
 
 ```python test
 def test_ui_text_area_submit_shortcut_sends(demo):
-    area = demo.get_by_role("textbox", name="Press Enter to send, Shift+Enter for a new line")
+    area = demo.get_by_role(
+        "textbox", name="Press Enter to send, Shift+Enter for a new line"
+    )
     area.press_sequentially("Hello")
     area.press("Enter")
     expect(demo.get_by_role("paragraph")).to_have_text(["Hello"])

@@ -184,9 +184,13 @@ def test_ui_timeline_variants_and_sizes(demo):
             "Shipped",
             "Delivered",
         ])
-        expect(timeline.locator('[aria-current="step"]')).to_have_accessible_name("Shipped")
+        expect(timeline.locator('[aria-current="step"]')).to_have_accessible_name(
+            "Shipped"
+        )
         markers.append(
-            timeline.locator('[data-slot="timeline-marker"]').first.bounding_box()["width"]
+            timeline.locator('[data-slot="timeline-marker"]').first.bounding_box()[
+                "width"
+            ]
         )
     # Sizes 1, 2 and 3.
     assert markers[0] < markers[1] < markers[2]
@@ -221,7 +225,12 @@ def test_ui_timeline_horizontal(demo, page):
         "Beta",
         "Launch",
     ])
-    expect(items.locator("time")).to_have_text(["January", "March", "June", "September"])
+    expect(items.locator("time")).to_have_text([
+        "January",
+        "March",
+        "June",
+        "September",
+    ])
     boxes = items.evaluate_all(
         "els => els.map(el => [el.getBoundingClientRect().left, el.getBoundingClientRect().top])"
     )
@@ -284,11 +293,18 @@ def ui_timeline_feed():
 def test_ui_timeline_feed_from_state(demo):
     feed = demo.get_by_role("feed", name="Team updates")
     articles = feed.get_by_role("article")
-    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text(["Ada", "Grace"])
+    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text([
+        "Ada",
+        "Grace",
+    ])
     expect(articles.locator("time")).to_have_text(["Nov 10", "Nov 9"])
     expect(articles.first).to_have_attribute("aria-setsize", "2")
     demo.get_by_role("button", name="Load More").click()
-    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text(["Ada", "Grace", "Linus"])
+    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text([
+        "Ada",
+        "Grace",
+        "Linus",
+    ])
     expect(articles.locator('[data-slot="timeline-description"]')).to_have_text([
         "Shipped the onboarding flow.",
         "Fixed the flaky upload test.",

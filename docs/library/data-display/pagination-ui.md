@@ -51,7 +51,9 @@ def test_ui_pagination_pages(demo):
     nav.get_by_role("button", name="10", exact=True).click()
     expect(current).to_have_text("10")
     expect(items).to_have_text(["", "1", "…", "6", "7", "8", "9", "10", ""])
-    expect(nav.get_by_role("button", name="Next page")).to_have_attribute("aria-disabled", "true")
+    expect(nav.get_by_role("button", name="Next page")).to_have_attribute(
+        "aria-disabled", "true"
+    )
 ```
 
 ## Controlled
@@ -92,7 +94,17 @@ def test_ui_pagination_controlled(demo):
     current = demo.locator('[aria-current="page"]')
     expect(text).to_have_text("Showing results 21 to 40")
     expect(current).to_have_text("2")
-    expect(demo.get_by_role("listitem")).to_have_text(["", "1", "2", "3", "4", "5", "…", "24", ""])
+    expect(demo.get_by_role("listitem")).to_have_text([
+        "",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "…",
+        "24",
+        "",
+    ])
     demo.get_by_role("button", name="3", exact=True).click()
     expect(text).to_have_text("Showing results 41 to 60")
     expect(current).to_have_text("3")
@@ -182,10 +194,14 @@ def test_ui_pagination_variants_and_sizes(demo):
         ])
     current = demo.locator('[aria-current="page"]')
     expect(current).to_have_text(["2", "2", "2", "2"])
-    heights = current.evaluate_all("els => els.map(el => el.getBoundingClientRect().height)")
+    heights = current.evaluate_all(
+        "els => els.map(el => el.getBoundingClientRect().height)"
+    )
     # Sizes 1, 2, 2 (the default) and 3.
     assert heights[0] < heights[1] == heights[2] < heights[3]
-    backgrounds = current.evaluate_all("els => els.map(el => getComputedStyle(el).backgroundColor)")
+    backgrounds = current.evaluate_all(
+        "els => els.map(el => getComputedStyle(el).backgroundColor)"
+    )
     assert len(set(backgrounds)) == 4
 ```
 
@@ -242,7 +258,15 @@ rx.ui.pagination.root(
 ```python test
 def test_ui_pagination_composed_parts(demo):
     nav = demo.get_by_role("navigation", name="Chapters")
-    expect(nav.get_by_role("button")).to_have_text(["", "Back", "1", "2", "3", "Forward", ""])
+    expect(nav.get_by_role("button")).to_have_text([
+        "",
+        "Back",
+        "1",
+        "2",
+        "3",
+        "Forward",
+        "",
+    ])
     first = nav.get_by_role("button", name="First page")
     back = nav.get_by_role("button", name="Back")
     forward = nav.get_by_role("button", name="Forward")
@@ -306,5 +330,7 @@ def test_ui_pagination_styling_variables(demo):
         "els => els.map(el => [el.getBoundingClientRect().left, el.getBoundingClientRect().right])"
     )
     assert all(left == right for (_, right), (left, _) in zip(rects, rects[1:]))
-    expect(demo.locator('[aria-current="page"]')).to_have_css("border-top-left-radius", "0px")
+    expect(demo.locator('[aria-current="page"]')).to_have_css(
+        "border-top-left-radius", "0px"
+    )
 ```

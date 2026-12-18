@@ -44,7 +44,9 @@ def test_ui_toast_shows_title_and_description(demo, page):
     demo.get_by_role("button", name="Create event").click()
     toast = page.locator('[data-slot="toast"]')
     expect(toast.locator('[data-slot="toast-title"]')).to_have_text("Event created")
-    expect(toast.locator('[data-slot="toast-description"]')).to_have_text("Friday at 10:00 AM")
+    expect(toast.locator('[data-slot="toast-description"]')).to_have_text(
+        "Friday at 10:00 AM"
+    )
     toast.get_by_role("button", name="Close").click()
     expect(toast).to_have_count(0)
 ```

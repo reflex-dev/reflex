@@ -32,7 +32,11 @@ rx.ui.flex(
 
 ```python test
 def test_ui_list_unordered_and_ordered(demo):
-    expect(demo.locator("ul > li")).to_have_text(["Example 1", "Example 2", "Example 3"])
+    expect(demo.locator("ul > li")).to_have_text([
+        "Example 1",
+        "Example 2",
+        "Example 3",
+    ])
     expect(demo.locator("ol > li")).to_have_text(["First", "Second", "Third"])
     expect(demo.locator("ul")).to_have_css("list-style-type", "disc")
     expect(demo.locator("ol")).to_have_css("list-style-type", "decimal")

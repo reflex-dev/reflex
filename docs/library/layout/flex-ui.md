@@ -28,7 +28,10 @@ def test_ui_flex_row(demo):
     boxes = [el.bounding_box() for el in cards.all()]
     assert len({box["y"] for box in boxes}) == 1
     # spacing="2" puts 8px between the cards.
-    assert [round(b["x"] - a["x"] - a["width"]) for a, b in zip(boxes, boxes[1:])] == [8, 8]
+    assert [round(b["x"] - a["x"] - a["width"]) for a, b in zip(boxes, boxes[1:])] == [
+        8,
+        8,
+    ]
 ```
 
 ## Direction, Alignment and Wrapping
@@ -58,7 +61,9 @@ def test_ui_flex_direction_per_breakpoint(demo, page):
     assert len({box["y"] for box in boxes}) == 1
     outer = demo.locator(":scope > div").bounding_box()
     assert boxes[0]["x"] == outer["x"]
-    assert round(boxes[2]["x"] + boxes[2]["width"]) == round(outer["x"] + outer["width"])
+    assert round(boxes[2]["x"] + boxes[2]["width"]) == round(
+        outer["x"] + outer["width"]
+    )
     page.set_viewport_size({"width": 400, "height": 800})
     # A column below it.
     boxes = [el.bounding_box() for el in cards.all()]

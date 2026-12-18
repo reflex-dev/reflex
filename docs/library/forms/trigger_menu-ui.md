@@ -82,7 +82,9 @@ def test_ui_trigger_menu_mentions_someone(demo, page):
 def test_ui_trigger_menu_empty_and_escape(demo, page):
     field = demo.get_by_role("textbox", name="Message")
     field.press_sequentially("@zz")
-    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text("No one found")
+    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text(
+        "No one found"
+    )
     expect(page.get_by_role("option")).to_have_count(0)
     field.press("Escape")
     expect(page.locator('[data-slot="trigger-menu-content"]')).to_have_count(0)
@@ -175,11 +177,15 @@ def test_ui_trigger_menu_groups_and_separators(demo, page):
     field = demo.get_by_role("textbox", name="Command")
     field.press_sequentially("#")
     listbox = page.get_by_role("listbox")
-    expect(listbox.get_by_role("group", name="Teams").get_by_role("option")).to_have_text([
+    expect(
+        listbox.get_by_role("group", name="Teams").get_by_role("option")
+    ).to_have_text([
         "design",
         "engineering",
     ])
-    expect(listbox.get_by_role("group", name="Rooms").get_by_role("option")).to_have_text([
+    expect(
+        listbox.get_by_role("group", name="Rooms").get_by_role("option")
+    ).to_have_text([
         "general",
     ])
     expect(listbox.locator('[data-slot="trigger-menu-separator"]')).to_have_count(1)
@@ -225,7 +231,9 @@ def test_ui_trigger_menu_composed_items(demo, page):
     field = demo.get_by_role("textbox", name="Note")
     field.press_sequentially("@")
     listbox = page.get_by_role("listbox")
-    expect(listbox.get_by_role("group", name="Team").get_by_role("option")).to_have_text([
+    expect(
+        listbox.get_by_role("group", name="Team").get_by_role("option")
+    ).to_have_text([
         "👤Hollis Grant",
         "👤Nina Moreau",
     ])
@@ -240,7 +248,9 @@ def test_ui_trigger_menu_composed_items(demo, page):
 def test_ui_trigger_menu_composed_empty(demo, page):
     field = demo.get_by_role("textbox", name="Note")
     field.press_sequentially("@zz")
-    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text("Nothing matches")
+    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text(
+        "Nothing matches"
+    )
     expect(page.get_by_role("option")).to_have_count(0)
 ```
 

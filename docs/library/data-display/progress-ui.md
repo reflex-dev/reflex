@@ -49,7 +49,9 @@ def test_ui_progress_sizes_variants_and_colors(demo):
     bars = demo.get_by_role("progressbar")
     values = bars.evaluate_all("els => els.map(el => el.getAttribute('aria-valuenow'))")
     assert values == ["25", "50", "75"]
-    heights = bars.evaluate_all("els => els.map(el => el.getBoundingClientRect().height)")
+    heights = bars.evaluate_all(
+        "els => els.map(el => el.getBoundingClientRect().height)"
+    )
     assert heights[0] < heights[1] < heights[2]
     fills = bars.evaluate_all(
         """els => els.map(el => {

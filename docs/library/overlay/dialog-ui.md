@@ -101,7 +101,9 @@ def test_ui_dialog_controlled_counts_opens(demo, page):
     demo.get_by_role("button", name="Open Dialog").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_have_accessible_name("Controlled")
-    expect(dialog).to_have_accessible_description("Its open state lives in UIDialogState.")
+    expect(dialog).to_have_accessible_description(
+        "Its open state lives in UIDialogState."
+    )
     expect(demo.get_by_text("Opened 1 times", exact=True)).to_be_attached()
     dialog.get_by_role("button", name="Close").click()
     expect(page.get_by_role("dialog")).to_have_count(0)

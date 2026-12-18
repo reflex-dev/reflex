@@ -101,7 +101,10 @@ def test_ui_menubar_opens_menus_and_submenu(demo, page):
         "aria-keyshortcuts", "Meta+N" if apple else "Control+N"
     )
     menu.get_by_role("menuitem", name="Export").hover()
-    expect(page.get_by_role("menu").last.get_by_role("menuitem")).to_have_text(["PDF", "Markdown"])
+    expect(page.get_by_role("menu").last.get_by_role("menuitem")).to_have_text([
+        "PDF",
+        "Markdown",
+    ])
     # Pointing at another trigger switches the open menu.
     bar.get_by_role("menuitem", name="Edit").hover()
     expect(page.get_by_role("menu")).to_have_count(1)
@@ -264,7 +267,11 @@ def test_ui_menubar_vertical_and_variants(demo, page):
     expect(bars).to_have_count(2)
     vertical = bars.first
     expect(vertical).to_have_attribute("aria-orientation", "vertical")
-    expect(vertical.get_by_role("menuitem")).to_have_text(["Inbox", "Drafts", "Archive"])
+    expect(vertical.get_by_role("menuitem")).to_have_text([
+        "Inbox",
+        "Drafts",
+        "Archive",
+    ])
     inbox = vertical.get_by_role("menuitem", name="Inbox")
     inbox.focus()
     inbox.press("ArrowDown")

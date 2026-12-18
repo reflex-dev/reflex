@@ -149,7 +149,12 @@ def test_ui_meter_sizes_variants_and_colors(demo):
         "Classic",
         "High contrast",
     ])
-    expect(meters.locator('[data-slot="meter-value"]')).to_have_text(["25%", "50%", "75%", "90%"])
+    expect(meters.locator('[data-slot="meter-value"]')).to_have_text([
+        "25%",
+        "50%",
+        "75%",
+        "90%",
+    ])
     heights = meters.locator('[data-slot="meter-track"]').evaluate_all(
         "els => els.map(el => el.getBoundingClientRect().height)"
     )

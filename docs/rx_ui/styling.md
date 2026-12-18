@@ -144,7 +144,9 @@ rx.ui.flex(
 def test_ui_styling_slots_style_parts(demo, page):
     trigger = demo.get_by_role("combobox")
     expect(trigger).to_have_text("Apple")
-    expect(demo.get_by_role("button", name="Order")).to_have_css("border-radius", "999px")
+    expect(demo.get_by_role("button", name="Order")).to_have_css(
+        "border-radius", "999px"
+    )
     trigger.click()
     listbox = page.get_by_role("listbox")
     expect(listbox.get_by_role("option")).to_have_text(["Apple", "Grape", "Pear"])
@@ -346,7 +348,9 @@ def test_ui_styling_values_bound_to_state(demo):
     expect(variant).to_have_css("background-color", "rgba(67, 0, 255, 0.106)")
     variant.click()
     expect(variant).to_have_text("Variant: surface")
-    expect(variant).to_have_css("box-shadow", "rgba(43, 0, 208, 0.4) 0px 0px 0px 1px inset")
+    expect(variant).to_have_css(
+        "box-shadow", "rgba(43, 0, 208, 0.4) 0px 0px 0px 1px inset"
+    )
 ```
 
 A thousand rows bound to one value that changes cost a little more than they

@@ -560,9 +560,7 @@ def handle_library_doc(
         if not os.path.exists(variant_path):
             continue
         variants[suffix] = _library_components(variant_path)
-        doc_page_sources[library_variant_route(resolved.route, segment)] = (
-            variant_path
-        )
+        doc_page_sources[library_variant_route(resolved.route, segment)] = variant_path
         if suffix == UI_VARIANT:
             # An rx.ui page has prose of its own; a Low Level page shares the
             # main page's description. The description reads its frontmatter

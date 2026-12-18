@@ -50,7 +50,9 @@ def test_ui_select_sets_badge(demo, page):
     trigger.click()
     listbox = page.get_by_role("listbox")
     expect(listbox.get_by_role("option")).to_have_text(["apple", "grape", "pear"])
-    expect(listbox.get_by_role("option", name="apple")).to_have_attribute("aria-selected", "true")
+    expect(listbox.get_by_role("option", name="apple")).to_have_attribute(
+        "aria-selected", "true"
+    )
     listbox.get_by_role("option", name="pear").click()
     expect(page.get_by_role("listbox")).to_have_count(0)
     expect(trigger).to_have_text("pear")
@@ -87,7 +89,9 @@ def test_ui_select_groups_labels_and_disabled_item(demo, page):
     trigger.click()
     listbox = page.get_by_role("listbox")
     expect(listbox.get_by_role("group")).to_have_count(2)
-    expect(listbox.get_by_role("group", name="Fruits").get_by_role("option")).to_have_text([
+    expect(
+        listbox.get_by_role("group", name="Fruits").get_by_role("option")
+    ).to_have_text([
         "Orange",
         "Apple",
         "Grape",
@@ -101,7 +105,9 @@ def test_ui_select_groups_labels_and_disabled_item(demo, page):
     expect(page.get_by_role("listbox")).to_have_count(0)
     expect(trigger).to_have_text("Carrot")
     trigger.click()
-    expect(page.get_by_role("option", name="Carrot")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("option", name="Carrot")).to_have_attribute(
+        "aria-selected", "true"
+    )
     page.keyboard.press("Escape")
     expect(page.get_by_role("listbox")).to_have_count(0)
     expect(trigger).to_have_text("Carrot")

@@ -60,7 +60,9 @@ def test_ui_otp_input_commits_full_code(demo):
     expect(verified).to_have_text("Verified:")
     code.press("6")
     expect(verified).to_have_text("Verified: 123456")
-    expect(demo.locator('[data-slot="otp-input"]')).to_have_attribute("data-complete", "")
+    expect(demo.locator('[data-slot="otp-input"]')).to_have_attribute(
+        "data-complete", ""
+    )
     code.press("Backspace")
     expect(code).to_have_value("12345")
     expect(verified).to_have_text("Verified: 123456")
@@ -87,7 +89,12 @@ def test_ui_otp_input_pattern_drops_other_characters(demo):
     code.click()
     code.press_sequentially("1x2-AB")
     expect(code).to_have_value("12AB")
-    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text(["1", "2", "A", "B"])
+    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text([
+        "1",
+        "2",
+        "A",
+        "B",
+    ])
 ```
 
 ## Sizes and Variants
@@ -109,7 +116,9 @@ rx.ui.flex(
 ```python test
 def test_ui_otp_input_sizes_and_variants(demo):
     for name in ["Small", "Classic", "Soft"]:
-        expect(demo.get_by_role("textbox", name=name)).to_have_attribute("maxlength", "4")
+        expect(demo.get_by_role("textbox", name=name)).to_have_attribute(
+            "maxlength", "4"
+        )
     roots = demo.locator('[data-slot="otp-input"]')
     expect(roots).to_have_count(3)
     for index, height in enumerate(["24px", "32px", "40px"]):
@@ -155,7 +164,12 @@ def test_ui_otp_input_composed_parts(demo):
     code.click()
     code.press_sequentially("12a34")
     expect(code).to_have_value("1234")
-    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text(["1", "2", "3", "4"])
+    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text([
+        "1",
+        "2",
+        "3",
+        "4",
+    ])
 ```
 
 ## Styling

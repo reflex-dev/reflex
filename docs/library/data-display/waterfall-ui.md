@@ -157,7 +157,12 @@ def test_ui_waterfall_network_requests(demo):
     expect(grid.get_by_role("columnheader").first).to_have_text("Name")
     expect(grid.get_by_role("columnheader").nth(1)).to_have_text("Size")
     expect(grid.get_by_role("columnheader", name="Timeline")).to_have_count(1)
-    expect(grid.get_by_role("rowheader")).to_have_text(["/", "app.css", "app.js", "api/user"])
+    expect(grid.get_by_role("rowheader")).to_have_text([
+        "/",
+        "app.css",
+        "app.js",
+        "api/user",
+    ])
     expect(grid.locator('[data-slot="waterfall-cell"]')).to_have_text([
         "14 kB",
         "8 kB",
@@ -179,7 +184,9 @@ def test_ui_waterfall_network_requests(demo):
         "400ms",
         "600ms",
     ])
-    expect(grid.locator('[data-slot="waterfall-mark"]')).to_have_text("DOMContentLoaded")
+    expect(grid.locator('[data-slot="waterfall-mark"]')).to_have_text(
+        "DOMContentLoaded"
+    )
 ```
 
 ## Selection, Expanded Spans and Zoom
@@ -264,13 +271,34 @@ def test_ui_waterfall_selection_expansion_and_zoom(demo, page):
     selected = demo.locator("code")
     ticks = grid.locator('[data-slot="waterfall-tick"]')
     expect(selected).to_have_text("")
-    expect(ticks).to_have_text(["0 sec", "0.2 sec", "0.4 sec", "0.6 sec", "0.8 sec", "1 sec"])
+    expect(ticks).to_have_text([
+        "0 sec",
+        "0.2 sec",
+        "0.4 sec",
+        "0.6 sec",
+        "0.8 sec",
+        "1 sec",
+    ])
     grid.get_by_role("rowheader", name="metrics").click()
     expect(selected).to_have_text("metrics")
     demo.get_by_role("button", name="Zoom In").click()
-    expect(ticks).to_have_text(["300 ms", "400 ms", "500 ms", "600 ms", "700 ms", "800 ms"])
+    expect(ticks).to_have_text([
+        "300 ms",
+        "400 ms",
+        "500 ms",
+        "600 ms",
+        "700 ms",
+        "800 ms",
+    ])
     demo.get_by_role("button", name="Zoom Out").click()
-    expect(ticks).to_have_text(["0 sec", "0.2 sec", "0.4 sec", "0.6 sec", "0.8 sec", "1 sec"])
+    expect(ticks).to_have_text([
+        "0 sec",
+        "0.2 sec",
+        "0.4 sec",
+        "0.6 sec",
+        "0.8 sec",
+        "1 sec",
+    ])
     rows = grid.locator('[data-slot="waterfall-row"]')
     rows.first.focus()
     page.keyboard.press("ArrowLeft")

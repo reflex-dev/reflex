@@ -135,7 +135,9 @@ def test_ui_time_input_clock_seconds_and_bounds(demo):
     hour.click()
     hour.press("ArrowDown")
     expect(hour).to_have_value("05")
-    expect(office.locator('[data-slot="time-input-hidden-input"]')).to_have_value("17:00")
+    expect(office.locator('[data-slot="time-input-hidden-input"]')).to_have_value(
+        "17:00"
+    )
     for segment in ["hour", "minute", "AM/PM"]:
         expect(office.get_by_role("spinbutton", name=segment)).not_to_have_attribute(
             "aria-invalid", "true"

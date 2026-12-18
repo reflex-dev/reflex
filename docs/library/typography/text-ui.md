@@ -141,7 +141,9 @@ rx.ui.text(
 ```python test
 def test_ui_text_inline_elements(demo):
     text = demo.get_by_role("paragraph")
-    expect(text).to_have_text("Press Ctrl + K to search, or read the docs: Web apps in pure Python.")
+    expect(text).to_have_text(
+        "Press Ctrl + K to search, or read the docs: Web apps in pure Python."
+    )
     expect(text.locator("kbd")).to_have_text(["Ctrl", "K"])
     expect(text.locator("strong")).to_have_text("search")
     expect(text.locator("em")).to_have_text("the docs")

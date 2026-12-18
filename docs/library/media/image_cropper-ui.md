@@ -71,7 +71,9 @@ def test_ui_image_cropper_box(demo, page):
     cropper = demo.get_by_role("group", name="Photo")
     expect(cropper.get_by_role("img", name="Mountains at sunset")).to_be_visible()
     selection = cropper.get_by_role("slider", name="Crop")
-    expect(selection).to_have_attribute("aria-valuetext", "512 by 336 pixels, at 64, 42")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "512 by 336 pixels, at 64, 42"
+    )
     handles = cropper.locator('[data-slot="image-cropper-handle"]')
     names = handles.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))")
     assert names == [
@@ -84,18 +86,28 @@ def test_ui_image_cropper_box(demo, page):
         "Bottom left corner",
         "Left edge",
     ]
-    expect(cropper.get_by_role("button")).to_have_text(["Rotate", "Flip", "Flip vertically"])
+    expect(cropper.get_by_role("button")).to_have_text([
+        "Rotate",
+        "Flip",
+        "Flip vertically",
+    ])
     selection.focus()
     page.keyboard.press("ArrowLeft")
-    expect(selection).to_have_attribute("aria-valuetext", "512 by 336 pixels, at 62, 42")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "512 by 336 pixels, at 62, 42"
+    )
     # Shift moves ten times as far.
     page.keyboard.press("Shift+ArrowUp")
-    expect(selection).to_have_attribute("aria-valuetext", "512 by 336 pixels, at 62, 22")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "512 by 336 pixels, at 62, 22"
+    )
     right = cropper.get_by_role("slider", name="Right edge")
     right.focus()
     page.keyboard.press("ArrowLeft")
     expect(right).to_have_attribute("aria-valuetext", "510 by 336 pixels")
-    expect(selection).to_have_attribute("aria-valuetext", "510 by 336 pixels, at 62, 22")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "510 by 336 pixels, at 62, 22"
+    )
     image = cropper.get_by_role("img", name="Mountains at sunset")
     cropper.get_by_role("button", name="Rotate").click()
     expect(image).to_have_js_property(
@@ -171,16 +183,22 @@ def test_ui_image_cropper_avatar_editor(demo):
     expect(cropper).to_have_attribute("data-mode", "frame")
     expect(cropper).to_have_attribute("data-shape", "circle")
     selection = cropper.get_by_role("slider", name="Crop")
-    expect(selection).to_have_attribute("aria-valuetext", "420 by 420 pixels, at 110, 0")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "420 by 420 pixels, at 110, 0"
+    )
     zoom = cropper.get_by_role("slider", name="Zoom")
     expect(zoom).to_have_attribute("aria-valuetext", "100%")
     zoom.fill("2")
     expect(zoom).to_have_attribute("aria-valuetext", "200%")
-    expect(selection).to_have_attribute("aria-valuetext", "210 by 210 pixels, at 215, 105")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "210 by 210 pixels, at 215, 105"
+    )
     avatar = demo.get_by_role("img", name="Your new avatar")
     expect(avatar).to_have_count(0)
     demo.get_by_role("button", name="Save Avatar").click()
-    expect(avatar).to_have_attribute("src", re.compile(r"^data:image/png;base64,[\w+/=]+$"))
+    expect(avatar).to_have_attribute(
+        "src", re.compile(r"^data:image/png;base64,[\w+/=]+$")
+    )
     expect(avatar).to_have_js_property("naturalWidth", 128)
     expect(avatar).to_have_js_property("naturalHeight", 128)
 ```
@@ -210,7 +228,9 @@ rx.ui.image_cropper.root(
 def test_ui_image_cropper_aspect_ratio(demo, page):
     cropper = demo.get_by_role("group", name="Cover photo")
     selection = cropper.get_by_role("slider", name="Crop")
-    expect(selection).to_have_attribute("aria-valuetext", "512 by 288 pixels, at 64, 66")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "512 by 288 pixels, at 64, 66"
+    )
     handles = cropper.locator('[data-slot="image-cropper-handle"]')
     names = handles.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))")
     assert names == ["Top left corner", "Bottom right corner"]
@@ -219,7 +239,9 @@ def test_ui_image_cropper_aspect_ratio(demo, page):
     page.keyboard.press("ArrowLeft")
     # The crop keeps its 16 / 9 as it shrinks.
     expect(corner).to_have_attribute("aria-valuetext", "510 by 287 pixels")
-    expect(selection).to_have_attribute("aria-valuetext", "510 by 287 pixels, at 64, 66")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "510 by 287 pixels, at 64, 66"
+    )
 ```
 
 ## Props and Events
@@ -274,7 +296,9 @@ rx.ui.image_cropper.root(
 def test_ui_image_cropper_styled_selection(demo):
     cropper = demo.get_by_role("group", name="Photo")
     selection = cropper.get_by_role("slider", name="Crop")
-    expect(selection).to_have_attribute("aria-valuetext", "512 by 336 pixels, at 64, 42")
+    expect(selection).to_have_attribute(
+        "aria-valuetext", "512 by 336 pixels, at 64, 42"
+    )
     expect(selection).to_have_css("border-top-style", "dashed")
     expect(selection).to_have_css("box-shadow", "rgba(0, 0, 0, 0.3) 0px 0px 0px 9999px")
     expect(cropper.locator('[data-slot="image-cropper-handle"]')).to_have_count(0)

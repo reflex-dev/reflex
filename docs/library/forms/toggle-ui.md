@@ -111,7 +111,11 @@ def ui_toggle_group_example():
 def test_ui_toggle_group_multiple_and_single(demo):
     formatting = demo.get_by_role("group", name="Formatting")
     formats = demo.get_by_role("paragraph")
-    expect(formatting.get_by_role("button")).to_have_text(["bold", "italic", "underline"])
+    expect(formatting.get_by_role("button")).to_have_text([
+        "bold",
+        "italic",
+        "underline",
+    ])
     expect(formats).to_have_text('Formats: ["bold"]')
     formatting.get_by_role("button", name="underline").click()
     expect(formats).to_have_text('Formats: ["bold","underline"]')
@@ -136,7 +140,9 @@ def test_ui_toggle_group_arrow_keys_move_focus(demo):
     formatting = demo.get_by_role("group", name="Formatting")
     bold = formatting.get_by_role("button", name="bold")
     expect(bold).to_have_attribute("tabindex", "0")
-    expect(formatting.get_by_role("button", name="italic")).to_have_attribute("tabindex", "-1")
+    expect(formatting.get_by_role("button", name="italic")).to_have_attribute(
+        "tabindex", "-1"
+    )
     bold.focus()
     bold.press("ArrowRight")
     expect(formatting.get_by_role("button", name="italic")).to_be_focused()
@@ -177,16 +183,22 @@ def test_ui_toggle_group_composed_icon_items(demo):
     group = demo.get_by_role("group", name="Navigation")
     expect(group.get_by_role("button")).to_have_count(3)
     for name in ["Back", "Forward"]:
-        icon = group.get_by_role("button", name=name).locator('[data-slot="toggle-icon"]')
+        icon = group.get_by_role("button", name=name).locator(
+            '[data-slot="toggle-icon"]'
+        )
         expect(icon).to_have_attribute("data-mirror", "")
         expect(icon).to_have_attribute("aria-hidden", "true")
     starred = group.get_by_role("button", name="Starred")
     expect(starred).to_have_text("Starred")
-    expect(starred.locator('[data-slot="toggle-icon"]')).not_to_have_attribute("data-mirror", "")
+    expect(starred.locator('[data-slot="toggle-icon"]')).not_to_have_attribute(
+        "data-mirror", ""
+    )
     starred.click()
     expect(starred).to_have_attribute("aria-pressed", "true")
     group.get_by_role("button", name="Back").click()
-    expect(group.get_by_role("button", name="Back")).to_have_attribute("aria-pressed", "true")
+    expect(group.get_by_role("button", name="Back")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     expect(starred).to_have_attribute("aria-pressed", "false")
 ```
 

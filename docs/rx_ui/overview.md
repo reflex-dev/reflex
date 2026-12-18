@@ -171,7 +171,10 @@ def test_ui_overview_lists_ui_library_pages(demo, page):
 
     from reflex_docs.pages.docs import ui_library_pages
 
-    pages = {title: (route, components) for route, title, components in ui_library_pages.values()}
+    pages = {
+        title: (route, components)
+        for route, title, components in ui_library_pages.values()
+    }
     prefix = urlparse(page.url).path.removesuffix("/rx-ui/overview/")
     items = demo.get_by_role("listitem")
     expect(items.first).to_be_visible()
@@ -181,7 +184,9 @@ def test_ui_overview_lists_ui_library_pages(demo, page):
     for index, title in enumerate(titles):
         route, components = pages[title]
         expect(items.nth(index)).to_have_text(f"{title}: {', '.join(components.names)}")
-        expect(items.nth(index).get_by_role("link")).to_have_attribute("href", prefix + route)
+        expect(items.nth(index).get_by_role("link")).to_have_attribute(
+            "href", prefix + route
+        )
 ```
 
 ## Learn More

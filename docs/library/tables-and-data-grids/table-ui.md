@@ -46,8 +46,15 @@ rx.ui.table.root(
 ```python test
 def test_ui_table_cells(demo):
     table = demo.get_by_role("table")
-    expect(table.get_by_role("columnheader")).to_have_text(["Full Name", "Email", "Group"])
-    expect(table.get_by_role("rowheader")).to_have_text(["Danilo Rosa", "Zahra Ambessa"])
+    expect(table.get_by_role("columnheader")).to_have_text([
+        "Full Name",
+        "Email",
+        "Group",
+    ])
+    expect(table.get_by_role("rowheader")).to_have_text([
+        "Danilo Rosa",
+        "Zahra Ambessa",
+    ])
     expect(table.get_by_role("cell")).to_have_text([
         "danilo@example.com",
         "Developer",

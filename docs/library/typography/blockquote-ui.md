@@ -19,7 +19,9 @@ rx.ui.blockquote("Perfect typography is certainly the most elusive of all arts."
 ```python test
 def test_ui_blockquote_renders_quote(demo):
     quote = demo.get_by_role("blockquote")
-    expect(quote).to_have_text("Perfect typography is certainly the most elusive of all arts.")
+    expect(quote).to_have_text(
+        "Perfect typography is certainly the most elusive of all arts."
+    )
     expect(quote).to_have_css("font-size", "16px")
 ```
 

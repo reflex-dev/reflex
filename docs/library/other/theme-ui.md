@@ -46,7 +46,8 @@ def test_ui_theme_scopes(demo, page):
     # Full rounds the button into a pill.
     assert radii[0] < teal.bounding_box()["height"] / 2 <= radii[1]
     backgrounds = [
-        button.evaluate("el => getComputedStyle(el).backgroundColor") for button in (crimson, teal)
+        button.evaluate("el => getComputedStyle(el).backgroundColor")
+        for button in (crimson, teal)
     ]
     assert backgrounds[0] != backgrounds[1]
     # The dark theme sets light text, whatever the page's mode.

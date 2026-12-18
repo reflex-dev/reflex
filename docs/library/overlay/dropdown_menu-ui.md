@@ -103,8 +103,15 @@ def test_ui_dropdown_menu_label_and_group(demo, page):
     demo.get_by_role("button", name="Account").click()
     menu = page.get_by_role("menu")
     expect(menu.get_by_role("group")).to_have_count(1)
-    expect(menu.get_by_role("group").get_by_role("menuitem")).to_have_text(["Profile", "Settings"])
-    expect(menu.get_by_role("menuitem")).to_have_text(["Profile", "Settings", "Sign out"])
+    expect(menu.get_by_role("group").get_by_role("menuitem")).to_have_text([
+        "Profile",
+        "Settings",
+    ])
+    expect(menu.get_by_role("menuitem")).to_have_text([
+        "Profile",
+        "Settings",
+        "Sign out",
+    ])
     expect(menu.get_by_text("Signed in as ada@example.com", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_have_count(0)

@@ -66,7 +66,10 @@ def test_ui_context_menu_opens_on_right_click(demo, page):
     expect(menu.get_by_role("separator")).to_have_count(2)
     menu.get_by_role("menuitem", name="More").hover()
     submenu = page.get_by_role("menu").last
-    expect(submenu.get_by_role("menuitem")).to_have_text(["Move to project…", "Move to folder…"])
+    expect(submenu.get_by_role("menuitem")).to_have_text([
+        "Move to project…",
+        "Move to folder…",
+    ])
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_have_count(1)
     page.keyboard.press("Escape")

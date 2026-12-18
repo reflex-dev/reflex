@@ -36,6 +36,8 @@ def test_ui_section_sizes(demo):
         "A section of size 1.",
         "A section of size 2, with more space.",
     ])
-    paddings = sections.evaluate_all("els => els.map(el => getComputedStyle(el).paddingTop)")
+    paddings = sections.evaluate_all(
+        "els => els.map(el => getComputedStyle(el).paddingTop)"
+    )
     assert paddings == ["24px", "40px"]
 ```

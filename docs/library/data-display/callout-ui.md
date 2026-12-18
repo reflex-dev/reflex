@@ -45,10 +45,19 @@ rx.ui.flex(
 
 ```python test
 def test_ui_callout_variants_and_colors(demo):
-    expect(demo.locator("p")).to_have_text(["Soft", "Surface", "Outline", "Access denied."])
-    icons = demo.locator("svg").evaluate_all("els => els.map(el => el.getAttribute('class'))")
+    expect(demo.locator("p")).to_have_text([
+        "Soft",
+        "Surface",
+        "Outline",
+        "Access denied.",
+    ])
+    icons = demo.locator("svg").evaluate_all(
+        "els => els.map(el => el.getAttribute('class'))"
+    )
     assert icons == ["lucide lucide-info"] * 3 + ["lucide lucide-triangle-alert"]
-    colors = demo.locator("p").evaluate_all("els => els.map(el => getComputedStyle(el).color)")
+    colors = demo.locator("p").evaluate_all(
+        "els => els.map(el => getComputedStyle(el).color)"
+    )
     assert colors[3] != colors[0]
 ```
 

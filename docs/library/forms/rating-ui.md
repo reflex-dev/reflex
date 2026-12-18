@@ -128,12 +128,18 @@ rx.ui.flex(
 
 ```python test
 def test_ui_rating_sizes_colors_and_max(demo):
-    for name, count, checked in [("Small", 5, "2 stars"), ("Amber", 5, "3 stars"), ("Ten", 10, "7 stars")]:
+    for name, count, checked in [
+        ("Small", 5, "2 stars"),
+        ("Amber", 5, "3 stars"),
+        ("Ten", 10, "7 stars"),
+    ]:
         rating = demo.get_by_role("radiogroup", name=name)
         expect(rating.get_by_role("radio")).to_have_count(count)
         expect(rating.get_by_role("radio", name=checked)).to_be_checked()
     for name, width in [("Small", "16px"), ("Amber", "20px"), ("Ten", "24px")]:
-        star = demo.get_by_role("radiogroup", name=name).locator('[data-slot="rating-item"]')
+        star = demo.get_by_role("radiogroup", name=name).locator(
+            '[data-slot="rating-item"]'
+        )
         expect(star.first).to_have_css("width", width)
 ```
 

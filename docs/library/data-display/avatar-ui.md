@@ -41,7 +41,9 @@ def test_ui_avatar_image_and_fallbacks(demo, page):
     expect(avatars.first).to_have_attribute("data-loading-status", "loaded")
     image = avatars.first.get_by_role("img", name="Reflex logo")
     expect(image).to_be_visible()
-    expect(image).to_have_attribute("src", "https://web.reflex-assets.dev/other/logo.jpg")
+    expect(image).to_have_attribute(
+        "src", "https://web.reflex-assets.dev/other/logo.jpg"
+    )
     expect(avatars.first.locator('[data-slot="avatar-fallback"]')).to_have_count(0)
     expect(avatars.nth(1)).to_have_text("RX")
     expect(avatars.nth(2)).to_have_text("RX")
@@ -64,6 +66,8 @@ rx.ui.flex(
 def test_ui_avatar_sizes(demo):
     avatars = demo.locator('[data-slot="avatar"]')
     expect(avatars).to_have_text(["RX"] * 6)
-    sizes = avatars.evaluate_all("els => els.map(el => [el.offsetWidth, el.offsetHeight])")
+    sizes = avatars.evaluate_all(
+        "els => els.map(el => [el.offsetWidth, el.offsetHeight])"
+    )
     assert sizes == [[24, 24], [32, 32], [40, 40], [48, 48], [64, 64], [80, 80]]
 ```

@@ -65,5 +65,8 @@ def test_ui_stack_spacing(demo):
     expect(cards).to_have_text(["Card 1", "Card 2", "Card 3"])
     boxes = [el.bounding_box() for el in cards.all()]
     # spacing="6" is 32px.
-    assert [round(b["x"] - a["x"] - a["width"]) for a, b in zip(boxes, boxes[1:])] == [32, 32]
+    assert [round(b["x"] - a["x"] - a["width"]) for a, b in zip(boxes, boxes[1:])] == [
+        32,
+        32,
+    ]
 ```

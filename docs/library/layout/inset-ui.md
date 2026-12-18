@@ -35,7 +35,9 @@ rx.ui.card(
 def test_ui_inset_image_reaches_the_card_edges(demo):
     card = demo.locator(":scope > div")
     image = card.get_by_role("img", name="Reflex banner image")
-    expect(image).to_have_attribute("src", "https://web.reflex-assets.dev/other/reflex_banner.png")
+    expect(image).to_have_attribute(
+        "src", "https://web.reflex-assets.dev/other/reflex_banner.png"
+    )
     expect(card.locator("p")).to_have_text(
         "Reflex is a web framework for building full-stack apps in Python."
     )

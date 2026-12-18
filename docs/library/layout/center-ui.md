@@ -30,6 +30,10 @@ def test_ui_center_centers_its_child(demo):
     expect(text).to_have_text("Hello World!")
     outer, inner = box.bounding_box(), text.bounding_box()
     assert outer["height"] == 120
-    assert round(outer["x"] + outer["width"] / 2) == round(inner["x"] + inner["width"] / 2)
-    assert round(outer["y"] + outer["height"] / 2) == round(inner["y"] + inner["height"] / 2)
+    assert round(outer["x"] + outer["width"] / 2) == round(
+        inner["x"] + inner["width"] / 2
+    )
+    assert round(outer["y"] + outer["height"] / 2) == round(
+        inner["y"] + inner["height"] / 2
+    )
 ```

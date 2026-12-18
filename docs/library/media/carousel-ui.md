@@ -117,7 +117,9 @@ def test_ui_carousel_indicators(demo):
     expect(slides).to_have_text(["Dunes", "Forest", "Glacier", "Canyon"])
     expect(tabs.first).to_have_attribute("aria-selected", "true")
     carousel.get_by_role("tab", name="Glacier").click()
-    expect(carousel.get_by_role("tab", name="Glacier")).to_have_attribute("aria-selected", "true")
+    expect(carousel.get_by_role("tab", name="Glacier")).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(tabs.first).to_have_attribute("aria-selected", "false")
     expect(slides.nth(2)).to_have_attribute("data-active", "")
     expect(slides.nth(2)).not_to_have_attribute("aria-hidden", "true")

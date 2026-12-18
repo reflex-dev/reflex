@@ -84,7 +84,9 @@ rx.ui.flex(
 def test_ui_card_sizes(demo):
     cards = demo.locator(":scope > div > div")
     expect(cards).to_have_text(["Size 1", "Size 2", "Size 3"])
-    paddings = cards.evaluate_all("els => els.map(el => getComputedStyle(el).paddingTop)")
+    paddings = cards.evaluate_all(
+        "els => els.map(el => getComputedStyle(el).paddingTop)"
+    )
     assert paddings == ["12px", "16px", "24px"]
 ```
 
