@@ -172,6 +172,15 @@ def test_get_close_char(input: str, output: str):
         ("{wrap", "{", False),
         ("{wrap}", "(", False),
         ("(wrap)", "(", True),
+        ("(", "(", False),
+        ('"', '"', False),
+        ('"wrap"', '"', True),
+        ("`wrap`", "`", True),
+        ("``", "`", True),
+        ('"a\\"b"', '"', True),
+        ('"a\\\\"b"', '"', False),
+        ('"a\\"', '"', False),
+        ('"a" + "b"', '"', False),
     ],
 )
 def test_is_wrapped(text: str, open: str, expected: bool):
@@ -196,6 +205,8 @@ def test_is_wrapped(text: str, open: str, expected: bool):
         ("{wrap}", "{", True, 2, "{wrap}"),
         ("(wrap)", "{", True, 1, "{(wrap)}"),
         ("(wrap)", "(", False, 1, "((wrap))"),
+        ('"wrap"', '"', True, 1, '"wrap"'),
+        ("`wrap`", "`", True, 1, "`wrap`"),
     ],
 )
 def test_wrap(text: str, open: str, expected: str, check_first: bool, num: int):
