@@ -72,6 +72,7 @@ from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
+from tests.units.token_manager_helpers import managed_tokens
 
 # Class-level registries on State that registering a substate, or installing a
 # dynamic route arg, writes into with no removal path.
@@ -3859,12 +3860,9 @@ async def namespace(wired_app: App, token: str):
         The connected event namespace.
     """
     namespace = EventNamespace("/_event", wired_app)
-    try:
+    async with managed_tokens(namespace._token_manager):
         await namespace._token_manager.link_token_to_sid(token, "sid")
         yield namespace
-    finally:
-        await namespace._token_manager.disconnect_all()
-        await namespace._token_manager.close()
 
 
 @pytest.mark.parametrize(
