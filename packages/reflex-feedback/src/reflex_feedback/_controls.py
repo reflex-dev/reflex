@@ -60,36 +60,19 @@ def _icon(name: str, size: int = 16, **props: Any) -> Component:
     )
 
 
-COLORS = {
-    "Indigo": "#6155f5",
-    "Blue": "#0088ff",
-    "Cyan": "#00c3d0",
-    "Green": "#34c759",
-    "Yellow": "#ffcc00",
-    "Orange": "#ff8d28",
-    "Red": "#ff383c",
-}
-
-
 def pause_button() -> rx.Component:
-    """Render recording controls.
+    """Render the pause or resume control.
 
     Returns:
-        The pause button and microphone activity indicator.
+        The button for the current recording state.
     """
-    return rx.el.div(
-        rx.el.span(
-            *(rx.el.i() for _ in range(5)), class_name="rxfb-meter", aria_hidden=True
-        ),
-        rx.el.button(
-            _icon("PauseIcon", size=16),
-            _icon("PlayIcon", size=16),
-            type="button",
-            aria_label=rx.cond(recorder.paused, "Resume recording", "Pause recording"),
-            class_name="tool-pause",
-            on_click=recorder.toggle_pause,
-        ),
-        class_name="rxfb-transport",
+    return rx.el.button(
+        _icon("PauseIcon"),
+        _icon("PlayIcon"),
+        type="button",
+        aria_label=rx.cond(recorder.paused, "Resume recording", "Pause recording"),
+        class_name="tool-pause",
+        on_click=recorder.toggle_pause,
     )
 
 
@@ -113,54 +96,8 @@ def action(
         type="button",
         aria_label=label,
         class_name=f"tool-{name}",
-        custom_attrs={"data-tool": name, "data-tip": label if tip is None else tip},
+        custom_attrs={"data-tip": label if tip is None else tip},
         **props,
-    )
-
-
-def _color_button() -> rx.Component:
-    """Create the swatch that opens the annotation palette.
-
-    Returns:
-        The palette button.
-    """
-    return rx.el.button(
-        rx.el.span(),
-        aria_label="Annotation color",
-        type="button",
-        custom_attrs={
-            "data-tool": "palette",
-            "data-tip": "Annotation color",
-        },
-        class_name="tool-palette",
-        aria_expanded=False,
-    )
-
-
-def palette() -> rx.Component:
-    """Create the seven annotation color choices.
-
-    Returns:
-        The color popover.
-    """
-    return rx.el.div(
-        rx.el.strong("Annotation color"),
-        rx.el.div(
-            *(
-                rx.el.button(
-                    rx.el.span(_icon("Tick02Icon", size=13), background=color),
-                    type="button",
-                    aria_label=name,
-                    custom_attrs={"data-color": color},
-                )
-                for name, color in COLORS.items()
-            ),
-            class_name="swatches",
-        ),
-        role="group",
-        aria_label="Annotation color",
-        class_name="rxfb-palette",
-        hidden=True,
     )
 
 
@@ -187,7 +124,11 @@ def _progress() -> rx.Component:
                 recorder.status == "sent",
                 rx.el.span(
                     _icon("CheckmarkCircle02Icon", size=18),
-                    "Thanks, feedback sent!",
+                    rx.cond(
+                        recorder.time_left == 0,
+                        "Time's up. Feedback sent!",
+                        "Thanks, feedback sent!",
+                    ),
                     class_name="tool-confirmation",
                 ),
                 rx.fragment(
@@ -249,7 +190,8 @@ def panel() -> rx.Component:
         The toolbar.
     """
     recording = recorder.status == "recording"
-    auto_send_hint = "Sends automatically at 0:00"
+    ending = recording & (recorder.time_left <= 30)
+    warning = "Recording ends soon. Feedback will be sent automatically."
     empty = recorder.comments.length() == 0
     return rx.el.div(
         rx.el.div(
@@ -261,21 +203,45 @@ def panel() -> rx.Component:
             rx.cond(
                 recording,
                 rx.fragment(
-                    rx.el.button(
-                        ui.clock(),
-                        type="button",
-                        aria_label="Minimize recording toolbar",
-                        aria_description=auto_send_hint,
-                        class_name="tool-clock",
-                        custom_attrs={
-                            "data-tool": "minimize",
-                            "data-tip": f"Minimize toolbar\n{auto_send_hint}",
-                        },
+                    pause_button(),
+                    rx.cond(
+                        ending,
+                        ui.clock(
+                            title=None,
+                            role="timer",
+                            class_name="tool-clock",
+                            custom_attrs={"data-tip": warning},
+                        ),
                     ),
                     ui._microphone_button(
-                        _icon("Mic01Icon"), _icon("MicOff01Icon"), {"title": None}
+                        rx.fragment(
+                            _icon("Mic01Icon"),
+                            rx.el.span(
+                                *(rx.el.i() for _ in range(5)),
+                                class_name="rxfb-meter",
+                                aria_hidden=True,
+                            ),
+                        ),
+                        _icon("MicOff01Icon"),
+                        {"title": None},
                     ),
-                    pause_button(),
+                    action(
+                        "BubbleChatAddIcon",
+                        "Add comment",
+                        "annotate",
+                        tip=rx.cond(
+                            recorder.drawing, "Exit comment mode", "Add comment"
+                        ),
+                        disabled=recorder.paused,
+                        on_click=recorder.toggle_drawing,
+                        aria_pressed=recorder.drawing,
+                    ),
+                    action(
+                        "ArrowUp02Icon",
+                        "Stop & send",
+                        "submit",
+                        on_click=recorder.send,
+                    ),
                 ),
                 rx.match(
                     recorder.status,
@@ -298,29 +264,6 @@ def panel() -> rx.Component:
                     rx.fragment(),
                 ),
             ),
-            rx.cond(
-                recording,
-                rx.fragment(
-                    action(
-                        "CursorRectangleSelection01Icon",
-                        "Add comment",
-                        "annotate",
-                        tip=rx.cond(
-                            recorder.drawing, "Cancel selection", "Add comment"
-                        ),
-                        disabled=recorder.paused,
-                        on_click=recorder.toggle_drawing,
-                        aria_pressed=recorder.drawing,
-                    ),
-                    _color_button(),
-                    action(
-                        "ArrowUp02Icon",
-                        "Stop & send",
-                        "submit",
-                        on_click=recorder.send,
-                    ),
-                ),
-            ),
             rx.el.span(class_name="tool-separator"),
             role="toolbar",
             aria_label=rx.cond(recording, "Feedback recording", "Record feedback"),
@@ -333,7 +276,9 @@ def panel() -> rx.Component:
                 class_name="toggle-glyph",
                 aria_hidden=True,
             ),
-            rx.el.span("Feedback", class_name="toggle-label"),
+            rx.el.span(
+                rx.cond(ending, ui.clock(), "Feedback"), class_name="toggle-label"
+            ),
             rx.cond(
                 ~empty,
                 rx.el.span(recorder.comments.length(), class_name="toggle-count"),
@@ -345,7 +290,7 @@ def panel() -> rx.Component:
             on_click=recorder.start,
         ),
         rx.cond(
-            recorder.drawing,
+            recorder.drawing & empty,
             rx.el.div(
                 "Drag to mark an area",
                 rx.el.kbd("Esc", aria_label="Escape to cancel"),
@@ -368,7 +313,6 @@ def panel() -> rx.Component:
             hidden=True,
         ),
         _progress(),
-        palette(),
         rx.el.span(
             role="tooltip", class_name="tool-tip", id="rxfb-tooltip", hidden=True
         ),
@@ -377,6 +321,7 @@ def panel() -> rx.Component:
         custom_attrs={
             "data-status": recorder.status,
             "data-paused": recorder.paused,
+            "data-warning": rx.cond(ending, warning, ""),
             "data-progress": _show_progress(),
             "data-problem": recorder.problem,
             "data-drawing": recorder.drawing,
@@ -427,35 +372,38 @@ def pin(draft: ObjectVar[recorder.DraftComment]) -> rx.Component:
             aria_expanded=False,
             class_name="rxfb-pin",
         ),
-        rx.el.div(draft.text, class_name="rxfb-preview"),
         rx.el.div(
-            ui.note_input(
-                draft,
-                placeholder="What should change here?",
-                tab_index=-1,
-            ),
+            rx.el.div(draft.text, class_name="rxfb-preview", aria_hidden=True),
             rx.el.div(
-                rx.el.button(
-                    _icon("Delete02Icon"),
-                    type="button",
-                    aria_label=f"Remove comment {draft.id}",
-                    on_click=recorder.remove(draft),
-                    class_name="rxfb-remove",
+                ui.note_input(
+                    draft,
+                    placeholder="What should change here?",
+                    tab_index=-1,
                 ),
-                rx.el.button(
-                    "Cancel",
-                    type="button",
-                    class_name="rxfb-cancel",
+                rx.el.div(
+                    rx.el.button(
+                        _icon("Delete02Icon"),
+                        type="button",
+                        aria_label=f"Remove comment {draft.id}",
+                        on_click=recorder.remove(draft),
+                        class_name="rxfb-remove",
+                    ),
+                    rx.el.button(
+                        "Cancel",
+                        type="button",
+                        class_name="rxfb-cancel",
+                    ),
+                    rx.el.button(
+                        "Save",
+                        type="button",
+                        class_name="rxfb-save",
+                        disabled=draft.text.strip() == "",
+                    ),
+                    class_name="rxfb-actions",
                 ),
-                rx.el.button(
-                    "Save",
-                    type="button",
-                    class_name="rxfb-save",
-                    disabled=draft.text.strip() == "",
-                ),
-                class_name="rxfb-actions",
+                class_name="rxfb-editor",
             ),
-            class_name="rxfb-editor",
+            class_name="rxfb-card",
         ),
         custom_attrs={"data-note-id": draft.id},
         class_name="rxfb-comment",
