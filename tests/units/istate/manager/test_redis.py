@@ -769,6 +769,38 @@ async def test_oplock_cached_modifications_let_other_tasks_run(
     assert not any(locked)
 
 
+async def test_oplock_cancel_before_cached_edit(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Cancellation queued before a cached edit prevents the write.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 1
+    lease = state_manager_redis._local_leases[token.lock_key]
+
+    async def edit() -> None:
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = 2
+
+    task = asyncio.create_task(edit())
+    asyncio.get_running_loop().call_soon(task.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    async with state_manager_redis.modify_state(token) as state:
+        assert isinstance(state, root_state)
+        assert state.count == 1
+    assert state_manager_redis._local_leases[token.lock_key] is lease
+
+
 async def test_oplock_lease_ends_during_back_to_back_modifications(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
