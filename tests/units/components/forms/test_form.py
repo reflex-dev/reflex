@@ -9,7 +9,7 @@ from reflex_base.utils.exceptions import (
     EventHandlerValueError,
 )
 from reflex_base.utils.form import FormData
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_core.el.elements.forms import (
@@ -430,9 +430,52 @@ def test_form_field_without_name_rejects_parts_needing_one(
 
 
 @pytest.mark.parametrize(
+    ("part", "part_name"),
+    [
+        (rx.form.label, "label"),
+        (rx.form.message, "message"),
+        (rx.form.validity_state, "validity_state"),
+    ],
+)
+@pytest.mark.parametrize(
+    "props",
+    [
+        {"name": ""},
+        {"name": LiteralVar.create("")},
+        {"name": "email", "custom_attrs": {"name": ""}},
+    ],
+)
+def test_empty_part_name_overrides_field_name(part, part_name, props):
+    """An empty name prevents Radix from inheriting even a named field."""
+    with pytest.raises(ValueError) as excinfo:
+        rx.form.field(part(**props), name="email")
+    assert str(excinfo.value) == (
+        f"rx.form.{part_name} received an empty `name`. "
+        "Omit it to inherit the field name or pass a non-empty name."
+    )
+
+
+def test_empty_control_name_falls_back_to_field_name():
+    """Only FormControl falls back to its field for an empty string."""
+    control = rx.form.control(rx.input(), name="")
+    assert isinstance(rx.form.field(control, name="email"), FormField)
+    with pytest.raises(ValueError) as excinfo:
+        rx.form.field(control)
+    assert str(excinfo.value) == (
+        "rx.form.control takes its `name` from the enclosing rx.form.field, "
+        'which has none. Set one, such as `rx.form.field(..., name="email")`.'
+    )
+
+
+@pytest.mark.parametrize(
     "create_field",
     [
         lambda: rx.form.field(),
+        lambda: rx.form.field(rx.form.label(name=None), name="email"),
+        lambda: rx.form.field(
+            rx.form.message(name=Var(_js_expr="field", _var_type=str))
+        ),
+        lambda: rx.form.field(rx.form.label(name="", custom_attrs={"name": "email"})),
         lambda: rx.form.field(rx.input(name="email")),
         lambda: rx.form.field(
             rx.form.label("Email", name="email"),
