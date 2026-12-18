@@ -135,26 +135,44 @@ def test_get_db_status(
     mock_get_engine.assert_called_once()
 
 
-_NO_SQLMODEL_SCRIPT = """
+_GET_DB_STATUS_SCRIPT = """
 import sys
 
-# None in sys.modules makes find_spec report sqlmodel as not installed.
-sys.modules["sqlmodel"] = None
+# None in sys.modules makes find_spec report the module as not installed.
+sys.modules[sys.argv[1]] = None
 
 from reflex.model import get_db_status
 
-print(get_db_status())
+try:
+    print(get_db_status())
+except ImportError as exc:
+    print(f"ImportError: {exc}")
 """
 
 
-def test_get_db_status_without_sqlmodel(tmp_path: Path):
-    """The database health check only needs sqlalchemy, not sqlmodel.
+@pytest.mark.parametrize(
+    ("missing_module", "expected_output"),
+    [
+        pytest.param("sqlmodel", "{'db': True}\n", id="without_sqlmodel"),
+        pytest.param(
+            "sqlalchemy",
+            "ImportError: Database is not available.",
+            id="without_sqlalchemy",
+        ),
+    ],
+)
+def test_get_db_status_detection(
+    tmp_path: Path, missing_module: str, expected_output: str
+):
+    """The database health check needs sqlalchemy, but not sqlmodel.
 
     Args:
         tmp_path: Working directory for the subprocess.
+        missing_module: The module the subprocess hides.
+        expected_output: The start of what the subprocess prints.
     """
     result = subprocess.run(
-        [sys.executable, "-c", _NO_SQLMODEL_SCRIPT],
+        [sys.executable, "-c", _GET_DB_STATUS_SCRIPT, missing_module],
         capture_output=True,
         text=True,
         cwd=tmp_path,
@@ -163,7 +181,7 @@ def test_get_db_status_without_sqlmodel(tmp_path: Path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "{'db': True}\n"
+    assert result.stdout.startswith(expected_output), result.stdout
 
 
 @pytest.mark.asyncio
