@@ -143,9 +143,8 @@ class SelectRoot(RadixThemesComponent):
             component = components.popleft()
             if isinstance(component, SelectTrigger):
                 # A conditional can render another trigger in its other branch.
-                trigger_id = component.id
-                if trigger_id is None:
-                    trigger_id = component.custom_attrs.get("id")
+                # Rendering applies custom attributes after the id prop.
+                trigger_id = component.custom_attrs.get("id", component.id)
                 if isinstance(trigger_id, LiteralStringVar):
                     return trigger_id._var_value
                 if isinstance(trigger_id, str):
