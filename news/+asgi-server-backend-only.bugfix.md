@@ -1,0 +1,1 @@
+A backend that an ASGI server starts directly, such as `uvicorn --factory --workers 3 app.app:app`, now runs backend-only: its workers no longer each compile the frontend and install its packages into the shared `.web` and `reflex.lock` at the same time. Build the frontend with `reflex export` or `reflex compile`; see [self hosting](https://reflex.dev/docs/hosting/self-hosting/).

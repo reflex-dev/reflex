@@ -1719,6 +1719,7 @@ def compile_app(
     use_rich: bool = True,
     serving: bool = False,
     compile_initial_state: bool = True,
+    backend_only: bool = False,
 ) -> bool:
     """Compile an app using the compiler plugin pipeline.
 
@@ -1732,6 +1733,8 @@ def compile_app(
             incremental cache is not used.
         compile_initial_state: Whether a skipped compile still serializes the
             initial state. The ``reflex db`` commands only need the pages evaluated.
+        backend_only: Whether to take the backend-only path without asking the
+            app whether to compile.
 
     Returns:
         ``True`` when a real frontend compile ran, ``False`` when the call
@@ -1748,7 +1751,7 @@ def compile_app(
 
     # The explicit skip decision can consume a one-shot marker. Keep it
     # separate from daemon ownership, which can change during the wait.
-    requested = app._should_compile()
+    requested = not backend_only and app._should_compile()
     should_compile = requested and compile_daemon.owns_compilation()
     outputs_current = True
     if (

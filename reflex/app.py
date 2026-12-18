@@ -139,6 +139,7 @@ from reflex.utils import (
 from reflex.utils.exec import (
     get_backend_compile_trigger,
     get_compile_context,
+    is_in_app_harness,
     is_prod_mode,
     is_testing_env,
     should_prerender_routes,
@@ -1266,6 +1267,10 @@ class App(MiddlewareMixin, LifespanMixin):
     def __call__(self) -> ASGIApp:
         """Run the backend api instance.
 
+        The frontend is compiled only when the framework asks for it, as the
+        ``reflex run`` dev backend does. Any other start, such as an ASGI server
+        running the app directly, only evaluates the pages the backend needs.
+
         Returns:
             The backend api.
 
@@ -1285,6 +1290,10 @@ class App(MiddlewareMixin, LifespanMixin):
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
             serving=True,
+            backend_only=not (
+                environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.get()
+                or is_in_app_harness()
+            ),
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
@@ -2235,6 +2244,7 @@ class App(MiddlewareMixin, LifespanMixin):
         trigger: CompileTrigger | None = None,
         compile_initial_state: bool = True,
         serving: bool = False,
+        backend_only: bool = False,
     ):
         """Compile the app and output it to the pages folder.
 
@@ -2247,6 +2257,8 @@ class App(MiddlewareMixin, LifespanMixin):
             compile_initial_state: Whether a skipped compile still serializes
                 the initial state.
             serving: Whether this process serves the app after compiling.
+            backend_only: Whether to skip the frontend compile and evaluate
+                only the pages the backend needs.
 
         Raises:
             ReflexRuntimeError: When any page uses state, but no rx.State subclass is defined.
@@ -2271,6 +2283,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         use_rich=use_rich,
                         compile_initial_state=compile_initial_state,
                         serving=serving,
+                        backend_only=backend_only,
                     )
                     return
 
@@ -2284,6 +2297,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             use_rich=use_rich,
                             compile_initial_state=compile_initial_state,
                             serving=serving,
+                            backend_only=backend_only,
                         )
                     except Exception as exc:
                         ctx.set_exception(exc)
