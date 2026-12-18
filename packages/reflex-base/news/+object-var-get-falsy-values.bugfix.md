@@ -1,0 +1,1 @@
+`ObjectVar.get` now returns a present key's falsy value (`0`, `""`, `False` or an empty list or dict) as `dict.get` does, instead of the default. A missing key or a `None` value still falls back to the default.

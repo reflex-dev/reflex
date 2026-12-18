@@ -269,6 +269,10 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
     def get(self, key: Var | Any, default: Var | Any | None = None) -> Var:
         """Get an item from the object.
 
+        A present key's value is returned even when it is falsy (``0``, ``""``,
+        ``False``, an empty list or dict); a missing key or a ``None`` value falls
+        back to the default.
+
         Args:
             key: The key to get from the object.
             default: The default value if the key is not found.
@@ -276,18 +280,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The item from the object.
         """
-        from reflex_components_core.core.cond import cond
-
-        if default is None:
-            default = Var.create(None)
-
-        value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportAttributeAccessIssue,reportUnknownMemberType]
-
-        return cond(  # pyright: ignore[reportUnknownVariableType]
-            value,
-            value,
-            default,
-        )
+        return object_get_operation(self.__getitem__(key), default)  # pyright: ignore[reportUnknownMemberType,reportAttributeAccessIssue]
 
     # NoReturn is used here to catch when key value is Any
     @overload
@@ -691,6 +684,23 @@ class ObjectItemOperation(CachedVarOperation, Var):
             _object=object,
             _key=key if isinstance(key, Var) else LiteralVar.create(key),
         )
+
+
+@var_operation
+def object_get_operation(value: Var, default: Var | Any):
+    """Get an object item, or a default when it is missing or None.
+
+    Args:
+        value: The object item.
+        default: The value to use when the item is null or undefined.
+
+    Returns:
+        The item, or the default.
+    """
+    return var_operation_return(
+        js_expression=f"({value!s} ?? {default!s})",
+        var_type=unionize(value._var_type, default._var_type),
+    )
 
 
 @var_operation

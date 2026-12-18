@@ -1541,6 +1541,43 @@ def test_object_operations():
     )
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_object_get_returns_falsy_values():
+    """ObjectVar.get returns a present falsy value and defaults a None or missing one."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    assert str(counts.get("a", 5)) == '(counts?.["a"] ?? 5)'
+
+    items = {"zero": 0, "empty": "", "off": False, "list": [], "dict": {}, "none": None}
+    object_var = LiteralObjectVar.create(items)
+    gets = [
+        *(object_var.get(key, "default") for key in [*items, "absent"]),
+        object_var.get("absent"),
+        *(
+            Var(_js_expr=name, _var_type=dict[str, int])
+            .to(ObjectVar)
+            .get("absent", "default")
+            for name in ("missing", "nothing")
+        ),
+    ]
+    statements = [
+        "{ const missing = undefined, nothing = null; "
+        f"console.log(JSON.stringify({get!s})); }}"
+        for get in gets
+    ]
+    assert _eval_js_lines(statements) == [
+        0,
+        "",
+        False,
+        [],
+        {},
+        "default",
+        "default",
+        None,
+        "default",
+        "default",
+    ]
+
+
 def test_var_component():
     class ComponentVarState(rx.State):
         field_var: rx.Field[rx.Component] = rx.field(rx.text("I am a field var"))
