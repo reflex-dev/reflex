@@ -3,7 +3,7 @@
 import datetime
 import logging
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -1003,3 +1003,26 @@ def test_sitemap_path_prefix_can_be_part_of_a_directory_name():
     """Only complete directory components conflict with files."""
     plugin = SitemapPlugin(path="maps", index_path="maps-other/index.xml")
     assert plugin.index_path == "maps-other/index.xml"
+
+
+@pytest.mark.parametrize(
+    ("index_path", "message"),
+    [
+        (
+            "maps/index.xml",
+            "SitemapPlugin cannot use 'Maps' and 'maps/index.xml' as files because one is a directory of the other.",
+        ),
+        (
+            "maps",
+            "SitemapPlugin index_path must name a file other than the sitemap 'Maps', got 'maps'.",
+        ),
+    ],
+)
+def test_windows_sitemap_conflicts(index_path, message):
+    """Windows path comparisons ignore case while URLs retain their spelling."""
+    with (
+        patch("reflex_base.plugins.sitemap.Path", PureWindowsPath),
+        pytest.raises(ValueError) as err,
+    ):
+        SitemapPlugin(path="Maps", index_path=index_path)
+    assert str(err.value) == message
