@@ -713,20 +713,6 @@ export const queueEventIfSocketExists = async (
   await queueEvents(events, socket, false, navigate, params);
 };
 
-/**
- * Check if a string is a valid HTTP URL.
- * @param string The string to check.
- *
- * @returns The URL object if valid, undefined otherwise.
- * */
-function urlFrom(string) {
-  try {
-    return new URL(string);
-  } catch {
-    return undefined;
-  }
-}
-
 // Schemes that run code in the page when navigated to.
 const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
 // A redirect also refuses data: urls, which render attacker content; a
@@ -736,35 +722,25 @@ const BLOCKED_SCHEMES = {
   _download: new Set(SCRIPT_SCHEMES),
 };
 
-// A relative url takes the scheme of the http(s) page it resolves against,
-// which no event refuses, and http and https bases parse a url alike, so this
-// base gives the verdict the page's own would without reading the document.
-const RELATIVE_URL_BASE = "http://relative.invalid/";
-
 /**
- * Check whether an event may navigate to a url, logging when it may not.
- *
- * Resolves the url as the browser will, so a relative path keeps the page's
- * scheme and a url that still fails to parse is refused: the browser cannot
- * navigate to it either, and its scheme cannot be read.
+ * Resolve a navigation target once for both scheme validation and routing.
  * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
  * @param {string} string The url the event navigates to.
- *
- * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ * @returns {URL | undefined} The resolved url unless invalid or blocked.
  */
-function isBlockedUrl(eventName, string) {
-  let protocol;
+function allowedUrl(eventName, string) {
+  let url;
   try {
-    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+    url = new URL(string, window.location.href);
   } catch {
     console.error(`Blocked ${eventName} with an invalid url.`);
-    return true;
+    return;
   }
-  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
-    console.error(`Blocked ${eventName} with a ${protocol} url.`);
-    return true;
+  if (BLOCKED_SCHEMES[eventName].has(url.protocol)) {
+    console.error(`Blocked ${eventName} with a ${url.protocol} url.`);
+    return;
   }
-  return false;
+  return url;
 }
 
 /**
@@ -1168,7 +1144,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
-    if (isBlockedUrl(event.name, event.payload.path)) {
+    const url = allowedUrl(event.name, event.payload.path);
+    if (!url) {
       return;
     }
     if (event.payload.external) {
@@ -1179,20 +1156,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
-    const url = urlFrom(event.payload.path);
-    let pathname = event.payload.path;
-    if (url) {
-      if (url.host !== window.location.host) {
-        // External URL
-        window.location.assign(event.payload.path);
-        if (socket && (url.protocol === "http:" || url.protocol === "https:")) {
-          leavePage(socket);
-        }
-        return;
-      } else {
-        pathname = url.pathname + url.search + url.hash;
+    const isWeb = url.protocol === "http:" || url.protocol === "https:";
+    if (!isWeb || url.origin !== window.location.origin) {
+      window.location.assign(event.payload.path);
+      if (socket && isWeb) {
+        leavePage(socket);
       }
+      return;
     }
+    // Keep relative paths relative to the current React Router route.
+    const pathname = /^\s*(?:https?:|\/\/)/i.test(event.payload.path)
+      ? url.pathname + url.search + url.hash
+      : event.payload.path;
     if (event.payload.replace) {
       navigate(pathname, { replace: true });
     } else {
@@ -1269,7 +1244,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     const a = document.createElement("a");
     a.hidden = true;
     a.href = url;
-    if (isBlockedUrl(event.name, a.href)) {
+    if (!allowedUrl(event.name, a.href)) {
       return;
     }
     a.download = event.payload.filename;
