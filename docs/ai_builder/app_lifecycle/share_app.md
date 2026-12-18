@@ -8,11 +8,17 @@ Open the app under **Apps** and select **Open app** to visit the published versi
 
 **Open app** and **Copy link** appear only while the app is running. If the app has never been published, save the thread to main and publish it first. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/).
 
+````md guide-callout tip
+### Check access before sharing
+
+Open it in a separate browser profile with the same access as the intended user. Check that it opens the right app and that sign-in works as expected.
+````
+
 If you ask the agent to share the app, it can offer a **Share this app** card. Select **Share** on the card to copy the published link or add people to the project.
 
 ## Invite a teammate to build
 
-Open **Invite members** in the sidebar's project menu, or **Members** in project settings, and select **Add user**. Choose people from your organization, pick a project role for each, and select **Add members**. The role applies across the project, so check the project name in the dialog. Adding members requires the Enterprise plan and permission to manage the project's members.
+Open **Invite members** in the sidebar's project menu, or **Members** in project settings, and select **Add member**. Choose people from your organization and pick a project role for each. Confirm the count on the button, such as **Add 1 member**. The role applies across the project, so check the project name in the dialog. Adding members requires the Enterprise plan and permission to manage the project's members.
 
 The list shows only people who already belong to the organization. If someone is missing, an organization admin must add them first. See [Members & Seats](/docs/ai/organization/members/).
 

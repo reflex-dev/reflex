@@ -104,8 +104,13 @@ def test_comments_rendered_by_the_app():
 
 
 def test_feedback_ui_parts():
-    """The default UI shows the comments under the surface, and that under the controls."""
-    assert [str(part) for part in ui.feedback_ui().children] == [
-        str(part)
-        for part in (ui.comments(), ui.drawing_surface(), ui.toolbar(), ui.launcher())
+    """The recording pill and its annotations share a single mounted wrapper."""
+    root = ui.feedback_ui()
+    assert root.tag == "FeedbackControls"
+    review, toolbar = root.children
+    assert isinstance(review, rx.Component)
+    assert isinstance(toolbar, rx.Component)
+    assert [review.class_name, toolbar.class_name] == [
+        "rxfb-review",
+        "rxfb-tools",
     ]

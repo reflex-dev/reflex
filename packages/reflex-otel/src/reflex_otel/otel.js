@@ -101,7 +101,7 @@ let connectCount = 0;
 // browser has no completion signal for an event, so it has no duration. An
 // unsampled span carries no traceparent: the backend then samples the event
 // as a root of its own instead of inheriting "not sampled".
-const markSend = (name, carrier) => {
+const startSend = (name, carrier) => {
   const span = tracer.startSpan(name, {
     kind: SpanKind.PRODUCER,
     attributes: { "reflex.event.name": name },
@@ -109,17 +109,33 @@ const markSend = (name, carrier) => {
   if (span.spanContext().traceFlags & TraceFlags.SAMPLED) {
     propagator.inject(trace.setSpan(context.active(), span), carrier, setter);
   }
-  span.end();
+  return span;
 };
+
+// Send spans of events still in the task that sends them. The traceparent goes
+// in before the event is encoded, and the browser can still refuse to send it
+// then (onEventRejected), so the span ends once that task is done.
+const sending = new WeakMap();
 
 window.__reflex_otel = {
   onEventSend(event) {
-    markSend(event.name, event);
+    const span = startSend(event.name, event);
+    sending.set(event, span);
+    queueMicrotask(() => {
+      if (sending.delete(event)) span.end();
+    });
+  },
+  onEventRejected(event, error) {
+    const span = sending.get(event);
+    if (!sending.delete(event)) return;
+    span.recordException(error);
+    span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
+    span.end();
   },
   onUploadSend(handler, headers) {
     // The upload is an HTTP request: the traceparent travels as a header and
     // the backend's request span, then the handler span, join the trace.
-    markSend(handler, headers);
+    startSend(handler, headers).end();
   },
   onSocketConnect() {
     connectCount += 1;
