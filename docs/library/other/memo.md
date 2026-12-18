@@ -84,10 +84,12 @@ and nothing else, however much the rest of the state churns.
 
 To render a memoized component for each item of a list Var, wrap the call in a
 lambda and pass the props by keyword. Also pass a `key` prop that uniquely
-identifies each item — React uses it to track items across re-renders. For the
-`key` to reach the rendered element, declare an `rx.RestProp` parameter and
-spread it onto the returned component; `key` flows through the `...rest` spread
-and React consumes it. Do **not** declare `key` itself in the memo's signature.
+identifies each item — React uses it to track items across re-renders. To
+accept `key` at the call site, declare an `rx.RestProp` parameter. React applies
+`key` to the memo element itself and never passes it into the component, so the
+memo body cannot read it. For the same reason, `@rx.memo` raises a `TypeError`
+for a parameter named `key`. If the body needs the identifier, pass it again
+under another name, such as `task_id`.
 
 ```python
 from typing import TypedDict

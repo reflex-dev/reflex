@@ -1405,6 +1405,19 @@ def _analyze_params(
     for parameter in signature.parameters.values():
         _check_parameter_kind(parameter, fn.__name__)
 
+        # React strips ``key`` from a component's props, so the compiled body
+        # would always destructure it as undefined.
+        if for_component and parameter.name == "key":
+            msg = (
+                f"`{fn.__name__}` cannot declare a parameter named `key`: React "
+                "reserves `key` and never passes it to the component as a prop, "
+                "so the memo body would always read it as undefined. Rename the "
+                "parameter (for example `item_id`). To key the memo under "
+                "`rx.foreach`, declare an `rx.RestProp` and pass `key=` at the "
+                "call site."
+            )
+            raise TypeError(msg)
+
         annotation = hints.get(parameter.name, parameter.annotation)
         is_missing = annotation is inspect.Parameter.empty
         # Legacy `@rx.memo` (the old `custom_component`) accepted missing and
