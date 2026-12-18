@@ -11,6 +11,7 @@ from enum import IntEnum
 from unittest import mock
 
 import pytest
+from reflex_base.constants.base import LogLevel
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import Var
@@ -1162,6 +1163,14 @@ def test_set_serialization_orders_int_enums_numerically():
 
     assert json_dumps({Number.TEN, Number.TWO}) == "[2, 10]"
     assert json_dumps(frozenset({Number.TWO, 10})) == "[2, 10]"
+
+
+def test_set_serialization_uses_string_values_for_log_levels():
+    """Sorting string enums must not invoke their custom comparisons."""
+    assert json_dumps({LogLevel.DEBUG, "custom"}) == '["custom", "debug"]'
+    assert (
+        json_dumps(frozenset({LogLevel.WARNING, "custom"})) == '["custom", "warning"]'
+    )
 
 
 def test_nested_frozensets_are_serialized_once():

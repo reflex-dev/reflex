@@ -418,7 +418,14 @@ def _ordered_set(value: set | frozenset) -> list:
         return items
     item_type = int if isinstance(items[0], int) else str
     for item in items:
-        if not isinstance(item, item_type):
+        if type(item) is item_type:
+            continue
+        # Enums can override ordering and reject values outside their members.
+        if (
+            not isinstance(item, item_type)
+            or type(item).__lt__ is not item_type.__lt__
+            or type(item).__gt__ is not item_type.__gt__
+        ):
             break
     else:
         items.sort()
