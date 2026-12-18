@@ -1567,3 +1567,28 @@ async def test_link_to_substate_of_linked_ancestor_raises(
     ) as root:
         assert isinstance(root, State)
         assert root._reflex_internal_links == {Room.get_full_name(): room_token}
+
+
+@pytest.mark.asyncio
+async def test_linked_leaf_does_not_scan_other_links(
+    shared_state_classes: RegistrationContext,
+):
+    """A leaf can check its ancestors without visiting unrelated links.
+
+    Args:
+        shared_state_classes: Isolate the temporary shared state classes.
+    """
+
+    class Leaf(rx.SharedState):
+        count: int = 0
+
+    class Links(dict[str, str]):
+        def __iter__(self):
+            msg = "A leaf has no descendants to check"
+            raise AssertionError(msg)
+
+    root = cast(State, State.get_root_state()(_reflex_internal_init=True))
+    leaf = cast(Leaf, root.get_substate(Leaf.get_full_name().split(".")))
+    leaf._linked_to = "room"
+    root._reflex_internal_links = Links({Leaf.get_full_name(): "room"})
+    assert await leaf._link_to("room") is leaf
