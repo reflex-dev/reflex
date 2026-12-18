@@ -745,6 +745,11 @@ def _run(
             )
             raise SystemExit(1) from err
 
+    # The initial compile can start the forkserver. Later reload workers
+    # inherit its environment, including whether to rebuild the frontend.
+    if running_mode == constants.RunningMode.FULLSTACK and env != constants.Env.PROD:
+        environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.set(True)
+
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
     # Sourcemaps are left off (the default) since un-minified output is already
