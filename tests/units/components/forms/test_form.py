@@ -162,6 +162,12 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
             rx.select(["apple", "grape"], id="only_id_select"),
             rx.select(["apple", "grape"], id="named_select", name="named_select"),
             rx.select(["apple", "grape"], custom_attrs={"id": "attrs_id_select"}),
+            rx.select(["apple"], id="original", custom_attrs={"id": "rendered"}),
+            rx.select(
+                ["apple"],
+                id="hidden",
+                custom_attrs={"id": _SubmitState.router.page.path},
+            ),
             rx.select.root(
                 rx.cond(
                     _SubmitState.is_hydrated,
@@ -200,6 +206,7 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
     assert [record.getMessage() for record in caplog.records] == [
         _id_only_warning("only_id_select"),
         _id_only_warning("attrs_id_select"),
+        _id_only_warning("rendered"),
         _id_only_warning("nested_trigger_select"),
         _id_only_warning("fallback_select"),
         _id_only_warning("static_select"),
