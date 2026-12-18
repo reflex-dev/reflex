@@ -156,6 +156,16 @@ rx.text(
 )
 ```
 
+```python test
+def test_custom_font(demo, page):
+    text = demo.get_by_text("Check out my font")
+    expect(text).to_have_css("font-family", '"JetBrains Mono"')
+    faces = page.evaluate(
+        "async () => (await document.fonts.load('16px \"JetBrains Mono\"')).length"
+    )
+    assert faces > 0
+```
+
 ## Local Fonts
 
 By making use of the two previous points, we can also make a stylesheet that allow you to use a font hosted on your server.

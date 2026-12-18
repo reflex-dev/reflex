@@ -632,8 +632,9 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
 
@@ -674,8 +675,9 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
     if running_mode.has_backend():

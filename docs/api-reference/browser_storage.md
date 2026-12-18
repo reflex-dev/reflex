@@ -315,6 +315,31 @@ def app_settings_example():
     )
 ```
 
+```python test
+def test_settings_persist_in_local_storage(demo, page):
+    demo.get_by_role("button", name="App Settings").click()
+    dialog = page.get_by_role("dialog")
+    theme = dialog.get_by_role("textbox", name="Theme")
+    expect(theme).to_have_value("light")
+    expect(dialog.get_by_role("switch", name="Sidebar Visible")).to_be_checked()
+    expect(
+        dialog.get_by_role("textbox", name="Update Frequency (seconds)")
+    ).to_have_value("60")
+    theme.fill("dark")
+    expect(theme).to_have_value("dark")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    page.wait_for_function("""() => Object.keys(localStorage).some(key =>
+        key.endsWith('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
+    )""")
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function("() => window.__docsDemoHydrated === true")
+    demo.get_by_role("button", name="App Settings").click()
+    expect(
+        page.get_by_role("dialog").get_by_role("textbox", name="Theme")
+    ).to_have_value("dark")
+```
+
 ## Comparison of Storage Types
 
 Here's a comparison of the different client-side storage options in Reflex:
