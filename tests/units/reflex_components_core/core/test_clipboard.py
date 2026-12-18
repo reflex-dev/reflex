@@ -126,3 +126,10 @@ def test_clipboard_applies_event_actions_of_on_paste(
     assert _paste_hooks(on_paste) == [
         f'usePasteHandler(["paste-area"], {hook_actions}, {expected_handler})'
     ]
+
+
+@pytest.mark.parametrize("props", [{}, {"on_paste": None}])
+def test_clipboard_without_handler(props):
+    """An optional paste handler can be omitted without registering a listener."""
+    clipboard = Clipboard.create(rx.text("paste here"), **props)
+    assert clipboard.add_hooks() == []
