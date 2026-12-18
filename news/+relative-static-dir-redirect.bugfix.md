@@ -1,1 +1,0 @@
-A prerendered page requested without its trailing slash now redirects with a relative URL, so a reverse proxy that rewrites the `Host` header (such as GitHub Codespaces) no longer sends the browser to `localhost`.

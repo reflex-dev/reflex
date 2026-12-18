@@ -146,6 +146,30 @@ def test_authentication_overview_moved_to_enterprise(routes_fixture):
     assert "/enterprise/auth/overview/" in paths
 
 
+def test_legacy_substate_redirects():
+    """Legacy substate routes redirect to their State Structure replacements."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from reflex_docs.reflex_docs import redirects\n"
+            "print(dict(redirects)['/substates/overview/'])\n"
+            "print(dict(redirects)['/substates/component-state/'])",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "CI": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.splitlines()[-2:] == [
+        "/state-structure/overview/",
+        "/state-structure/component-state/",
+    ]
+
+
 def test_custom_components_routes_are_freed_for_their_redirects(routes_fixture):
     """The removed custom components pages give way to redirects to wrapping React."""
     paths = {route.path for route in routes_fixture if route.path}
@@ -451,7 +475,10 @@ def _doc_markdown_files():
 # ```python blocks are resolved by React Router, which prepends the `/docs`
 # basename. Writing `/docs/...` there produces `/docs/docs/...`, which 404s.
 _ROUTER_LINK_IN_PYTHON_BLOCK = re.compile(r"[\"'](/docs/[^\"']*)[\"']")
-_PYTHON_BLOCK = re.compile(r"^```python[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+# `python test` blocks are not rendered: their paths are expected URLs, not links.
+_PYTHON_BLOCK = re.compile(
+    r"^```python(?![^\n]*\btest\b)[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL
+)
 
 
 def test_python_block_links_do_not_repeat_docs_basename():
