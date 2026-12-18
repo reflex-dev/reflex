@@ -1,3 +1,10 @@
+## v0.10.3 (2026-12-17)
+
+### Features
+
+- `rx.data_editor(vertical_border=...)` accepts a mapping of column index to bool, or a callback that takes a column index, to draw the left border of each column individually. Columns missing from a mapping keep their border. ([#8040](https://github.com/reflex-dev/reflex/issues/8040))
+
+
 ## v0.10.2 (2026-12-09)
 
 ### Bug Fixes
