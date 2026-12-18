@@ -7,6 +7,7 @@ import json
 import multiprocessing
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1041,3 +1042,81 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+@pytest.mark.parametrize("remover", [path_ops.rm, path_ops.chmod_rm])
+def test_rm_removes_readonly_entries(tmp_path: Path, remover) -> None:
+    """Remove nested read-only files and directories without failing."""
+    ro_file, pkg = tmp_path / "ro.txt", tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    nested = pkg / "f.js"
+    for entry in (ro_file, nested):
+        entry.write_text("data", encoding="utf-8")
+        entry.chmod(stat.S_IREAD)
+    pkg.chmod(stat.S_IREAD | stat.S_IXUSR if os.name != "nt" else stat.S_IREAD)
+    try:
+        remover(ro_file)
+        remover(pkg.parent)
+    finally:
+        for entry in (nested, pkg, ro_file):
+            if entry.exists():
+                entry.chmod(stat.S_IRWXU)
+    assert [ro_file.exists(), pkg.parent.exists()] == [False, False]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions")
+@pytest.mark.parametrize(
+    ("is_root", "mode"), [(False, 0o500), (False, 0o400), (False, 0o000), (True, 0o200)]
+)
+def test_rm_removes_restricted_directories_posix(
+    tmp_path: Path, is_root: bool, mode: int
+) -> None:
+    """Remove directories with restrictive POSIX permissions on child or root."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("export {};", encoding="utf-8")
+    restricted = pkg.parent if is_root else pkg
+    restricted.chmod(mode)
+    try:
+        path_ops.rm(pkg.parent)
+    finally:
+        if restricted.exists():
+            restricted.chmod(stat.S_IRWXU)
+    assert not pkg.parent.exists()
+
+
+@pytest.mark.parametrize("persist", [False, True])
+def test_rm_restores_parent_permissions_and_preserves_readability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker, persist: bool
+) -> None:
+    """Retry failed unlinks after fixing parent permissions; keep dirs readable on failure."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("export {};", encoding="utf-8")
+    pkg.chmod(0o500)
+    expected_mode = pkg.stat().st_mode | stat.S_IRWXU
+    orig_unlink = path_ops.os.unlink
+    spy = mocker.spy(Path, "chmod")
+
+    def flaky_unlink(path: str | Path, *a, **kw) -> None:
+        if Path(path).name == "f.js" and (persist or not spy.called):
+            msg = "file is in use"
+            raise PermissionError(msg)
+        orig_unlink(path, *a, **kw)
+
+    monkeypatch.setattr(path_ops.os, "unlink", flaky_unlink)
+    try:
+        if persist:
+            with pytest.raises(PermissionError, match=r"^file is in use$"):
+                path_ops.rm(pkg.parent)
+            assert list(pkg.parent.iterdir()) == [pkg]
+            if os.name != "nt":
+                assert pkg.stat().st_mode & stat.S_IRWXU == stat.S_IRWXU
+        else:
+            path_ops.rm(pkg.parent)
+            assert not pkg.parent.exists()
+        spy.assert_any_call(pkg, expected_mode)
+    finally:
+        for entry in (pkg / "f.js", pkg, pkg.parent):
+            if entry.exists():
+                entry.chmod(stat.S_IRWXU)
