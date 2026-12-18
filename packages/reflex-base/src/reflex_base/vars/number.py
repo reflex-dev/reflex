@@ -725,7 +725,7 @@ def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
             js_expression=f"Math.round({value!s})", var_type=int
         )
     return var_operation_return(
-        js_expression=f"(+{value!s}.toFixed({ndigits!s}))", var_type=float
+        js_expression=f"(+({value!s}).toFixed({ndigits!s}))", var_type=float
     )
 
 

@@ -39,3 +39,26 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(LiteralNumberVar.create(Decimal(-7)) % 3) == "(-7 % 3)"
     assert str(d % Var(_js_expr="x").to(int)) == "(d % x)"
     assert str(7 % d) == "(7 % d)"
+
+
+def test_round_integer_literal_with_precision():
+    """An integer literal needs parentheses before the method call."""
+    assert str(round(Var.create(42), 2)) == "(+(42).toFixed(2))"
+
+
+def test_group_integer_literal():
+    """An integer literal can be formatted with a thousands separator."""
+    value = Var.create(3000)
+    assert str(Var.create(f"{value:,}")) == (
+        """((3000).toLocaleString('en-US').replaceAll(',', ","))"""
+    )
+
+
+def test_format_negative_literal_with_precision():
+    """The minus sign belongs to the number being formatted."""
+    value = Var.create(-1234.75)
+    assert str(Var.create(f"{value:,.2f}")) == (
+        "((-1234.75).toLocaleString('en-US', ((decimals) => "
+        "({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"
+        """.replaceAll(',', ","))"""
+    )
