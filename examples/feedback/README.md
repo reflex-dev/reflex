@@ -8,14 +8,16 @@ allow it.
 Drag **Feedback** to move it. Choose **Add comment** and drag over an area to
 write a note. After **Save** or **Cancel**, drag again to mark another area.
 Press **Esc** or choose **Add comment** again to interact with the page.
-Click the timer to minimize the toolbar. Choose **×** and confirm **Discard**
-to delete the recording and notes without sending them. **Keep** returns to
+Outside drawing mode, press **Esc** to minimize the toolbar. Choose **×**
+and confirm **Discard** to delete the recording and notes without sending
+them. **Keep** returns to
 the previous recording or paused state.
 
 **Pause recording** keeps tab sharing connected until you resume.
 **Stop & send** submits the recording.
-The recording continues across pages and sends automatically when the timer
-runs out (10 minutes by default).
+The recording continues across pages and sends automatically at the time
+limit (10 minutes by default). The toolbar shows a countdown for the final
+30 seconds.
 
 Reloading the page ends the browser's recording of the tab, so the browser asks
 before the page reloads. If the user reloads anyway, the recording is kept: the

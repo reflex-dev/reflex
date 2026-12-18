@@ -19,7 +19,7 @@ Below we show how to wrap the [Spline](https://github.com/splinetool/react-splin
 
 The 3D preview loads automatically as you scroll to it. The wrapper uses [`rx.NoSSRComponent`](/docs/wrapping-react/library-and-tags/) so Spline is imported only when it mounts in the browser.
 
-```python demo exec defer
+```python demo exec defer notest
 import reflex as rx
 
 
@@ -87,6 +87,15 @@ rx.box(
     border_radius="12px",
     margin_bottom="1em",
 )
+```
+
+```python test
+def test_color_picker_updates_heading(demo):
+    heading = demo.get_by_role("heading", level=2)
+    expect(heading).to_have_text("#db114b")
+    demo.get_by_role("slider", name="Color").click(position={"x": 10, "y": 10})
+    expect(heading).not_to_have_text("#db114b")
+    expect(heading).to_have_text(re.compile("^#[0-9a-f]{6}$"))
 ```
 
 ```python

@@ -308,29 +308,6 @@ def wired_app(
     return app
 
 
-@pytest_asyncio.fixture
-async def linked_namespace(wired_app: App, token: str):
-    """An event namespace with the client token linked to the socket "sid".
-
-    Linking starts the Redis token manager's subscriber task, so the token
-    manager is closed on teardown rather than left pending on the event loop.
-
-    Args:
-        wired_app: The app sharing the processor's state manager.
-        token: The client token.
-
-    Yields:
-        The event namespace.
-    """
-    namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
-
-    yield namespace
-
-    await namespace._token_manager.disconnect_all()
-    await namespace._token_manager.close()
-
-
 async def test_rehydrate_sets_is_hydrated_on_fresh_token(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -3870,6 +3847,26 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
         assert (await root.get_state(State)).is_hydrated is True
 
 
+@pytest.fixture
+async def namespace(wired_app: App, token: str):
+    """Connect a client and release the token manager's Redis subscriptions.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        token: The client token.
+
+    Yields:
+        The connected event namespace.
+    """
+    namespace = EventNamespace("/_event", wired_app)
+    try:
+        await namespace._token_manager.link_token_to_sid(token, "sid")
+        yield namespace
+    finally:
+        await namespace._token_manager.disconnect_all()
+        await namespace._token_manager.close()
+
+
 @pytest.mark.parametrize(
     "processor_state_manager", ["in_process", "redis"], indirect=True
 )
@@ -3878,8 +3875,8 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
 @pytest.mark.parametrize("supersedes", [False, True])
 async def test_disconnect_cancels_page_load_chain(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
-    linked_namespace: EventNamespace,
     token: str,
     self_chain: bool,
     rehydrate: bool,
@@ -3889,8 +3886,8 @@ async def test_disconnect_cancels_page_load_chain(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
-        linked_namespace: The event namespace the token is connected through.
         token: The client token.
         self_chain: Whether to reach the suspended handler through a self-chain.
         rehydrate: Whether an ordinary routed event triggers the page load.
@@ -3938,7 +3935,7 @@ async def test_disconnect_cancels_page_load_chain(
             ),
         )
         await asyncio.wait_for(started.wait(), timeout=5)
-        cleanup = linked_namespace.on_disconnect("sid")
+        cleanup = namespace.on_disconnect("sid")
         assert cleanup is not None
         await cleanup
         await asyncio.wait_for(cancelled.wait(), timeout=1)
@@ -3957,8 +3954,8 @@ async def test_disconnect_cancels_page_load_chain(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_during_inline_hydration(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
-    linked_namespace: EventNamespace,
     token: str,
     disconnect: bool,
 ):
@@ -3966,8 +3963,8 @@ async def test_disconnect_during_inline_hydration(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
-        linked_namespace: The event namespace the token is connected through.
         token: The client token.
         disconnect: Whether to disconnect while sending the hydration update.
     """
@@ -4013,12 +4010,10 @@ async def test_disconnect_during_inline_hydration(
         try:
             await asyncio.wait_for(sending.wait(), timeout=5)
             if disconnect:
-                cleanup = linked_namespace.on_disconnect("sid")
+                cleanup = namespace.on_disconnect("sid")
                 assert cleanup is not None
                 await cleanup
-                await linked_namespace._token_manager.link_token_to_sid(
-                    token, "new-sid"
-                )
+                await namespace._token_manager.link_token_to_sid(token, "new-sid")
         finally:
             release.set()
         await asyncio.wait_for(ordinary.wait_all(), timeout=5)
@@ -4032,8 +4027,8 @@ async def test_disconnect_during_inline_hydration(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_cancels_queued_hydrate(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
-    linked_namespace: EventNamespace,
     token: str,
     disconnect: bool,
 ):
@@ -4041,8 +4036,8 @@ async def test_disconnect_cancels_queued_hydrate(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
-        linked_namespace: The event namespace the token is connected through.
         token: The client token.
         disconnect: Whether the client disconnects before hydration runs.
     """
@@ -4061,7 +4056,7 @@ async def test_disconnect_cancels_queued_hydrate(
             token, _client_event(State.hydrate_and_load(), _view("/"))
         )
         if disconnect:
-            cleanup = linked_namespace.on_disconnect("sid")
+            cleanup = namespace.on_disconnect("sid")
             assert cleanup is not None
             await cleanup
             assert future.cancelled()
