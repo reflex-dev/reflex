@@ -75,6 +75,7 @@ async function setup({
   const document = new EventTarget();
   document.cookie = disabled ? "backend-enabled=false" : "";
   document.visibilityState = hidden ? "hidden" : "visible";
+  document.documentElement = { setAttribute() {}, removeAttribute() {} };
   let dispose;
   const context = vm.createContext({
     console: { ...console, error: (...args) => consoleErrors.push(args) },

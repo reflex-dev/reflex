@@ -126,6 +126,7 @@ async function createConnection(
           createElement: element,
           getElementById: (id) =>
             body.children.find((node) => node.id === id) ?? null,
+          documentElement: { setAttribute() {}, removeAttribute() {} },
         },
         localStorage,
         sessionStorage,

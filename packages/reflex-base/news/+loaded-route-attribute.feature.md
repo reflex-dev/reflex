@@ -1,0 +1,1 @@
+The root element carries `data-reflex-loaded-route`, the path and query of the route whose `on_load` handlers finished, so browser tests can wait for a page to finish loading instead of for the load event, which fires before `on_load` runs.

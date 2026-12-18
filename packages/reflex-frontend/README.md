@@ -49,10 +49,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   token, the id of the page load (sent on every connect, so the backend tells
   a reconnect from a reload), the socket warmed up before React mounts, the
   record of sent localStorage values, the in-memory stand-ins used when the
-  browser denies the page localStorage or sessionStorage, and the flag that
+  browser denies the page localStorage or sessionStorage, the flag that
   limits the dev warning about a cross-site session cookie to one per page
-  load. Every mounted event
-  loop and every drain shares them.
+  load, and the newest on_load chain with the `is_hydrated` it last got.
+  Every mounted event loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
@@ -79,6 +79,11 @@ without it appearing in its arguments. What there is, and where it is pinned:
   importing it keeps working. TypeScript takes that assignment as declaring a
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
+- **The loaded route on the root element**: `data-reflex-loaded-route` on
+  `<html>` names the route (path and query) once the newest on_load chain set
+  `is_hydrated`, and is absent while a redirect leaves the page or a new chain
+  runs. Browser tests wait for it instead of the load event, which fires
+  before on_load runs.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.

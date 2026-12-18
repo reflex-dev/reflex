@@ -1185,6 +1185,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
+    // Before the next page shows, the on_load chain of this one can still
+    // set is_hydrated.
+    leavePageLoad();
     const url = urlFrom(event.payload.path);
     let pathname = event.payload.path;
     if (url) {
@@ -1413,6 +1416,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
       // throws leaves the stream on the event for processEvent to fail.
       delete event[RESULT_STREAM];
       registerRequest(routed_event.id, stream);
+      if (event.name === app.on_load_internal_event) {
+        startPageLoad(stream);
+      }
     }
   }
 };
@@ -1458,6 +1464,70 @@ const currentRouteKey = () => {
   const loc = locationRef.current ?? window.location;
   const liveLoc = env.MOUNT_TARGET ? loc : window.location;
   return loc.pathname + (liveLoc.search ?? "");
+};
+
+const LOADED_ROUTE_ATTRIBUTE = "data-reflex-loaded-route";
+
+// The newest on_load chain: the route it loads, whether the backend started
+// it (every is_hydrated sent after that is this chain's, older chains are
+// superseded), and whether a redirect is taking the page away from the route.
+let pageLoad;
+// The main state's is_hydrated, as the backend last sent it.
+let pageHydrated = false;
+
+/**
+ * Show on the root element whether the current route finished loading.
+ *
+ * The load event fires before on_load runs, so a browser test that waits for
+ * it can be interrupted by a redirect from on_load. The attribute names the
+ * route once the newest on_load chain set is_hydrated, and never a route a
+ * redirect is leaving: such a chain still sets is_hydrated as it finishes.
+ */
+const showLoadedRoute = () => {
+  const root = document.documentElement;
+  if (pageLoad?.started && !pageLoad.leaving && pageHydrated) {
+    root.setAttribute(LOADED_ROUTE_ATTRIBUTE, pageLoad.route);
+  } else {
+    root.removeAttribute(LOADED_ROUTE_ATTRIBUTE);
+  }
+};
+
+/**
+ * Track a new on_load chain of the current route.
+ * @param {ResultStream} [request] The on_load_internal request that starts
+ *   the chain, until the backend answers it; none for the connect's hydrate,
+ *   which comes before anything else the backend sends on the connection.
+ */
+const startPageLoad = (request) => {
+  const load = {
+    route: currentRouteKey(),
+    started: request === undefined,
+    leaving: false,
+  };
+  pageLoad = load;
+  pageHydrated = false;
+  showLoadedRoute();
+  request?.pipe({
+    push() {},
+    close(cancelled) {
+      if (!cancelled && pageLoad === load) {
+        load.started = true;
+        showLoadedRoute();
+      }
+    },
+    fail() {},
+  });
+};
+
+/**
+ * Mark whether the page is leaving the route of its on_load chain.
+ * @param {boolean} leaving False when a navigation kept the route after all.
+ */
+const leavePageLoad = (leaving = true) => {
+  if (pageLoad !== undefined) {
+    pageLoad.leaving = leaving;
+    showLoadedRoute();
+  }
 };
 
 /**
@@ -1720,6 +1790,7 @@ export const connect = async (
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
+    startPageLoad();
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -2107,6 +2178,11 @@ export const connect = async (
           dispatch[substate](delta[substate]);
         }
         applyClientStorageDelta(client_storage, delta);
+        const hydrated = delta[app.state_name]?.is_hydrated_rx_state_;
+        if (hydrated !== undefined) {
+          pageHydrated = hydrated;
+          showLoadedRoute();
+        }
       }
       if (update.results) {
         applyResults(update.results);
@@ -2739,12 +2815,14 @@ export const useEventLoop = (
       prevLocationRef.current.pathname + prevLocationRef.current.search
     ) {
       if (location.hash) {
-        // If the hash is the same, we don't need to do anything.
+        // Only the hash changed: the route's on_load chain still holds.
+        leavePageLoad(false);
         return;
       }
     }
 
     // Equivalent to routeChangeStart - runs when navigation begins
+    leavePageLoad();
     const main_state_dispatch = dispatch["reflex___state____state"];
     if (main_state_dispatch !== undefined) {
       main_state_dispatch({ is_hydrated_rx_state_: false });
