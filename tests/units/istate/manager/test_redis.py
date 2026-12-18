@@ -175,11 +175,13 @@ async def _subscribed(state_manager: StateManagerRedis) -> StateManagerRedis:
 @pytest_asyncio.fixture(loop_scope="function")
 async def state_manager_redis(
     root_state: type[RedisTestState],
+    request: pytest.FixtureRequest,
 ) -> AsyncGenerator[StateManagerRedis]:
     """Get a StateManagerRedis with a real or mocked redis client.
 
     Args:
         root_state: The root state class.
+        request: Fixtures used by this test.
 
     Yields:
         The StateManagerRedis.
@@ -193,11 +195,15 @@ async def state_manager_redis(
         with contextlib.suppress(TimeoutError, asyncio.TimeoutError):
             await state_manager._ensure_lock_task_subscribed()
         test_start = time.monotonic()
-        yield state_manager
-        # None of the tests should have triggered a lock expiration.
-        assert (time.monotonic() - test_start) * 1000 < state_manager.lock_expiration
-
-    await state_manager.close()
+        try:
+            yield state_manager
+            # Short leases deliberately expire or renew during the test. Their
+            # fixture restores the default lifetime before this teardown runs.
+            if "short_lock_expiration" not in request.fixturenames:
+                elapsed_ms = (time.monotonic() - test_start) * 1000
+                assert elapsed_ms < state_manager.lock_expiration
+        finally:
+            await state_manager.close()
 
 
 @pytest_asyncio.fixture(loop_scope="function")
@@ -2704,3 +2710,54 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target_ident", "unrelated_ident"),
+    [
+        ("room:1", "1"),
+        ("a:b:c", "c"),
+        ("user:abc:session", "session"),
+    ],
+)
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
+    target_ident: str,
+    unrelated_ident: str,
+) -> None:
+    """Contention notifications must parse token idents containing ':' without truncation."""
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+
+    target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
+
+    target_lease = asyncio.create_task(asyncio.sleep(60))
+    unrelated_lease = asyncio.create_task(asyncio.sleep(60))
+    try:
+        for token, lease in (
+            (target_token, target_lease),
+            (unrelated_token, unrelated_lease),
+        ):
+            manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+                manager=manager,
+                lock_key=token.lock_key,
+            )
+            manager._local_leases[token.lock_key] = lease
+
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
+            "data": b"sadd",
+        })
+        await asyncio.sleep(0)
+
+        assert target_lease.cancelled()
+        assert not unrelated_lease.cancelled()
+    finally:
+        for lease in (target_lease, unrelated_lease):
+            if not lease.done():
+                lease.cancel()
+        await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
+        await manager.close()

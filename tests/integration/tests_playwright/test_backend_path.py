@@ -26,6 +26,7 @@ from reflex_base.config import get_config
 
 from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.token_manager import TokenManager
+from tests.integration.utils import assert_loopback_session_cookies
 
 
 def BackendPathApp():
@@ -38,6 +39,7 @@ def BackendPathApp():
 
     class BPState(rx.State):
         counter: int = 0
+        mounts: int = 0
         uploaded: str = ""
         target: str = ""
         poke_result: str = ""
@@ -54,6 +56,11 @@ def BackendPathApp():
         @rx.event
         def bump(self):
             self.counter += 1
+
+        @rx.event
+        def mark_mounted(self):
+            """Record a mount in this tab's state."""
+            self.mounts += 1
 
         @rx.event
         def set_target(self, value: str):
@@ -96,6 +103,7 @@ def BackendPathApp():
     def index():
         return rx.box(
             rx.text(BPState.counter, id="counter"),
+            rx.text(BPState.mounts, id="mounts"),
             rx.input(
                 value=BPState.router.session.client_token,
                 read_only=True,
@@ -121,6 +129,7 @@ def BackendPathApp():
                 href=rx.get_upload_url("hello.txt"),
                 id="upload-link",
             ),
+            on_mount=BPState.mark_mounted,
         )
 
     app = rx.App()
@@ -255,16 +264,10 @@ def test_session_exchange_does_not_block_hydration(
         for route in held:
             route.continue_()
     assert exchanged.value.status == 200
-    cookies = [
-        cookie
-        for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
-    ]
-    assert len(cookies) == 1
-    assert cookies[0].get("httpOnly")
-    assert cookies[0].get("secure")
-    assert cookies[0].get("sameSite") == "None"
-    assert cookies[0].get("value", "") not in page.evaluate("document.cookie")
+    assert backend_path_app.app_instance is not None
+    assert_loopback_session_cookies(
+        page, backend_path_app.app_instance._session_token_manager.cookie_name
+    )
     page.unroute("**/_reflex/session")
     page.reload()
     expect(page.locator("#token")).to_have_value(token)
@@ -307,15 +310,9 @@ def test_session_tabs_and_duplicated_tab(backend_path_app: AppHarness, page: Pag
         }
         assert len(tokens) == 3
         expect(duplicate.locator("#counter")).to_have_text("0")
-        cookies = [
-            cookie
-            for cookie in page.context.cookies()
-            if "reflex_session_" in cookie.get("name", "")
-        ]
-        assert len(cookies) == 1
         assert backend_path_app.app_instance is not None
         session = backend_path_app.app_instance._session_token_manager.decode(
-            cookies[0].get("value", "")
+            _session_cookie(page)
         )
         assert session is not None
         assert all(session.authorizes(token) for token in tokens)
@@ -328,6 +325,61 @@ def test_session_tabs_and_duplicated_tab(backend_path_app: AppHarness, page: Pag
     finally:
         second.close()
         duplicate.close()
+
+
+def test_concurrent_cold_tabs_keep_mount_events(
+    backend_path_app: AppHarness, page: Page
+):
+    """Keep each tab's mount when an unlocked exchange adopts the other tab's cookie."""
+    frontend_url = backend_path_app.frontend_url
+    assert frontend_url is not None
+    second = page.context.new_page()
+    try:
+        for tab in (page, second):
+            # Both sockets start without a cookie. Delay the fetch itself so
+            # the second exchange sends the cookie installed by the first.
+            tab.add_init_script("""
+                Object.defineProperty(navigator, "locks", { value: undefined });
+                const fetch = window.fetch.bind(window);
+                const ready = new Promise(resolve => {
+                    window.releaseSessionExchange = resolve;
+                });
+                window.fetch = async (...args) => {
+                    if (String(args[0]).endsWith("/_reflex/session")) {
+                        window.sessionExchangeStarted = true;
+                        await ready;
+                    }
+                    return fetch(...args);
+                };
+            """)
+            tab.goto(frontend_url)
+            tab.wait_for_function("window.sessionExchangeStarted === true")
+            expect(tab.locator("#token")).not_to_have_value("")
+
+        provisional_token = second.locator("#token").input_value()
+        first_token = page.locator("#token").input_value()
+        assert provisional_token != first_token
+        exchanged_tokens = []
+        for tab in (page, second):
+            with tab.expect_response(
+                lambda response: response.url.endswith("/_reflex/session")
+            ) as exchange:
+                tab.evaluate("window.releaseSessionExchange()")
+            assert exchange.value.status == 200
+            exchanged_tokens.append(exchange.value.json()["client_token"])
+
+        # Observe the replacement before checking mount state. The earlier
+        # socket could already have rendered a mount before it was replaced.
+        accepted_token, replacement = exchanged_tokens
+        assert accepted_token == first_token
+        assert replacement not in {provisional_token, first_token}
+        expect(second.locator("#token")).to_have_value(replacement)
+        # Development's StrictMode runs the mount effect twice.
+        expected_mounts = "1" if isinstance(backend_path_app, AppHarnessProd) else "2"
+        for tab in (page, second):
+            expect(tab.locator("#mounts")).to_have_text(expected_mounts)
+    finally:
+        second.close()
 
 
 def test_session_upload(backend_path_app: AppHarness, page: Page):
@@ -427,10 +479,7 @@ def test_session_refresh(backend_path_app: AppHarness, page: Page):
             page.goto(backend_path_app.frontend_url)
         expect(page.locator("#token")).not_to_have_value("")
         token = page.locator("#token").input_value()
-        before = next(
-            c for c in page.context.cookies() if "reflex_session_" in c.get("name", "")
-        )
-        session = manager.decode(before.get("value", ""))
+        session = manager.decode(_session_cookie(page))
         assert session is not None
         # The browser timer renews an idle session without an application event.
         with page.expect_response(lambda r: r.url.endswith("/_reflex/session")):
@@ -438,10 +487,7 @@ def test_session_refresh(backend_path_app: AppHarness, page: Page):
                 "Object.values(localStorage).some(value => Number(value) > Date.now())"
             )
         expect(page.locator("#counter")).to_have_text("0")
-        after = next(
-            c for c in page.context.cookies() if "reflex_session_" in c.get("name", "")
-        )
-        renewed = manager.decode(after.get("value", ""))
+        renewed = manager.decode(_session_cookie(page))
         assert renewed is not None
         assert renewed.id == session.id
         assert renewed.expires_at > session.expires_at
@@ -525,18 +571,18 @@ def test_session_cross_site_iframe(
 
 
 def _session_cookie(page: Page) -> str:
-    """Get the value of the page's session cookie.
+    """Get the value of the page's Secure session cookie.
 
     Args:
         page: The browser page.
 
     Returns:
-        The value of the one session cookie of the page's context.
+        The value of the one __Host- session cookie of the page's context.
     """
     (cookie,) = [
         cookie
         for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
+        if cookie.get("name", "").startswith("__Host-reflex_session_")
     ]
     return cookie.get("value", "")
 
@@ -841,9 +887,13 @@ def test_session_exchange_failure(
     if failure == "untrusted-origin":
         page.wait_for_timeout(3000)
         assert len(attempts) == 1
-        origin = page.evaluate("window.location.origin")
+        # Only a development page names the backend settings to check.
         assert (
-            "Session request failed: 403. The backend does not trust the origin "
-            f"{origin}; add it to deploy_url or cors_allowed_origins to persist "
-            "the browser session."
+            "Session request failed: 403."
+            if isinstance(backend_path_app, AppHarnessProd)
+            else (
+                "Session request failed: 403. The backend does not trust the "
+                f"origin {page.evaluate('window.location.origin')}; add it to "
+                "deploy_url or cors_allowed_origins to persist the browser session."
+            )
         ) in errors

@@ -14,14 +14,15 @@ from collections.abc import (
     Callable,
     MutableMapping,
 )
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Self, cast
 
 from python_multipart.multipart import MultipartParser, parse_options_header
+from reflex_base.constants import RouteVar
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import authorize
 from reflex_base.utils import exceptions
-from reflex_base.utils.format import json_dumps
+from reflex_base.utils.format import json_dumps, reported_backend_url
 from reflex_base.utils.streaming_response import DisconnectAwareStreamingResponse
 from starlette.datastructures import FormData, Headers
 from starlette.datastructures import UploadFile as StarletteUploadFile
@@ -76,8 +77,47 @@ class UploadFile(StarletteUploadFile):
         return None
 
 
+# A colon names a drive or an NTFS alternate data stream; control characters are
+# invalid in Win32 names (and NUL in any path).
+_UNSAFE_FILENAME_CHARS = str.maketrans(
+    dict.fromkeys([*map(chr, range(0x20)), "\x7f", ":"], "_")
+)
+
+# Win32 opens these device names in place of a file, whatever the extension.
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+    *(f"{port}{n}" for port in ("COM", "LPT") for n in "0123456789\xb9\xb2\xb3"),
+})
+
+
+def _sanitize_upload_segment(segment: str) -> str:
+    """Make one path segment of an upload filename inert on every platform.
+
+    Args:
+        segment: A path segment that is not empty and not only dots and spaces.
+
+    Returns:
+        The segment with unsafe characters replaced by ``"_"``, prefixed with
+        ``"_"`` if it names a Win32 device.
+    """
+    segment = segment.translate(_UNSAFE_FILENAME_CHARS)
+    # Win32 matches the device name before the first dot, ignoring trailing spaces.
+    if segment.partition(".")[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
+        return f"_{segment}"
+    return segment
+
+
 def _sanitize_upload_filename(filename: str) -> str:
     """Normalize a client-supplied upload filename or relative path.
+
+    Absolute paths keep only their final name. Every remaining segment is kept
+    relative to the upload directory: dot-only segments are dropped, and colons,
+    control characters and Win32 device names are neutralized.
 
     Args:
         filename: The raw multipart filename.
@@ -86,21 +126,25 @@ def _sanitize_upload_filename(filename: str) -> str:
         A safe relative upload path. Filenames that reduce to nothing usable
         (e.g. ``".."``) fall back to ``"upload"``.
     """
-    windows_path = PureWindowsPath(filename)
-    normalized = filename.replace("\\", "/")
-    if normalized.startswith("/") or windows_path.drive:
-        parts = [windows_path.name]
-    else:
-        parts = normalized.split("/")
-
+    segments = filename.replace("\\", "/").split("/")
     # Win32 strips trailing dots and spaces when it opens a path, so a segment
     # built only from those characters resolves to "." or ".." there even when
     # it is not literally one of those tokens (e.g. ".. ").
-    safe_parts = [part for part in parts if part.strip(". ")]
-    if not safe_parts:
+    parts = [part for part in segments if part.strip(". ")]
+    # A leading separator (root or UNC share) or a drive on the first real
+    # segment, even behind "./", makes the path absolute: keep only its name.
+    has_drive = bool(parts) and parts[0][1:2] == ":"
+    if not segments[0] or has_drive:
+        name = segments[-1]
+        if has_drive and len(parts) == 1:
+            # The name is the drive segment itself (or a dot-only segment after
+            # it, which stays dot-only); a colon elsewhere is replaced below.
+            name = name[2:]
+        parts = [name] if name.strip(". ") else []
+    if not parts:
         # No usable segment survived; a bare name keeps the file in the upload dir.
         return "upload"
-    return "/".join(safe_parts)
+    return "/".join(map(_sanitize_upload_segment, parts))
 
 
 def _upload_file_from_starlette(file: StarletteUploadFile) -> UploadFile:
@@ -526,6 +570,23 @@ def _require_upload_headers(request: Request) -> tuple[str, str]:
     return token, handler
 
 
+def _upload_router_data(request: Request) -> dict[str, str]:
+    """Build the router data of an upload event from its request.
+
+    Uploads bypass the websocket, so the browser reports the backend url it
+    sent the upload to in a header, as it does in the socket's CONNECT packet.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        The reported backend url, or no router data when there is none.
+    """
+    if backend_url := reported_backend_url(request.headers.get("reflex-backend-url")):
+        return {RouteVar.BACKEND_URL: backend_url}
+    return {}
+
+
 # Multipart form field carrying the JSON-encoded extra bound handler args.
 # Uploads travel over a REST endpoint instead of the socket, so args bound to
 # the handler (e.g. ``State.on_drop(rx.upload_files(...), field)``) ride in this
@@ -632,7 +693,6 @@ async def _upload_buffered_file(
     """
     from reflex_base.event import Event
     from reflex_base.event.processor.event_processor import QueueShutDown
-    from reflex_base.utils.exceptions import UploadValueError
 
     from reflex.state import StateUpdate
 
@@ -656,19 +716,23 @@ async def _upload_buffered_file(
 
         Returns:
             The upload event backed by the parsed files.
+
+        Raises:
+            HTTPException: If a ``files`` part is a plain form field.
         """
         extra_args = _buffered_upload_args(form_data)
         files = form_data.getlist("files")
         file_uploads = []
         for file in files:
             if not isinstance(file, StarletteUploadFile):
-                raise UploadValueError(
-                    "Uploaded file is not an UploadFile." + str(file)
+                raise HTTPException(
+                    status_code=400, detail="Each files part must be a file."
                 )
             file_uploads.append(_upload_file_from_starlette(file))
 
         return Event(
             name=handler_name,
+            router_data=_upload_router_data(request),
             payload={**extra_args, handler_upload_param[0]: file_uploads},
         )
 
@@ -781,6 +845,7 @@ async def _upload_chunk_file(
         nonlocal task_future
         event = Event(
             name=handler_name,
+            router_data=_upload_router_data(request),
             payload={
                 **_decode_event_args(extra_args_raw),
                 handler_upload_param[0]: chunk_iter,

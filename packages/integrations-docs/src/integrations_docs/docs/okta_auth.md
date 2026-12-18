@@ -1,77 +1,37 @@
 ---
 tags: Authentication
-description: Use Okta for secure identity and access management via Single Sign-On provisioning.
+description: Update an existing Okta Auth connection and check its sign-in redirect URI and issuer.
 ---
-
 # Okta Auth Integration
 
-> **Legacy integration.** New connections use the [Okta](https://reflex.dev/docs/ai/integrations/okta/) card instead: selecting Okta Auth in Reflex Build opens it. This page is for projects that already have an Okta Auth connection.
+This guide covers existing **Okta Auth** connections. For a new connection, open **Data & integrations → Explore** and select [Okta](/docs/ai/integrations/okta/).
 
-The **Okta Auth Integration** allows your app to authenticate users through [Okta](https://www.okta.com). This integration provides secure OAuth 2.0 / OIDC authentication and supports multi-tenant environments with customizable access policies.
+## Check the Okta app integration
 
+1. In the [Okta Admin Console](https://login.okta.com), open **Applications and Resources → Applications** and select your app. If you need a replacement, choose **Create App Integration**.
 
-## What You Can Do
+   ![Create App Integration in the Okta Admin Console](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_1.webp)
 
-With Okta, your app can:
-- Authenticate users securely through Okta’s identity platform.  
-- Enable **SSO** for enterprise users.  
-- Manage user roles, groups, and access permissions.  
-- Protect sensitive data and actions with **OAuth 2.0** and **OpenID Connect (OIDC)**.  
-- Integrate with other identity workflows like MFA or adaptive policies.
+2. For a new registration, choose **OIDC – OpenID Connect** and **Web Application** and let Okta generate the client ID.
 
+   ![Selecting OIDC and Web Application in Okta](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_2.webp)
 
-## Step 1: Set Up Okta OIDC App
+3. In **Sign-in redirect URIs**, register `https://<app-host>/_reflex_oidc_okta/authorization-code/callback` for each preview and deployed hostname. In **Sign-out redirect URIs**, add the corresponding origin, such as `https://my-app.example.com`.
+4. Under **Assignments**, choose who can sign in and save your changes.
+5. From **General → Client Credentials**, copy the **Client ID** (`OKTA_CLIENT_ID`) and **Client secret** (`OKTA_CLIENT_SECRET`).
 
-Before connecting, you need to create an OIDC application in the Okta Admin Console:
+   ![Client Credentials in the Okta app settings](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_4.webp)
 
-1 - Go to [Okta Admin Console](https://login.okta.com) → **Applications and Resources** → **Applications**
+## Find the issuer
 
+Open **Security → API → Authorization Servers**. Copy the **Issuer URI** (`OKTA_ISSUER_URI`) of the server your app uses. For the default server this usually looks like `https://your-org.okta.com/oauth2/default`.
 
-2 - Click **Create App Integration** (if asked, select **Classic experience**)
+![Issuer URI for the default Okta authorization server](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_5.webp)
 
-![Creating an Okta app integration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_1.webp)
+## Update the connection in Reflex
 
-3 - Select **OIDC – OpenID Connect** and choose **Web Application**
+1. Open **Data & integrations → Your integrations → Okta Auth** and select your connection.
+2. Open **Configuration** and select **Modify**. Enter **Okta client ID**, **Okta client secret** and **Okta issuer URI** from the same Okta organization.
+3. Select **Save changes**.
 
-![Selecting OIDC web application in Okta](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_2.webp)
-
-4 - Configure your app settings:
-   - **Client definition**: **Use Okta-generated client ID**
-   - **Sign-in redirect URIs**: the redirect URI shown on the Okta Auth connection in Reflex Build, which has this form:
-     `https://{your-sandbox}/_reflex_oidc_okta/authorization-code/callback`
-   - **Sign-out redirect URIs**:
-     `https://{your-sandbox}`
-   - Assign to the correct **Group** or **Everyone** depending on your access control
-
-![Configuring Okta sign-in redirect URIs](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_3.webp)
-
-5 - Save the app integration.
-
-6 - Copy your **Client ID** (`OKTA_CLIENT_ID`) and **Client Secret** (`OKTA_CLIENT_SECRET`) from the **Client Credentials** section of the app's **General** tab.
-
-![Copying Okta client ID and secret](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_4.webp)
-
-
-## Step 2: Finding Your Okta Issuer URI
-
-1. In the Okta Admin Console, go to **Security** → **API** and open the **Authorization Servers** tab
-2. Click on the **default** server and copy the **Issuer URI**, including `/oauth2/default`. This is your **Okta Issuer URI** (`OKTA_ISSUER_URI`).
-
-Example: `https://{yourOktaDomain}.okta.com/oauth2/default`
-
-![Finding the Okta issuer URI](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_auth_5.webp)
-
-
-> **Note:** Always use separate Okta apps for dev, staging, and production environments to avoid mixing credentials.
-
-
-## Step 3: Configure the Integration
-
-1. In Reflex Build, open the **Integrations** tab and select your existing **Okta Auth** connection.
-2. Fill in the credential fields:
-   - **OKTA_CLIENT_ID**: your Client ID
-   - **OKTA_CLIENT_SECRET**: your Client Secret
-   - **OKTA_ISSUER_URI**: your Issuer URI
-3. Click **Save Changes**.
-
-Your app can now authenticate users through Okta using the secure OAuth 2.0 / OIDC flow.
+Test sign-in in a new tab with a user assigned to the app. Sign out and check that you return to the expected address.

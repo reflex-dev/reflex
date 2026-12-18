@@ -1,10 +1,14 @@
 """Tests for the standard logging pipeline in reflex_base.utils.log."""
 
+import importlib
+import inspect
 import json
 import logging
 import os
 import subprocess
 import sys
+import zipfile
+import zipimport
 from pathlib import Path
 from unittest import mock
 
@@ -97,6 +101,48 @@ def test_level_gating(capsys):
     assert out == "Warning: shown\n"
 
 
+class _Collect(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self, level: int):
+        """Create the handler with nothing collected.
+
+        Args:
+            level: The handler's level.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Collect a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+def test_a_handler_below_the_cli_level_gets_its_records(capsys):
+    """The reflex logger passes the lowest handler level; the terminal keeps the CLI level."""
+    reflex_logger = logging.getLogger("reflex")
+    collect = _Collect(logging.INFO)
+    reflex_logger.addHandler(collect)
+    try:
+        log.set_log_level(LogLevel.WARNING)
+        assert reflex_logger.level == logging.INFO
+        logger.debug("dropped")
+        logger.info("collected")
+        logger.warning("both")
+        assert collect.messages == ["collected", "both"]
+        assert capsys.readouterr().out == "Warning: both\n"
+
+        reflex_logger.removeHandler(collect)
+        log.configure()
+        assert reflex_logger.level == logging.WARNING
+    finally:
+        reflex_logger.removeHandler(collect)
+
+
 def test_default_level_gates_like_info(capsys):
     """The DEFAULT log level shows info but not debug records."""
     log.set_log_level(LogLevel.DEFAULT)
@@ -114,6 +160,46 @@ def test_dedupe(capsys):
     logger.info("twice")
     out, _ = capsys.readouterr()
     assert out == "Info: once\nInfo: twice\nInfo: twice\n"
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_attempt_records_reach_the_terminal_only_at_debug(
+    monkeypatch, capsys, json_mode: bool
+):
+    """The terminal sinks hide the workflow attempt logger's records above DEBUG.
+
+    Other handlers still get them at their own level, and the terminal prints
+    them at it.
+    """
+    if json_mode:
+        monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+        log.configure()
+    attempts = logging.getLogger("reflex_workflow.attempts")
+    collect = _Collect(logging.INFO)
+    attempts.addHandler(collect)
+    try:
+        hint = {"dedupe_key": "attempt"}
+        attempts.info("attempt", extra=hint)
+        assert capsys.readouterr().out == ""
+        log.set_log_level(LogLevel.DEBUG)
+        line = sys._getframe().f_lineno + 1
+        attempts.info("attempt", extra=hint)
+    finally:
+        attempts.removeHandler(collect)
+    out = capsys.readouterr().out
+    if json_mode:
+        record = json.loads(out)
+        assert record == {
+            "timestamp": record["timestamp"],
+            "level": "info",
+            "logger": attempts.name,
+            "message": "attempt",
+            "location": f"{__file__}:{line}",
+            "pid": os.getpid(),
+        }
+    else:
+        assert out == "Info: attempt\n"
+    assert collect.messages == ["attempt", "attempt"]
 
 
 def test_dedupe_filter_stores_hashes_not_messages():
@@ -159,6 +245,70 @@ def test_json_mode_success_level(monkeypatch, capsys):
     logger.log(log.SUCCESS, "done")
     out, _ = capsys.readouterr()
     assert json.loads(out)["level"] == "success"
+
+
+def test_json_mode_writes_the_extras(monkeypatch, capsys):
+    """A record's extras follow the canonical keys; the canonical keys win, hints are left out."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    line = sys._getframe().f_lineno + 1
+    logger.info(
+        "wf.step attempt 1: ok",
+        extra={
+            "reflex.workflow.attempt": 1,
+            "level": "shadowed",
+            "otel.event.name": "reflex.workflow.attempt",
+            "unset": None,
+            "rich": False,
+            "dedupe_key": "k",
+        },
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert list(record.items()) == [
+        ("timestamp", record["timestamp"]),
+        ("level", "info"),
+        ("logger", logger.name),
+        ("message", "wf.step attempt 1: ok"),
+        ("location", f"{__file__}:{line}"),
+        ("pid", os.getpid()),
+        ("reflex.workflow.attempt", 1),
+        ("otel.event.name", "reflex.workflow.attempt"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("reflex", True),
+        ("reflex.state", True),
+        ("reflex_workflow.attempts", True),
+        ("reflex_otel.instrumentor", True),
+        ("granian.access", False),
+        ("sqlalchemy.engine", False),
+        ("reflexive", False),
+        ("reflex_thirdparty", False),
+    ],
+)
+def test_json_handler_writes_extras_of_reflex_loggers_only(
+    capsys, name: str, kept: bool
+):
+    """A logger outside Reflex's own keeps the standard keys only."""
+    record = logging.makeLogRecord({
+        "name": name,
+        "levelno": logging.INFO,
+        "levelname": "INFO",
+        "msg": "hello",
+        "order.id": 7,
+    })
+    log.JsonHandler().emit(record)
+    out, _ = capsys.readouterr()
+    line = json.loads(out)
+    standard = ["timestamp", "level", "logger", "message", "location", "pid"]
+    assert list(line) == ([*standard, "order.id"] if kept else standard)
+    assert (line["logger"], line["message"]) == (name, "hello")
+    if kept:
+        assert line["order.id"] == 7
 
 
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
@@ -392,6 +542,90 @@ def test_component_packages_are_framework_code():
     """A file in a split-out ``reflex_components_*`` package is not a user call site."""
     assert log._is_framework_filename(forms.__file__)
     assert log._is_framework_filename(reflex_components_lucide.__file__)
+
+
+def _put_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, path: Path, files: dict[str, str]
+) -> None:
+    """Write a zip archive of the files and put it on sys.path with its importer cached.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        path: Where to write the archive.
+        files: The content of each archive member, by name.
+    """
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    monkeypatch.syspath_prepend(str(path))
+    # The scan caches an importer for the archive; caching it here makes teardown drop it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
+    )
+
+
+def test_framework_roots_survive_invalidated_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Framework roots are listed past a zip archive on sys.path after cache invalidation.
+
+    A Windows console-script launcher is such an archive. From Python 3.13,
+    invalidating the import caches drops zipimport's cached directory of it,
+    which pkgutil reads without refilling.
+    """
+    _put_zip_on_sys_path(monkeypatch, tmp_path / "launcher.exe", {"__main__.py": ""})
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    roots = compute_roots()
+    importlib.invalidate_caches()
+
+    assert compute_roots() == roots
+
+
+def test_component_package_in_zip_on_sys_path_is_framework_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A ``reflex_components_*`` package in a zip archive on sys.path is a framework root.
+
+    It stays one after cache invalidation, and an archive that can no longer be
+    read is skipped.
+    """
+    archive = tmp_path / "components.zip"
+    _put_zip_on_sys_path(
+        monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    archive_root = archive.resolve()
+
+    def roots_in_archive() -> list[Path]:
+        return [root for root in compute_roots() if root.is_relative_to(archive_root)]
+
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    importlib.invalidate_caches()
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+
+    # Simulate an unreadable archive without deleting it on disk (avoids Windows WinError 32).
+    original_read_directory = zipimport._read_directory  # pyright: ignore[reportAttributeAccessIssue]
+
+    def fail_for_archive(path: str) -> object:
+        """Raise `ZipImportError` when reloading the temporary test archive.
+
+        Args:
+            path: Archive path passed to `zipimport._read_directory`.
+
+        Returns:
+            Parsed directory mapping for any other archive path.
+
+        Raises:
+            ZipImportError: Always raised for `archive_root`.
+        """
+        if Path(path).resolve() == archive_root:
+            msg = f"can't open Zip file: {path!r}"
+            raise zipimport.ZipImportError(msg, path=path)
+        return original_read_directory(path)
+
+    monkeypatch.setattr(zipimport, "_read_directory", fail_for_archive)
+    importlib.invalidate_caches()
+    assert roots_in_archive() == []
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):

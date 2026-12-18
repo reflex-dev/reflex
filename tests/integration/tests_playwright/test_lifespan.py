@@ -206,7 +206,7 @@ def mount_cached_fastapi(request: pytest.FixtureRequest) -> bool:
     return request.param
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def lifespan_app(
     tmp_path_factory: pytest.TempPathFactory,
     app_harness_env: type[AppHarness],

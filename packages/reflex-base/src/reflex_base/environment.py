@@ -24,6 +24,8 @@ from typing import (
     get_type_hints,
 )
 
+from typing_extensions import TypeForm
+
 from reflex_base import constants
 from reflex_base.constants.base import LogLevel
 from reflex_base.plugins import Plugin
@@ -550,9 +552,9 @@ class EnvVar(Generic[T]):
 
     name: str
     default: Any
-    type_: T
+    type_: TypeForm[T]
 
-    def __init__(self, name: str, default: Any, type_: T) -> None:
+    def __init__(self, name: str, default: Any, type_: TypeForm[T]) -> None:
         """Initialize the environment variable.
 
         Args:
@@ -741,6 +743,12 @@ class EnvironmentVariables:
     # Whether to use the system installed bun. If set to false, bun will be bundled with the app.
     REFLEX_USE_SYSTEM_BUN: EnvVar[bool] = env_var(False)
 
+    # Whether to write the lockfiles of a frontend install back to the app's
+    # reflex.lock/ directory. They are always read from it. Disable when the app
+    # runs from a checkout that must stay unchanged, e.g. under a test harness.
+    # Generated lockfiles stay in .web and can be reused across compiles.
+    REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
+
     # The working directory for the frontend directory.
     REFLEX_WEB_WORKDIR: EnvVar[Path] = env_var(Path(constants.Dirs.WEB))
 
@@ -782,10 +790,10 @@ class EnvironmentVariables:
     # The timeout for acquiring a connection from the pool.
     SQLALCHEMY_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=30))
 
-    # Cap on connections in each redis client's pool; unset means unbounded. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
-    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int | None] = env_var(None)
+    # Cap on connections in each redis client's pool. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
+    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int] = env_var(50)
 
-    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached.
+    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached. Left unset, it is at most half of redis_lock_expiration.
     REFLEX_REDIS_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=2))
 
     # Whether to ignore the redis config error. Some redis servers only allow out-of-band configuration.
@@ -802,7 +810,7 @@ class EnvironmentVariables:
     # one when unset; set it for any other launch, so all workers share keys.
     REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)
 
-    # The key that `reflex run` generated because REFLEX_SECRET_KEY is not set.
+    # The key Reflex generated because REFLEX_SECRET_KEY is not set.
     # Workers inherit it; an environment file cannot replace it.
     REFLEX_GENERATED_SECRET_KEY: EnvVar[str | None] = env_var(None, internal=True)
 
@@ -831,6 +839,23 @@ class EnvironmentVariables:
 
     # If this env var is set to "yes", App.compile will be a no-op
     REFLEX_SKIP_COMPILE: EnvVar[bool] = env_var(False, internal=True)
+
+    # Experimental: incremental compile cache. A fresh compile process (e.g. a
+    # reflex-run hot-reload worker) reuses each page's compiled output from an
+    # on-disk manifest and recompiles only the pages whose source changed.
+    # See reflex/compiler/disk_cache.py and reflex/compiler/page_cache.py.
+    REFLEX_COMPILE_CACHE: EnvVar[bool] = env_var(False)
+
+    # Set only in the compile daemon's own process (and its forked children):
+    # marks the process that owns .web while a daemon runs, so backend reload
+    # workers of the same `reflex run` skip frontend compilation.
+    REFLEX_COMPILE_DAEMON: EnvVar[bool] = env_var(False, internal=True)
+
+    # Set by the compile daemon for its compile children: a file the child
+    # appends its telemetry events to instead of sending them, which the
+    # daemon sends once the child exited (a forked child must not start the
+    # telemetry thread, nor touch macOS's proxy lookup after fork).
+    REFLEX_TELEMETRY_SPOOL: EnvVar[Path | None] = env_var(None, internal=True)
 
     # Inherited by uvicorn/granian reload workers so the backend can distinguish
     # dev reload-capable worker boots from other backend starts. Never set in prod.
@@ -870,9 +895,6 @@ class EnvironmentVariables:
     REFLEX_BACKEND_COLD_START_TIMEOUT: EnvVar[timedelta] = env_var(
         timedelta(seconds=10)
     )
-
-    # Used by flexgen to enumerate the pages.
-    REFLEX_ADD_ALL_ROUTES_ENDPOINT: EnvVar[bool] = env_var(False)
 
     # The address to bind the HTTP client to. You can set this to "::" to enable IPv6.
     REFLEX_HTTP_CLIENT_BIND_ADDRESS: EnvVar[str | None] = env_var(None)

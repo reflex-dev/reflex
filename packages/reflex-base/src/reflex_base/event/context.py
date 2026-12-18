@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
 import os
+import sys
+import threading
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
@@ -17,6 +20,7 @@ from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
 from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
+from reflex_base.utils.exceptions import SessionAuthorizationError
 from reflex_base.utils.format import to_snake_case
 
 if TYPE_CHECKING:
@@ -32,6 +36,16 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+# How many rounds in a row the release may find blocks sharing the lock before
+# it warns that a task keeps the event open.
+SHARER_ROUNDS_WARNING = 10
+
+# The task taking or releasing a state lock through `modify_state`. A task it
+# starts meanwhile, like one resolving a computed var of the delta, inherits it.
+_locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
+    "_locking_task", default=None
+)
 
 
 @functools.lru_cache
@@ -151,6 +165,12 @@ class StateLocks:
     # Whether a state lock was taken by entering a state (`async with state`).
     entered: bool = False
 
+    # While the lock on the context's token is shared, like a regular
+    # handler's with the tasks it starts, a future for each `async with` block
+    # of another task sharing it, done when the block exits, and that task. The
+    # lock is released once none is left. None while it is not shared.
+    sharers: dict[asyncio.Future[None], asyncio.Task | None] | None = None
+
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
     # already) and each state put into the locked tree with the instance it
@@ -171,6 +191,21 @@ class StateLocks:
     # context. A state the framework gets meanwhile is not one a handler
     # fetched, even before the lock is recorded as held and after its release.
     locking: dict[asyncio.Task | None, int] = dataclasses.field(default_factory=dict)
+
+    def taking_part(self) -> bool:
+        """Whether the running task takes, holds or releases a lock through this context.
+
+        A task started by one while it takes or releases the lock, like one
+        resolving a computed var of the delta, takes part in it too. A task
+        started while the lock is held does not.
+
+        Returns:
+            True if the running task or the task that started it is locking.
+        """
+        locking = self.locking
+        return bool(locking) and (
+            asyncio.current_task() in locking or _locking_task.get() in locking
+        )
 
     def holds(self, root: Any) -> bool:
         """Whether a state tree is locked.
@@ -228,6 +263,35 @@ class StateLocks:
         if (token := self.held_roots.pop(id(old), None)) is not None:
             self.held[token] = (new, self.held[token][1])
             self.held_roots[id(new)] = token
+
+
+def _authorize_server_access(session: SessionToken | None, client_token: str) -> None:
+    """Check that server code may access the state of a client token.
+
+    Like ``authorize``, but when no session is in scope the error says how to
+    pass one. An upload checks with ``authorize`` itself, so the rejection it
+    shows the browser stays plain.
+
+    Args:
+        session: The session in scope, or None if there is none.
+        client_token: The client token whose state is requested.
+
+    Raises:
+        SessionAuthorizationError: If enforcement rejects the client token.
+    """
+    try:
+        authorize(session, client_token)
+    except SessionAuthorizationError:
+        if session is not None:
+            raise
+        msg = (
+            "No session authorizes this client token: the code runs outside any "
+            "request or event, such as in a plain thread or an executor, or its "
+            "request has no valid session cookie. Pass the session that owns the "
+            "client token as session_token, or SessionToken.SYSTEM for trusted "
+            "server-side work."
+        )
+        raise SessionAuthorizationError(msg) from None
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True, eq=False)
@@ -297,7 +361,12 @@ class EventContext(BaseContext):
 
     @contextlib.asynccontextmanager
     async def modify_state(
-        self, token: StateToken, *, with_links: bool = True, **context: Any
+        self,
+        token: StateToken,
+        *,
+        with_links: bool = True,
+        shared: bool = False,
+        **context: Any,
     ) -> AsyncIterator[Any]:
         """Hold the lock on a state tree; its states are writable in this context meanwhile.
 
@@ -308,6 +377,9 @@ class EventContext(BaseContext):
         Args:
             token: The token of the state to modify.
             with_links: Whether to patch in the linked states of the tree.
+            shared: Whether the tasks this one starts share the lock, entering
+                a state without waiting for it, for a lock held throughout an
+                event they may be awaited in. It is released once they exit.
             **context: The state modification context.
 
         Yields:
@@ -323,6 +395,8 @@ class EventContext(BaseContext):
         locks = self.state_locks
         task = asyncio.current_task()
         locks.locking[task] = locks.locking.get(task, 0) + 1
+        previous_locking_task = _locking_task.get()
+        _locking_task.set(task)
         try:
             async with modify(token, **context) as root:
                 # The states of the tree are writable in this context while
@@ -333,16 +407,27 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                if shared:
+                    locks.sharers = {}
+                # Only while the lock is taken and released: a task started
+                # by the body does not take part in it.
+                _locking_task.set(previous_locking_task)
                 try:
                     yield root
                 finally:
+                    _locking_task.set(task)
                     try:
-                        if self.inline_tasks and token.ident == self.token:
+                        if token.ident == self.token:
                             await self._finish_inline_tasks()
                     finally:
+                        if shared:
+                            locks.sharers = None
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
+            # Not reset with a token: a lock taken by a task resolving the
+            # delta is released by the task that started it, in its context.
+            _locking_task.set(previous_locking_task)
             if locks.locking[task] == 1:
                 del locks.locking[task]
             else:
@@ -369,7 +454,7 @@ class EventContext(BaseContext):
         Raises:
             SessionAuthorizationError: If enforcement rejects the client token.
         """
-        authorize(self.session_token, self.token)
+        _authorize_server_access(self.session_token, self.token)
 
     def fork(
         self,
@@ -389,6 +474,10 @@ class EventContext(BaseContext):
 
         Returns:
             A new EventContext with the specified fields replaced.
+
+        Raises:
+            SessionAuthorizationError: If the new context's session does not
+                authorize its client token, under ``REFLEX_SESSION_TOKEN_MODE=enforce``.
         """
         return type(self)(
             token=self.token if token is None else token,
@@ -414,42 +503,77 @@ class EventContext(BaseContext):
         object.__setattr__(self, "result_sent", True)
 
     async def _finish_inline_tasks(self) -> None:
-        """Wait for the inline handler runs started under the lock.
+        """Wait for the inline handler runs started under the lock and the blocks sharing it.
 
         A handler run that another task started inline (``asyncio.ensure_future``
         on a handler) still holds references to the locked tree, so the lock
-        stays held until it finishes. When the releasing task is being
-        cancelled, those runs are cancelled too.
+        stays held until it finishes, like until a block sharing the lock
+        exits. When the releasing task is being cancelled, those runs and the
+        tasks of those blocks are cancelled too.
+
+        Raises:
+            CancelledError: If the waiting task was cancelled meanwhile, once
+                nothing is left using the tree.
         """
         current = asyncio.current_task()
         # A task already being cancelled (the cancellation arrived inside
         # the locked block) is not interrupted again while it waits, so the
         # runs it waits for are cancelled up front.
         cancelling = current is not None and current.cancelling()
-        # Drain until nothing is left: a run may start another while
-        # the earlier ones are awaited.
-        while pending := [
-            t for t in self.inline_tasks if t is not current and not t.done()
-        ]:
-            if cancelling:
-                for task in pending:
-                    task.cancel()
-            try:
-                results = await asyncio.gather(*pending, return_exceptions=True)
-            except asyncio.CancelledError:
-                for task in pending:
-                    task.cancel()
-                raise
-            for task, result in zip(pending, results, strict=True):
-                if isinstance(result, BaseException) and not isinstance(
-                    result, asyncio.CancelledError
-                ):
-                    # Gathering retrieved the exception, so asyncio would
-                    # not report it as unretrieved; keep it visible.
-                    logger.error(
-                        f"Inline event handler task {task.get_name()} failed:",
-                        exc_info=result,
+        cancelled = None
+        # The tasks the latest cancellation was passed on to: one entering the
+        # state again to clean up is cancelled again only by another.
+        notified: set[asyncio.Task | None] = set()
+        # Drain until nothing is left: a run or a block may start another
+        # of either while the earlier ones are awaited.
+        sharer_rounds = 0
+        while pending := {
+            **{t: t for t in self.inline_tasks if t is not current and not t.done()},
+            **(self.state_locks.sharers or {}),
+        }:
+            if self.state_locks.sharers:
+                sharer_rounds += 1
+                if sharer_rounds == SHARER_ROUNDS_WARNING:
+                    names = ", ".join(
+                        sorted(
+                            task.get_name()
+                            for task in self.state_locks.sharers.values()
+                            if task is not None
+                        )
                     )
+                    logger.warning(
+                        f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
+                        f"`async with self` blocks of task(s) {names}, and the "
+                        "client's next event waits for it. A task that enters "
+                        "the state again right after leaving it keeps the event "
+                        "open: wait between the blocks, for example with "
+                        "`await asyncio.sleep(0.01)` (a single "
+                        "`await asyncio.sleep(0)` is not enough), or run "
+                        "long-running work in a background event."
+                    )
+            else:
+                sharer_rounds = 0
+            if cancelling or cancelled:
+                for task in {*pending.values()} - notified:
+                    notified.add(task)
+                    if task is not None:
+                        task.cancel()
+            try:
+                await asyncio.wait(pending)
+            except asyncio.CancelledError as err:
+                cancelled = err
+                notified.clear()
+                continue
+            for done in pending:
+                if not done.cancelled() and (error := done.exception()) is not None:
+                    # Retrieving the exception keeps asyncio from reporting
+                    # it as unretrieved; keep it visible.
+                    logger.error(
+                        f"Inline event handler task {pending[done].get_name()} failed:",
+                        exc_info=error,
+                    )
+        if cancelled is not None:
+            raise cancelled
 
     async def emit_delta(self, delta: Mapping[str, Mapping[str, Any]]) -> None:
         """Emit a delta to the frontend.
@@ -500,3 +624,45 @@ class EventContext(BaseContext):
             One future per event, each resolving to its handler's return value.
         """
         return await self.enqueue_impl(self.token, *event)
+
+
+_start_thread = threading.Thread.start
+
+
+def _start_thread_without_event_context(self: threading.Thread) -> None:
+    """Start a thread that inherits every contextvar of its starter but the EventContext.
+
+    Where a new thread starts with a copy of the contextvars of the code that
+    starts it (``sys.flags.thread_inherit_context``, the default on
+    free-threaded builds), a thread or an executor's worker started during a
+    request or a lifespan task would keep that session for its whole life, and
+    authorize it for all the work it runs later. Without the EventContext, the
+    code in such a thread has no session, as on every other build. A thread
+    given a context runs in that context.
+
+    Args:
+        self: The thread to start.
+    """
+    if EventContext._context_var.get(None) is None:
+        _start_thread(self)
+    else:
+        contextvars.Context().run(_start_thread_in, self, contextvars.copy_context())
+
+
+def _start_thread_in(thread: threading.Thread, inherited: contextvars.Context) -> None:
+    """Set the inherited contextvars but the EventContext here, then start a thread.
+
+    Args:
+        thread: The thread to start.
+        inherited: The context of the code that starts the thread.
+    """
+    event_context = EventContext._context_var
+    for var, value in inherited.items():
+        if var is not event_context:
+            var.set(value)
+    _start_thread(thread)
+
+
+# The flag exists from Python 3.14; before it, threads start with an empty context.
+if getattr(sys.flags, "thread_inherit_context", False):
+    threading.Thread.start = _start_thread_without_event_context

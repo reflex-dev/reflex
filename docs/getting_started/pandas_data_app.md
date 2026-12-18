@@ -14,7 +14,7 @@ Try the live sample below: select a region or search for a product, then apply t
 Create a blank app using the [installation guide](/docs/getting-started/installation/), then install pandas and XY with Python 3.11 or newer:
 
 ```bash
-uv add pandas "xy[reflex]==0.0.8"
+uv add pandas "xy[reflex]==0.0.10"
 ```
 
 Register the XY plugin in `rxconfig.py`, keeping your app's existing name and other plugins:
@@ -594,6 +594,32 @@ def pandas_preview():
         on_mount=PandasAppState.load_sample(False),
         width="100%",
     )
+```
+
+```python test
+def test_sample_data_filter_and_download(page, demo):
+    status = demo.get_by_role("status").first
+    totals = demo.get_by_label("Regional totals").locator(".rt-Badge")
+    expect(status).to_have_text(
+        "Matching orders4Total units33Records loaded4", timeout=30000
+    )
+    expect(totals).to_have_text(["North: 17 units", "South: 7 units", "West: 9 units"])
+    demo.get_by_label("Region", exact=True).select_option("North")
+    demo.get_by_label("Product contains").fill("tea")
+    demo.get_by_role("button", name="Apply filters").click()
+    expect(status).to_have_text("Matching orders1Total units12Records loaded4")
+    expect(totals).to_have_text(["North: 12 units"])
+    with page.expect_download() as download_info:
+        demo.get_by_role("button", name="Download summary").click()
+    download = download_info.value
+    assert download.suggested_filename == "region-summary.csv"
+    with open(download.path()) as summary:
+        assert summary.read() == "region,units\nNorth,12\n"
+    demo.get_by_label("Product contains").fill("juice")
+    demo.get_by_role("button", name="Apply filters").click()
+    expect(demo.get_by_text("No matching orders", exact=True)).to_be_visible()
+    expect(demo.get_by_role("button", name="Download summary")).to_be_disabled()
+    expect(totals).to_have_count(0)
 ```
 
 Register the page at the app root:

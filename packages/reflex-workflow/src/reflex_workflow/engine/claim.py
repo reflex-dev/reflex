@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import logging
 from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import Update, and_, case, func, null, or_, select, update
+from sqlalchemy import (
+    Update,
+    and_,
+    case,
+    func,
+    literal_column,
+    null,
+    or_,
+    select,
+    text,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
-from reflex_workflow import model
+from reflex_workflow import model, otel
 from reflex_workflow.engine import rows
 from reflex_workflow.engine.database import Transaction
 from reflex_workflow.engine.runtime import Runtime
@@ -35,6 +48,12 @@ BUCKET_KEY_ROOM = BUCKET_KEY_LENGTH - 1
 DIGEST_LENGTH = 64
 HEX_DIGITS = frozenset("0123456789abcdef")
 
+# The columns a claim's pick carries the row's previous lease in, and the
+# wake_at the claim is ordered by: when a timed row came due, but for a row
+# holding an event, the deadline of the wait it is parked on.
+PRIOR_LEASE = "wf_prior_lease"
+DUE_AT = "wf_due_at"
+
 
 class Claimed(NamedTuple):
     """A row a worker has taken, and what its claim holds it with.
@@ -44,11 +63,55 @@ class Claimed(NamedTuple):
         version: The version the claim wrote, which fences the step's commit.
         until: The lease the claim wrote. It identifies the claim as well as
             timing it, so a step can give back its own lease and no other.
+        late: How long the row had been due with no worker holding it, by
+            the database clock, or None when it had no ``wake_at``: from the
+            later of its ``wake_at`` and the end of the lease this claim
+            replaced. A row claimed for an event it held is made due by the
+            claim, so it reads zero.
+        reclaimed: Whether the claim took the row over from a lease whose
+            step did not finish under it: one that expired, because the
+            worker died or overran it, or one a worker ended when it cancelled
+            the step on its way out. Usually the step runs again under the
+            same attempt number. ``run``, ``cancel``, and a ``deliver`` that
+            applies its event or restarts a finished run drop a lease that
+            has already ended; a ``deliver`` that holds its event keeps it,
+            since that step still repeats. A live lease is kept, and the
+            running step then stops renewing it: a step that outlives it
+            marks the next claim as reclaimed while it is still running, and
+            is fenced when it commits.
+        run: The run as the claim left it, every column loaded and detached,
+            for the step to be called on. None when the claim could not read
+            it back, and the step then loads it itself.
     """
 
     pk: list[Any]
     version: int
     until: datetime.datetime
+    late: datetime.timedelta | None = None
+    reclaimed: bool = False
+    run: Workflow | None = None
+
+    @classmethod
+    def from_row(cls, row: Any, run: Workflow | None = None) -> Claimed:
+        """Read one row the lease update returned.
+
+        Args:
+            row: The primary key values, then the version, the lease, the
+                row's ``wake_at``, the time the claim ran at and the lease the
+                row had before the claim.
+            run: The run itself, as the claim's transaction read it back.
+
+        Returns:
+            The claim.
+        """
+        *pk, version, until, wake_at, claimed_at, before = row
+        late = None
+        if wake_at is not None:
+            due = wake_at if before is None else max(wake_at, before)
+            late = claimed_at - due
+        # Only an ended lease is claimable, and a step that finishes clears
+        # its lease, so one still there is a step that did not.
+        return cls(list(pk), version, until, late, before is not None, run)
 
 
 def claimable(
@@ -88,7 +151,7 @@ def timed(
         cls.next_step.is_not(None),
         or_(
             cls.waiting_for.is_(None),
-            cls.pending_event["step"].astext.is_distinct_from(cls.waiting_for),
+            held_step(cls).is_distinct_from(cls.waiting_for),
         ),
     )
     return and_(condition, cls.next_step.in_(steps)) if steps is not None else condition
@@ -114,24 +177,73 @@ def answering(
     )
 
 
-def due(cls: type[Workflow], limit: int, steps: Collection[str] | None):
+def due(
+    cls: type[Workflow],
+    limit: int,
+    steps: Collection[str] | None,
+    *only: ColumnElement[bool],
+):
     """Select the oldest due rows, locking them against other workers.
+
+    Rows come due two ways, and each is picked through the index that finds it:
+    the ones whose time has come by walking ``wake_at`` from the oldest, which
+    stops as soon as it has enough, and the ones holding the event they wait
+    for through the index on held events, which covers only those. Asked as
+    one question instead, the two are joined by an OR no index answers in
+    order, and every claim reads and sorts everything that is due: a claim
+    then costs more the further behind the workers are, which is when it is
+    made most often.
+
+    Each pick locks as many rows as the claim wants, since either may supply
+    all of them. The ones not taken stay locked until this transaction ends,
+    and a worker claiming meanwhile passes over them for the ones behind.
 
     Args:
         cls: The workflow class.
         limit: Most rows to take.
         steps: The steps this worker may run, or None for all of them.
+        *only: Further conditions the rows must meet.
 
     Returns:
-        A select of primary keys.
+        A select of primary keys, each with the lease the row had and the
+        wake_at the rows are ordered by.
     """
-    return (
-        select(*rows.mapper(cls).primary_key)
-        .where(*claimable(cls, steps))
-        .order_by(cls.wake_at.nullsfirst())
-        .limit(limit)
-        .with_for_update(skip_locked=True)
+    pk_cols = rows.mapper(cls).primary_key
+    free = or_(cls.claimed_until.is_(None), cls.claimed_until < func.now())
+
+    def oldest(name: str, ready: ColumnElement[bool], order: Any) -> Any:
+        """Pick the oldest rows that are ready one way, as a CTE that runs once.
+
+        Args:
+            name: What to call the CTE.
+            ready: The condition that makes a row due this way.
+            order: What oldest means for these rows.
+
+        Returns:
+            The CTE, of each row's key, its lease and its wake_at.
+        """
+        return (
+            select(
+                *pk_cols,
+                cls.claimed_until.label(PRIOR_LEASE),
+                cls.wake_at.label(DUE_AT),
+            )
+            .where(ready, free, *only)
+            .order_by(order)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+            .cte(name)
+            .prefix_with("MATERIALIZED")
+        )
+
+    on_time = oldest(
+        "on_time", and_(timed(cls, steps), cls.wake_at <= func.now()), cls.wake_at
     )
+    # A row holding its answer is due whatever its wake_at reads, and first
+    # where it has none.
+    answered = oldest("answered", answering(cls, steps), cls.wake_at.nullsfirst())
+    either = union_all(select(on_time), select(answered)).subquery()
+    return select(either).order_by(either.c[DUE_AT].nullsfirst()).limit(limit)
 
 
 def holding(cls: type[Workflow]) -> ColumnElement[bool]:
@@ -143,10 +255,22 @@ def holding(cls: type[Workflow]) -> ColumnElement[bool]:
     Returns:
         The condition.
     """
-    return and_(
-        cls.waiting_for.is_not(None),
-        cls.pending_event["step"].astext == cls.waiting_for,
-    )
+    return and_(cls.waiting_for.is_not(None), held_step(cls) == cls.waiting_for)
+
+
+def held_step(cls: type[Workflow]) -> ColumnElement[Any]:
+    """Build the step a row's held event is for.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The expression.
+    """
+    # The key as a literal, as the conditions of the indexes a claim walks have
+    # it: sent as a parameter, a generic plan for a prepared claim cannot match
+    # the two.
+    return cls.pending_event.op("->>")(literal_column("'step'"))
 
 
 def taking(cls: type[Workflow], lease_for: datetime.timedelta) -> dict[str, Any]:
@@ -179,8 +303,10 @@ def taking(cls: type[Workflow], lease_for: datetime.timedelta) -> dict[str, Any]
         "next_step": case((held, cls.waiting_for), else_=cls.next_step),
         "next_args": case((held, taken), else_=cls.next_args),
         # Due now, so a worker that dies mid-step leaves the row to be claimed
-        # again once its lease is up, rather than at the wait's deadline.
-        "wake_at": case((held, func.now()), else_=cls.wake_at),
+        # again once its lease is up, rather than at the wait's deadline. The
+        # statement's clock rather than the transaction's, which is the one a
+        # claim's delay is read on: a held event's delay is then zero.
+        "wake_at": case((held, func.statement_timestamp()), else_=cls.wake_at),
         "waiting_for": case((held, null()), else_=cls.waiting_for),
         "pending_event": case((held, null()), else_=cls.pending_event),
     }
@@ -190,37 +316,129 @@ def lease(
     runtime: Runtime,
     cls: type[Workflow],
     picked: Any,
-    steps: Collection[str] | None,
 ) -> Update:
     """Build the update that leases the picked rows.
 
     Args:
         runtime: The running engine; its lease is how long the claim lasts.
         cls: The workflow class.
-        picked: A select of the primary keys to claim.
-        steps: The steps this worker may run, or None for all of them.
+        picked: The rows to claim, as ``due`` selects them.
 
     Returns:
-        The update, returning each claimed key, its new version and its lease.
+        The update, returning each claimed key, its new version, its lease,
+        its wake_at, the time it was claimed at and the lease it had before.
     """
     pk_cols = rows.mapper(cls).primary_key
     # Materialized so the pick runs exactly once. Inlined as `pk IN (...)`, the
     # planner may rescan it for every candidate row, and each rescan skips the
     # rows the update has already taken and locks the next ones: a stale estimate
     # of how much is due then claims the whole table, whatever the limit says.
+    # The pick also reads the lease each row had, which RETURNING cannot: it
+    # sees only the values the update wrote. Read under the pick's row lock, so
+    # it is the lease this claim replaces.
     chosen = picked.cte("chosen").prefix_with("MATERIALIZED")
-    # The lock and the predicate are on the same row, so a row another worker
-    # claimed or advanced meanwhile is re-checked against its latest version.
+    # Joined by key alone. The pick locked each row and judged the version it
+    # locked, so nothing can have claimed or advanced one since, and asking
+    # again here whether the row is due gives the planner a second way to find
+    # the rows: by reading everything that is due, which it prefers whenever it
+    # guesses that is little.
     return (
         update(cls)
-        .where(
-            *(column == chosen.c[column.key] for column in pk_cols),
-            *claimable(cls, steps),
-        )
+        .where(*(column == chosen.c[column.key] for column in pk_cols))
         .values(taking(cls, runtime.lease))
-        .returning(*pk_cols, cls.wf_version, cls.claimed_until)
+        # When the claim ran: now() is when its transaction began, which for a
+        # group claim is before it waited on the group's lock.
+        .returning(
+            *pk_cols,
+            cls.wf_version,
+            cls.claimed_until,
+            cls.wake_at,
+            func.statement_timestamp(),
+            chosen.c[PRIOR_LEASE],
+        )
         .execution_options(synchronize_session=False)
     )
+
+
+# The ways a relationship is loaded along with the row that has it.
+_EAGER = frozenset(("joined", "selectin", "subquery", "immediate", False))
+
+
+@functools.cache
+def read_together(cls: type[Workflow]) -> bool:
+    """Say whether the runs of one claim can be read back in one load.
+
+    Not when a run brings other rows with it. Loaded together, two runs that
+    belong to the same row, or to each other, are handed the one instance of
+    it, and steps that run side by side would each see what the other did to
+    it before either committed.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        Whether no relationship of the class is loaded along with its rows.
+    """
+    return all(
+        relationship.lazy not in _EAGER
+        for relationship in rows.mapper(cls).relationships
+    )
+
+
+# Released by the claim's commit, so a read that succeeds costs one statement.
+_READ_BACK = text("SAVEPOINT reflex_workflow_read_back")
+_READ_BACK_FAILED = text("ROLLBACK TO SAVEPOINT reflex_workflow_read_back")
+
+
+async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Claimed]:
+    """Lease the picked rows and read them back, in the claim's own transaction.
+
+    The runs are read here, once for the whole claim, rather than by each step
+    as it starts: a step would open a transaction of its own to do it, which is
+    three round trips to the database for every step, where this is one for
+    every claim. Read after the lease is written and before it commits, so each
+    is the row exactly as its claim left it, and nothing can have moved it on.
+
+    Args:
+        tx: The transaction the claim is happening in.
+        cls: The workflow class.
+        leasing: The update that leases the rows, as ``lease`` builds it.
+
+    Returns:
+        What was claimed, each with its run where the runs could be read
+        together; a step given none reads its own.
+    """
+    claimed = (await tx.execute(leasing)).all()
+    if not claimed:
+        return []
+    keys = len(rows.mapper(cls).primary_key)
+    runs: dict[tuple[Any, ...], Workflow] = {}
+    if read_together(cls):
+        # A statement that fails in the database aborts the whole transaction,
+        # leases and all; the savepoint keeps that failure to the read alone.
+        await tx.execute(_READ_BACK)
+        try:
+            # Every column, deferred ones too: a step runs on a detached row,
+            # which cannot load one it reads later.
+            loaded = await tx.load(
+                cls,
+                [rows.pk_among(cls, [row[:keys] for row in claimed])],
+                every_column=True,
+            )
+        except Exception:
+            await tx.execute(_READ_BACK_FAILED)
+            # One run that cannot be read must not undo the claim of the rest:
+            # the next claim would pick it again and fail the same way, and
+            # nothing behind it would ever start. Left to its own step, it
+            # fails alone.
+            logger.exception(
+                "reflex_workflow could not read back the %s runs it claimed; "
+                "each step will read its own",
+                cls.__qualname__,
+            )
+        else:
+            runs = {tuple(rows.pk_of(run)): run for run in loaded}
+    return [Claimed.from_row(row, runs.get(tuple(row[:keys]))) for row in claimed]
 
 
 async def waiting_groups(
@@ -426,7 +644,6 @@ async def claim_group(
     Returns:
         What was claimed of the group.
     """
-    pk_cols = rows.mapper(cls).primary_key
     gate = func.hashtext(bucket_key(cls, value))
     running = (
         select(func.count())
@@ -443,19 +660,13 @@ async def claim_group(
             free = await take_tokens(tx, cls, spec, value, free)
         if free <= 0:
             return []
-        picked = (
-            select(*pk_cols)
-            .where(*claimable(cls, steps), group == value)
-            .order_by(cls.wake_at.nullsfirst())
-            .limit(free)
-            .with_for_update(skip_locked=True)
-        )
-        claimed = (await tx.execute(lease(runtime, cls, picked, steps))).all()
+        picked = due(cls, free, steps, group == value)
+        claimed = await take(tx, cls, lease(runtime, cls, picked))
         # Tokens were taken before the claim knew how many rows it would find;
         # the ones it could not use go back rather than throttling later work.
         if spec.rate is not None and len(claimed) < free:
             await refund_tokens(tx, cls, value, free - len(claimed))
-    return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
+    return claimed
 
 
 async def claim(
@@ -487,13 +698,37 @@ async def claim(
     Raises:
         TypeError: If the workflow's limit names a column it does not have.
     """
+    taken = await _claim(runtime, cls, limit, steps)
+    if otel.enabled:
+        for claimed in taken:
+            otel.record_claim_delay(cls.__tablename__, claimed.late)
+    return taken
+
+
+async def _claim(
+    runtime: Runtime,
+    cls: type[Workflow],
+    limit: int,
+    steps: Collection[str] | None,
+) -> list[Claimed]:
+    """Claim up to ``limit`` due rows of one workflow table; see :func:`claim`.
+
+    Args:
+        runtime: The running engine.
+        cls: The workflow class.
+        limit: Most rows to claim.
+        steps: The steps this worker may run, when it serves only some lanes.
+
+    Returns:
+        What was claimed.
+
+    Raises:
+        TypeError: If the workflow's limit names a column it does not have.
+    """
     spec = cls.__workflow_limit__
     if spec is None:
         async with runtime.store.writing() as tx:
-            claimed = (
-                await tx.execute(lease(runtime, cls, due(cls, limit, steps), steps))
-            ).all()
-        return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
+            return await take(tx, cls, lease(runtime, cls, due(cls, limit, steps)))
 
     group = getattr(cls, spec.by, None)
     if group is None:
@@ -544,12 +779,18 @@ class Due(NamedTuple):
     away: datetime.timedelta
 
 
-def soonest(cls: type[Workflow], steps: Collection[str] | None):
+def soonest(
+    cls: type[Workflow],
+    steps: Collection[str] | None,
+    mine: Collection[list[Any]] = (),
+):
     """Select when this table's next run comes due, and how long until then.
 
     Args:
         cls: The workflow class.
         steps: The steps this worker may run, or None for all of them.
+        mine: The primary keys of the rows this worker is running, whose leases
+            it renews itself and so never comes to take over.
 
     Returns:
         A select of the instant and the wait, both null when the table has
@@ -577,10 +818,15 @@ def soonest(cls: type[Workflow], steps: Collection[str] | None):
         .scalar_subquery()
     )
     # A leased row comes due when the lease runs out, whatever its wake_at says:
-    # the worker holding it may be gone, and this is when to find out.
+    # the worker holding it may be gone, and this is when to find out. Not when
+    # that worker is this one: even a lease it stopped renewing, because an
+    # event moved the run on, still covers a step it is running, and the step
+    # gives the lease back and wakes the worker as it ends. Other workers still
+    # wait for it.
+    others = (~rows.pk_among(cls, list(mine)),) if mine else ()
     expiring = (
         select(func.min(cls.claimed_until))
-        .where(cls.claimed_until > func.now(), runnable)
+        .where(cls.claimed_until > func.now(), runnable, *others)
         .scalar_subquery()
     )
     # Holding the answer it was waiting for, which is claimable now however its
@@ -598,6 +844,7 @@ async def _ask_until_refused(
     tables: Iterator[type[Workflow]],
     runnable: dict[type[Workflow], list[str] | None],
     known: list[Due],
+    mine: dict[type[Workflow], list[list[Any]]],
 ) -> tuple[int, bool]:
     """Ask tables when their next run is due, in one transaction, until one refuses.
 
@@ -611,6 +858,7 @@ async def _ask_until_refused(
         tables: The tables to ask, taken from as each is asked.
         runnable: What the worker may run of each, by class.
         known: Where each answer goes.
+        mine: The rows this worker is running, by class.
 
     Returns:
         How many tables were asked, and whether the last of them refused.
@@ -622,7 +870,7 @@ async def _ask_until_refused(
                 asked += 1
                 try:
                     found = (
-                        await tx.execute(soonest(cls, runnable[cls]))
+                        await tx.execute(soonest(cls, runnable[cls], mine.get(cls, ())))
                     ).one_or_none()
                 except Exception as err:
                     logger.exception(
@@ -641,6 +889,7 @@ async def next_due(
     runtime: Runtime,
     workflows: Collection[type[Workflow]],
     runnable: dict[type[Workflow], list[str] | None],
+    mine: dict[type[Workflow], list[list[Any]]] | None = None,
 ) -> Due | None:
     """Return when the soonest run this worker could take comes due.
 
@@ -648,6 +897,8 @@ async def next_due(
         runtime: The running engine.
         workflows: The tables this worker runs.
         runnable: What it may run of each, by class.
+        mine: The rows this worker is running, by class: their leases are its
+            own to renew, so they say nothing about when it could take them.
 
     Returns:
         The soonest across the tables, or None when this worker has nothing
@@ -663,7 +914,9 @@ async def next_due(
     # One transaction for every table, and a fresh one after a table refuses,
     # since the statement that failed has aborted the one it ran in.
     while True:
-        more, stopped = await _ask_until_refused(runtime, tables, runnable, known)
+        more, stopped = await _ask_until_refused(
+            runtime, tables, runnable, known, mine or {}
+        )
         asked += more
         if not stopped:
             break

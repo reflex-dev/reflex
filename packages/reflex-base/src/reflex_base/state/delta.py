@@ -6,8 +6,8 @@ import asyncio
 import contextlib
 import inspect
 import time
-from collections.abc import Iterator, Mapping
-from contextvars import ContextVar
+from collections.abc import Collection, Iterator, Mapping
+from contextvars import Context, ContextVar, copy_context
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from reflex_base.constants.state import FIELD_MARKER
@@ -47,6 +47,16 @@ _record_delta_values: ContextVar[bool] = ContextVar(
 # to the normal event delta, avoiding an extra evaluation during hydration.
 _replay_client_storage: ContextVar[bool] = ContextVar(
     "_replay_client_storage", default=False
+)
+
+
+# Collects the errors of frontend computed vars that raise while hydration
+# builds its snapshot and follow-up deltas, so that those leave them out instead
+# of failing as a whole; None outside of hydration. A computed var of any state
+# is evaluated there, so one that raises would otherwise break hydration of
+# every page.
+_snapshot_errors: ContextVar[list[Exception] | None] = ContextVar(
+    "_snapshot_errors", default=None
 )
 
 
@@ -144,6 +154,8 @@ async def _resolve_delta(delta: Delta) -> Delta:
                     value,
                     name=f"reflex_resolve_delta|{state_name}|{var_name}|{time.time()}",
                 )
+    if len(tasks) > 1:
+        await _resolve_getters(tasks.values())
     for (state_name, var_name), task in tasks.items():
         resolved = await task
         if resolved is _DROP_FROM_DELTA:
@@ -153,6 +165,108 @@ async def _resolve_delta(delta: Delta) -> Delta:
         else:
             delta[state_name][var_name] = resolved
     return delta
+
+
+async def _resolve_getters(tasks: Collection[asyncio.Task[Any]]) -> None:
+    """Observe the first getter failure even when an earlier getter is blocked.
+
+    Args:
+        tasks: Concurrent getters for one delta.
+    """
+    group = asyncio.gather(*tasks)
+    try:
+        # Let the caller cancel without waiting for gather to finish cleanup.
+        await asyncio.shield(group)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        # Also retrieve the group's error if the caller cancelled its shield.
+        drain = asyncio.gather(group, *tasks, return_exceptions=True)
+        await asyncio.wait({drain}, timeout=1)
+        if not drain.done():
+            # Interrupt a getter stuck awaiting cleanup in a finally block.
+            for task in tasks:
+                task.cancel()
+            await asyncio.sleep(0)
+        raise
+
+
+def _close_coroutines(*subdeltas: Mapping[str, Any]) -> None:
+    """Close the coroutines among the values of a delta that is never resolved.
+
+    Args:
+        *subdeltas: The state subdeltas, or parts of them, holding the values.
+    """
+    for subdelta in subdeltas:
+        for value in subdelta.values():
+            if inspect.iscoroutine(value):
+                value.close()
+
+
+def _computed_value(state: StateNode, name: str) -> Any:
+    """Get a frontend computed var's value for ``BaseState.dict``.
+
+    While hydration collects errors, a computed var that raises is recorded and
+    left out instead of failing the whole snapshot. The collector is looked up
+    per computed var, so a state without any pays nothing for it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+
+    Returns:
+        The value, a coroutine resolving to it for an async computed var, or
+        ``_DROP_FROM_DELTA`` when computing it raised during hydration.
+    """
+    errors = _snapshot_errors.get()
+    if errors is None:
+        return state.get_value(name)
+    return _snapshot_value(state, name, errors)
+
+
+def _snapshot_value(state: StateNode, name: str, errors: list[Exception]) -> Any:
+    """Get a computed var's value for a snapshot, recording an error instead of raising it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+        errors: The list to append an error raised while computing it to.
+
+    Returns:
+        The value, a coroutine resolving to it for an async computed var, or
+        ``_DROP_FROM_DELTA`` when computing it raised.
+    """
+    if isinstance(state.computed_vars.get(name), AsyncComputedVar):
+        # Get the getter coroutine only once the wrapper is awaited, so that a
+        # wrapper closed unawaited leaves none behind, yet in the context of
+        # this call, which decides what it computes (an initial dict's value).
+        return _await_snapshot_value(state, name, errors, copy_context())
+    try:
+        return state.get_value(name)
+    except Exception as err:
+        errors.append(err)
+        return _DROP_FROM_DELTA
+
+
+async def _await_snapshot_value(
+    state: StateNode, name: str, errors: list[Exception], context: Context
+) -> Any:
+    """Await an async computed var's value for a snapshot, recording an error instead of raising it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+        errors: The list to append an error raised while awaiting it to.
+        context: The context to get the getter coroutine in.
+
+    Returns:
+        The value, or ``_DROP_FROM_DELTA`` when awaiting it raised.
+    """
+    try:
+        return await context.run(state.get_value, name)
+    except Exception as err:
+        errors.append(err)
+        return _DROP_FROM_DELTA
 
 
 def _record_or_drop_delta_value(
@@ -257,47 +371,68 @@ def build_delta(state: StateNode) -> Delta:
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
     subdelta: dict[str, Any] = {}
-    for prop in delta_vars:
-        key = prop + FIELD_MARKER
-        if pending is not None and prop in always_dirty_computed_vars:
-            # Uncached computed vars are recomputed for every delta; only
-            # send them when the recomputed value actually changed. Nothing
-            # is left out of a delta nobody collects: what the client has is
-            # only known for the values a delivered delta recorded.
-            cvar = state.computed_vars[prop]
-            if isinstance(cvar, AsyncComputedVar):
-                # Create the getter coroutine only when the wrapper is awaited:
-                # a filter may close the wrapper without ever starting it.
-                value = _drop_unchanged_delta_value(
-                    cvar, state, token, full_name, key, pending
-                )
-                # An async value cannot be compared to what the client has
-                # until it is awaited, and a filter that withholds it closes
-                # the coroutine before that. Stake the key on the wrapper
-                # now, so that a placeholder delivered in its place still
-                # invalidates the record; the real one, appended while the
-                # delta resolves, comes after this and wins.
-                pending.append(
-                    _DeltaRecord(
-                        full_name, key, value, state, cvar._last_delta_key_attr, None
+    try:
+        for prop in delta_vars:
+            key = prop + FIELD_MARKER
+            if pending is not None and prop in always_dirty_computed_vars:
+                # Uncached computed vars are recomputed for every delta; only
+                # send them when the recomputed value actually changed. Nothing
+                # is left out of a delta nobody collects: what the client has is
+                # only known for the values a delivered delta recorded.
+                cvar = state.computed_vars[prop]
+                if isinstance(cvar, AsyncComputedVar):
+                    # Create the getter coroutine only when the wrapper is awaited:
+                    # a filter may close the wrapper without ever starting it.
+                    value = _drop_unchanged_delta_value(
+                        cvar, state, token, full_name, key, pending
                     )
-                )
+                    # An async value cannot be compared to what the client has
+                    # until it is awaited, and a filter that withholds it closes
+                    # the coroutine before that. Stake the key on the wrapper
+                    # now, so that a placeholder delivered in its place still
+                    # invalidates the record; the real one, appended while the
+                    # delta resolves, comes after this and wins.
+                    pending.append(
+                        _DeltaRecord(
+                            full_name,
+                            key,
+                            value,
+                            state,
+                            cvar._last_delta_key_attr,
+                            None,
+                        )
+                    )
+                else:
+                    value = _record_or_drop_delta_value(
+                        cvar,
+                        state,
+                        state.get_value(prop),
+                        token,
+                        full_name,
+                        key,
+                        pending,
+                    )
+            elif prop in values:
+                value = values[prop]
+            elif (errors := _snapshot_errors.get()) is None:
+                value = state.get_value(prop)
             else:
-                value = _record_or_drop_delta_value(
-                    cvar, state, state.get_value(prop), token, full_name, key, pending
-                )
-                if value is _DROP_FROM_DELTA:
-                    continue
-        else:
-            value = values[prop] if prop in values else state.get_value(prop)
-        subdelta[key] = value
+                value = _snapshot_value(state, prop, errors)
+            if value is _DROP_FROM_DELTA:
+                continue
+            subdelta[key] = value
 
-    if subdelta:
-        delta[full_name] = subdelta
+        if subdelta:
+            delta[full_name] = subdelta
 
-    substates = state.substates
-    for substate in state.dirty_substates.union(state._always_dirty_substates):
-        delta.update(substates[substate].get_delta())
+        substates = state.substates
+        for substate in state.dirty_substates.union(state._always_dirty_substates):
+            delta.update(substates[substate].get_delta())
+    except BaseException:
+        # Nothing resolves a delta that failed to build: close the coroutines
+        # made for it so far, or each warns that it was never awaited.
+        _close_coroutines(subdelta, *delta.values())
+        raise
     return delta
 
 
