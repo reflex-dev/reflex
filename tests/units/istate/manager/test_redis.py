@@ -1941,7 +1941,7 @@ async def test_oplock_lease_retries_its_write_back_after_a_redis_error(
     assert isinstance(final_state, root_state)
     assert final_state.count == 1
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
-    assert token.lock_key not in state_manager_redis._resync_after_loss
+    assert not await _resync_pending(state_manager_redis, token)
 
 
 @pytest.mark.parametrize(
@@ -2049,7 +2049,7 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
         (LEASE_CHANGES_LOST_MESSAGE, str(token), f"{error.__name__}: failing")
     ]
     assert _lost_change_logs(caplog) == [(level, loss, lock_id, traceback)]
-    assert token.lock_key in state_manager_redis._resync_after_loss
+    assert await _resync_pending(state_manager_redis, token)
     monkeypatch.undo()
     final_state = await state_manager_redis.get_state(token)
     assert isinstance(final_state, root_state)
@@ -2157,7 +2157,7 @@ async def test_oplock_lease_keeps_its_change_when_a_stall_lapses_its_lock(
 
     assert await _stored_count(state_manager_redis, token) == 2
     assert _lost_change_logs(caplog) == []
-    assert token.lock_key not in state_manager_redis._resync_after_loss
+    assert not await _resync_pending(state_manager_redis, token)
 
 
 @pytest.mark.parametrize(
@@ -2233,7 +2233,7 @@ async def test_oplock_lease_loses_its_change_when_another_wrote_after_its_lock_l
     # The lease started before the stall, and its lock was found lost after it.
     [(lease_age, overshoot)] = _lost_change_timings(caplog)
     assert stall - short_lock_expiration / 1000 <= overshoot < stall <= lease_age
-    assert token.lock_key in state_manager_redis._resync_after_loss
+    assert await _resync_pending(state_manager_redis, token)
 
 
 @pytest.mark.parametrize(
@@ -2284,7 +2284,7 @@ async def test_oplock_lease_loses_its_change_when_its_lock_is_gone_before_its_de
     assert _lost_change_logs(caplog) == [("ERROR", "lock_lost_early", lock_id, None)]
     [(lease_age, overshoot)] = _lost_change_timings(caplog)
     assert overshoot < 0 < lease_age < short_lock_expiration / 1000
-    assert token.lock_key in state_manager_redis._resync_after_loss
+    assert await _resync_pending(state_manager_redis, token)
 
 
 @pytest.mark.asyncio
@@ -2338,7 +2338,102 @@ async def test_oplock_lease_takes_its_lock_again_after_an_outage_outlasting_it(
 
     assert await _stored_count(state_manager_redis, token) == 1
     assert _lost_change_logs(caplog) == []
-    assert token.lock_key not in state_manager_redis._resync_after_loss
+    assert not await _resync_pending(state_manager_redis, token)
+
+
+async def _resync_pending(
+    state_manager_redis: StateManagerRedis, token: BaseStateToken
+) -> bool:
+    """Whether the next delta of a token sends its client the whole stored tree.
+
+    Args:
+        state_manager_redis: The StateManagerRedis that recorded the losses.
+        token: The token.
+
+    Returns:
+        Whether the instance or redis records a lost change of the token.
+    """
+    await asyncio.gather(*state_manager_redis._loss_record_updates)
+    return (
+        token.lock_key in state_manager_redis._resync_after_loss
+        or await state_manager_redis.redis.get(state_manager_redis._resync_key(token))
+        is not None
+    )
+
+
+async def _run_resync_event(
+    state_manager_redis: StateManagerRedis,
+    token: BaseStateToken,
+    deltas: list[dict[str, Any]],
+    count: int | None = None,
+    send: bool = True,
+) -> None:
+    """Run an event that may set the counts of the root and the child state of a resync tree.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to run it on.
+        token: The token of the tree.
+        deltas: The deltas the client receives, in order.
+        count: The count to set.
+        send: Whether to send the client a delta.
+    """
+    async with state_manager_redis.modify_state(token) as root:
+        assert isinstance(root, ResyncRoot)
+        if count is not None:
+            root.count = count
+            child = await root.get_state(ResyncChild)
+            child.child_count = count
+        if send:
+            deltas.append(await root._get_resolved_delta())
+            root._clean()
+        lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+    if lease_task is not None:
+        await lease_task
+
+
+async def _lose_a_change(
+    state_manager_redis: StateManagerRedis,
+    token: BaseStateToken,
+    deltas: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run an event that sets the counts of a resync tree to 1 and cannot store them.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to run it on.
+        token: The token of the tree.
+        deltas: The deltas the client receives, in order.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+
+    async def lock_expired(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
+        raise LockExpiredError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(state_manager_redis, "set_state", lock_expired)
+        with pytest.raises(LockExpiredError):
+            await _run_resync_event(state_manager_redis, token, deltas, count=1)
+
+
+def _resync_deltas() -> list[dict[str, Any]]:
+    """Get the deltas a client receives through a lost change and the resync after it.
+
+    Returns:
+        The deltas of the first event, the lost change, the resync and the
+        event after it.
+    """
+    root_name = ResyncRoot.get_full_name()
+    child_name = ResyncChild.get_full_name()
+    return [
+        {root_name: {"doubled_rx_state_": 0}},
+        {
+            root_name: {"count_rx_state_": 1, "doubled_rx_state_": 2},
+            child_name: {"child_count_rx_state_": 1},
+        },
+        # The stored tree holds the defaults, which hydrating sends in full.
+        ResyncRoot().dict(),
+        {},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -2377,58 +2472,114 @@ async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
     state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
     if oplock:
         await _subscribed(state_manager_redis)
-
-    # The deltas the client receives, in order.
     deltas: list[dict[str, Any]] = []
 
-    async def modify(count: int | None = None, send: bool = True) -> None:
-        """Run an event that may set the counts of the root and the child state.
-
-        Args:
-            count: The count to set.
-            send: Whether to send the client a delta.
-        """
-        async with state_manager_redis.modify_state(token) as root:
-            assert isinstance(root, ResyncRoot)
-            if count is not None:
-                root.count = count
-                child = await root.get_state(ResyncChild)
-                child.child_count = count
-            if send:
-                deltas.append(await root._get_resolved_delta())
-                root._clean()
-            lease_task = await state_manager_redis._get_local_lease(token.lock_key)
-        if lease_task is not None:
-            await lease_task
-
-    async def lock_expired(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
-        raise LockExpiredError
-
-    await modify()
-    monkeypatch.setattr(state_manager_redis, "set_state", lock_expired)
-    with pytest.raises(LockExpiredError):
-        await modify(count=1)
-    monkeypatch.undo()
-    assert token.lock_key in state_manager_redis._resync_after_loss
+    await _run_resync_event(state_manager_redis, token, deltas)
+    await _lose_a_change(state_manager_redis, token, deltas, monkeypatch)
+    assert await _resync_pending(state_manager_redis, token)
     if not first_sends_delta:
-        await modify(send=False)
-        assert token.lock_key in state_manager_redis._resync_after_loss
-    await modify()
-    assert token.lock_key not in state_manager_redis._resync_after_loss
-    await modify()
+        await _run_resync_event(state_manager_redis, token, deltas, send=False)
+        assert await _resync_pending(state_manager_redis, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
+    assert not await _resync_pending(state_manager_redis, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
 
-    root_name = ResyncRoot.get_full_name()
-    child_name = ResyncChild.get_full_name()
-    assert deltas == [
-        {root_name: {"doubled_rx_state_": 0}},
-        {
-            root_name: {"count_rx_state_": 1, "doubled_rx_state_": 2},
-            child_name: {"child_count_rx_state_": 1},
-        },
-        # The stored tree holds the defaults, which hydrating sends in full.
-        ResyncRoot().dict(),
-        {},
-    ]
+    assert deltas == _resync_deltas()
+
+
+@pytest.mark.parametrize(
+    "oplock", [pytest.param(True, id="lease"), pytest.param(False, id="lock")]
+)
+@pytest.mark.asyncio
+async def test_another_instance_resyncs_the_client_after_a_lost_change(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    oplock: bool,
+):
+    """The first delta after a lost change sends the whole stored tree, also from another instance.
+
+    Another instance than the one that lost the change can run the client's
+    next event: an upload, an API route, a shared state's update, or a
+    background task that outlived a reconnect. Once one resynced the client,
+    no instance resyncs it again.
+
+    Args:
+        state_manager_redis: The StateManagerRedis that loses the change.
+        other_state_manager: Factory for the instance that resyncs the client.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        oplock: Whether the modifications run in leases.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncChild)
+    other = await other_state_manager()
+    for manager in (state_manager_redis, other):
+        manager._oplock_enabled = oplock
+        manager.lock_expiration = short_lock_expiration
+        manager.oplock_hold_time_ms = short_lock_expiration // 10
+    if oplock:
+        await _subscribed(state_manager_redis)
+    deltas: list[dict[str, Any]] = []
+
+    await _run_resync_event(state_manager_redis, token, deltas)
+    await _lose_a_change(state_manager_redis, token, deltas, monkeypatch)
+    assert await _resync_pending(state_manager_redis, token)
+    # Redis holds the record, so the instance does not keep one of its own.
+    assert token.lock_key not in state_manager_redis._resync_after_loss
+    await _run_resync_event(other, token, deltas)
+    assert not await _resync_pending(other, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
+
+    assert deltas == _resync_deltas()
+
+
+@pytest.mark.parametrize(
+    "oplock", [pytest.param(True, id="lease"), pytest.param(False, id="lock")]
+)
+@pytest.mark.asyncio
+async def test_client_resyncs_after_a_lost_change_redis_could_not_record(
+    state_manager_redis: StateManagerRedis,
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    oplock: bool,
+):
+    """The instance that lost a change resyncs the client when redis could not record the loss.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        oplock: Whether the modifications run in leases.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncChild)
+    state_manager_redis._oplock_enabled = oplock
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    if oplock:
+        await _subscribed(state_manager_redis)
+    redis = state_manager_redis.redis
+    resync_key = state_manager_redis._resync_key(token)
+    set_key = redis.set
+
+    async def set_unless_resync_record(name: Any, *args: Any, **kwargs: Any) -> Any:
+        if name == resync_key:
+            msg = "unreachable"
+            raise RedisConnectionError(msg)
+        return await set_key(name, *args, **kwargs)
+
+    deltas: list[dict[str, Any]] = []
+    await _run_resync_event(state_manager_redis, token, deltas)
+    with monkeypatch.context() as patch:
+        patch.setattr(redis, "set", set_unless_resync_record)
+        await _lose_a_change(state_manager_redis, token, deltas, monkeypatch)
+        await asyncio.gather(*state_manager_redis._loss_record_updates)
+    assert await redis.get(resync_key) is None
+    assert token.lock_key in state_manager_redis._resync_after_loss
+    await _run_resync_event(state_manager_redis, token, deltas)
+    assert not await _resync_pending(state_manager_redis, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
+
+    assert deltas == _resync_deltas()
 
 
 @pytest.mark.asyncio
