@@ -2495,6 +2495,74 @@ async def test_client_event_running_after_its_client_disconnected_rehydrates_at_
         assert (await root.get_state(LateStorageState)).seen == ["default"]
 
 
+async def test_superseding_during_hydrate_request_retries_for_next_event(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Cancelling an unsent hydrate request must not strand later client events.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    class SearchState(State):
+        queries: list[str] = []
+
+        @event(supersedes=True)
+        def search(self, query: str):
+            self.queries = [*self.queries, query]
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    processor = real_base_state_processor
+    processor._connected_clients.add(token)
+    root_ctx = processor._root_context
+    assert root_ctx is not None
+    emit = root_ctx.emit_event_impl
+    assert emit is not None
+    started = asyncio.Event()
+
+    async def block_first_request(client_token: str, *events: Event) -> None:
+        if not started.is_set():
+            started.set()
+            await asyncio.Event().wait()
+        await emit(client_token, *events)
+
+    processor._set_root_context(
+        dataclasses.replace(root_ctx, emit_event_impl=block_first_request)
+    )
+    held = _held_for_hydrate(monkeypatch, processor, 1)
+    async with processor:
+        first = await processor.enqueue(
+            token, _client_event(SearchState.search("a"), _view("/")), _from_client=True
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        second = await processor.enqueue(
+            token,
+            _client_event(SearchState.search("ab"), _view("/")),
+            _from_client=True,
+        )
+        await asyncio.wait_for(held.wait(), timeout=5)
+        assert first.cancelled()
+        assert emitted_events == [(token, (Event(name=CompileVars.REHYDRATE),))]
+        hydrate = await processor.enqueue(
+            token,
+            _client_event(State.hydrate_and_load(vars={}), _view("/")),  # pyright: ignore[reportCallIssue]
+            _from_client=True,
+        )
+        await asyncio.wait_for(hydrate.wait_all(), timeout=5)
+        await asyncio.wait_for(second.wait_all(), timeout=5)
+
+    async with _read_back(processor, token) as root:
+        assert (await root.get_state(SearchState)).queries == ["ab"]
+
+
 @pytest.mark.parametrize("background", [False, True])
 async def test_disconnect_while_asking_for_the_hydrate_runs_the_event_once(
     wired_app: App,
