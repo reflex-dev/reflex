@@ -169,6 +169,20 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
                 ),
                 rx.select.content(rx.select.item("apple", value="apple")),
             ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(),
+                    rx.select.trigger(id="fallback_select"),
+                ),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id=_SubmitState.router.page.path),
+                    rx.select.trigger(custom_attrs={"id": "static_select"}),
+                ),
+            ),
             # A dynamic id can't be named in the warning.
             rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
             # An unnamed select doesn't take the id of a select nested in it.
@@ -187,6 +201,8 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
         _id_only_warning("only_id_select"),
         _id_only_warning("attrs_id_select"),
         _id_only_warning("nested_trigger_select"),
+        _id_only_warning("fallback_select"),
+        _id_only_warning("static_select"),
         _id_only_warning("boxed_select"),
     ]
 

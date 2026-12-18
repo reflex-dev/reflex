@@ -2,12 +2,13 @@
 
 from collections import deque
 from collections.abc import Sequence
-from typing import Any, ClassVar, Literal
+from typing import ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
+from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 
@@ -131,19 +132,25 @@ class SelectRoot(RadixThemesComponent):
         )
     )
 
-    def _get_form_control_id(self) -> Any:
+    def _get_form_control_id(self) -> str | None:
         """Get the id of the trigger, where rx.select puts its id.
 
         Returns:
-            The trigger's id, or None when there is no trigger.
+            The first static trigger id, or None when no branch supplies one.
         """
         components = deque(self.children)
         while components:
             component = components.popleft()
             if isinstance(component, SelectTrigger):
-                if component.id is not None:
-                    return component.id
-                return component.custom_attrs.get("id")
+                # A conditional can render another trigger in its other branch.
+                trigger_id = component.id
+                if trigger_id is None:
+                    trigger_id = component.custom_attrs.get("id")
+                if isinstance(trigger_id, LiteralStringVar):
+                    return trigger_id._var_value
+                if isinstance(trigger_id, str):
+                    return trigger_id
+                continue
             # The trigger is never in the content (which can hold many items) or
             # in another select.
             if isinstance(component, Component) and not isinstance(
