@@ -231,18 +231,18 @@ class PyplotState(rx.State):
         yield PyplotState.randomize()
 
     @rx.var
-    def fig_light(self) -> Figure:
+    def fig_light(self) -> Figure | None:
         if not self.plot_data:
-            # Placeholder until the demo mounts and generates data.
-            return Figure(figsize=(0.01, 0.01))
+            # Nothing to draw until the demo mounts and generates data.
+            return None
         fig = create_plot("light", self.plot_data, self.scale)
         return fig
 
     @rx.var
-    def fig_dark(self) -> Figure:
+    def fig_dark(self) -> Figure | None:
         if not self.plot_data:
-            # Placeholder until the demo mounts and generates data.
-            return Figure(figsize=(0.01, 0.01))
+            # Nothing to draw until the demo mounts and generates data.
+            return None
         fig = create_plot("dark", self.plot_data, self.scale)
         return fig
 

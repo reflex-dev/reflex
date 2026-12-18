@@ -772,7 +772,7 @@ rx.flex(
 To close the dialog after a valid submission, add `add_user_dialog_open` and its setter to your existing `State` class, then close it in `add_user` as shown in the full code below. The isolated embedded demo uses `DialogState3` for the same behavior. The browser will not call `add_user` while a required field is empty, so the dialog remains open for native validation in that case.
 
 ```python exec
-class DialogState3(rx.State):
+class AddUserDialogState(rx.State, mixin=True):
     users: list[User] = [
         User(name="Danilo Sousa", email="danilo@example.com", gender="Male"),
         User(name="Zahra Ambessa", email="zahra@example.com", gender="Female"),
@@ -791,6 +791,14 @@ class DialogState3(rx.State):
             f"User has been added: {form_data}.",
             position="bottom-right",
         )
+
+
+class DialogLayoutState(AddUserDialogState, rx.State):
+    pass
+
+
+class DialogState3(AddUserDialogState, rx.State):
+    pass
 ```
 
 The demo below shows the dialog layout. For your app, use the complete `State` and `add_customer_button` code immediately after the demo.
@@ -841,14 +849,14 @@ rx.dialog.root(
                 direction="column",
                 spacing="4",
             ),
-            on_submit=DialogState3.add_user,
+            on_submit=DialogLayoutState.add_user,
             reset_on_submit=False,
         ),
         # max_width is used to limit the width of the dialog
         max_width="450px",
     ),
-    open=DialogState3.add_user_dialog_open,
-    on_open_change=DialogState3.set_add_user_dialog_open,
+    open=DialogLayoutState.add_user_dialog_open,
+    on_open_change=DialogLayoutState.set_add_user_dialog_open,
 )
 ```
 

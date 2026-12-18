@@ -95,8 +95,8 @@ Children components inherit inline styles unless they are overridden by their ow
 ```python demo
 rx.box(
     rx.hstack(
-        rx.button("Default Button"),
-        rx.button("Red Button", color="red"),
+        rx.text("Default Text"),
+        rx.text("Red Text", color="red"),
     ),
     color="blue",
 )
