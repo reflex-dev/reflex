@@ -40,6 +40,26 @@ rx.ui.drawer.root(
 )
 ```
 
+```python test
+def test_ui_drawer_slides_in_and_closes(demo, page):
+    trigger = demo.get_by_role("button", name="Open Drawer")
+    trigger.click()
+    drawer = page.get_by_role("dialog")
+    expect(drawer).to_have_accessible_name("Settings")
+    expect(drawer).to_have_accessible_description("A drawer from the right edge.")
+    drawer.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    box = drawer.bounding_box()
+    viewport = page.viewport_size
+    assert box["x"] + box["width"] == viewport["width"]
+    assert box["width"] == 400
+    drawer.get_by_role("button", name="Close").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    trigger.click()
+    expect(drawer).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+```
+
 `direction` is the edge it slides in from: `"left"`, `"right"`, `"top"` or
 `"bottom"`.
 

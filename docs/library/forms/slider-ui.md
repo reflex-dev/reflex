@@ -34,10 +34,42 @@ def ui_slider_example():
     )
 ```
 
+```python test
+def test_ui_slider_updates_heading(demo, page, event_count):
+    slider = demo.get_by_role("slider")
+    heading = demo.get_by_role("heading", level=3)
+    expect(heading).to_have_text("50")
+    expect(slider).to_have_value("50")
+    slider.focus()
+    slider.press("ArrowRight")
+    expect(slider).to_have_value("51")
+    expect(heading).to_have_text("51")
+    # Let the 100 ms throttle pass before the next change.
+    page.clock.run_for(200)
+    slider.press("End")
+    expect(slider).to_have_value("100")
+    expect(heading).to_have_text("100")
+```
+
 ## Range
 
 ```python demo
 rx.ui.slider(default_value=[25, 75], style={"width": "100%"})
+```
+
+```python test
+def test_ui_slider_range_thumbs_stop_at_neighbours(demo):
+    low = demo.get_by_role("slider", name="Minimum")
+    high = demo.get_by_role("slider", name="Maximum")
+    expect(low).to_have_value("25")
+    expect(high).to_have_value("75")
+    low.focus()
+    low.press("End")
+    expect(low).to_have_value("75")
+    high.focus()
+    high.press("Shift+ArrowRight")
+    expect(high).to_have_value("85")
+    expect(demo.locator('[data-slot="slider-input"]')).to_have_value("75/85")
 ```
 
 The thumbs of a range stop at their neighbours, and Shift with an arrow key
@@ -54,4 +86,14 @@ rx.ui.flex(
     spacing="4",
     style={"width": "100%"},
 )
+```
+
+```python test
+def test_ui_slider_sizes_and_variants(demo):
+    sliders = demo.get_by_role("slider")
+    expect(sliders).to_have_count(3)
+    tracks = demo.locator('[data-slot="slider-track"]')
+    for index, (value, height) in enumerate([("25", "6px"), ("50", "8px"), ("75", "10px")]):
+        expect(sliders.nth(index)).to_have_value(value)
+        expect(tracks.nth(index)).to_have_css("height", height)
 ```

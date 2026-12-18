@@ -20,6 +20,16 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_link_internal_and_external(demo):
+    links = demo.get_by_role("link")
+    expect(links).to_have_text(["Reflex docs", "GitHub"])
+    expect(links.first).to_have_attribute("href", "/docs/getting-started/introduction/")
+    expect(links.first).not_to_have_attribute("target", "_blank")
+    expect(links.last).to_have_attribute("href", "https://github.com/reflex-dev/reflex")
+    expect(links.last).to_have_attribute("target", "_blank")
+```
+
 ## Underline and Color
 
 ```python demo
@@ -30,4 +40,18 @@ rx.ui.flex(
     rx.ui.link("Crimson", href="#underline-and-color", color_scheme="crimson"),
     spacing="4",
 )
+```
+
+```python test
+def test_ui_link_underline_and_color(demo, page):
+    links = demo.get_by_role("link")
+    expect(links).to_have_text(["Auto", "Hover", "Always", "Crimson"])
+    for index in range(4):
+        expect(links.nth(index)).to_have_attribute(
+            "href", "/docs/library/typography/link/ui/#underline-and-color"
+        )
+    expect(links.nth(1)).to_have_css("text-decoration-line", "none")
+    expect(links.nth(2)).to_have_css("text-decoration-line", "underline")
+    links.nth(1).hover()
+    expect(links.nth(1)).to_have_css("text-decoration-line", "underline")
 ```

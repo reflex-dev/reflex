@@ -21,6 +21,17 @@ A toggle at rest is gray, and pressed it takes the accent color. It never submit
 rx.ui.toggle("Pin", default_pressed=True)
 ```
 
+```python test
+def test_ui_toggle_stays_pressed_until_pressed_again(demo):
+    pin = demo.get_by_role("button", name="Pin")
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    expect(pin).not_to_have_attribute("data-pressed", "")
+    pin.press("Enter")
+    expect(pin).to_have_attribute("aria-pressed", "true")
+```
+
 ## Bound to State
 
 `on_pressed_change` fires with whether the toggle is now pressed. Give `pressed` to control it.
@@ -45,6 +56,20 @@ def ui_toggle_state_example():
         spacing="3",
         align="center",
     )
+```
+
+```python test
+def test_ui_toggle_pressed_bound_to_state(demo):
+    pin = demo.get_by_role("button", name="Pin")
+    pinned = demo.get_by_role("paragraph")
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    expect(pinned).to_have_text("Pinned: false")
+    pin.click()
+    expect(pinned).to_have_text("Pinned: true")
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    expect(pinned).to_have_text("Pinned: false")
+    expect(pin).to_have_attribute("aria-pressed", "false")
 ```
 
 ## Group
@@ -82,6 +107,45 @@ def ui_toggle_group_example():
     )
 ```
 
+```python test
+def test_ui_toggle_group_multiple_and_single(demo):
+    formatting = demo.get_by_role("group", name="Formatting")
+    formats = demo.get_by_role("paragraph")
+    expect(formatting.get_by_role("button")).to_have_text(["bold", "italic", "underline"])
+    expect(formats).to_have_text('Formats: ["bold"]')
+    formatting.get_by_role("button", name="underline").click()
+    expect(formats).to_have_text('Formats: ["bold","underline"]')
+    formatting.get_by_role("button", name="italic").click()
+    expect(formats).to_have_text('Formats: ["bold","italic","underline"]')
+    formatting.get_by_role("button", name="bold").click()
+    expect(formats).to_have_text('Formats: ["italic","underline"]')
+
+    alignment = demo.get_by_role("group", name="Alignment")
+    start = alignment.get_by_role("button", name="start")
+    center = alignment.get_by_role("button", name="center")
+    expect(start).to_have_attribute("aria-pressed", "true")
+    center.click()
+    expect(center).to_have_attribute("aria-pressed", "true")
+    expect(start).to_have_attribute("aria-pressed", "false")
+    center.click()
+    expect(center).to_have_attribute("aria-pressed", "true")
+```
+
+```python test
+def test_ui_toggle_group_arrow_keys_move_focus(demo):
+    formatting = demo.get_by_role("group", name="Formatting")
+    bold = formatting.get_by_role("button", name="bold")
+    expect(bold).to_have_attribute("tabindex", "0")
+    expect(formatting.get_by_role("button", name="italic")).to_have_attribute("tabindex", "-1")
+    bold.focus()
+    bold.press("ArrowRight")
+    expect(formatting.get_by_role("button", name="italic")).to_be_focused()
+    formatting.get_by_role("button", name="italic").press("End")
+    expect(formatting.get_by_role("button", name="underline")).to_be_focused()
+    formatting.get_by_role("button", name="underline").press("Space")
+    expect(demo.get_by_role("paragraph")).to_have_text('Formats: ["bold","underline"]')
+```
+
 Tab enters the group on its first pressed toggle, the arrow keys move between the toggles, Home and End go to the first and the last, and Enter or Space presses one. `orientation="vertical"` lays the toggles out in a column and moves with Up and Down; `loop` lets the keys go round.
 
 ## Parts
@@ -108,6 +172,24 @@ rx.ui.toggle_group.root(
 )
 ```
 
+```python test
+def test_ui_toggle_group_composed_icon_items(demo):
+    group = demo.get_by_role("group", name="Navigation")
+    expect(group.get_by_role("button")).to_have_count(3)
+    for name in ["Back", "Forward"]:
+        icon = group.get_by_role("button", name=name).locator('[data-slot="toggle-icon"]')
+        expect(icon).to_have_attribute("data-mirror", "")
+        expect(icon).to_have_attribute("aria-hidden", "true")
+    starred = group.get_by_role("button", name="Starred")
+    expect(starred).to_have_text("Starred")
+    expect(starred.locator('[data-slot="toggle-icon"]')).not_to_have_attribute("data-mirror", "")
+    starred.click()
+    expect(starred).to_have_attribute("aria-pressed", "true")
+    group.get_by_role("button", name="Back").click()
+    expect(group.get_by_role("button", name="Back")).to_have_attribute("aria-pressed", "true")
+    expect(starred).to_have_attribute("aria-pressed", "false")
+```
+
 ## Sizes, Variants and Colors
 
 `size` is `"1"`, `"2"` or `"3"`, and `variant` is `"soft"` (the default), `"surface"`, `"outline"` or `"ghost"`. A group gives its toggles its size, variant and `high_contrast`, unless a toggle has its own. `color_scheme` is the color of a pressed toggle, and `radius` its corners.
@@ -127,6 +209,17 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_toggle_sizes_variants_and_colors(demo):
+    toggles = demo.get_by_role("button")
+    expect(toggles).to_have_text(["Soft", "Surface", "Outline", "Ghost"])
+    for index in range(4):
+        expect(toggles.nth(index)).to_have_attribute("aria-pressed", "true")
+    for index, height in enumerate(["24px", "32px", "32px", "40px"]):
+        expect(toggles.nth(index)).to_have_css("height", height)
+    expect(toggles.last).to_have_css("border-radius", "9999px")
+```
+
 ## Disabled
 
 `disabled` stops presses. A toggle alone leaves the tab order, unless `focusable_when_disabled` keeps it there with `aria-disabled`; the toggles of a disabled group stay focusable, so the group keeps its tab stop.
@@ -138,6 +231,28 @@ rx.ui.flex(
     rx.ui.toggle_group(["a", "b"], disabled=True, aria_label="Disabled group"),
     spacing="3",
 )
+```
+
+```python test
+def test_ui_toggle_disabled(demo):
+    disabled = demo.get_by_role("button", name="Disabled")
+    expect(disabled).to_be_disabled()
+    expect(disabled).to_have_attribute("disabled", "")
+    focusable = demo.get_by_role("button", name="Focusable")
+    expect(focusable).to_have_attribute("aria-disabled", "true")
+    focusable.focus()
+    expect(focusable).to_be_focused()
+    focusable.press("Space")
+    expect(focusable).to_have_attribute("aria-pressed", "false")
+    group = demo.get_by_role("group", name="Disabled group")
+    expect(group.get_by_role("button")).to_have_text(["a", "b"])
+    first = group.get_by_role("button", name="a")
+    expect(first).to_have_attribute("aria-disabled", "true")
+    expect(first).to_have_attribute("tabindex", "0")
+    first.focus()
+    expect(first).to_be_focused()
+    first.press("Enter")
+    expect(first).to_have_attribute("aria-pressed", "false")
 ```
 
 ## Styling

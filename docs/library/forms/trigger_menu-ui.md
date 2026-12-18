@@ -61,6 +61,34 @@ rx.ui.trigger_menu(
 )
 ```
 
+```python test
+def test_ui_trigger_menu_mentions_someone(demo, page):
+    field = demo.get_by_role("textbox", name="Message")
+    field.press_sequentially("Hi @")
+    listbox = page.get_by_role("listbox")
+    expect(listbox.get_by_role("option")).to_have_text([
+        "Hollis Grant",
+        "Nina Moreau",
+        "Kofi Mensah",
+    ])
+    field.press_sequentially("ni")
+    expect(listbox.get_by_role("option")).to_have_text(["Nina Moreau"])
+    field.press("Enter")
+    expect(page.get_by_role("listbox")).to_have_count(0)
+    expect(field).to_have_value("Hi @Nina Moreau ")
+```
+
+```python test
+def test_ui_trigger_menu_empty_and_escape(demo, page):
+    field = demo.get_by_role("textbox", name="Message")
+    field.press_sequentially("@zz")
+    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text("No one found")
+    expect(page.get_by_role("option")).to_have_count(0)
+    field.press("Escape")
+    expect(page.locator('[data-slot="trigger-menu-content"]')).to_have_count(0)
+    expect(field).to_have_value("@zz")
+```
+
 Type @, narrow the list with a name, and press Enter to insert the highlighted person.
 
 ## Triggers as Data
@@ -126,6 +154,42 @@ def ui_trigger_menu_commands():
     )
 ```
 
+```python test
+def test_ui_trigger_menu_command_arguments(demo, page):
+    field = demo.get_by_role("textbox", name="Command")
+    last = demo.get_by_role("paragraph")
+    expect(last).to_have_text("Last command:")
+    field.press_sequentially("/")
+    expect(page.get_by_role("option")).to_have_text(["status", "clear"])
+    field.press_sequentially("st")
+    expect(page.get_by_role("option")).to_have_text(["status"])
+    field.press("Enter")
+    expect(demo.locator('[data-slot="trigger-menu-hint"]')).to_have_text("<status>")
+    expect(page.get_by_role("option")).to_have_text(["available", "busy", "away"])
+    page.get_by_role("option", name="busy").click()
+    expect(last).to_have_text("Last command: /status busy")
+```
+
+```python test
+def test_ui_trigger_menu_groups_and_separators(demo, page):
+    field = demo.get_by_role("textbox", name="Command")
+    field.press_sequentially("#")
+    listbox = page.get_by_role("listbox")
+    expect(listbox.get_by_role("group", name="Teams").get_by_role("option")).to_have_text([
+        "design",
+        "engineering",
+    ])
+    expect(listbox.get_by_role("group", name="Rooms").get_by_role("option")).to_have_text([
+        "general",
+    ])
+    expect(listbox.locator('[data-slot="trigger-menu-separator"]')).to_have_count(1)
+    page.get_by_role("option", name="general").click()
+    expect(field).to_have_value("#general ")
+    # The slash trigger only matches at the start of the field.
+    field.press_sequentially("/")
+    expect(page.get_by_role("listbox")).to_have_count(0)
+```
+
 ## Composed Items
 
 Items written in the list are shown in place of data items, and filtered as the query is typed. They take an icon, a group and a separator.
@@ -154,6 +218,30 @@ rx.ui.trigger_menu.root(
     ),
     triggers=[{"char": "@"}],
 )
+```
+
+```python test
+def test_ui_trigger_menu_composed_items(demo, page):
+    field = demo.get_by_role("textbox", name="Note")
+    field.press_sequentially("@")
+    listbox = page.get_by_role("listbox")
+    expect(listbox.get_by_role("group", name="Team").get_by_role("option")).to_have_text([
+        "👤Hollis Grant",
+        "👤Nina Moreau",
+    ])
+    expect(listbox.get_by_role("option")).to_have_count(3)
+    field.press_sequentially("all")
+    expect(listbox.get_by_role("option")).to_have_text(["Everyone"])
+    field.press("Enter")
+    expect(field).to_have_value("@Everyone ")
+```
+
+```python test
+def test_ui_trigger_menu_composed_empty(demo, page):
+    field = demo.get_by_role("textbox", name="Note")
+    field.press_sequentially("@zz")
+    expect(page.locator('[data-slot="trigger-menu-empty"]')).to_have_text("Nothing matches")
+    expect(page.get_by_role("option")).to_have_count(0)
 ```
 
 ## Props and Events

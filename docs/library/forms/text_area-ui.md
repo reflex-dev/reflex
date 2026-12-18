@@ -30,6 +30,19 @@ def ui_text_area_example():
     )
 ```
 
+```python test
+def test_ui_text_area_updates_heading(demo):
+    area = demo.get_by_role("textbox")
+    heading = demo.get_by_role("heading", level=3)
+    expect(area).to_have_value("Hello World!")
+    expect(heading).to_have_text("Hello World!")
+    area.fill("Hi there")
+    expect(heading).to_have_text("Hi there")
+    area.press_sequentially(", Reflex")
+    expect(area).to_have_value("Hi there, Reflex")
+    expect(heading).to_have_text("Hi there, Reflex")
+```
+
 ## Variants and Sizes
 
 ```python demo
@@ -40,6 +53,19 @@ rx.ui.flex(
     direction="column",
     spacing="3",
 )
+```
+
+```python test
+def test_ui_text_area_variants_and_sizes(demo):
+    areas = demo.get_by_role("textbox")
+    expect(areas).to_have_count(3)
+    for index, (placeholder, size) in enumerate([
+        ("Surface", "14px"),
+        ("Classic", "14px"),
+        ("Soft", "16px"),
+    ]):
+        expect(areas.nth(index)).to_have_attribute("placeholder", placeholder)
+        expect(areas.nth(index)).to_have_css("font-size", size)
 ```
 
 ## Auto Resize
@@ -54,6 +80,20 @@ rx.ui.text_area(
     min_height="64px",
     max_height="200px",
 )
+```
+
+```python test
+def test_ui_text_area_auto_resize_between_bounds(demo):
+    area = demo.get_by_role("textbox", name="Grows as you type")
+    box = area.locator("xpath=..")
+    expect(box).to_have_css("height", "64px")
+    area.fill("\n".join(f"line {n}" for n in range(4)))
+    expect(box).to_have_css("height", "92px")
+    area.fill("\n".join(f"line {n}" for n in range(30)))
+    expect(box).to_have_css("height", "200px")
+    expect(area).to_have_css("overflow-y", "auto")
+    area.fill("")
+    expect(box).to_have_css("height", "64px")
 ```
 
 ## Submit Shortcut
@@ -86,6 +126,21 @@ def ui_chat_example():
     )
 ```
 
+```python test
+def test_ui_text_area_submit_shortcut_sends(demo):
+    area = demo.get_by_role("textbox", name="Press Enter to send, Shift+Enter for a new line")
+    area.press_sequentially("Hello")
+    area.press("Enter")
+    expect(demo.get_by_role("paragraph")).to_have_text(["Hello"])
+    area.fill("")
+    area.press_sequentially("one")
+    area.press("Shift+Enter")
+    area.press_sequentially("two")
+    expect(area).to_have_value("one\ntwo")
+    area.press("Enter")
+    expect(demo.get_by_role("paragraph")).to_have_text(["Hello", "one two"])
+```
+
 `on_value_change` gets the new value when the user changes it, by typing or
 by a reset of its form. To bind `value` to state, pair it with `on_change`,
 which keeps what is typed while the state catches up.
@@ -101,4 +156,11 @@ own look.
 
 ```python demo
 rx.ui.text_area(default_value="Too short", aria_invalid=True)
+```
+
+```python test
+def test_ui_text_area_invalid(demo):
+    area = demo.get_by_role("textbox")
+    expect(area).to_have_value("Too short")
+    expect(area).to_have_attribute("aria-invalid", "true")
 ```

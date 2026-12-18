@@ -52,3 +52,30 @@ rx.ui.context_menu.root(
     ),
 )
 ```
+
+```python test
+def test_ui_context_menu_opens_on_right_click(demo, page):
+    demo.get_by_text("Right click here").click(button="right")
+    menu = page.get_by_role("menu")
+    expect(menu.get_by_role("menuitem")).to_have_text([
+        "Edit⌘ E",
+        "Duplicate⌘ D",
+        "More",
+        "Delete⌘ ⌫",
+    ])
+    expect(menu.get_by_role("separator")).to_have_count(2)
+    menu.get_by_role("menuitem", name="More").hover()
+    submenu = page.get_by_role("menu").last
+    expect(submenu.get_by_role("menuitem")).to_have_text(["Move to project…", "Move to folder…"])
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+```
+
+```python test
+def test_ui_context_menu_closes_on_choice(demo, page):
+    demo.get_by_text("Right click here").click(button="right")
+    page.get_by_role("menuitem", name="Duplicate").click()
+    expect(page.get_by_role("menu")).to_have_count(0)
+```

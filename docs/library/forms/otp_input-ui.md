@@ -44,6 +44,28 @@ def ui_otp_input_example():
     )
 ```
 
+```python test
+def test_ui_otp_input_commits_full_code(demo):
+    code = demo.get_by_role("textbox", name="Verification code")
+    slots = demo.locator('[data-slot="otp-input-slot"]')
+    verified = demo.get_by_role("paragraph")
+    expect(slots).to_have_count(6)
+    expect(demo.locator('[data-slot="otp-input-group"]')).to_have_count(2)
+    expect(demo.locator('[data-slot="otp-input-separator"]')).to_have_count(1)
+    expect(code).to_have_attribute("autocomplete", "one-time-code")
+    code.click()
+    code.press_sequentially("12345")
+    expect(code).to_have_value("12345")
+    expect(slots).to_have_text(["1", "2", "3", "4", "5", ""])
+    expect(verified).to_have_text("Verified:")
+    code.press("6")
+    expect(verified).to_have_text("Verified: 123456")
+    expect(demo.locator('[data-slot="otp-input"]')).to_have_attribute("data-complete", "")
+    code.press("Backspace")
+    expect(code).to_have_value("12345")
+    expect(verified).to_have_text("Verified: 123456")
+```
+
 `on_value_change` receives the code on every change: typing, a paste, undo, autofill or a form reset. `on_value_commit` receives the whole code when a change fills every slot, to verify it. A field bound to state shows what is typed at once: no key is lost while the state catches up.
 
 `max_length` is how many characters the code has (6 by default); `groups` splits its slots into runs, with a separator between two. The `id` and the `aria_*` attributes of the root are the native input's.
@@ -56,6 +78,16 @@ def ui_otp_input_example():
 rx.ui.otp_input(
     max_length=4, pattern="[0-9A-F]", input_mode="text", aria_label="Device code"
 )
+```
+
+```python test
+def test_ui_otp_input_pattern_drops_other_characters(demo):
+    code = demo.get_by_role("textbox", name="Device code")
+    expect(code).to_have_attribute("maxlength", "4")
+    code.click()
+    code.press_sequentially("1x2-AB")
+    expect(code).to_have_value("12AB")
+    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text(["1", "2", "A", "B"])
 ```
 
 ## Sizes and Variants
@@ -72,6 +104,21 @@ rx.ui.flex(
     direction="column",
     spacing="3",
 )
+```
+
+```python test
+def test_ui_otp_input_sizes_and_variants(demo):
+    for name in ["Small", "Classic", "Soft"]:
+        expect(demo.get_by_role("textbox", name=name)).to_have_attribute("maxlength", "4")
+    roots = demo.locator('[data-slot="otp-input"]')
+    expect(roots).to_have_count(3)
+    for index, height in enumerate(["24px", "32px", "40px"]):
+        slots = roots.nth(index).locator('[data-slot="otp-input-slot"]')
+        expect(slots).to_have_count(4)
+        expect(slots.first).to_have_css("height", height)
+    expect(roots.nth(2).locator('[data-slot="otp-input-slot"]').first).to_have_css(
+        "border-radius", "9999px"
+    )
 ```
 
 ## Forms
@@ -98,6 +145,17 @@ rx.ui.otp_input.root(
     pattern="digits",
     aria_label="Expiry",
 )
+```
+
+```python test
+def test_ui_otp_input_composed_parts(demo):
+    code = demo.get_by_role("textbox", name="Expiry")
+    expect(demo.locator('[data-slot="otp-input-group"]')).to_have_count(2)
+    expect(demo.locator('[data-slot="otp-input-separator"]')).to_have_text("/")
+    code.click()
+    code.press_sequentially("12a34")
+    expect(code).to_have_value("1234")
+    expect(demo.locator('[data-slot="otp-input-slot"]')).to_have_text(["1", "2", "3", "4"])
 ```
 
 ## Styling

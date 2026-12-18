@@ -19,6 +19,26 @@ import reflex as rx
 rx.ui.time_input(default_value="09:30", aria_label="Meeting time")
 ```
 
+```python test
+def test_ui_time_input_segments_step_with_arrows(demo):
+    time = demo.get_by_role("group", name="Meeting time")
+    hour = time.get_by_role("spinbutton", name="hour")
+    expect(time.get_by_role("spinbutton")).to_have_count(3)
+    expect(hour).to_have_value("09")
+    expect(time.get_by_role("spinbutton", name="minute")).to_have_value("30")
+    expect(time.get_by_role("spinbutton", name="AM/PM")).to_have_value("AM")
+    hidden = time.locator('[data-slot="time-input-hidden-input"]')
+    expect(hidden).to_have_value("09:30")
+    hour.click()
+    hour.press("ArrowUp")
+    expect(hour).to_have_value("10")
+    expect(hidden).to_have_value("10:30")
+    time.get_by_role("spinbutton", name="AM/PM").click()
+    time.get_by_role("spinbutton", name="AM/PM").press("ArrowUp")
+    expect(time.get_by_role("spinbutton", name="AM/PM")).to_have_value("PM")
+    expect(hidden).to_have_value("22:30")
+```
+
 ## Times in State
 
 The value is a 24-hour time such as `"14:30"`, whatever clock the input shows, and None until every part holds something. A state field typed `datetime.time` is sent as one, and a handler whose argument is typed `datetime.time` receives one.
@@ -50,6 +70,27 @@ def ui_time_input_state_example():
     )
 ```
 
+```python test
+def test_ui_time_input_bound_to_datetime_time(demo):
+    alarm = demo.get_by_role("group", name="Alarm")
+    label = demo.get_by_role("paragraph")
+    expect(alarm.get_by_role("spinbutton")).to_have_count(2)
+    expect(label).to_have_text("Rings at 07:15 AM")
+    hour = alarm.get_by_role("spinbutton", name="hour")
+    hour.click()
+    hour.press_sequentially("19")
+    expect(hour).to_have_value("19")
+    expect(label).to_have_text("Rings at 07:15 PM")
+    minute = alarm.get_by_role("spinbutton", name="minute")
+    minute.click()
+    minute.press("ArrowDown")
+    expect(minute).to_have_value("14")
+    expect(label).to_have_text("Rings at 07:14 PM")
+    minute.press("Backspace")
+    minute.press("Backspace")
+    expect(label).to_have_text("Off")
+```
+
 ## Clock and Seconds
 
 `hour_cycle` chooses a 12 or 24 hour clock, and `granularity` adds seconds (`"second"`) or shows the hour alone (`"hour"`). `min` and `max` take times like `"09:00"`; a time outside them is invalid and rings red.
@@ -69,6 +110,36 @@ rx.ui.flex(
     spacing="3",
     wrap="wrap",
 )
+```
+
+```python test
+def test_ui_time_input_clock_seconds_and_bounds(demo):
+    twelve = demo.get_by_role("group", name="12-hour clock")
+    expect(twelve.get_by_role("spinbutton")).to_have_count(3)
+    expect(twelve.get_by_role("spinbutton", name="hour")).to_have_value("06")
+    expect(twelve.get_by_role("spinbutton", name="minute")).to_have_value("45")
+    expect(twelve.get_by_role("spinbutton", name="AM/PM")).to_have_value("PM")
+    seconds = demo.get_by_role("group", name="With seconds")
+    expect(seconds.get_by_role("spinbutton")).to_have_count(3)
+    expect(seconds.get_by_role("spinbutton", name="hour")).to_have_value("18")
+    expect(seconds.get_by_role("spinbutton", name="second")).to_have_value("30")
+    office = demo.get_by_role("group", name="Office hours")
+    for segment in ["hour", "minute", "AM/PM"]:
+        expect(office.get_by_role("spinbutton", name=segment)).to_have_attribute(
+            "aria-invalid", "true"
+        )
+    expect(twelve.get_by_role("spinbutton", name="hour")).not_to_have_attribute(
+        "aria-invalid", "true"
+    )
+    hour = office.get_by_role("spinbutton", name="hour")
+    hour.click()
+    hour.press("ArrowDown")
+    expect(hour).to_have_value("05")
+    expect(office.locator('[data-slot="time-input-hidden-input"]')).to_have_value("17:00")
+    for segment in ["hour", "minute", "AM/PM"]:
+        expect(office.get_by_role("spinbutton", name=segment)).not_to_have_attribute(
+            "aria-invalid", "true"
+        )
 ```
 
 ## Forms

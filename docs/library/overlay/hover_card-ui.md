@@ -38,3 +38,15 @@ rx.ui.flex(
     align="center",
 )
 ```
+
+```python test
+def test_ui_hover_card_shows_on_hover(demo, page):
+    link = demo.get_by_role("link", name="@reflex_dev")
+    expect(link).to_have_attribute("href", "https://github.com/reflex-dev")
+    link.hover()
+    card = page.locator('[data-slot="hover-card-content"]')
+    expect(card).to_have_text("RXReflexWeb apps in pure Python.")
+    expect(card).to_be_visible()
+    page.mouse.move(0, 0, steps=10)
+    expect(card).to_have_count(0)
+```

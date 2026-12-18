@@ -199,6 +199,16 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_theming_nested_themes(demo):
+    button = demo.get_by_role("button", name="Ruby, full radius")
+    expect(button).to_have_css("border-radius", "9999px")
+    expect(button).to_have_css("background-color", "rgb(229, 70, 102)")
+    card_text = demo.get_by_role("paragraph")
+    expect(card_text).to_have_text("A dark card")
+    expect(card_text).to_have_css("color", "rgb(238, 238, 238)")
+```
+
 - An accent keeps the gray around it, and `gray_color="auto"` with an accent
   is the gray that matches it.
 - A nested theme takes the theme of the app to be what is around it: inside
@@ -239,6 +249,17 @@ def ui_theme_switcher():
     )
 ```
 
+```python test
+def test_ui_theming_accent_bound_to_state(demo):
+    badge = demo.get_by_text("violet", exact=True).last
+    buttons = demo.get_by_role("button")
+    expect(buttons).to_have_text(["violet", "jade", "amber", "crimson"])
+    expect(badge).to_have_css("background-color", "rgb(110, 86, 207)")
+    demo.get_by_role("button", name="jade").click()
+    badge = demo.get_by_text("jade", exact=True).last
+    expect(badge).to_have_css("background-color", "rgb(41, 163, 131)")
+```
+
 ### `color_scheme`
 
 A component with a `color_scheme` prop applies that accent to itself, as in
@@ -252,6 +273,19 @@ rx.ui.flex(
     rx.ui.badge("Gray", color_scheme="gray"),
     spacing="2",
 )
+```
+
+```python test
+def test_ui_theming_color_scheme(demo):
+    badges = demo.locator("span")
+    expect(badges).to_have_text(["Indigo", "Cyan", "Orange", "Gray"])
+    for index, color in enumerate([
+        "rgba(0, 43, 183, 0.773)",
+        "rgba(0, 116, 145, 0.937)",
+        "rgb(204, 78, 0)",
+        "rgba(4, 0, 17, 0.61)",
+    ]):
+        expect(badges.nth(index)).to_have_css("color", color)
 ```
 
 ## Color Mode
@@ -341,6 +375,15 @@ rx.ui.grid(
     columns="6",
     spacing="2",
 )
+```
+
+```python test
+def test_ui_theming_accent_scale_tokens(demo):
+    boxes = demo.get_by_text(re.compile(r"^accent \d+$"))
+    expect(boxes).to_have_text([f"accent {step}" for step in range(1, 13)])
+    expect(boxes.first).to_have_css("background-color", "rgb(253, 252, 254)")
+    expect(boxes.nth(8)).to_have_css("background-color", "rgb(110, 86, 207)")
+    expect(boxes.nth(8)).to_have_css("color", "rgb(255, 255, 255)")
 ```
 
 A color token is one `light-dark()` value, so it follows the appearance without
