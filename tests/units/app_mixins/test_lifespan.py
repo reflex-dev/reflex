@@ -7,6 +7,7 @@ import contextlib
 import logging
 from typing import Any
 
+import fastapi
 import pytest
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import Receive, Scope, Send
@@ -534,7 +535,6 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
 
 def test_transformer_lifespans_look_through_fastapi_merges():
     """List the lifespans FastAPI merged into an app's, outermost first."""
-    fastapi = pytest.importorskip("fastapi")
 
     @contextlib.asynccontextmanager
     async def app_lifespan(app):
@@ -574,7 +574,6 @@ async def test_fastapi_framework_lifespan_warning(kind, caplog):
         kind: FastAPI lifespan configuration to exercise.
         caplog: Captured log records.
     """
-    fastapi = pytest.importorskip("fastapi")
     app = fastapi.FastAPI()
     events = []
 

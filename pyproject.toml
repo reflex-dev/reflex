@@ -514,6 +514,11 @@ frontend_held = [
     # See the note on `Constants.VERSION` in reflex_base/plugins/tailwind_v4.py and #7022.
     "tailwindcss",
     "@tailwindcss/postcss",
+    # Not listed, because the docs app does not install it and so the check cannot see
+    # it: react-dropzone stays at 17.0.0 in reflex_components_core/core/upload.py. 18.x
+    # removes the bundled MIME fallback table; 19.x partially accepts batches over
+    # max_files instead of rejecting them. Preserve rx.upload behavior until these
+    # changes have a compatibility path.
 ]
 frontend_pinned = [
     # Pinned in other repos (reflex-enterprise and friends), so their versions are not

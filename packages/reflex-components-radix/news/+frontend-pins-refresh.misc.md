@@ -1,1 +1,1 @@
-Update the Radix primitives to the versions bundled with radix-ui 1.9.0, the release Radix Themes now resolves to (accordion 1.3.5, dialog 1.3.5, form 0.3.4, progress 1.2.4, slider 1.7.0), so apps load a single copy of each primitive.
+Update the Radix primitives to the versions bundled with radix-ui 1.9.1, the release Radix Themes now resolves to (accordion 1.3.6, dialog 1.3.6, form 0.3.5, progress 1.2.5, slider 1.7.1), so apps load a single copy of each primitive.
