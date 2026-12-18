@@ -27,6 +27,16 @@ rx.ui.box(
 )
 ```
 
+```python test
+def test_ui_box_styles(demo):
+    box = demo.locator(":scope > div")
+    expect(box).to_have_text("A box with a border and padding.")
+    expect(box).to_have_css("display", "block")
+    expect(box).to_have_css("padding", "16px")
+    expect(box).to_have_css("border-top-width", "1px")
+    expect(box).to_have_css("border-top-style", "solid")
+```
+
 ## Responsive Styles
 
 ```python demo
@@ -38,6 +48,15 @@ rx.ui.box(
         "border_radius": rx.ui.tokens.radius[2],
     },
 )
+```
+
+```python test
+def test_ui_box_responsive_padding(demo, page):
+    box = demo.locator(":scope > div")
+    expect(box).to_have_text("Wider screens give this box more padding.")
+    expect(box).to_have_css("padding", "32px")
+    page.set_viewport_size({"width": 400, "height": 800})
+    expect(box).to_have_css("padding", "8px")
 ```
 
 The spacing shorthands of Radix Themes, such as `p="4"`, are not CSS

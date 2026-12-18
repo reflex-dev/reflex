@@ -39,6 +39,24 @@ def ui_preferences():
     )
 ```
 
+```python test
+def test_ui_preferences_attribute_and_storage(demo, page):
+    root = demo.locator('[data-slot="preferences"]')
+    text = demo.locator("p")
+    expect(root).to_have_attribute("data-view", "list")
+    expect(text).to_have_text("Showing the list view.")
+    demo.get_by_role("button", name="Grid").click()
+    expect(root).to_have_attribute("data-view", "grid")
+    expect(text).to_have_text("Showing the grid view.")
+    # The choice is saved, and restored on the next visit.
+    page.reload(wait_until="domcontentloaded")
+    expect(root).to_have_attribute("data-view", "grid")
+    expect(text).to_have_text("Showing the grid view.")
+    demo.get_by_role("button", name="List").click()
+    expect(root).to_have_attribute("data-view", "list")
+    expect(text).to_have_text("Showing the list view.")
+```
+
 Choose Grid, then reload the page: the attribute is `data-view="grid"` before anything hydrates.
 
 ## Styling by the Attribute
@@ -82,6 +100,19 @@ def ui_color_scheme():
         spacing="3",
         align="center",
     )
+```
+
+```python test
+def test_ui_preferences_color_scheme(demo, page):
+    scheme = demo.locator("code")
+    html = page.locator("html")
+    expect(scheme).to_have_text("")
+    demo.get_by_role("button", name="Dark").click()
+    expect(scheme).to_have_text("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    demo.get_by_role("button", name="Toggle").click()
+    expect(scheme).to_have_text("light")
+    expect(html).to_have_attribute("data-color-scheme", "light")
 ```
 
 ## Props and Events

@@ -31,6 +31,23 @@ rx.ui.card(
 )
 ```
 
+```python test
+def test_ui_inset_image_reaches_the_card_edges(demo):
+    card = demo.locator(":scope > div")
+    image = card.get_by_role("img", name="Reflex banner image")
+    expect(image).to_have_attribute("src", "https://web.reflex-assets.dev/other/reflex_banner.png")
+    expect(card.locator("p")).to_have_text(
+        "Reflex is a web framework for building full-stack apps in Python."
+    )
+    # The inset reaches the card's edges, inside its 1px border.
+    outer, inset = card.bounding_box(), card.locator(":scope > div").bounding_box()
+    assert [inset["x"], inset["y"], inset["width"]] == [
+        outer["x"] + 1,
+        outer["y"] + 1,
+        outer["width"] - 2,
+    ]
+```
+
 `rx.ui.inset` declares the spacing props of Radix Themes (`p`, `px`, `pt`,
 ...), so it takes them as `rx.inset` does: `pb="current"` keeps the card's
 padding below the image.

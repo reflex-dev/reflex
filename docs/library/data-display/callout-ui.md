@@ -22,6 +22,14 @@ rx.ui.callout(
 )
 ```
 
+```python test
+def test_ui_callout_text_and_icon(demo):
+    expect(demo.locator("p")).to_have_text(
+        "You will need admin privileges to install and access this application."
+    )
+    expect(demo.locator("svg")).to_have_attribute("class", "lucide lucide-info")
+```
+
 ## Variants and Colors
 
 ```python demo
@@ -35,6 +43,15 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_callout_variants_and_colors(demo):
+    expect(demo.locator("p")).to_have_text(["Soft", "Surface", "Outline", "Access denied."])
+    icons = demo.locator("svg").evaluate_all("els => els.map(el => el.getAttribute('class'))")
+    assert icons == ["lucide lucide-info"] * 3 + ["lucide lucide-triangle-alert"]
+    colors = demo.locator("p").evaluate_all("els => els.map(el => getComputedStyle(el).color)")
+    assert colors[3] != colors[0]
+```
+
 ## Composing the Parts
 
 ```python demo
@@ -43,4 +60,10 @@ rx.ui.callout.root(
     rx.ui.callout.text("Composed from root, icon and text."),
     color_scheme="grass",
 )
+```
+
+```python test
+def test_ui_callout_composed_parts(demo):
+    expect(demo.locator("p")).to_have_text("Composed from root, icon and text.")
+    expect(demo.locator("svg")).to_have_attribute("class", "lucide lucide-info")
 ```

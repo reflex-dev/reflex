@@ -16,6 +16,11 @@ import reflex as rx
 rx.ui.badge("New")
 ```
 
+```python test
+def test_ui_badge_text(demo):
+    expect(demo.locator("span")).to_have_text("New")
+```
+
 ## Variants and Colors
 
 ```python demo
@@ -29,4 +34,14 @@ rx.ui.flex(
     spacing="2",
     wrap="wrap",
 )
+```
+
+```python test
+def test_ui_badge_variants_and_colors(demo):
+    badges = demo.locator(":scope > div > span")
+    expect(badges).to_have_text(["Solid", "Soft", "Surface", "Outline", "Crimson", "Cyan"])
+    backgrounds = badges.evaluate_all("els => els.map(el => getComputedStyle(el).backgroundColor)")
+    # Each variant and each color scheme is drawn differently.
+    assert len(set(backgrounds[:5])) == 5
+    assert backgrounds[3] == "rgba(0, 0, 0, 0)"
 ```

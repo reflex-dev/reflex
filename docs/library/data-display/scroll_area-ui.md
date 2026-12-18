@@ -30,6 +30,19 @@ rx.ui.scroll_area(
 )
 ```
 
+```python test
+def test_ui_scroll_area_scrolls_from_the_keyboard(demo, page):
+    area = demo.locator('[tabindex="0"]')
+    expect(area.locator("p")).to_have_count(4)
+    expect(area).to_have_css("height", "180px")
+    bottom = area.evaluate("el => el.scrollHeight - el.clientHeight")
+    assert bottom > 0
+    expect(area).to_have_js_property("scrollTop", 0)
+    area.focus()
+    page.keyboard.press("End")
+    expect(area).to_have_js_property("scrollTop", bottom)
+```
+
 The browser draws the scrollbars, so `type` and `scroll_hide_delay` have no
 effect, and the area is a stop of the Tab key, from which the arrow keys
 scroll it.

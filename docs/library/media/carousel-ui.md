@@ -61,6 +61,28 @@ rx.ui.carousel.root(
 )
 ```
 
+```python test
+def test_ui_carousel_previous_and_next(demo):
+    carousel = demo.get_by_role("region", name="Featured")
+    expect(carousel).to_have_attribute("aria-roledescription", "carousel")
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    labels = slides.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))")
+    assert labels == ["1 of 5", "2 of 5", "3 of 5", "4 of 5", "5 of 5"]
+    expect(slides).to_have_text(["1", "2", "3", "4", "5"])
+    previous = carousel.get_by_role("button", name="Previous slide")
+    next_ = carousel.get_by_role("button", name="Next slide")
+    expect(slides.first).to_have_attribute("data-active", "")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    next_.click()
+    expect(slides.nth(1)).to_have_attribute("data-active", "")
+    expect(slides.first).to_have_attribute("aria-hidden", "true")
+    expect(previous).not_to_have_attribute("aria-disabled", "true")
+    for _ in range(3):
+        next_.click()
+    expect(slides.nth(4)).to_have_attribute("data-active", "")
+    expect(next_).to_have_attribute("aria-disabled", "true")
+```
+
 ## Indicators
 
 Write one indicator for each slide, and name each one. Its page is inferred from its place among them.
@@ -83,6 +105,22 @@ rx.ui.carousel.root(
     aria_label="Photos",
     width="420px",
 )
+```
+
+```python test
+def test_ui_carousel_indicators(demo):
+    carousel = demo.get_by_role("region", name="Photos")
+    tabs = carousel.get_by_role("tablist", name="Choose a photo").get_by_role("tab")
+    names = tabs.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))")
+    assert names == ["Dunes", "Forest", "Glacier", "Canyon"]
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    expect(slides).to_have_text(["Dunes", "Forest", "Glacier", "Canyon"])
+    expect(tabs.first).to_have_attribute("aria-selected", "true")
+    carousel.get_by_role("tab", name="Glacier").click()
+    expect(carousel.get_by_role("tab", name="Glacier")).to_have_attribute("aria-selected", "true")
+    expect(tabs.first).to_have_attribute("aria-selected", "false")
+    expect(slides.nth(2)).to_have_attribute("data-active", "")
+    expect(slides.nth(2)).not_to_have_attribute("aria-hidden", "true")
 ```
 
 ## Pages of Several Slides
@@ -111,6 +149,25 @@ rx.ui.carousel.root(
 )
 ```
 
+```python test
+def test_ui_carousel_pages_of_three(demo):
+    carousel = demo.get_by_role("region", name="Products")
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    expect(slides).to_have_count(8)
+    active = carousel.locator('[data-slot="carousel-item"][data-active]')
+    expect(active).to_have_text(["1", "2", "3"])
+    previous = carousel.get_by_role("button", name="Previous page")
+    next_ = carousel.get_by_role("button", name="Next page")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    next_.click()
+    expect(active).to_have_text(["4", "5", "6"])
+    next_.click()
+    expect(active).to_have_text(["7", "8"])
+    expect(next_).to_have_attribute("aria-disabled", "true")
+    previous.click()
+    expect(active).to_have_text(["4", "5", "6"])
+```
+
 ## Autoplay
 
 `default_playing` rotates the pages every `interval` milliseconds. Hovering pauses it, and moving the keyboard into the carousel or paging it stops it, as the carousel pattern asks. It does not start on its own when the user prefers reduced motion.
@@ -134,6 +191,24 @@ rx.ui.carousel.root(
     aria_label="Highlights",
     width="420px",
 )
+```
+
+```python test
+def test_ui_carousel_autoplay(demo, page, event_count):
+    carousel = demo.get_by_role("region", name="Highlights")
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    expect(slides).to_have_count(4)
+    expect(carousel).to_have_attribute("data-playing", "")
+    expect(carousel).to_have_css("--carousel-interval", "3000ms")
+    expect(slides.first).to_have_attribute("data-active", "")
+    page.clock.run_for(3000)
+    expect(slides.nth(1)).to_have_attribute("data-active", "")
+    toggle = carousel.locator('[data-slot="carousel-play-toggle"]')
+    expect(toggle).to_have_attribute("aria-label", "Rotate slides")
+    toggle.click()
+    expect(carousel).not_to_have_attribute("data-playing", "")
+    page.clock.run_for(9000)
+    expect(slides.nth(1)).to_have_attribute("data-active", "")
 ```
 
 ## Controlled
@@ -168,6 +243,22 @@ def ui_controlled_carousel():
         direction="column",
         spacing="3",
     )
+```
+
+```python test
+def test_ui_carousel_controlled(demo):
+    page_text = demo.locator(":scope > div > p")
+    carousel = demo.get_by_role("region", name="Steps")
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    expect(page_text).to_have_text("Page: 1")
+    carousel.get_by_role("button", name="Next slide").click()
+    expect(page_text).to_have_text("Page: 2")
+    expect(slides.nth(1)).to_have_attribute("data-active", "")
+    carousel.get_by_role("button", name="Next slide").click()
+    expect(page_text).to_have_text("Page: 3")
+    demo.get_by_role("button", name="Back to the start").click()
+    expect(page_text).to_have_text("Page: 1")
+    expect(slides.first).to_have_attribute("data-active", "")
 ```
 
 ## Props and Events
@@ -217,4 +308,16 @@ rx.ui.carousel.root(
     aria_label="Faded",
     width="420px",
 )
+```
+
+```python test
+def test_ui_carousel_styles_the_active_slide(demo):
+    carousel = demo.get_by_role("region", name="Faded")
+    slides = carousel.locator('[data-slot="carousel-item"]')
+    expect(slides).to_have_text(["1", "2", "3", "4"])
+    expect(slides.first).to_have_css("opacity", "1")
+    expect(slides.nth(2)).to_have_css("opacity", "0.4")
+    carousel.get_by_role("tab", name="Slide 3").click()
+    expect(slides.nth(2)).to_have_css("opacity", "1")
+    expect(slides.first).to_have_css("opacity", "0.4")
 ```

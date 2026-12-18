@@ -36,6 +36,24 @@ import reflex as rx
 rx.ui.pagination(page_count=10)
 ```
 
+```python test
+def test_ui_pagination_pages(demo):
+    nav = demo.get_by_role("navigation", name="Pagination")
+    items = nav.get_by_role("listitem")
+    expect(items).to_have_text(["", "1", "2", "3", "4", "5", "…", "10", ""])
+    current = nav.locator('[aria-current="page"]')
+    expect(current).to_have_text("1")
+    previous = nav.get_by_role("button", name="Previous page")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    nav.get_by_role("button", name="Next page").click()
+    expect(current).to_have_text("2")
+    expect(previous).not_to_have_attribute("aria-disabled", "true")
+    nav.get_by_role("button", name="10", exact=True).click()
+    expect(current).to_have_text("10")
+    expect(items).to_have_text(["", "1", "…", "6", "7", "8", "9", "10", ""])
+    expect(nav.get_by_role("button", name="Next page")).to_have_attribute("aria-disabled", "true")
+```
+
 ## Controlled
 
 `page` and `on_page_change` keep the page in state. `total` and `page_size` work out the page count from the number of items. Each number takes a value computed from state as it is, such as `page_count=(State.total + 9) // 10`, with no `.to(int)`.
@@ -68,12 +86,65 @@ def ui_controlled_pagination():
     )
 ```
 
+```python test
+def test_ui_pagination_controlled(demo):
+    text = demo.locator("p")
+    current = demo.locator('[aria-current="page"]')
+    expect(text).to_have_text("Showing results 21 to 40")
+    expect(current).to_have_text("2")
+    expect(demo.get_by_role("listitem")).to_have_text(["", "1", "2", "3", "4", "5", "…", "24", ""])
+    demo.get_by_role("button", name="3", exact=True).click()
+    expect(text).to_have_text("Showing results 41 to 60")
+    expect(current).to_have_text("3")
+    demo.get_by_role("button", name="Next page").click()
+    expect(text).to_have_text("Showing results 61 to 80")
+    expect(current).to_have_text("4")
+```
+
 ## Range
 
 `siblings` is how many pages show on each side of the current one, and `boundaries` how many always show at each end.
 
 ```python demo
 rx.ui.pagination(page_count=50, default_page=25, siblings=2, boundaries=2)
+```
+
+```python test
+def test_ui_pagination_range(demo):
+    items = demo.get_by_role("listitem")
+    expect(items).to_have_text([
+        "",
+        "1",
+        "2",
+        "…",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "…",
+        "49",
+        "50",
+        "",
+    ])
+    expect(demo.locator('[aria-current="page"]')).to_have_text("25")
+    demo.get_by_role("button", name="27", exact=True).click()
+    expect(demo.locator('[aria-current="page"]')).to_have_text("27")
+    expect(items).to_have_text([
+        "",
+        "1",
+        "2",
+        "…",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "…",
+        "49",
+        "50",
+        "",
+    ])
 ```
 
 ## Variants and Sizes
@@ -95,12 +166,56 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_pagination_variants_and_sizes(demo):
+    navs = demo.get_by_role("navigation", name="Pagination")
+    expect(navs).to_have_count(4)
+    for index in range(4):
+        expect(navs.nth(index).get_by_role("listitem")).to_have_text([
+            "",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "",
+        ])
+    current = demo.locator('[aria-current="page"]')
+    expect(current).to_have_text(["2", "2", "2", "2"])
+    heights = current.evaluate_all("els => els.map(el => el.getBoundingClientRect().height)")
+    # Sizes 1, 2, 2 (the default) and 3.
+    assert heights[0] < heights[1] == heights[2] < heights[3]
+    backgrounds = current.evaluate_all("els => els.map(el => getComputedStyle(el).backgroundColor)")
+    assert len(set(backgrounds)) == 4
+```
+
 ## Links
 
 `href` is the URL of a page, with `{page}` where its number goes. The pages are then links: they navigate, open in a new tab with a modifier key and work before JavaScript loads.
 
 ```python demo
 rx.ui.pagination(page_count=8, href="?page={page}")
+```
+
+```python test
+def test_ui_pagination_links(demo, page):
+    links = demo.get_by_role("link")
+    hrefs = links.evaluate_all("els => els.map(el => el.getAttribute('href'))")
+    # Previous is disabled on the first page, so it has no URL.
+    assert hrefs == [
+        None,
+        "?page=1",
+        "?page=2",
+        "?page=3",
+        "?page=4",
+        "?page=5",
+        "?page=8",
+        "?page=2",
+    ]
+    expect(demo.locator('[aria-current="page"]')).to_have_text("1")
+    start = page.url
+    demo.get_by_role("link", name="3", exact=True).click()
+    expect(page).to_have_url(start + "?page=3")
 ```
 
 ## Composing the Parts
@@ -122,6 +237,29 @@ rx.ui.pagination.root(
     page_count=3,
     aria_label="Chapters",
 )
+```
+
+```python test
+def test_ui_pagination_composed_parts(demo):
+    nav = demo.get_by_role("navigation", name="Chapters")
+    expect(nav.get_by_role("button")).to_have_text(["", "Back", "1", "2", "3", "Forward", ""])
+    first = nav.get_by_role("button", name="First page")
+    back = nav.get_by_role("button", name="Back")
+    forward = nav.get_by_role("button", name="Forward")
+    last = nav.get_by_role("button", name="Last page")
+    current = nav.locator('[aria-current="page"]')
+    expect(current).to_have_text("1")
+    expect(first).to_have_attribute("aria-disabled", "true")
+    expect(back).to_have_attribute("aria-disabled", "true")
+    forward.click()
+    expect(current).to_have_text("2")
+    expect(back).not_to_have_attribute("aria-disabled", "true")
+    last.click()
+    expect(current).to_have_text("3")
+    expect(forward).to_have_attribute("aria-disabled", "true")
+    expect(last).to_have_attribute("aria-disabled", "true")
+    first.click()
+    expect(current).to_have_text("1")
 ```
 
 ## Props and Events
@@ -157,4 +295,16 @@ rx.ui.pagination(
     page_count=6,
     style={"--pagination-gap": "0", "--pagination-item-radius": "0"},
 )
+```
+
+```python test
+def test_ui_pagination_styling_variables(demo):
+    items = demo.get_by_role("listitem")
+    expect(items).to_have_text(["", "1", "2", "3", "4", "5", "6", ""])
+    # No gap between the items, and square pages.
+    rects = items.evaluate_all(
+        "els => els.map(el => [el.getBoundingClientRect().left, el.getBoundingClientRect().right])"
+    )
+    assert all(left == right for (_, right), (left, _) in zip(rects, rects[1:]))
+    expect(demo.locator('[aria-current="page"]')).to_have_css("border-top-left-radius", "0px")
 ```

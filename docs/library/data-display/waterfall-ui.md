@@ -67,6 +67,44 @@ rx.ui.waterfall(
 )
 ```
 
+```python test
+def test_ui_waterfall_spans(demo, page):
+    grid = demo.get_by_role("treegrid", name="Checkout trace")
+    headers = grid.get_by_role("rowheader")
+    expect(headers).to_have_text([
+        "POST /checkout",
+        "auth.verify",
+        "cart.load",
+        "payments.charge",
+        "email.enqueue",
+    ])
+    bars = grid.locator('[data-slot="waterfall-bar"]').evaluate_all(
+        "els => els.map(el => el.getAttribute('aria-label'))"
+    )
+    assert bars == [
+        "Starts at 0 ms, lasts 920 ms",
+        "Starts at 12 ms, lasts 64 ms",
+        "Starts at 80 ms, lasts 310 ms",
+        "Starts at 400 ms, lasts 470 ms",
+        "Starts at 880 ms, lasts 30 ms",
+    ]
+    expect(grid.locator('[data-slot="waterfall-tick"]')).to_have_text([
+        "0 ms",
+        "200 ms",
+        "400 ms",
+        "600 ms",
+    ])
+    rows = grid.locator('[data-slot="waterfall-row"]')
+    expect(rows.first).to_have_attribute("aria-expanded", "true")
+    rows.first.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(rows.first).to_have_attribute("aria-expanded", "false")
+    expect(headers).to_have_text(["POST /checkout", "email.enqueue"])
+    # Down skips the hidden rows of the collapsed span.
+    page.keyboard.press("ArrowDown")
+    expect(rows.nth(4)).to_be_focused()
+```
+
 Use the arrow keys to move between spans: Right expands a span, then moves into its cells, where each bar reads out when its span starts and how long it lasts.
 
 ## Network Requests
@@ -111,6 +149,37 @@ rx.ui.waterfall.root(
         "grid_template_columns": "minmax(max-content, 10rem) max-content minmax(8rem, 1fr)"
     },
 )
+```
+
+```python test
+def test_ui_waterfall_network_requests(demo):
+    grid = demo.get_by_role("treegrid", name="Network requests")
+    expect(grid.get_by_role("columnheader").first).to_have_text("Name")
+    expect(grid.get_by_role("columnheader").nth(1)).to_have_text("Size")
+    expect(grid.get_by_role("columnheader", name="Timeline")).to_have_count(1)
+    expect(grid.get_by_role("rowheader")).to_have_text(["/", "app.css", "app.js", "api/user"])
+    expect(grid.locator('[data-slot="waterfall-cell"]')).to_have_text([
+        "14 kB",
+        "8 kB",
+        "212 kB",
+        "1 kB",
+    ])
+    bars = grid.locator('[data-slot="waterfall-bar"]').evaluate_all(
+        "els => els.map(el => el.getAttribute('aria-label'))"
+    )
+    assert bars == [
+        "Starts at 0ms, lasts 182ms",
+        "Starts at 190ms, lasts 96ms",
+        "Starts at 192ms, lasts 410ms",
+        "Starts at 610ms, lasts 240ms",
+    ]
+    expect(grid.locator('[data-slot="waterfall-tick"]')).to_have_text([
+        "0ms",
+        "200ms",
+        "400ms",
+        "600ms",
+    ])
+    expect(grid.locator('[data-slot="waterfall-mark"]')).to_have_text("DOMContentLoaded")
 ```
 
 ## Selection, Expanded Spans and Zoom
@@ -189,6 +258,26 @@ def ui_waterfall_trace():
     )
 ```
 
+```python test
+def test_ui_waterfall_selection_expansion_and_zoom(demo, page):
+    grid = demo.get_by_role("treegrid", name="Dashboard render")
+    selected = demo.locator("code")
+    ticks = grid.locator('[data-slot="waterfall-tick"]')
+    expect(selected).to_have_text("")
+    expect(ticks).to_have_text(["0 sec", "0.2 sec", "0.4 sec", "0.6 sec", "0.8 sec", "1 sec"])
+    grid.get_by_role("rowheader", name="metrics").click()
+    expect(selected).to_have_text("metrics")
+    demo.get_by_role("button", name="Zoom In").click()
+    expect(ticks).to_have_text(["300 ms", "400 ms", "500 ms", "600 ms", "700 ms", "800 ms"])
+    demo.get_by_role("button", name="Zoom Out").click()
+    expect(ticks).to_have_text(["0 sec", "0.2 sec", "0.4 sec", "0.6 sec", "0.8 sec", "1 sec"])
+    rows = grid.locator('[data-slot="waterfall-row"]')
+    rows.first.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(grid.get_by_role("rowheader")).to_have_text(["render /dashboard"])
+    expect(rows.first).to_have_attribute("aria-expanded", "false")
+```
+
 ## Props
 
 | Prop | On | Type | Does |
@@ -229,4 +318,21 @@ rx.ui.waterfall(
     color_scheme="grass",
     aria_label="Pipeline",
 )
+```
+
+```python test
+def test_ui_waterfall_styling(demo):
+    grid = demo.get_by_role("treegrid", name="Pipeline")
+    expect(grid.get_by_role("rowheader")).to_have_text(["build", "test"])
+    bars = grid.locator('[data-slot="waterfall-bar"]').evaluate_all(
+        "els => els.map(el => el.getAttribute('aria-label'))"
+    )
+    assert bars == ["Starts at 0 ms, lasts 300 ms", "Starts at 300 ms, lasts 500 ms"]
+    rows = grid.locator('[data-slot="waterfall-row"]').evaluate_all(
+        """els => els.map(el => [
+            el.style.getPropertyValue('--waterfall-start'),
+            el.style.getPropertyValue('--waterfall-size'),
+        ])"""
+    )
+    assert rows == [["0%", "37.5%"], ["37.5%", "62.5%"]]
 ```

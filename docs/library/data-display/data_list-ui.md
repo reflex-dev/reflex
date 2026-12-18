@@ -36,6 +36,13 @@ rx.ui.data_list.root(
 )
 ```
 
+```python test
+def test_ui_data_list_labels_and_values(demo):
+    expect(demo.locator("dt")).to_have_text(["Status", "ID", "Name"])
+    expect(demo.locator("dd")).to_have_text(["Authorized", "U-474747", "Vlad Moroz"])
+    expect(demo.locator("dd code")).to_have_text("U-474747")
+```
+
 ## Orientation
 
 ```python demo
@@ -50,4 +57,21 @@ rx.ui.data_list.root(
     ),
     orientation=rx.breakpoints(initial="vertical", sm="horizontal"),
 )
+```
+
+```python test
+def test_ui_data_list_orientation_per_breakpoint(demo, page):
+    expect(demo.locator("dt")).to_have_text(["Name", "Email"])
+    expect(demo.locator("dd")).to_have_text(["Vlad Moroz", "vlad@example.com"])
+    label, value = demo.locator("dt").first, demo.locator("dd").first
+
+    def placement():
+        a, b = label.bounding_box(), value.bounding_box()
+        return b["x"] > a["x"], b["y"] >= a["y"] + a["height"]
+
+    # Horizontal from the sm breakpoint: the value beside its label.
+    assert placement() == (True, False)
+    page.set_viewport_size({"width": 400, "height": 800})
+    # Vertical below it: the value under its label.
+    assert placement() == (False, True)
 ```

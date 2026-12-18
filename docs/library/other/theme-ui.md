@@ -33,6 +33,28 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_theme_scopes(demo, page):
+    crimson = demo.get_by_role("button", name="Crimson, small radius")
+    teal = demo.get_by_role("button", name="Teal, full radius")
+    expect(crimson).to_be_visible()
+    expect(teal).to_be_visible()
+    radii = [
+        float(button.evaluate("el => getComputedStyle(el).borderTopLeftRadius")[:-2])
+        for button in (crimson, teal)
+    ]
+    # Full rounds the button into a pill.
+    assert radii[0] < teal.bounding_box()["height"] / 2 <= radii[1]
+    backgrounds = [
+        button.evaluate("el => getComputedStyle(el).backgroundColor") for button in (crimson, teal)
+    ]
+    assert backgrounds[0] != backgrounds[1]
+    # The dark theme sets light text, whatever the page's mode.
+    dark = demo.get_by_text("Dark", exact=True)
+    page_color = demo.evaluate("el => getComputedStyle(el).color")
+    assert dark.evaluate("el => getComputedStyle(el).color") != page_color
+```
+
 ## Color Mode Controls
 
 `rx.ui.color_mode.button` toggles the color mode, `rx.ui.color_mode.switch`
@@ -47,6 +69,22 @@ rx.ui.flex(
     spacing="4",
     align="center",
 )
+```
+
+```python test
+def test_ui_theme_color_mode_controls(demo, page):
+    button = demo.get_by_role("button", name="Toggle color mode")
+    switch = demo.get_by_role("switch")
+    icons = demo.locator("svg")
+    expect(switch).not_to_be_checked()
+    expect(icons.nth(1)).to_have_attribute("class", "lucide lucide-sun")
+    button.click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(switch).to_be_checked()
+    expect(icons.nth(1)).to_have_attribute("class", "lucide lucide-moon")
+    switch.click()
+    expect(switch).not_to_be_checked()
+    expect(icons.nth(1)).to_have_attribute("class", "lucide lucide-sun")
 ```
 
 ## Theme Panel

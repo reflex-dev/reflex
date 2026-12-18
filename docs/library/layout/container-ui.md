@@ -22,6 +22,19 @@ rx.ui.box(
 )
 ```
 
+```python test
+def test_ui_container_max_width(demo):
+    text = demo.get_by_text("This content is constrained to a max width of 448px.", exact=True)
+    expect(text).to_be_visible()
+    outer = demo.locator(":scope > div").bounding_box()
+    container = demo.locator(":scope > div > div > div").bounding_box()
+    assert container["width"] == 448
+    # Centered in the box around it.
+    assert round(container["x"] - outer["x"]) == round(
+        outer["x"] + outer["width"] - container["x"] - container["width"]
+    )
+```
+
 `size` sets the maximum width: 448px, 688px, 880px and 1136px for `"1"` to
 `"4"`.
 

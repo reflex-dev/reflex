@@ -20,3 +20,13 @@ rx.ui.flex(
     style={"width": "100%"},
 )
 ```
+
+```python test
+def test_ui_spacer_pushes_apart(demo):
+    flex = demo.locator(":scope > div")
+    left = flex.get_by_text("Left", exact=True).bounding_box()
+    right = flex.get_by_text("Right", exact=True).bounding_box()
+    box = flex.bounding_box()
+    assert left["x"] == box["x"]
+    assert round(right["x"] + right["width"]) == round(box["x"] + box["width"])
+```

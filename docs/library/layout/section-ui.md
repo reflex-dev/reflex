@@ -27,3 +27,15 @@ rx.ui.box(
     ),
 )
 ```
+
+```python test
+def test_ui_section_sizes(demo):
+    sections = demo.locator("section")
+    expect(sections.get_by_role("heading", level=3)).to_have_text(["First", "Second"])
+    expect(sections.locator("p")).to_have_text([
+        "A section of size 1.",
+        "A section of size 2, with more space.",
+    ])
+    paddings = sections.evaluate_all("els => els.map(el => getComputedStyle(el).paddingTop)")
+    assert paddings == ["24px", "40px"]
+```

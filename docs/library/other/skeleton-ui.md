@@ -21,3 +21,17 @@ rx.ui.flex(
     align="center",
 )
 ```
+
+```python test
+def test_ui_skeleton_hides_loading_content(demo):
+    # The loading button is hidden from screen readers and inert.
+    expect(demo.get_by_role("button")).to_have_count(1)
+    expect(demo.get_by_role("button")).to_have_accessible_name("Loaded")
+    loading = demo.locator("[data-rx-skeleton]")
+    expect(loading).to_have_count(2)
+    expect(loading.first).to_have_text("Loading")
+    expect(loading.first).to_have_attribute("inert", "")
+    expect(loading.first).to_have_css("color", "rgba(0, 0, 0, 0)")
+    box = loading.nth(1).bounding_box()
+    assert (box["width"], box["height"]) == (120, 24)
+```

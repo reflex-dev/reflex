@@ -53,6 +53,19 @@ def ui_shortcuts():
     )
 ```
 
+```python test
+def test_ui_shortcuts_keys_and_hint(demo, page):
+    status = demo.locator("p")
+    expect(status).to_have_text("Press N, or the keys to save.")
+    hint = demo.locator("kbd")
+    expect(hint).to_have_text("\u2066Ctrl+S\u2069")
+    expect(hint).to_have_attribute("aria-keyshortcuts", "Control+S")
+    page.keyboard.press("n")
+    expect(status).to_have_text("Note created")
+    page.keyboard.press("Control+s")
+    expect(status).to_have_text("Saved")
+```
+
 ## Options
 
 ```python

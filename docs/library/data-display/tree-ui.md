@@ -61,6 +61,25 @@ def ui_tree_example():
     )
 ```
 
+```python test
+def test_ui_tree_select_and_expand(demo, page):
+    tree = demo.get_by_role("tree", name="Files")
+    labels = tree.locator('[data-slot="tree-label"]')
+    expect(labels).to_have_text(["app", "page.py", "state.py", "assets", "rxconfig.py"])
+    selected = demo.locator("p")
+    expect(selected).to_have_text("Selected: app/page.py")
+    expect(tree.locator('[aria-selected="true"]')).to_have_count(1)
+    tree.get_by_text("state.py", exact=True).click()
+    expect(selected).to_have_text("Selected: app/state.py")
+    # Up moves to the row above.
+    page.keyboard.press("ArrowUp")
+    expect(tree.get_by_role("treeitem").nth(1)).to_be_focused()
+    tree.get_by_text("assets", exact=True).click()
+    expect(selected).to_have_text("Selected: assets")
+    expect(labels).to_have_text(["app", "page.py", "state.py", "assets", "logo.svg", "rxconfig.py"])
+    expect(tree.get_by_role("treeitem").nth(3)).to_have_attribute("aria-expanded", "true")
+```
+
 Right Arrow opens a branch or enters it, Left Arrow closes it or goes to its parent, and typing finds a row. An item is a dict with a `value`, a `label` and, for a branch, its `children`. The items can also be a list in state.
 
 ## Checkboxes and Children That Load
@@ -116,6 +135,23 @@ def ui_tree_load_example():
     )
 ```
 
+```python test
+def test_ui_tree_check_and_load_children(demo):
+    tree = demo.get_by_role("tree", name="Files")
+    labels = tree.locator('[data-slot="tree-label"]')
+    expect(labels).to_have_text(["docs", "remote (loads)"])
+    checked = demo.locator("p")
+    expect(checked).to_have_text("Checked: ")
+    items = tree.get_by_role("treeitem")
+    items.first.locator('[data-slot="tree-checkbox"]').click()
+    expect(items.first).to_have_attribute("aria-checked", "true")
+    # Checking a branch checks what is in it, and reports its leaves.
+    expect(checked).to_have_text("Checked: docs/intro.md")
+    tree.get_by_text("remote (loads)", exact=True).click()
+    expect(labels).to_have_text(["docs", "remote (loads)", "a.md", "b.md"])
+    expect(items.nth(1)).to_have_attribute("aria-expanded", "true")
+```
+
 The tree of a list in state is rendered `depth` levels deep, 6 by default.
 
 ## Composing the Parts
@@ -140,6 +176,21 @@ rx.ui.tree.root(
     current="start",
     max_width="260px",
 )
+```
+
+```python test
+def test_ui_tree_composed_parts(demo):
+    tree = demo.get_by_role("tree", name="Docs")
+    expect(tree.locator('[data-slot="tree-label"]')).to_have_text([
+        "Guides",
+        "Getting started",
+        "Reflex",
+    ])
+    items = tree.get_by_role("treeitem")
+    expect(items.first).to_have_attribute("aria-expanded", "true")
+    expect(tree.locator('[aria-current="page"]')).to_have_count(1)
+    expect(items.nth(1)).to_have_attribute("aria-current", "page")
+    expect(tree.get_by_role("link", name="Reflex")).to_have_attribute("href", "https://reflex.dev")
 ```
 
 ```text

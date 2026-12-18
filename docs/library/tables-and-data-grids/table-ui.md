@@ -43,6 +43,20 @@ rx.ui.table.root(
 )
 ```
 
+```python test
+def test_ui_table_cells(demo):
+    table = demo.get_by_role("table")
+    expect(table.get_by_role("columnheader")).to_have_text(["Full Name", "Email", "Group"])
+    expect(table.get_by_role("rowheader")).to_have_text(["Danilo Rosa", "Zahra Ambessa"])
+    expect(table.get_by_role("cell")).to_have_text([
+        "danilo@example.com",
+        "Developer",
+        "zahra@example.com",
+        "Admin",
+    ])
+    expect(table.get_by_role("row")).to_have_count(3)
+```
+
 ## From State
 
 ```python demo exec
@@ -73,6 +87,22 @@ def ui_table_from_state():
         ),
         size="1",
     )
+```
+
+```python test
+def test_ui_table_rows_from_state(demo):
+    table = demo.get_by_role("table")
+    expect(table.get_by_role("columnheader")).to_have_text(["Name", "Email"])
+    expect(table.get_by_role("rowheader")).to_have_text([
+        "Danilo Rosa",
+        "Zahra Ambessa",
+        "Jasper Eriksson",
+    ])
+    expect(table.get_by_role("cell")).to_have_text([
+        "danilo@example.com",
+        "zahra@example.com",
+        "jasper@example.com",
+    ])
 ```
 
 The cells of `rx.ui.table` declare the spacing props of Radix Themes (`p`,

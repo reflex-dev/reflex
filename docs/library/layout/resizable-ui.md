@@ -44,6 +44,26 @@ rx.ui.resizable.root(
 )
 ```
 
+```python test
+def test_ui_resizable_keyboard(demo, page):
+    group = demo.locator('[data-slot="resizable"]')
+    expect(group.locator('[data-slot="resizable-panel"]')).to_have_text(["Files", "page.py"])
+    handle = demo.get_by_role("separator", name="Resize files")
+    expect(handle).to_have_attribute("aria-valuenow", "35")
+    expect(handle).to_have_attribute("aria-valuemin", "20")
+    expect(handle).to_have_attribute("aria-valuemax", "60")
+    expect(group).to_have_css("height", "160px")
+    handle.focus()
+    page.keyboard.press("Home")
+    expect(handle).to_have_attribute("aria-valuenow", "20")
+    page.keyboard.press("End")
+    expect(handle).to_have_attribute("aria-valuenow", "60")
+    sizes = group.locator('[data-slot="resizable-panel"]').evaluate_all(
+        "els => els.map(el => el.style.getPropertyValue('--resizable-panel-size'))"
+    )
+    assert sizes == ["60%", "40%"]
+```
+
 ## Vertical and Nested
 
 `orientation="vertical"` stacks the panels. A group can sit inside a panel, like an editor above a terminal.
@@ -70,6 +90,22 @@ rx.ui.resizable.root(
 )
 ```
 
+```python test
+def test_ui_resizable_vertical_and_nested(demo):
+    outer = demo.get_by_role("separator", name="Resize files")
+    inner = demo.get_by_role("separator", name="Resize editor")
+    expect(outer).to_have_attribute("aria-orientation", "vertical")
+    expect(outer).to_have_attribute("aria-valuenow", "30")
+    expect(inner).to_have_attribute("aria-orientation", "horizontal")
+    expect(inner).to_have_attribute("aria-valuenow", "60")
+    files = demo.get_by_text("Files", exact=True).bounding_box()
+    editor = demo.get_by_text("Editor", exact=True).bounding_box()
+    terminal = demo.get_by_text("Terminal", exact=True).bounding_box()
+    # The editor is beside the files, above the terminal.
+    assert files["x"] < editor["x"] == terminal["x"]
+    assert editor["y"] < terminal["y"]
+```
+
 ## Collapsible Panels
 
 `collapsible` lets a panel collapse below its `min_size` to its `collapsed_size`: by dragging past half the way there, or with Enter or a double-click on its handle.
@@ -89,6 +125,21 @@ rx.ui.resizable.root(
     variant="surface",
     height="140px",
 )
+```
+
+```python test
+def test_ui_resizable_collapsible_panel(demo, page):
+    handle = demo.get_by_role("separator", name="Resize sidebar")
+    sidebar = demo.locator('[data-slot="resizable-panel"]').first
+    expect(handle).to_have_attribute("aria-valuenow", "25")
+    expect(sidebar).not_to_have_attribute("data-collapsed", "")
+    handle.focus()
+    page.keyboard.press("Enter")
+    expect(handle).to_have_attribute("aria-valuenow", "0")
+    expect(sidebar).to_have_attribute("data-collapsed", "")
+    page.keyboard.press("Enter")
+    expect(handle).to_have_attribute("aria-valuenow", "25")
+    expect(sidebar).not_to_have_attribute("data-collapsed", "")
 ```
 
 ## Saving the Layout
@@ -120,6 +171,20 @@ def ui_saved_resizable():
         direction="column",
         spacing="3",
     )
+```
+
+```python test
+def test_ui_resizable_saves_the_committed_layout(demo, page):
+    saved = demo.locator("code")
+    expect(saved).to_have_text("[40,60]")
+    handle = demo.get_by_role("separator", name="Resize left")
+    expect(handle).to_have_attribute("aria-valuenow", "40")
+    handle.focus()
+    page.keyboard.press("ArrowRight")
+    expect(handle).to_have_attribute("aria-valuenow", "50")
+    expect(saved).to_have_text("[50,50]")
+    page.keyboard.press("End")
+    expect(saved).to_have_text("[80,20]")
 ```
 
 ## Props and Events
@@ -160,4 +225,12 @@ rx.ui.resizable.root(
     variant="surface",
     height="100px",
 )
+```
+
+```python test
+def test_ui_resizable_styled_handle(demo):
+    handle = demo.get_by_role("separator", name="Resize")
+    expect(handle).to_have_attribute("aria-valuenow", "50")
+    expect(handle).to_have_css("width", "4px")
+    expect(demo.locator('[data-slot="resizable-panel"]')).to_have_text(["Left", "Right"])
 ```

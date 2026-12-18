@@ -16,6 +16,21 @@ import reflex as rx
 rx.ui.progress(value=50)
 ```
 
+```python test
+def test_ui_progress_value(demo):
+    bar = demo.get_by_role("progressbar")
+    expect(bar).to_have_attribute("aria-valuenow", "50")
+    expect(bar).to_have_attribute("aria-valuetext", "50%")
+    fill = bar.evaluate(
+        """el => {
+            const track = el.getBoundingClientRect();
+            const indicator = el.firstElementChild.getBoundingClientRect();
+            return Math.round((indicator.right - track.left) / track.width * 100);
+        }"""
+    )
+    assert fill == 50
+```
+
 ## Size, Variant and Color
 
 ```python demo
@@ -29,10 +44,34 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_progress_sizes_variants_and_colors(demo):
+    bars = demo.get_by_role("progressbar")
+    values = bars.evaluate_all("els => els.map(el => el.getAttribute('aria-valuenow'))")
+    assert values == ["25", "50", "75"]
+    heights = bars.evaluate_all("els => els.map(el => el.getBoundingClientRect().height)")
+    assert heights[0] < heights[1] < heights[2]
+    fills = bars.evaluate_all(
+        """els => els.map(el => {
+            const track = el.getBoundingClientRect();
+            const indicator = el.firstElementChild.getBoundingClientRect();
+            return Math.round((indicator.right - track.left) / track.width * 100);
+        })"""
+    )
+    assert fills == [25, 50, 75]
+```
+
 ## Indeterminate
 
 Without a `value` the bar shows indeterminate progress.
 
 ```python demo
 rx.ui.progress()
+```
+
+```python test
+def test_ui_progress_indeterminate(demo):
+    bar = demo.get_by_role("progressbar")
+    expect(bar).to_have_attribute("data-state", "indeterminate")
+    expect(bar).not_to_have_attribute("aria-valuenow", re.compile(".*"))
 ```

@@ -58,6 +58,39 @@ rx.ui.timeline(
 )
 ```
 
+```python test
+def test_ui_timeline_events_and_keyboard(demo, page):
+    timeline = demo.get_by_role("list", name="Activity")
+    items = timeline.get_by_role("listitem")
+    expect(items).to_have_count(3)
+    expect(timeline.locator('[data-slot="timeline-title"]')).to_have_text([
+        "Deployed to production",
+        "Checks passed",
+        "Pull request merged",
+    ])
+    times = timeline.locator("time")
+    expect(times).to_have_text(["Today, 2:32 PM", "Today, 2:20 PM", "Today, 1:58 PM"])
+    assert times.evaluate_all("els => els.map(el => el.dateTime)") == [
+        "2026-11-10T14:32",
+        "2026-11-10T14:20",
+        "2026-11-10T13:58",
+    ]
+    expect(timeline.locator('[data-slot="timeline-description"]')).to_have_text([
+        "Version 2.4.1 is live in every region.",
+        "312 tests and the bundle size budget.",
+        "Ada merged Cache search results into main.",
+    ])
+    first = timeline.get_by_role("listitem", name="Deployed to production")
+    expect(first).to_have_attribute("tabindex", "0")
+    first.focus()
+    page.keyboard.press("ArrowDown")
+    expect(timeline.get_by_role("listitem", name="Checks passed")).to_be_focused()
+    page.keyboard.press("End")
+    expect(timeline.get_by_role("listitem", name="Pull request merged")).to_be_focused()
+    page.keyboard.press("Home")
+    expect(first).to_be_focused()
+```
+
 Tab into the activity, then use Up and Down to move between events.
 
 ## Status
@@ -92,6 +125,30 @@ rx.ui.timeline.root(
 )
 ```
 
+```python test
+def test_ui_timeline_status(demo):
+    timeline = demo.get_by_role("list", name="Order status")
+    items = timeline.get_by_role("listitem")
+    expect(items.locator('[data-slot="timeline-title"]')).to_have_text([
+        "Order placed",
+        "Shipped, in progress",
+        "Delivered",
+    ])
+    expect(items.nth(0)).to_have_attribute("data-complete", "")
+    expect(items.nth(1)).to_have_attribute("data-current", "")
+    expect(items.nth(2)).to_have_attribute("data-upcoming", "")
+    current = timeline.locator('[aria-current="step"]')
+    expect(current).to_have_count(1)
+    expect(current).to_have_accessible_name("Shipped, in progress")
+    # Tab lands on the current event.
+    tabindexes = items.evaluate_all("els => els.map(el => el.tabIndex)")
+    assert tabindexes == [-1, 0, -1]
+    expect(items.nth(1).locator("time")).to_have_text("Nov 3")
+    expect(items.nth(1).locator('[data-slot="timeline-description"]')).to_have_text(
+        "On its way with the carrier."
+    )
+```
+
 ## Variants, Sizes and Colors
 
 `variant` draws the markers `"solid"` (the default), `"soft"` or `"outline"`; `size` is `"1"` to `"3"`; `color_scheme` changes the accent of the complete and current events.
@@ -116,6 +173,25 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_timeline_variants_and_sizes(demo):
+    names = ["solid timeline", "soft timeline", "outline timeline"]
+    markers = []
+    for name in names:
+        timeline = demo.get_by_role("list", name=name)
+        expect(timeline.locator('[data-slot="timeline-title"]')).to_have_text([
+            "Placed",
+            "Shipped",
+            "Delivered",
+        ])
+        expect(timeline.locator('[aria-current="step"]')).to_have_accessible_name("Shipped")
+        markers.append(
+            timeline.locator('[data-slot="timeline-marker"]').first.bounding_box()["width"]
+        )
+    # Sizes 1, 2 and 3.
+    assert markers[0] < markers[1] < markers[2]
+```
+
 ## Horizontal
 
 `orientation="horizontal"` lays the events out in a row, like a roadmap: Left and Right move between them. `loop=False` stops the arrow keys at either end.
@@ -132,6 +208,33 @@ rx.ui.timeline(
     loop=False,
     aria_label="Roadmap",
 )
+```
+
+```python test
+def test_ui_timeline_horizontal(demo, page):
+    timeline = demo.get_by_role("list", name="Roadmap")
+    expect(timeline).to_have_attribute("data-orientation", "horizontal")
+    items = timeline.get_by_role("listitem")
+    expect(items.locator('[data-slot="timeline-title"]')).to_have_text([
+        "Kickoff",
+        "Design review",
+        "Beta",
+        "Launch",
+    ])
+    expect(items.locator("time")).to_have_text(["January", "March", "June", "September"])
+    boxes = items.evaluate_all(
+        "els => els.map(el => [el.getBoundingClientRect().left, el.getBoundingClientRect().top])"
+    )
+    assert [left for left, _ in boxes] == sorted({left for left, _ in boxes})
+    assert len({top for _, top in boxes}) == 1
+    items.first.focus()
+    page.keyboard.press("ArrowRight")
+    expect(items.nth(1)).to_be_focused()
+    page.keyboard.press("End")
+    expect(items.nth(3)).to_be_focused()
+    # loop=False: Right stops at the last event.
+    page.keyboard.press("ArrowRight")
+    expect(items.nth(3)).to_be_focused()
 ```
 
 ## Events in State
@@ -175,6 +278,24 @@ def ui_timeline_feed():
         direction="column",
         spacing="3",
     )
+```
+
+```python test
+def test_ui_timeline_feed_from_state(demo):
+    feed = demo.get_by_role("feed", name="Team updates")
+    articles = feed.get_by_role("article")
+    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text(["Ada", "Grace"])
+    expect(articles.locator("time")).to_have_text(["Nov 10", "Nov 9"])
+    expect(articles.first).to_have_attribute("aria-setsize", "2")
+    demo.get_by_role("button", name="Load More").click()
+    expect(articles.locator('[data-slot="timeline-title"]')).to_have_text(["Ada", "Grace", "Linus"])
+    expect(articles.locator('[data-slot="timeline-description"]')).to_have_text([
+        "Shipped the onboarding flow.",
+        "Fixed the flaky upload test.",
+        "Moved the docs.",
+    ])
+    expect(articles.nth(2)).to_have_attribute("aria-posinset", "3")
+    expect(articles.first).to_have_attribute("aria-setsize", "3")
 ```
 
 With `feed=True` the events are a feed of articles that loads more as people scroll, and Page Down and Page Up move between articles; `busy` says it is loading, so screen readers wait.
@@ -223,4 +344,22 @@ rx.ui.timeline.root(
     ),
     aria_label="Invoice",
 )
+```
+
+```python test
+def test_ui_timeline_styling_by_state(demo):
+    timeline = demo.get_by_role("list", name="Invoice")
+    items = timeline.get_by_role("listitem")
+    titles = items.locator('[data-slot="timeline-title"]')
+    expect(titles).to_have_text(["Payment received", "Invoice sent"])
+    expect(items.first.locator('[data-slot="timeline-marker"] svg')).to_have_attribute(
+        "class", "lucide lucide-check"
+    )
+    # The last event has no connector.
+    expect(timeline.locator('[data-slot="timeline-connector"]')).to_have_count(1)
+    colors = titles.evaluate_all("els => els.map(el => getComputedStyle(el).color)")
+    root_color = timeline.evaluate("el => getComputedStyle(el).color")
+    # The complete title takes the accent color; the other inherits.
+    assert colors[1] == root_color
+    assert colors[0] != root_color
 ```

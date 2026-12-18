@@ -29,3 +29,10 @@ rx.ui.box(
     style={"width": "320px"},
 )
 ```
+
+```python test
+def test_ui_aspect_ratio_keeps_16_by_9(demo):
+    expect(demo.get_by_text("16 / 9", exact=True)).to_be_visible()
+    box = demo.locator("[data-radix-aspect-ratio-wrapper]").bounding_box()
+    assert (box["width"], box["height"]) == (320, 180)
+```
