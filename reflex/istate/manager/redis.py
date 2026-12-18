@@ -722,21 +722,6 @@ class StateManagerRedis(StateManager):
                 yield state
             return
 
-        # Opportunistically reuse existing lock.
-        async with self._get_state_cached(token) as cached_state:
-            if cached_state is not None:
-                # The lease keeps its lock alive for this use, within the
-                # lock expiration from now (see `_Lease.keep_lock_alive`).
-                self._hand_off_cached_state(token.lock_key, time.monotonic())
-                try:
-                    yield cached_state
-                finally:
-                    self._hand_off_cached_state(token.lock_key, None)
-                    # A waiter queued on the redis lock only learns about the
-                    # lease from here, also when the holder failed.
-                    self._notify_next_waiter(self._lock_key(token))
-                return
-
         # Opportunistic locking is enabled, so try to hold the lock across multiple calls.
         lock_key = token.lock_key
         lock_held_ctx = contextlib.AsyncExitStack()
@@ -819,61 +804,63 @@ class StateManagerRedis(StateManager):
         """
         token = self._coerce_token(token)
         while True:
+            lock_key = token.lock_key
+            if self._oplock_enabled and lock_key in self._local_leases:
+                # Cached edits do no I/O. Give lease cleanup a turn before
+                # taking the mutex, then check whether the lease survived.
+                await asyncio.sleep(0)
+                if (lock := self._cached_states_locks.get(lock_key)) is not None:
+                    async with lock:
+                        if (state := await self._get_state_cached(token)) is not None:
+                            self._hand_off_cached_state(lock_key, time.monotonic())
+                            try:
+                                yield state
+                            finally:
+                                self._hand_off_cached_state(lock_key, None)
+                                # Wake a Redis waiter even if this edit failed.
+                                self._notify_next_waiter(self._lock_key(token))
+                            return
+
             async with self._try_modify_state(token, **context) as state_instance:
                 if state_instance is not None:
                     yield cast(TOKEN_TYPE, state_instance)
                     return
 
-    @contextlib.asynccontextmanager
     async def _get_state_cached(
         self, token: StateToken[TOKEN_TYPE]
-    ) -> AsyncIterator[TOKEN_TYPE | None]:
-        """Get the cached state for a token, while holding the local lease lock.
+    ) -> TOKEN_TYPE | None:
+        """Get the cached state while the caller holds the local lease lock.
 
         Args:
             token: The token to get the cached state for.
 
-        Yields:
-            The cached state for the token, or None if not cached/uncachable.
+        Returns:
+            The cached state, or None if the lease or state is gone.
         """
         lock_key = token.lock_key
-        if lock_key in self._local_leases:
-            # Cached edits do no I/O. Give lease cleanup a turn before taking
-            # the mutex, then check whether the lease survived.
-            await asyncio.sleep(0)
-            if (lock := self._cached_states_locks.get(lock_key)) is None:
-                yield None
-                return
-            async with lock:
-                if await self._get_local_lease(lock_key) is not None:
-                    if (cached_state := self._cached_states.get(lock_key)) is not None:
-                        if isinstance(token, BaseStateToken):
-                            # Make sure we have the substate cached (or fetch it from redis).
-                            state_path = token.cls.get_full_name()
-                            try:
-                                substate = cached_state.get_substate(
-                                    state_path.split(".")
-                                )
-                                if len(substate.substates) != len(
-                                    type(substate).get_substates()
-                                ):
-                                    # If the substate is missing substates, we need to refetch it.
-                                    raise ValueError  # noqa: TRY301
-                            except ValueError:
-                                await self.get_state(
-                                    token, for_state_instance=cached_state
-                                )
-                        yield cast(TOKEN_TYPE, cached_state)
-                        return
-                    elif self._debug_enabled:
-                        logger.debug(
-                            f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease task found, lock held, but no cached state"
-                        )
-                elif self._debug_enabled:
-                    logger.debug(
-                        f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} no active lease task found"
-                    )
-        yield None
+        if await self._get_local_lease(lock_key) is None:
+            if self._debug_enabled:
+                logger.debug(
+                    f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} no active lease task found"
+                )
+            return None
+        if (cached_state := self._cached_states.get(lock_key)) is None:
+            if self._debug_enabled:
+                logger.debug(
+                    f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease task found, lock held, but no cached state"
+                )
+            return None
+        if isinstance(token, BaseStateToken):
+            # Make sure we have the substate cached (or fetch it from redis).
+            state_path = token.cls.get_full_name()
+            try:
+                substate = cached_state.get_substate(state_path.split("."))
+                if len(substate.substates) != len(type(substate).get_substates()):
+                    # If the substate is missing substates, we need to refetch it.
+                    raise ValueError  # noqa: TRY301
+            except ValueError:
+                await self.get_state(token, for_state_instance=cached_state)
+        return cast(TOKEN_TYPE, cached_state)
 
     def _notify_next_waiter(self, key: bytes):
         """Notify the next waiter for a given lock key.
