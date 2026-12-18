@@ -2342,6 +2342,10 @@ async def test_oplock_lease_takes_its_lock_again_after_an_outage_outlasting_it(
 
 
 @pytest.mark.parametrize(
+    "first_sends_delta",
+    [pytest.param(True, id="delta"), pytest.param(False, id="background")],
+)
+@pytest.mark.parametrize(
     "oplock", [pytest.param(True, id="lease"), pytest.param(False, id="lock")]
 )
 @pytest.mark.asyncio
@@ -2350,18 +2354,23 @@ async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
     short_lock_expiration: int,
     monkeypatch: pytest.MonkeyPatch,
     oplock: bool,
+    first_sends_delta: bool,
 ):
-    """The modification after a lost change sends the client the whole stored tree.
+    """The first delta after a lost change sends the client the whole stored tree.
 
     The client was sent the lost change, so it gets every frontend var of every
     state, including an uncached computed var whose stored value is recorded as
-    already sent.
+    already sent. A modification that sends no delta, like the start of a
+    background event, which releases its lock before the handler runs, leaves
+    the resync to the next one.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
         short_lock_expiration: The lock expiration time in milliseconds.
         monkeypatch: Pytest monkeypatch fixture.
         oplock: Whether the modifications run in leases.
+        first_sends_delta: Whether the first modification after the loss sends
+            a delta.
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncChild)
     state_manager_redis._oplock_enabled = oplock
@@ -2372,11 +2381,12 @@ async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
     # The deltas the client receives, in order.
     deltas: list[dict[str, Any]] = []
 
-    async def modify(count: int | None = None) -> None:
+    async def modify(count: int | None = None, send: bool = True) -> None:
         """Run an event that may set the counts of the root and the child state.
 
         Args:
             count: The count to set.
+            send: Whether to send the client a delta.
         """
         async with state_manager_redis.modify_state(token) as root:
             assert isinstance(root, ResyncRoot)
@@ -2384,8 +2394,9 @@ async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
                 root.count = count
                 child = await root.get_state(ResyncChild)
                 child.child_count = count
-            deltas.append(await root._get_resolved_delta())
-            root._clean()
+            if send:
+                deltas.append(await root._get_resolved_delta())
+                root._clean()
             lease_task = await state_manager_redis._get_local_lease(token.lock_key)
         if lease_task is not None:
             await lease_task
@@ -2399,6 +2410,9 @@ async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
         await modify(count=1)
     monkeypatch.undo()
     assert token.lock_key in state_manager_redis._resync_after_loss
+    if not first_sends_delta:
+        await modify(send=False)
+        assert token.lock_key in state_manager_redis._resync_after_loss
     await modify()
     assert token.lock_key not in state_manager_redis._resync_after_loss
     await modify()

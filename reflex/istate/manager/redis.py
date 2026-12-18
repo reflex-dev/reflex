@@ -388,8 +388,8 @@ class StateManagerRedis(StateManager):
         default_factory=dict, init=False
     )
     # Tokens whose changes could not be stored, though their client may show
-    # them (token -> monotonic time of the loss). The next modification of each
-    # sends the client its whole stored state.
+    # them (token -> monotonic time of the loss). The next delta of each sends
+    # the client its whole stored state.
     _resync_after_loss: dict[str, float] = dataclasses.field(
         default_factory=dict, init=False
     )
@@ -793,24 +793,30 @@ class StateManagerRedis(StateManager):
         Yields:
             The state for the token.
         """
-        state = await self._get_state_to_modify(token)
-        self._resync_after_loss.pop(token.lock_key, None)
+        state, resync = await self._get_state_to_modify(token)
         try:
             yield state
         except (Exception, asyncio.CancelledError):
             # A handler may already have yielded these writes to the client.
             await self._save_or_resync(
                 token,
+                state,
+                resync,
                 _save_after_failure(
                     self.set_state(token, state, lock_id=lock_id, **context)
                 ),
             )
             raise
         await self._save_or_resync(
-            token, self.set_state(token, state, lock_id=lock_id, **context)
+            token,
+            state,
+            resync,
+            self.set_state(token, state, lock_id=lock_id, **context),
         )
 
-    async def _get_state_to_modify(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE:
+    async def _get_state_to_modify(
+        self, token: StateToken[TOKEN_TYPE]
+    ) -> tuple[TOKEN_TYPE, float | None]:
         """Get the state a modification under the token's lock starts from.
 
         After a loss of the token's changes, that is the whole stored tree,
@@ -820,25 +826,33 @@ class StateManagerRedis(StateManager):
             token: The token to modify the state for.
 
         Returns:
-            The state for the token.
+            The state for the token, and the time of the loss it resyncs the
+            client from, if any.
         """
-        if token.lock_key not in self._resync_after_loss or not isinstance(
-            token, BaseStateToken
-        ):
-            return await self.get_state(token)
+        lost_at = self._resync_after_loss.get(token.lock_key)
+        if lost_at is None or not isinstance(token, BaseStateToken):
+            return await self.get_state(token), None
         root = await self.get_state(token.with_cls(token.cls.get_root_state()))
         _resend_tree(root)
-        return cast(TOKEN_TYPE, root)
+        return cast(TOKEN_TYPE, root), lost_at
 
     async def _save_or_resync(
-        self, token: StateToken[Any], save: Awaitable[None]
+        self,
+        token: StateToken[Any],
+        state: Any,
+        resync: float | None,
+        save: Awaitable[None],
     ) -> None:
         """Save a modified state, or have the next modification resync its client.
 
-        A handler sends its changes to the client before they are saved.
+        A handler sends its changes to the client before they are saved. A
+        saved state that resynced the client ends its resync.
 
         Args:
             token: The token of the state.
+            state: The modified state.
+            resync: The time of the loss the modification resyncs the client
+                from, if any.
             save: The save.
         """
         try:
@@ -846,6 +860,30 @@ class StateManagerRedis(StateManager):
         except BaseException:
             self._changes_lost(token)
             raise
+        self._resynced(token, state, resync)
+
+    def _resynced(
+        self, token: StateToken[Any], state: Any, lost_at: float | None
+    ) -> None:
+        """Forget a loss once a delta sent the client the tree loaded for it.
+
+        A tree still dirty sent no delta, like the one the start of a background
+        event locks: it releases the lock before its handler runs, which loads
+        the tree again. Then the loss stays for the next modification.
+
+        Args:
+            token: The token of the state.
+            state: The saved state.
+            lost_at: The time of the loss the state was loaded for, if any.
+        """
+        if lost_at is None:
+            return
+        root = state._get_root_state()
+        if root.dirty_vars or root.dirty_substates:
+            return
+        # A loss recorded since was not resynced by this delta.
+        if self._resync_after_loss.get(token.lock_key) == lost_at:
+            del self._resync_after_loss[token.lock_key]
 
     def _changes_lost(self, token: StateToken[Any]) -> None:
         """Have the next modification of a token send the client its whole stored state.
@@ -1100,7 +1138,7 @@ class StateManagerRedis(StateManager):
                 lock_key not in self._local_leases
                 and await self._n_lock_contenders(redis_lock_key) == 0
             ):
-                state = await self._get_state_to_modify(token)
+                state, resync = await self._get_state_to_modify(token)
                 # The lease may start long after the lock was taken (behind the
                 # previous lease's flush), so it gets a full expiration of its
                 # own, unless the lock already expired. A lock still held was
@@ -1113,7 +1151,6 @@ class StateManagerRedis(StateManager):
                 # The lease owns the lock from here, with no await left that
                 # could fail before it does.
                 self._cached_states[lock_key] = state
-                self._resync_after_loss.pop(lock_key, None)
                 lease = _Lease(
                     self,
                     token,
@@ -1124,6 +1161,7 @@ class StateManagerRedis(StateManager):
                     leased_at=extended_at,
                     lock_deadline=extended_at + self.lock_expiration / 1000,
                     last_writer=last_writer,
+                    resync=resync,
                 )
                 self._local_leases[lock_key] = task = lease.start_task()
                 return task
@@ -1673,6 +1711,8 @@ class _Lease:
     # (empty if never). As long as it stays the last writer, the write-back
     # takes the lock again when it lapsed.
     last_writer: bytes
+    # The time of the loss the cached state resyncs the client from, if any.
+    resync: float | None
     # Whether the task ran; one cancelled before its first step did not.
     started: bool = False
     # When the lease first found its lock gone or held by another.
@@ -1786,6 +1826,7 @@ class _Lease:
                             manager._changes_lost(self.token)
                             self._report_lost(e)
                             raise
+                        manager._resynced(self.token, state, self.resync)
                 finally:
                     if (
                         current_lease := manager._local_leases.get(lock_key)
