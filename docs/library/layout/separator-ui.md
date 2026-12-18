@@ -35,9 +35,9 @@ def test_ui_separator_horizontal(demo):
 ```python demo
 rx.ui.flex(
     rx.ui.text("Blog"),
-    rx.ui.separator(orientation="vertical"),
+    rx.ui.separator(orientation="vertical", size="2"),
     rx.ui.text("Docs"),
-    rx.ui.separator(orientation="vertical"),
+    rx.ui.separator(orientation="vertical", size="2"),
     rx.ui.text("Source"),
     spacing="3",
     align="center",
@@ -45,11 +45,6 @@ rx.ui.flex(
 ```
 
 ```python test
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownDemoError,
-    reason="The vertical separators default to size 4, 100% of a row of auto height: 0px tall.",
-)
 def test_ui_separator_vertical(demo):
     flex = demo.locator(":scope > div")
     expect(flex.locator("p")).to_have_text(["Blog", "Docs", "Source"])
@@ -59,7 +54,5 @@ def test_ui_separator_vertical(demo):
     # Each line sits between two words.
     for line, before, after in zip(lines, words, words[1:]):
         assert before["x"] + before["width"] < line["x"] < after["x"]
-    if [line["height"] for line in lines] == [0, 0]:
-        raise KnownDemoError("The vertical separators are 0px tall, so they do not show.")
-    assert all(line["height"] > 0 for line in lines)
+    assert [line["height"] for line in lines] == [32, 32]
 ```
