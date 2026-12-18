@@ -184,6 +184,19 @@ class Plugin:
         """
         return []
 
+    def get_head_components(
+        self, **context: Unpack[CommonContext]
+    ) -> Sequence["Component"]:
+        """Get the components the plugin adds to the head of every page.
+
+        Args:
+            context: The context for the plugin.
+
+        Returns:
+            The components, rendered after the app's ``head_components``.
+        """
+        return []
+
     def register_route(self, **context: Unpack[RegisterRouteContext]) -> None:
         """Contribute pages before the app's first compilation.
 
