@@ -359,7 +359,8 @@ def test_settings_persist_in_local_storage(demo, page):
     page.wait_for_function("""() => Object.keys(localStorage).some(key =>
         key.endsWith('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
     )""")
-    page.reload()
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function("() => window.__docsDemoHydrated === true")
     demo.get_by_role("button", name="App Settings").click()
     expect(
         page.get_by_role("dialog").get_by_role("textbox", name="Theme")

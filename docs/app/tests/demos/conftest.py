@@ -393,6 +393,7 @@ def event_count(page: Page) -> Callable[[str], int]:
         A function counting the events sent to a handler, by its name.
     """
     now = datetime.fromtimestamp(page.evaluate("Date.now()") / 1000, timezone.utc)
+    # Advance two seconds before pausing so startup timers run before counting events.
     page.clock.pause_at(now + timedelta(seconds=2))
     page.evaluate("""() => {
         window.sentEvents = [];

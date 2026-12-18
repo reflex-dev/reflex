@@ -147,7 +147,7 @@ def funnel_state():
 ```
 
 ```python test
-def test_clicking_funnel_randomizes_stages(demo):
+def test_clicking_funnel_randomizes_stages(demo, page):
     stages = demo.locator(".recharts-funnel-trapezoid path")
     expect(stages).to_have_count(5)
     expect(demo.locator(".recharts-label-list text")).to_have_text([
@@ -165,6 +165,11 @@ def test_clicking_funnel_randomizes_stages(demo):
     assert float(original) == pytest.approx(total * 0.5)
     stages.first.click()
     expect(clicked).not_to_have_attribute("width", original)
+    # The width attribute holds the target while the SVG path is still animating.
+    page.wait_for_function(
+        "path => Math.abs(path.getBBox().width - Number(path.getAttribute('width'))) < 0.01",
+        arg=clicked.element_handle(),
+    )
     assert total * 0.6 <= float(clicked.get_attribute("width")) <= total
 ```
 
