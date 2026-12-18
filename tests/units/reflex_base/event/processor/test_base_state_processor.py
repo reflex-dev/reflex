@@ -17,14 +17,7 @@ import traceback
 import unittest.mock
 import warnings
 import weakref
-from collections.abc import (
-    AsyncIterator,
-    Callable,
-    Coroutine,
-    Iterator,
-    Mapping,
-    Sequence,
-)
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, TypedDict, cast
@@ -3855,18 +3848,18 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
         assert (await root.get_state(State)).is_hydrated is True
 
 
-@contextlib.asynccontextmanager
-async def _linked_namespace(app: App, token: str) -> AsyncIterator[EventNamespace]:
-    """Link the client and clean up subscriptions on the same event loop.
+@pytest.fixture
+async def namespace(wired_app: App, token: str):
+    """Connect a client and release the token manager's Redis subscriptions.
 
     Args:
-        app: The app handling the disconnect.
+        wired_app: The app sharing the processor's state manager.
         token: The client token.
 
     Yields:
-        The namespace with the client connected.
+        The connected event namespace.
     """
-    namespace = EventNamespace("/_event", app)
+    namespace = EventNamespace("/_event", wired_app)
     async with managed_tokens(namespace._token_manager):
         await namespace._token_manager.link_token_to_sid(token, "sid")
         yield namespace
@@ -3880,6 +3873,7 @@ async def _linked_namespace(app: App, token: str) -> AsyncIterator[EventNamespac
 @pytest.mark.parametrize("supersedes", [False, True])
 async def test_disconnect_cancels_page_load_chain(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     self_chain: bool,
@@ -3890,6 +3884,7 @@ async def test_disconnect_cancels_page_load_chain(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         self_chain: Whether to reach the suspended handler through a self-chain.
@@ -3926,10 +3921,8 @@ async def test_disconnect_cancels_page_load_chain(
 
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
-    async with (
-        _linked_namespace(wired_app, token) as namespace,
-        real_base_state_processor as processor,
-    ):
+
+    async with real_base_state_processor as processor:
         stale = await processor.enqueue(
             token,
             _client_event(
@@ -3959,6 +3952,7 @@ async def test_disconnect_cancels_page_load_chain(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_during_inline_hydration(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     disconnect: bool,
@@ -3967,6 +3961,7 @@ async def test_disconnect_during_inline_hydration(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         disconnect: Whether to disconnect while sending the hydration update.
@@ -4005,7 +4000,8 @@ async def test_disconnect_during_inline_hydration(
         lambda: rx.text("load"), route="/", on_load=InlineHydrationState.load
     )
     wired_app._event_processor = processor
-    async with _linked_namespace(wired_app, token) as namespace, processor:
+
+    async with processor:
         ordinary = await processor.enqueue(
             token, _client_event(InlineHydrationState.ordinary(), _view("/"))
         )
@@ -4029,6 +4025,7 @@ async def test_disconnect_during_inline_hydration(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_cancels_queued_hydrate(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     disconnect: bool,
@@ -4037,6 +4034,7 @@ async def test_disconnect_cancels_queued_hydrate(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         disconnect: Whether the client disconnects before hydration runs.
@@ -4051,10 +4049,7 @@ async def test_disconnect_cancels_queued_hydrate(
 
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
-    async with (
-        _linked_namespace(wired_app, token) as namespace,
-        real_base_state_processor as processor,
-    ):
+    async with real_base_state_processor as processor:
         future = await processor.enqueue(
             token, _client_event(State.hydrate_and_load(), _view("/"))
         )
