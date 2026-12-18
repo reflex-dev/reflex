@@ -1130,7 +1130,13 @@ class BaseStateEventProcessor(EventProcessor):
         # Events the client sent before the request reached it arrive before its
         # hydrate, so they wait for the same one.
         if len(waiting) == 1:
-            await ctx.emit_event(Event(name=CompileVars.REHYDRATE))
+            try:
+                await ctx.emit_event(Event(name=CompileVars.REHYDRATE))
+            except (Exception, asyncio.CancelledError):
+                # A superseding event can cancel the send under the state lock.
+                # Let the next event ask again instead of waiting for no reply.
+                self._awaiting_hydrate.pop(ctx.token, None)
+                raise
         return True
 
     def _resume_awaiting_hydrate(self, token: str) -> None:
