@@ -3,17 +3,27 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace, UnionType
-from typing import Any, Literal, Union, get_args, get_origin
+from types import SimpleNamespace
 from urllib.parse import urljoin
 
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
+from reflex_components_core.el.elements.base import BaseHTML
 from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
+from agent_files._markdown import readable_markdown
+from reflex_docs.changelogs import changelog_page_title, normalize_changelog
+from reflex_docs.component_reference import (
+    Entry,
+    component_reference,
+    is_plain_html_element,
+    prop_entry,
+    shared_html_props,
+)
+from reflex_docs.component_reference import display_name as component_display_name
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
 MCP_DOC_PATHS = {
@@ -61,7 +71,7 @@ Source: {docs_home_url}
 
 This file stitches together the full Reflex documentation as Markdown for AI agents and LLM indexing.
 
-For a navigable index with links to individual docs pages, see [llms.txt]({llms_txt_url}).
+If this file is truncated, find individual Markdown pages in [llms.txt]({llms_txt_url}).
 
 For multi-page apps or apps with substantial state, start with [Scaling State]({scaling_state_url}), then review [Project Structure (Advanced)]({code_structure_url}) and [State Structure]({state_structure_url}) before choosing module and State boundaries.
 """
@@ -100,6 +110,7 @@ class MarkdownIndexEntry:
     url_path: Path
     title: str
     section: str
+    description: str = ""
 
 
 def _format_title(value: str) -> str:
@@ -110,13 +121,14 @@ def _format_title(value: str) -> str:
 
 def _extract_markdown_title(source: str) -> str | None:
     """Extract the first top-level heading from markdown source."""
-    in_frontmatter = source.startswith("---\n")
+    lines = source.strip().splitlines()
+    in_frontmatter = bool(lines) and lines[0].strip() == "---"
     in_code_block = False
 
-    for line in source.splitlines():
+    for index, line in enumerate(lines):
         stripped = line.strip()
         if in_frontmatter:
-            if stripped == "---":
+            if stripped == "---" and index > 0:
                 in_frontmatter = False
             continue
         if stripped.startswith("```"):
@@ -254,6 +266,13 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
     )
     from reflex_docs.whitelist import _check_whitelisted_path
 
+    def markdown_route(virtual_path: str) -> str:
+        # The low-level source is a sibling file, but its page lives below /low/.
+        if virtual_path.endswith("-ll.md"):
+            high = doc_route_from_path(virtual_path.removesuffix("-ll.md") + ".md")
+            return high.rstrip("/") + "/low/"
+        return doc_route_from_path(virtual_path)
+
     return tuple([
         MarkdownFileEntry(
             url_path=Path(route.strip("/") + ".md"),
@@ -262,12 +281,13 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
                 virtual_path,
                 _extract_markdown_title(resolved.read_text(encoding="utf-8"))
                 or _format_title(doc_title_from_path(virtual_path)),
-            ),
+            )
+            + (" (low-level)" if virtual_path.endswith("-ll.md") else ""),
             section=_section_for_path(Path(route.strip("/") + ".md")),
         )
         for virtual_path, source_path in sorted(all_docs.items())
-        if not virtual_path.endswith(("-style.md", "-ll.md"))
-        if _check_whitelisted_path(route := doc_route_from_path(virtual_path))
+        if not virtual_path.endswith("-style.md")
+        if _check_whitelisted_path(route := markdown_route(virtual_path))
         if (resolved := Path(source_path)).is_file()
     ])
 
@@ -303,6 +323,13 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         The generated markdown content.
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    if entry.url_path == Path("changelog.md") or entry.url_path.parent == Path(
+        "changelog"
+    ):
+        package = (
+            "reflex" if entry.url_path == Path("changelog.md") else entry.url_path.stem
+        )
+        source = normalize_changelog(source, changelog_page_title(package))
     if RAW_DOC_IMAGES_PREFIX in source:
         # Standalone readers need the full URL of the assets mounted by the site.
         source = source.replace(
@@ -313,64 +340,10 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
             ),
         )
     component_reference = _component_api_reference_markdown(entry.source_path)
-    # Keep the guide's content and headings in the plain Markdown download.
-    body = re.sub(
-        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download|results)\b[^\n]*)\n(.*?)\n````[ \t]*$",
-        lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
-        source.rstrip(),
-    )
-    body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)
+    body = readable_markdown(source)
     if component_reference:
         body = f"{body}\n\n{component_reference}"
     return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
-
-
-def _literal_display(value: Any) -> str:
-    """Return a readable display value for a Literal option."""
-    return f'"{value}"' if isinstance(value, str) else repr(value)
-
-
-def _type_name(type_: Any) -> str:
-    """Return a readable name for a type."""
-    if type_ is None:
-        return "None"
-    name = getattr(type_, "__name__", None)
-    if name:
-        return name
-    return str(type_).replace("typing.", "")
-
-
-def _component_prop_type_display(type_: Any) -> str:
-    """Return a markdown-friendly display type for a component prop."""
-    import reflex as rx
-
-    origin = get_origin(type_)
-    try:
-        if issubclass(origin, rx.Var):
-            type_ = get_args(type_)[0]
-            origin = get_origin(type_)
-    except TypeError:
-        pass
-
-    args = get_args(type_)
-    if origin is Literal:
-        literal_values = [arg for arg in args if str(arg) != ""]
-        return f"Literal[{', '.join(_literal_display(arg) for arg in literal_values)}]"
-    if origin in (Union, UnionType):
-        displays = []
-        for arg in args:
-            display = _component_prop_type_display(arg)
-            if display and display not in displays:
-                displays.append(display)
-        return ", ".join(displays)
-    if origin is not None and args:
-        return f"{_type_name(origin)}[{', '.join(_component_prop_type_display(arg) for arg in args)}]"
-    return _type_name(type_)
-
-
-def _component_prop_description_display(description: str | None) -> str:
-    """Return a markdown-friendly display description for a component prop."""
-    return (description or "").replace(" | ", ", ")
 
 
 def _component_from_frontmatter_ref(component_ref: str):
@@ -409,65 +382,116 @@ def _component_refs_from_source(source_path: Path) -> tuple[tuple[type, str], ..
     )
 
 
-def _component_api_reference_markdown(source_path: Path) -> str:
-    """Generate the component API reference section for a markdown docs page."""
-    from reflex_docgen import generate_documentation
+def _reference_props(entries: Sequence[Entry]) -> list[str]:
+    """Keep the full annotation and default visible in plain Markdown."""
+    return _markdown_table(
+        ["Prop", "Type", "Default", "Description"],
+        [
+            (
+                f"`{p.name}`",
+                f"`{p.label}`",
+                f"`{p.default}`" if p.default is not None else "-",
+                p.description,
+            )
+            for p in entries
+        ],
+    )
 
+
+def _component_api_reference_markdown(source_path: Path) -> str:
+    """Mirror the component sections and shared attributes in the rendered page."""
     components = _component_refs_from_source(source_path)
     if not components:
         return ""
 
     lines = ["## API Reference", ""]
-    component_display_name_map = {
-        "rx.el.Del": "rx.el.del",
-    }
+    shared = shared_html_props([component for component, _ in components])
+    plain = []
     for component, component_ref in components:
-        doc = generate_documentation(component)
-        display_name = component_display_name_map.get(component_ref, component_ref)
-        lines.extend([f"### {display_name}", ""])
-        if doc.description:
-            lines.extend([doc.description.strip(), ""])
+        name = component_display_name(component_ref)
+        reference = component_reference(name, component, shared)
+        if is_plain_html_element(component, shared):
+            plain.append((f"`{name}`", reference.description))
+            continue
+        lines.extend([f"### {name}", ""])
+        if reference.description:
+            lines.extend([reference.description.strip(), ""])
 
-        props_table = _markdown_table(
-            ["Prop", "Type", "Default", "Description"],
-            [
-                (
-                    f"`{prop.name}`",
-                    _component_prop_type_display(prop.type),
-                    f"`{prop.default_value}`"
-                    if prop.default_value is not None
-                    else "-",
-                    _component_prop_description_display(prop.description),
-                )
-                for prop in doc.props
-                if not prop.name.startswith("on_")
-            ],
-        )
-        if props_table:
-            lines.extend(["#### Props", "", *props_table, ""])
-
-        custom_event_handlers = [
-            handler for handler in doc.event_handlers if not handler.is_inherited
-        ]
-        event_table = _markdown_table(
-            ["Event Trigger", "Description"],
-            [
-                (
-                    f"`{handler.name}`",
-                    handler.description or "",
-                )
-                for handler in custom_event_handlers
-            ],
-        )
+        props = reference.props
+        attrs = reference.attributes
+        lines.extend(["#### Props", ""])
+        lines.extend(_reference_props(props) or ["No component-specific props"])
+        lines.append("")
+        if attrs:
+            lines.extend([
+                "#### Global HTML attributes",
+                "",
+                *_reference_props(attrs),
+                "",
+            ])
+        if reference.has_shared:
+            lines.extend([
+                "Also accepts the [shared HTML props](#shared-html-props).",
+                "",
+            ])
+        if component._valid_children:
+            lines.extend([
+                "#### Valid Children",
+                "",
+                ", ".join(f"`{child}`" for child in component._valid_children),
+                "",
+            ])
         lines.extend([
             "#### Event Triggers",
             "",
             f"Base event triggers: {PUBLIC_EVENT_TRIGGERS_URL}",
             "",
         ])
-        if event_table:
-            lines.extend(["Component-specific event triggers:", "", *event_table, ""])
+        if reference.events:
+            lines.extend(
+                _markdown_table(
+                    ["Event Trigger", "Arguments", "Description"],
+                    [
+                        (
+                            f"`{h.name}`",
+                            f"`{h.label}`" if h.label else "-",
+                            h.description,
+                        )
+                        for h in reference.events
+                    ],
+                )
+            )
+            lines.append("")
+        examples = [e for e in (*props, *reference.events) if e.example]
+        if examples:
+            lines.extend(["#### Examples", ""])
+            for entry in examples:
+                lines.extend([
+                    f"##### `{entry.name}`",
+                    "",
+                    "```python",
+                    entry.example or "",
+                    "```",
+                    "",
+                ])
 
+    if shared:
+        lines.extend([
+            "### Shared HTML props",
+            "",
+            *_reference_props([prop_entry(p, BaseHTML) for p in shared]),
+            "",
+        ])
+    if plain:
+        lines.extend([
+            "### Other elements",
+            "",
+            "These elements accept the [shared HTML props](#shared-html-props) and the "
+            f"[default event triggers]({PUBLIC_EVENT_TRIGGERS_URL}).",
+            "",
+            *_markdown_table(["Element", "Description"], plain),
+            "",
+        ])
     return "\n".join(lines).rstrip()
 
 
@@ -778,6 +802,7 @@ def generate_llms_txt(
         lines.extend([f"### {section}", ""])
         lines.extend(
             f"- [{entry.title}]({_llms_url_for_path(entry.url_path)})"
+            + (f": {entry.description}" if entry.description else "")
             for entry in entries
         )
         lines.append("")
@@ -881,8 +906,15 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
         if target_path in markdown_files_by_path
     )
 
+    # Preserve the sibling filename used by the low-level copy button.
+    low_level_aliases = [
+        (path.parent.with_name(path.parent.name + "-ll.md"), content)
+        for path, content in markdown_files
+        if path.parts[0] == "library" and path.name == "low.md"
+    ]
     all_markdown_files = [
         *markdown_files,
+        *low_level_aliases,
         *legacy_markdown_files,
         *dynamic_api_reference_files,
     ]

@@ -10,8 +10,9 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base.config import Config
 from reflex_base.plugins import Plugin
-from reflex_build_sdk import AsyncReflexBuild, ConflictError
+from reflex_build_sdk import APIStatusError, AsyncReflexBuild
 from reflex_feedback import FeedbackArtifact, FeedbackMetadata
+from reflex_feedback.plugin import _Refused
 from reflex_feedback.reflex_build import ReflexBuildFeedback
 
 from tests.units.reflex_build_sdk.conftest import (
@@ -25,6 +26,7 @@ from tests.units.reflex_feedback.test_plugin import METADATA, RECEIVED_AT, SUBMI
 APP_ID = "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01"
 RECORDING_ID = "0e7b9d2c-5a4f-4c3b-8e1d-6f2a9b8c7d10"
 FEEDBACK_PATH = f"/api/v2/apps/{APP_ID}/feedback"
+COMPLETE_PATH = f"{FEEDBACK_PATH}/{RECORDING_ID}/complete"
 STORAGE = "https://storage.example.com"
 FILES = {"video-1.webm": b"video", "video-2.webm": b"second", "comment-1.webp": b"webp"}
 # The submission Reflex Build is sent for METADATA, but for its sender.
@@ -103,7 +105,7 @@ def platform(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> MockAPI:
     )
     for name in FILES:
         api.add("PUT", f"/{name}", reply(200))
-    api.add("POST", f"{FEEDBACK_PATH}/{RECORDING_ID}/complete", reply(200, json={}))
+    api.add("POST", COMPLETE_PATH, reply(200, json={}))
     return api
 
 
@@ -118,8 +120,12 @@ def _configure(mocker: MockerFixture, *plugins: Plugin):
     mocker.patch("reflex_feedback.reflex_build.get_config", return_value=config)
 
 
-async def _receive():
-    """Send METADATA and FILES through the handler."""
+def _recording() -> tuple[FeedbackMetadata, list[FeedbackArtifact]]:
+    """Build the handler's arguments for METADATA and FILES.
+
+    Returns:
+        The metadata and the artifacts.
+    """
     metadata = FeedbackMetadata(**{
         **METADATA,
         "id": SUBMISSION_ID,
@@ -129,7 +135,12 @@ async def _receive():
         FeedbackArtifact(name, io.BytesIO(content), "application/octet-stream")
         for name, content in FILES.items()
     ]
-    await ReflexBuildFeedback.receive.fn(None, metadata, artifacts)
+    return metadata, artifacts
+
+
+async def _receive():
+    """Send METADATA and FILES through the handler, which takes them."""
+    assert await ReflexBuildFeedback.receive.fn(None, *_recording()) is None
 
 
 async def test_sends_recording_with_apps_token(
@@ -194,19 +205,105 @@ async def test_no_sender_without_sign_in(
     assert json_body(platform.requests[0]) == {**SUBMISSION, "sender": None}
 
 
-async def test_refusal_fails_the_handler(mocker: MockerFixture, platform: MockAPI):
-    """A recording Reflex Build refuses fails the handler, so the browser offers a retry."""
+@pytest.mark.parametrize(
+    ("path", "status", "reason", "code", "refusal", "requests"),
+    [
+        (FEEDBACK_PATH, 409, "Conflict", "feedback_off", "not_accepting", 1),
+        (
+            FEEDBACK_PATH,
+            507,
+            "Insufficient Storage",
+            "feedback_storage_full",
+            "not_accepting",
+            1,
+        ),
+        # The client tries again before it gives up.
+        (FEEDBACK_PATH, 429, "Too Many Requests", "rate_limited", "not_accepting", 3),
+        (
+            FEEDBACK_PATH,
+            403,
+            "Forbidden",
+            "feedback_sign_in_required",
+            "sign_in_required",
+            1,
+        ),
+        (FEEDBACK_PATH, 413, "Content Too Large", "feedback_too_large", "too_large", 1),
+        (FEEDBACK_PATH, 401, "Unauthorized", "not_an_app_token", "refused", 1),
+        # Reserved and uploaded, then refused.
+        (COMPLETE_PATH, 409, "Conflict", "feedback_incomplete", "refused", 5),
+    ],
+)
+async def test_refusal_returned(
+    mocker: MockerFixture,
+    platform: MockAPI,
+    path: str,
+    status: int,
+    reason: str,
+    code: str,
+    refusal: str,
+    requests: int,
+):
+    """A recording Reflex Build refuses is returned as a refusal, and logged.
+
+    The endpoint answers it for the browser to tell the user, rather than the
+    handler failing, which the app's exception handler would report.
+    """
     _configure(mocker)
+    warn = mocker.patch("reflex_feedback.reflex_build.console.warn")
     platform.add(
         "POST",
-        FEEDBACK_PATH,
+        path,
         reply(
-            409,
-            json={"detail": "This app is not collecting feedback."},
-            reason_phrase="Conflict",
+            status,
+            json={"code": code, "detail": "Refused."},
+            headers={"x-reflex-error-code": code},
+            reason_phrase=reason,
         ),
     )
-    with pytest.raises(ConflictError) as error:
-        await _receive()
-    assert str(error.value) == "409 Conflict: This app is not collecting feedback."
-    assert len(platform.requests) == 1
+    result = await ReflexBuildFeedback.receive.fn(None, *_recording())
+    assert result == _Refused(refusal)  # pyright: ignore[reportArgumentType]
+    warn.assert_called_once_with(
+        f"Reflex Build refused a feedback recording: {status} {reason}: Refused."
+    )
+    assert len(platform.requests) == requests
+
+
+@pytest.mark.parametrize(
+    ("path", "response", "error"),
+    [
+        (
+            FEEDBACK_PATH,
+            reply(
+                500,
+                json={"code": "internal", "detail": "Failed."},
+                headers={"x-reflex-error-code": "internal"},
+                reason_phrase="Internal Server Error",
+            ),
+            "500 Internal Server Error: Failed.",
+        ),
+        # Storage names no code: its refusal is not Reflex Build's.
+        (
+            "/video-1.webm",
+            reply(403, text="Signature expired.", reason_phrase="Forbidden"),
+            "403 Forbidden: Signature expired.",
+        ),
+    ],
+)
+async def test_failure_fails_the_handler(
+    mocker: MockerFixture,
+    platform: MockAPI,
+    path: str,
+    response: Any,
+    error: str,
+):
+    """A failure that is no refusal of Reflex Build's fails the handler.
+
+    The endpoint answers 500, so the browser offers to send the recording again.
+    """
+    _configure(mocker)
+    warn = mocker.patch("reflex_feedback.reflex_build.console.warn")
+    platform.add("PUT" if path.startswith("/video") else "POST", path, response)
+    with pytest.raises(APIStatusError) as raised:
+        await ReflexBuildFeedback.receive.fn(None, *_recording())
+    assert str(raised.value) == error
+    warn.assert_not_called()
