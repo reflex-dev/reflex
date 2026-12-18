@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
-from ui_parity.samples import focused, wait_for_text
+from ui_parity.samples import focused, wait_for_text, wait_for_value
 
 SIZES = ["1", "2"]
 ORIENTATIONS = ["horizontal", "vertical"]
@@ -238,10 +239,7 @@ def _wait_for_shown(run: Run, name: str, letter: str) -> None:
         letter: The letter of the tab, or nothing when none is selected.
     """
     expected = [f"{name}-{letter}", f"Panel {letter}"] if letter else ["", ""]
-    run.page.wait_for_function(
-        f"([id, shown]) => JSON.stringify(({SHOWN})(id)) === JSON.stringify(shown)",
-        arg=[name, expected],
-    )
+    wait_for_value(run.page, f"({SHOWN})({json.dumps(name)})", expected, timeout=None)
 
 
 def _press(run: Run, key: str, lands: str) -> None:

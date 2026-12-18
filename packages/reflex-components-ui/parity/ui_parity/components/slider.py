@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import FOCUS_WITHIN
 from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
-from ui_parity.samples import ACCENTS, focused, wait_for_text
+from ui_parity.samples import ACCENTS, focused, wait_for_text, wait_for_value
 
 VARIANTS = ["classic", "surface", "soft"]
 SIZES = ["1", "2", "3"]
@@ -217,9 +218,11 @@ def _wait_for_values(run: Run, slider: str, values: list[float]) -> None:
         slider: The id of the frame of the slider.
         values: The value of each thumb.
     """
-    run.page.wait_for_function(
-        f"([id, values]) => ({VALUES_OF})(id).join() === values",
-        arg=[slider, ",".join(str(value) for value in values)],
+    wait_for_value(
+        run.page,
+        f"({VALUES_OF})({json.dumps(slider)}).join()",
+        ",".join(str(value) for value in values),
+        timeout=None,
     )
 
 

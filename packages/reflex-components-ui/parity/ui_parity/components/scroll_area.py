@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
 import reflex as rx
 from ui_parity.contract import HYDRATED, NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.matrix import DARK, Matrix
+from ui_parity.samples import wait_for_value
 
 # What an area holds, by how it overflows a frame of 208 by 88 pixels.
 CONTENT = {
@@ -166,11 +165,11 @@ def _without_javascript(run: Run) -> None:
     for _ in range(40):
         run.page.mouse.wheel(0, 2000)
         try:
-            run.page.wait_for_function(reached, timeout=250)
-        except PlaywrightTimeoutError:
+            wait_for_value(run.page, reached, True, timeout=250)
+        except AssertionError:
             continue
         return
-    run.page.wait_for_function(reached, timeout=1)
+    wait_for_value(run.page, reached, True, timeout=1)
 
 
 @CONTRACT.step("the wheel scrolls it both ways", on=HYDRATED)

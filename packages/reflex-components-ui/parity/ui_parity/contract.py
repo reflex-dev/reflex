@@ -323,6 +323,13 @@ class Contract:
         return declare
 
 
+# Firefox 159 reports on every page that it delayed resolving a promise: what
+# it says of its own scheduling, not of the page.
+_FIREFOX_REORDERING = (
+    "The execution of microtasks on this page was reordered to avoid unsafe execution."
+)
+
+
 def _record(problems: list[str], message: ConsoleMessage) -> None:
     """Keep a console message that reports a problem.
 
@@ -330,7 +337,7 @@ def _record(problems: list[str], message: ConsoleMessage) -> None:
         problems: Where the problems of the page are collected.
         message: The message.
     """
-    if message.type in ("warning", "error"):
+    if message.type in ("warning", "error") and message.text != _FIREFOX_REORDERING:
         problems.append(f"console {message.type}: {message.text}")
 
 

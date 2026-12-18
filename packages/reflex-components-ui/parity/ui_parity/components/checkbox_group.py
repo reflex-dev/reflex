@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.matrix import ACTIVE, DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
-from ui_parity.samples import ACCENTS, focused, wait_for_text
+from ui_parity.samples import ACCENTS, focused, wait_for_text, wait_for_value
 
 VARIANTS = ["classic", "surface", "soft"]
 SIZES = ["1", "2", "3"]
@@ -200,10 +201,7 @@ def _wait_for_checked(run: Run, group: str, items: list[str]) -> None:
         group: The id of the frame of the group.
         items: The text of each item that is to be checked.
     """
-    run.page.wait_for_function(
-        f"([id, items]) => ({CHECKED})(id).join() === items",
-        arg=[group, ",".join(items)],
-    )
+    wait_for_value(run.page, f"({CHECKED})({json.dumps(group)})", items, timeout=None)
 
 
 @CONTRACT.step("its items are in the server render", on=SERVER)

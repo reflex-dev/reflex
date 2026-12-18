@@ -8,25 +8,27 @@ from ui_parity.samples import snap_lengths, wait_for_text, wait_for_value
 
 
 class _Page:
-    """A page whose expression has one value, which a wait reaches or not."""
+    """A page whose expression has a value at each read, which a wait reaches or not."""
 
-    def __init__(self, value: Any, reached: bool):
-        self.value = value
+    def __init__(self, *values: Any, reached: bool):
+        self.values = list(values)
         self.reached = reached
-        self.waited: list[tuple[str, str, float]] = []
+        self.waited: list[tuple[str, str, float | None]] = []
 
-    def wait_for_function(self, expression: str, arg: str, timeout: float) -> None:
+    def wait_for_function(
+        self, expression: str, arg: str, timeout: float | None
+    ) -> None:
         self.waited.append((expression, arg, timeout))
         if not self.reached:
             msg = "Timeout exceeded."
             raise PlaywrightTimeoutError(msg)
 
     def evaluate(self, expression: str) -> Any:
-        return self.value
+        return self.values.pop(0) if len(self.values) > 1 else self.values[0]
 
 
 def test_wait_for_value_waits_for_the_value_as_json():
-    page = _Page(["One", "Two"], reached=True)
+    page = _Page(["One"], ["One", "Two"], reached=True)
     wait_for_value(page, "checked()", ["One", "Two"], timeout=250)
     assert page.waited == [
         (
@@ -34,6 +36,22 @@ def test_wait_for_value_waits_for_the_value_as_json():
             '["One","Two"]',
             250,
         )
+    ]
+
+
+def test_wait_for_value_reads_a_value_already_there_without_waiting():
+    # Firefox 159 ends no wait in a page with JavaScript disabled, even for a
+    # value the page had from the start.
+    page = _Page(["One"], reached=False)
+    wait_for_value(page, "checked()", ["One"])
+    assert page.waited == []
+
+
+def test_wait_for_value_waits_for_as_long_as_the_page_does_by_default():
+    page = _Page([], ["One"], reached=True)
+    wait_for_value(page, "checked()", ["One"], timeout=None)
+    assert page.waited == [
+        ("expected => JSON.stringify(checked()) === expected", '["One"]', None)
     ]
 
 
@@ -45,7 +63,7 @@ def test_wait_for_value_says_what_it_found_instead():
 
 
 def test_wait_for_value_takes_a_value_that_arrived_as_the_wait_ended():
-    page = _Page(["One"], reached=False)
+    page = _Page([], ["One"], reached=False)
     wait_for_value(page, "checked()", ["One"])
     assert page.waited == [
         ("expected => JSON.stringify(checked()) === expected", '["One"]', 5000)

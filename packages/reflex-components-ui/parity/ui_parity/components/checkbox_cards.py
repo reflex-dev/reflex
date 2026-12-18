@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -9,7 +10,7 @@ import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import FOCUS_WITHIN
 from ui_parity.matrix import ACTIVE, DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
-from ui_parity.samples import ACCENTS, focused, wait_for_text
+from ui_parity.samples import ACCENTS, focused, wait_for_text, wait_for_value
 
 VARIANTS = ["surface", "classic"]
 SIZES = ["1", "2", "3"]
@@ -226,10 +227,7 @@ def _wait_for_checked(run: Run, group: str, cards: list[str]) -> None:
         group: The id of the frame of the group.
         cards: The text of each card that is to be checked.
     """
-    run.page.wait_for_function(
-        f"([id, cards]) => ({CHECKED})(id).join() === cards",
-        arg=[group, ",".join(cards)],
-    )
+    wait_for_value(run.page, f"({CHECKED})({json.dumps(group)})", cards, timeout=None)
 
 
 @CONTRACT.step("its cards are in the server render", on=SERVER)

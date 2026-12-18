@@ -1,5 +1,7 @@
 """Tests for the contract declaration that need no browser."""
 
+import dataclasses
+
 import pytest
 from ui_parity.contract import (
     HYDRATED,
@@ -10,6 +12,7 @@ from ui_parity.contract import (
     Run,
     ServerElement,
     ServerHtml,
+    _record,
 )
 from ui_parity.systems import CANDIDATE
 
@@ -119,6 +122,34 @@ def test_hydration_step_fails_on_what_the_browser_reported():
         "  + style#ui-sdk-hidden in head\n"
         "  - div#S:0 in body"
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _Message:
+    """A console message of a page."""
+
+    type: str
+    text: str
+
+
+def test_record_keeps_warnings_and_errors_but_not_firefoxs_reordering_notice():
+    """The browser's notice of its own scheduling is not a problem of the page."""
+    problems = []
+    for message in [
+        _Message("log", "Hydrated"),
+        _Message("warning", "Each child in a list should have a unique key"),
+        _Message(
+            "warning",
+            "The execution of microtasks on this page was reordered to avoid"
+            " unsafe execution.",
+        ),
+        _Message("error", "Minified React error #418"),
+    ]:
+        _record(problems, message)  # pyright: ignore[reportArgumentType]
+    assert problems == [
+        "console warning: Each child in a list should have a unique key",
+        "console error: Minified React error #418",
+    ]
 
 
 def test_server_step_has_no_page():

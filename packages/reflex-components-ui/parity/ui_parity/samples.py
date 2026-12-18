@@ -144,23 +144,28 @@ def wait_for_text(page: Any, element: str, text: str) -> None:
 
 
 def wait_for_value(
-    page: Any, expression: str, expected: Any, timeout: float = 5000
+    page: Any, expression: str, expected: Any, timeout: float | None = 5000
 ) -> None:
     """Wait until a JavaScript expression of a page has a value.
 
     A step that waits says what it found when the wait ends without it,
-    where a timeout alone says nothing of what the component did.
+    where a timeout alone says nothing of what the component did. The value
+    is read before the wait: in Firefox 159 a wait in a page with JavaScript
+    disabled never ends, even for a value the page has from the start.
 
     Args:
         page: The page.
         expression: The expression: what it evaluates to is compared as JSON.
         expected: Its value.
-        timeout: How long to wait, in milliseconds.
+        timeout: How long to wait, in milliseconds, or None for the default
+            timeout of the page.
 
     Raises:
         AssertionError: If the expression does not come to have the value,
             with the value it has.
     """
+    if page.evaluate(expression) == expected:
+        return
     try:
         page.wait_for_function(
             f"expected => JSON.stringify({expression}) === expected",

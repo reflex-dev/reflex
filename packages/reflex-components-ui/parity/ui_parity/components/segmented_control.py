@@ -10,7 +10,7 @@ import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import FOCUS_WITHIN
 from ui_parity.matrix import ACTIVE, DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
-from ui_parity.samples import focused, wait_for_text
+from ui_parity.samples import focused, wait_for_text, wait_for_value
 
 VARIANTS = ["surface", "classic"]
 SIZES = ["1", "2", "3"]
@@ -235,10 +235,7 @@ def _wait_for_chosen(run: Run, control: str, items: list[str]) -> None:
         control: The id of the frame of the control.
         items: The text of each item that is to be chosen.
     """
-    run.page.wait_for_function(
-        f"([id, items]) => JSON.stringify(({CHOSEN})(id)) === items",
-        arg=[control, json.dumps(items)],
-    )
+    wait_for_value(run.page, f"({CHOSEN})({json.dumps(control)})", items, timeout=None)
 
 
 def _wait_for_focus(run: Run, item: str) -> None:
