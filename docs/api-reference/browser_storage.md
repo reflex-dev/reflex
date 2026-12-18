@@ -275,7 +275,9 @@ def app_settings():
         rx.flex(
             rx.el.label(
                 "Theme",
-                rx.input(name="theme", default_value=ComplexLocalStorageState.data.theme),
+                rx.input(
+                    name="theme", default_value=ComplexLocalStorageState.data.theme
+                ),
             ),
             rx.el.label(
                 "Sidebar Visible",
