@@ -45,6 +45,12 @@ class DiskFailureChild(DiskFailureRoot):
     child_value: str = ""
 
 
+class DiskFailureSibling(DiskFailureRoot):
+    """A second substate with an independent disk file."""
+
+    sibling_value: str = ""
+
+
 def test_states_directory_survives_chdir(tmp_path: Path, monkeypatch):
     """The states directory must not move when the process cwd changes.
 
@@ -389,6 +395,41 @@ async def test_close_flushes_other_tokens_after_a_write_error(
     with pytest.raises(OSError):
         await manager.close()
     assert await StateManagerDisk().get_state(healthy) == 42
+
+
+@pytest.mark.parametrize("fail_root", [True, False], ids=["root", "sibling"])
+async def test_close_flushes_substates_after_a_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_root: bool
+):
+    """A failed root or sibling write must not discard a healthy substate.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        fail_root: Whether to block the root file or the first child's file.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = BaseStateToken(ident="client", cls=DiskFailureRoot)
+    async with manager.modify_state(token) as state:
+        assert isinstance(state, DiskFailureRoot)
+        state.num = 42.0
+        child = state.substates[DiskFailureChild.get_name()]
+        sibling = state.substates[DiskFailureSibling.get_name()]
+        assert isinstance(child, DiskFailureChild)
+        assert isinstance(sibling, DiskFailureSibling)
+        child.child_value = "first"
+        sibling.sibling_value = "second"
+        # Substate discovery order is unspecified. Write the healthy file last.
+        state.substates[sibling.get_name()] = state.substates.pop(sibling.get_name())
+
+    broken = token if fail_root else token.with_cls(DiskFailureChild)
+    manager.token_path(broken).mkdir(parents=True)
+    with pytest.raises(OSError):
+        await manager.close()
+    saved = await StateManagerDisk().load_state(token.with_cls(DiskFailureSibling))
+    assert isinstance(saved, DiskFailureSibling)
+    assert saved.sibling_value == "second"
 
 
 async def test_close_propagates_writer_timeout(
