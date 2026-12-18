@@ -265,6 +265,10 @@ def test_ui_number_input_scrub_area(demo, page):
     field = demo.get_by_role("textbox", name="Width")
     scrub = demo.get_by_text("W", exact=True)
     expect(field).to_have_value("320")
+    # A scrub locks the pointer once dragged, then counts its movement, which
+    # a synthetic move under the lock reports as 0 in recent Chromium builds:
+    # without the lock, the scrub counts the moves of the pointer itself.
+    page.evaluate("Element.prototype.requestPointerLock = function () {}")
     box = scrub.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
