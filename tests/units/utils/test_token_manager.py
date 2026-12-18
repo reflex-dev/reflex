@@ -1359,9 +1359,11 @@ async def test_redis_token_manager_close_while_psubscribe_is_pending():
 
 @pytest.mark.usefixtures("redis_url")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prestart", [False, True])
 async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     event_namespace_factory: Callable[[], EventNamespace],
     monkeypatch: pytest.MonkeyPatch,
+    prestart: bool,
 ):
     """A connect waits for the lost and found subscription, so no update is lost.
 
@@ -1371,6 +1373,7 @@ async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
         monkeypatch: The pytest monkeypatch fixture.
+        prestart: Schedule the subscriber immediately before the connect.
     """
     psubscribe = PubSub.psubscribe
 
@@ -1383,6 +1386,11 @@ async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     event_namespace1 = event_namespace_factory()
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
+
+    if prestart:
+        manager = event_namespace1._token_manager
+        assert isinstance(manager, RedisTokenManager)
+        manager.ensure_lost_and_found_task(event_namespace1.emit_update)
 
     await event_namespace1.on_connect(
         sid="sid1", environ=session_environ(), auth={"token": "token1"}
