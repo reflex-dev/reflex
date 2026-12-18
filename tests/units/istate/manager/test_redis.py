@@ -23,6 +23,7 @@ from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
+    RedisPubSubMessage,
     StateManagerRedis,
     _CachedStateLock,
     _default_lock_expiration,
@@ -2393,6 +2394,114 @@ async def test_waiter_woken_when_the_holder_lock_expired(
     assert await waiting < state_manager_redis.lock_expiration / 10_000 / 2
 
 
+@pytest.mark.asyncio
+async def test_oplock_contention_for_a_busy_token_does_not_delay_other_tokens(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A contender for a token whose cached state is in use does not hold up the lock notices of other tokens.
+
+    Breaking the lease waits for the cached state, while one listener delivers
+    the lock notifications of every token of the instance.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    busy = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    other = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    redis = state_manager_redis.redis
+    other_lock_key = state_manager_redis._lock_key(other)
+    state_manager_redis._oplock_enabled = True
+    await _subscribed(state_manager_redis)
+
+    async with state_manager_redis.modify_state(busy):
+        pass
+    lease = await state_manager_redis._get_local_lease(busy.lock_key)
+    assert lease is not None
+
+    in_use = asyncio.Event()
+    done_using = asyncio.Event()
+
+    async def use_cached_state():
+        async with state_manager_redis.modify_state(busy):
+            in_use.set()
+            await done_using.wait()
+
+    using = asyncio.create_task(use_cached_state())
+    await in_use.wait()
+
+    try_get_lock = state_manager_redis._try_get_lock
+    waiting_for_release = asyncio.Event()
+
+    async def note_a_queued_waiter(key: bytes, lock_id: bytes) -> bool | None:
+        acquired = await try_get_lock(key, lock_id)
+        # From here on, only a release notice or its re-check wakes the waiter.
+        if not acquired and state_manager_redis._n_lock_waiters(key):
+            waiting_for_release.set()
+        return acquired
+
+    monkeypatch.setattr(state_manager_redis, "_try_get_lock", note_a_queued_waiter)
+
+    async def waiter() -> float:
+        async with state_manager_redis._lock(other):
+            return time.monotonic()
+
+    # Another instance holds the other token's lock, so the waiter waits for its release.
+    await redis.set(other_lock_key, b"held", px=state_manager_redis.lock_expiration)
+    waiting = asyncio.create_task(waiter())
+    await waiting_for_release.wait()
+
+    # Another instance contends for the busy token, then the other token's lock is released.
+    await redis.sadd(state_manager_redis._lock_key(busy) + b"_waiters", "contender")
+    await redis.delete(other_lock_key)
+    released_at = time.monotonic()
+    woken_at = await waiting
+    done_using.set()
+    await using
+
+    # Woken well before its next re-check of the lock.
+    assert woken_at - released_at < state_manager_redis.lock_expiration / 10_000 / 2
+    # The contender still breaks the lease once the cached state is free.
+    await asyncio.wait({lease}, timeout=1)
+    assert lease.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_oplock_contention_queues_one_lease_break_per_token():
+    """Contention notices for a token whose cached state is in use queue one lease break.
+
+    The listener does not wait for the cached state, and closing the manager
+    cancels the break still waiting for it.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=RedisTestState)
+    state_lock = manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+        manager=manager, lock_key=token.lock_key
+    )
+    manager._local_leases[token.lock_key] = asyncio.create_task(asyncio.sleep(60))
+    notice: RedisPubSubMessage = {
+        "type": "pmessage",
+        "pattern": b"__keyspace@0__:*_lock_waiters",
+        "channel": f"__keyspace@0__:{token.lock_key}_lock_waiters".encode(),
+        "data": b"sadd",
+    }
+
+    async with state_lock:
+        for _ in range(2):
+            await asyncio.wait_for(manager._handle_lock_contention(notice), timeout=1)
+            await asyncio.sleep(0)
+        (lease_break,) = manager._lease_breaks.values()
+        assert not lease_break.done()
+        await manager.close()
+
+    assert lease_break.cancelled()
+    assert manager._lease_breaks == {}
+
+
 def test_oplock_hold_time_below_one_millisecond(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2751,7 +2860,8 @@ async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
             "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
             "data": b"sadd",
         })
-        await asyncio.sleep(0)
+        # The lease is broken in a task of its own.
+        await asyncio.wait({target_lease}, timeout=1)
 
         assert target_lease.cancelled()
         assert not unrelated_lease.cancelled()

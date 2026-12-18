@@ -1,0 +1,1 @@
+With `REFLEX_OPLOCK_ENABLED`, a contender for a session whose cached state is in use, for example by a slow event handler, no longer blocks the Redis lock notifications of every other session on the instance holding the lease. Their waiters got the lock only at their next re-check, up to a tenth of the lock expiration (1 s by default) after its release.
