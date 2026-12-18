@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Coroutine, Iterator
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Generic, TypedDict, overload
 
@@ -14,7 +14,7 @@ from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.event import Event
-from reflex_base.state.token import TOKEN_TYPE, StateToken
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex_base.utils.exceptions import InvalidStateManagerModeError
 from typing_extensions import ReadOnly, Unpack, deprecated
 
@@ -428,3 +428,20 @@ def get_state_manager() -> StateManager:
     from reflex_base.event.context import EventContext
 
     return EventContext.get().state_manager
+
+
+def _session_state_keys(token: StateToken | None) -> Iterator[str]:
+    """Walk all storage keys sharing the session deadline.
+
+    Args:
+        token: A state tree token, or a standalone token with no siblings.
+
+    Yields:
+        Keys for the entire tree, including branches absent from memory.
+    """
+    if isinstance(token, BaseStateToken):
+        remaining = [token.cls.get_root_state()]
+        while remaining:
+            cls = remaining.pop()
+            yield token._state_key(cls)
+            remaining.extend(cls.get_substates())
