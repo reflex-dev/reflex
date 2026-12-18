@@ -105,7 +105,7 @@ Every part is optional: use the ones the picker needs.
 ```python demo
 rx.ui.color_picker.root(
     rx.ui.color_picker.area(rx.ui.color_picker.area_thumb()),
-    rx.ui.color_picker.slider(rx.ui.color_picker.slider_thumb(), channel="hue"),
+    rx.ui.color_picker.slider(rx.ui.color_picker.slider_thumb(), channel="blue"),
     rx.ui.color_picker.slider(rx.ui.color_picker.slider_thumb(), channel="alpha"),
     rx.ui.flex(
         rx.ui.color_picker.swatch(),
@@ -130,7 +130,6 @@ def test_ui_color_picker_composed_parts(demo):
     expect(picker.get_by_role("slider", name="Red and green")).to_have_attribute(
         "aria-valuetext", "Red 14, Green 165"
     )
-    # In the srgb space the hue slider edits the third channel, blue.
     expect(picker.get_by_role("slider")).to_have_count(3)
     expect(picker.get_by_role("slider", name="Blue")).to_have_attribute(
         "aria-valuenow", "233"
