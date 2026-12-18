@@ -404,38 +404,6 @@ if find_spec("pydantic"):
         return model.model_dump()
 
 
-def _ordered_set(value: set | frozenset) -> list:
-    """Give compiled state and backend hydration hashes the same element order.
-
-    Args:
-        value: The set to serialize.
-
-    Returns:
-        Elements in a stable order, including mixed and nested sets.
-    """
-    items = list(value)
-    if len(items) < 2:
-        return items
-    item_type = int if isinstance(items[0], int) else str
-    for item in items:
-        if type(item) is item_type:
-            continue
-        # Enums can override ordering and reject values outside their members.
-        if (
-            not isinstance(item, item_type)
-            or type(item).__lt__ is not item_type.__lt__
-            or type(item).__gt__ is not item_type.__gt__
-        ):
-            break
-    else:
-        items.sort()
-        return items
-    # Mixed types and nested frozensets have no total order. Reuse the JSON
-    # values we sort by so the outer encoder doesn't serialize each subtree again.
-    encoded = sorted(json.dumps(item, default=serialize) for item in items)
-    return [json.loads(item) for item in encoded]
-
-
 @serializer
 def serialize_set(value: set) -> list:
     """Serialize a set to a JSON serializable list.
@@ -446,7 +414,7 @@ def serialize_set(value: set) -> list:
     Returns:
         The serialized list.
     """
-    return _ordered_set(value)
+    return list(value)
 
 
 def sorted_set(value: set | frozenset) -> list:
@@ -481,7 +449,39 @@ def serialize_frozenset(value: frozenset) -> list:
     Returns:
         The serialized list.
     """
-    return _ordered_set(value)
+    return list(value)
+
+
+def serialize_snapshot(
+    value: Any, *, default: Serializer | None = None
+) -> SerializedType:
+    """Serialize initial state deterministically without sorting live updates.
+
+    Args:
+        value: A value that needs a JSON serializer.
+        default: The compiler's serializer for nested values, to collect imports.
+
+    Returns:
+        The serialized value, with unordered collections in stable order.
+    """
+    if not isinstance(value, (set, frozenset)) or get_serializer(type(value)) not in (
+        serialize_set,
+        serialize_frozenset,
+    ):
+        return serialize(value)
+
+    # Compare the JSON primitives, not an enum's custom ordering.
+    if all(isinstance(item, int) for item in value):
+        return sorted(value, key=int.__int__)
+    if all(isinstance(item, str) for item in value):
+        return sorted(value, key=str.__str__)
+
+    # Nested frozensets have no total order. Reuse the encoded sort keys so
+    # the outer encoder doesn't serialize each subtree a second time.
+    encoded = sorted(
+        json.dumps(item, default=default or serialize_snapshot) for item in value
+    )
+    return [json.loads(item) for item in encoded]
 
 
 @serializer

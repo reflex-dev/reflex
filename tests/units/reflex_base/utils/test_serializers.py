@@ -8,6 +8,7 @@ import subprocess
 import sys
 import weakref
 from enum import IntEnum
+from functools import partial
 from unittest import mock
 
 import pytest
@@ -1142,16 +1143,27 @@ def test_serializer_caches_release_classes_past_their_size():
             fn.cache_clear()
 
 
+_snapshot_json = partial(json_dumps, default=serializers.serialize_snapshot)
+
+
+def test_snapshot_preserves_custom_set_serializer():
+    """A registered serializer takes precedence over default set ordering."""
+    with mock.patch.object(
+        serializers, "get_serializer", return_value=lambda _: "custom"
+    ):
+        assert _snapshot_json({2, 1}) == '"custom"'
+
+
 def test_set_serialization_order():
     """Only unordered collections are reordered, including nested frozensets."""
-    assert json_dumps({10, 2, 1}) == "[1, 2, 10]"
-    assert json_dumps(frozenset({"z", "a"})) == '["a", "z"]'
-    assert json_dumps({1, "two"}) == '["two", 1]'
+    assert _snapshot_json({10, 2, 1}) == "[1, 2, 10]"
+    assert _snapshot_json(frozenset({"z", "a"})) == '["a", "z"]'
+    assert _snapshot_json({1, "two"}) == '["two", 1]'
     assert (
-        json_dumps({frozenset({"d", "a"}), frozenset({"c", "b"})})
+        _snapshot_json({frozenset({"d", "a"}), frozenset({"c", "b"})})
         == '[["a", "d"], ["b", "c"]]'
     )
-    assert json_dumps(["z", "a", "z"]) == '["z", "a", "z"]'
+    assert _snapshot_json(["z", "a", "z"]) == '["z", "a", "z"]'
 
 
 def test_set_serialization_orders_int_enums_numerically():
@@ -1161,15 +1173,16 @@ def test_set_serialization_orders_int_enums_numerically():
         TWO = 2
         TEN = 10
 
-    assert json_dumps({Number.TEN, Number.TWO}) == "[2, 10]"
-    assert json_dumps(frozenset({Number.TWO, 10})) == "[2, 10]"
+    assert _snapshot_json({Number.TEN, Number.TWO}) == "[2, 10]"
+    assert _snapshot_json(frozenset({Number.TWO, 10})) == "[2, 10]"
 
 
 def test_set_serialization_uses_string_values_for_log_levels():
     """Sorting string enums must not invoke their custom comparisons."""
-    assert json_dumps({LogLevel.DEBUG, "custom"}) == '["custom", "debug"]'
+    assert _snapshot_json({LogLevel.DEBUG, "custom"}) == '["custom", "debug"]'
     assert (
-        json_dumps(frozenset({LogLevel.WARNING, "custom"})) == '["custom", "warning"]'
+        _snapshot_json(frozenset({LogLevel.WARNING, "custom"}))
+        == '["custom", "warning"]'
     )
 
 
@@ -1182,7 +1195,7 @@ def test_nested_frozensets_are_serialized_once():
         expected = f"[{number}, {expected}]"
 
     with mock.patch.object(
-        serializers, "serialize", wraps=serializers.serialize
+        serializers, "serialize_snapshot", wraps=serializers.serialize_snapshot
     ) as serialize:
         assert json.dumps(value, default=serialize) == expected
         assert serialize.call_count == 13
