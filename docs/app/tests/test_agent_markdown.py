@@ -105,3 +105,18 @@ rx.text("Hello")
 
 ### Props"""
     )
+
+
+def test_notest_preserves_preview_label():
+    """The browser coverage flag must not affect exported preview code."""
+    source = "# Preview\n\n```python eval notest\npreview()\n```"
+    expected = "# Preview\n\n**Preview code**\n\n```python\npreview()\n```"
+    assert readable_markdown(source) == expected
+
+
+def test_notest_preserves_render_helper_page():
+    """Keep helper-only pages identifiable for post-build rendering."""
+    source = (
+        "```python exec\nimport demo\n```\n\n```python eval notest\ndemo.page()\n```"
+    )
+    assert readable_markdown(source) == source
