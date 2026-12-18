@@ -34,6 +34,7 @@ from reflex_docs.pages.docs.component import (
     UI_VARIANT,
     LibraryComponents,
     library_variant_path,
+    library_variant_route,
     multi_docs,
 )
 from reflex_docs.pages.docs.metadata import truncate_meta_description
@@ -216,6 +217,10 @@ for _virtual in [
         all_docs[_main] = all_docs.pop(_virtual)
 
 doc_markdown_sources: dict[str, str] = {}
+
+# Route -> markdown file rendered there, for every compiled docgen page. The
+# docs demo tests collect the `python test` blocks of these files.
+doc_page_sources: dict[str, str] = {}
 
 
 # The heading spells the term with a hyphen, which the filename cannot.
@@ -549,11 +554,15 @@ def handle_library_doc(
     image = get_image_from_frontmatter(actual_path)
     variants: dict[str, LibraryComponents] = {}
     variant_descriptions: dict[str, str | None] = {}
-    for suffix, *_ in LIBRARY_VARIANTS:
+    doc_page_sources[resolved.route] = actual_path
+    for suffix, segment, *_ in LIBRARY_VARIANTS:
         variant_path = library_variant_path(actual_path, suffix)
         if not os.path.exists(variant_path):
             continue
         variants[suffix] = _library_components(variant_path)
+        doc_page_sources[library_variant_route(resolved.route, segment)] = (
+            variant_path
+        )
         if suffix == UI_VARIANT:
             # An rx.ui page has prose of its own; a Low Level page shares the
             # main page's description. The description reads its frontmatter
@@ -596,7 +605,7 @@ def handle_library_doc(
         ui_library_pages[title] = (resolved.route, display_title, components)
     elif UI_VARIANT in variants:
         ui_library_pages[title] = (
-            resolved.route.rstrip("/") + "/ui/",
+            library_variant_route(resolved.route, "ui"),
             display_title,
             variants[UI_VARIANT],
         )
@@ -656,6 +665,7 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     description = extract_doc_description(doc_text)
     image = get_image_from_frontmatter(actual_path)
     frontmatter = _frontmatter_for(actual_path)
+    doc_page_sources[resolved.route] = actual_path
     return make_docpage(
         resolved.route,
         frontmatter.title

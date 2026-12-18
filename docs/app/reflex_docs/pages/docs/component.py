@@ -1022,6 +1022,19 @@ def library_variant_path(actual_path: str, suffix: str) -> str:
     return actual_path.removesuffix(".md") + suffix + ".md"
 
 
+def library_variant_route(route: str, segment: str) -> str:
+    """Route a library doc's variant page.
+
+    Args:
+        route: The main page's route.
+        segment: The variant's route segment, such as ``"low"``.
+
+    Returns:
+        The variant page's route.
+    """
+    return route.rstrip("/") + f"/{segment}/"
+
+
 def variant_switch(path: str, current: str, variants: Sequence[str]) -> rx.Component:
     """Render the switch between the pages of a library doc.
 
@@ -1274,7 +1287,7 @@ def multi_docs(
             )
         pages.append(
             docpage(
-                set_path=path.rstrip("/") + f"/{segment}/",
+                set_path=library_variant_route(path, segment),
                 t=title + title_suffix,
                 description=variant_description,
                 image=image,
