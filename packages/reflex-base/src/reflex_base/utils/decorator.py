@@ -86,11 +86,11 @@ def _write_cached_procedure_file(payload: str, cache_file: Path, value: object):
 def _read_cached_procedure_file(cache_file: Path) -> tuple[str | None, object]:
     import pickle
 
-    if cache_file.exists():
-        with cache_file.open("rb") as f:
-            return pickle.loads(f.read())
-
-    return None, None
+    try:
+        return pickle.loads(cache_file.read_bytes())
+    except (FileNotFoundError, EOFError, pickle.UnpicklingError):
+        # A process may have stopped while writing this disposable cache.
+        return None, None
 
 
 P = ParamSpec("P")

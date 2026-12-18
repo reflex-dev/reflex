@@ -2650,6 +2650,60 @@ def test_install_restores_scripts_without_root_manifest(
     assert not env.root_package_json.exists()
 
 
+@pytest.mark.parametrize("command", ["dev", "export"])
+def test_install_repairs_stale_scripts(install_packages_env, monkeypatch, command):
+    """Repair stale commands on a warm cache and preserve unrelated scripts."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    env.web_package_json.write_text('{"scripts": {"lint": "eslint ."}}')
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    manifest = json.loads(env.web_package_json.read_text())
+    manifest["scripts"][command] = "obsolete"
+    env.web_package_json.write_text(json.dumps(manifest))
+    calls.clear()
+    env.install({"pkg@1"})
+    assert json.loads(env.web_package_json.read_text())["scripts"] == {
+        "dev": constants.PackageJson.Commands.DEV,
+        "export": constants.PackageJson.Commands.EXPORT,
+        "lint": "eslint .",
+    }
+    assert calls == []
+    assert not env.root_package_json.exists()
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+@pytest.mark.parametrize("with_root", [True, False])
+def test_install_recovers_invalid_local_dependencies(
+    install_packages_env, monkeypatch, persist, with_root
+):
+    """Restore damaged generated metadata with or without root pins."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    if with_root:
+        env.root_package_json.write_text('{"description":"keep me"}')
+    _record_calls(env)
+    env.install()
+    original = json.loads(env.web_package_json.read_text())
+    env.web_package_json.write_text(json.dumps({**original, "dependencies": True}))
+    env.install()
+    assert json.loads(env.web_package_json.read_text()) == original
+
+
+def test_install_recovers_truncated_cache(install_packages_env, monkeypatch):
+    """An incomplete install cache triggers one fresh install."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    cache = js_runtimes._frontend_packages_cache_path()
+    cache.write_bytes(cache.read_bytes()[:8])
+    calls.clear()
+    env.install({"pkg@1"})
+    env.install({"pkg@1"})
+    assert len(calls) == 1
+
+
 def test_read_only_cache_ignores_manifest_formatting(install_packages_env, monkeypatch):
     """Whitespace and key order in either manifest do not change resolution."""
     env = install_packages_env

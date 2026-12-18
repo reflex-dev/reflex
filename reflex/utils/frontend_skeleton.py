@@ -598,15 +598,30 @@ def _compile_package_json(*, source: dict | None = None):
     )
 
 
-def ensure_package_json_scripts():
-    """Restore framework scripts before installing into a damaged web directory."""
+def repair_web_package_json() -> dict:
+    """Restore framework commands and discard malformed local dependency sections.
+
+    Returns:
+        The local manifest with the current framework commands.
+    """
     path = get_web_lockfile_path(constants.PackageJson.PATH)
     manifest = _read_package_json_object(path)
+    damaged = False
+    for section in ("dependencies", "devDependencies"):
+        if section in manifest and not isinstance(manifest[section], dict):
+            del manifest[section]
+            damaged = True
     scripts = manifest.get("scripts")
-    if not isinstance(scripts, dict) or not (
-        scripts.get("dev") and scripts.get("export")
+    if (
+        damaged
+        or not isinstance(scripts, dict)
+        or scripts.get("dev") != constants.PackageJson.Commands.DEV
+        or scripts.get("export") != constants.PackageJson.Commands.EXPORT
     ):
-        _write_package_json(path, _compile_package_json(source=manifest))
+        rendered = _compile_package_json(source=manifest)
+        _write_package_json(path, rendered)
+        return json.loads(rendered)
+    return manifest
 
 
 def update_package_json_overrides() -> bool:

@@ -12,6 +12,7 @@ from pathlib import Path
 from packaging import version
 from reflex_base import constants
 from reflex_base.config import Config, get_config
+from reflex_base.constants.base import Javascript
 from reflex_base.environment import environment
 from reflex_base.utils.decorator import cached_procedure, once
 from reflex_base.utils.exceptions import SystemPackageMissingError
@@ -439,9 +440,7 @@ def _frontend_packages_cache_path() -> Path:
 def _sync_root_lockfiles_for_frontend_install():
     """Sync persisted lockfiles into .web and invalidate the install cache when needed."""
     if frontend_skeleton.sync_root_lockfiles_to_web():
-        cache_file = _frontend_packages_cache_path()
-        if cache_file.exists():
-            path_ops.rm(cache_file)
+        _frontend_packages_cache_path().unlink(missing_ok=True)
 
 
 def _extract_package_name(package_spec: str) -> str:
@@ -637,17 +636,22 @@ def _lockfile_fingerprint(directory: Path) -> tuple[str | None, ...]:
     )
 
 
-def _frontend_modules_present() -> bool:
-    """Check direct dependencies and the build launcher without walking node_modules.
+def _frontend_modules_present(manifest: dict) -> bool:
+    """Check the direct dependencies without walking node_modules.
+
+    Args:
+        manifest: The repaired local package.json.
 
     Returns:
         Whether the installed packages required by the web manifest are present.
     """
-    modules = get_web_dir() / "node_modules"
+    modules = get_web_dir() / Javascript.NODE_MODULES
     if not modules.is_dir():
         return False
-    deps, dev_deps = _existing_web_package_sections()
-    names = deps | dev_deps
+    names = (
+        manifest.get("dependencies", {}).keys()
+        | manifest.get("devDependencies", {}).keys()
+    )
     if "@react-router/dev" in names:
         launcher = modules / ".bin" / "react-router"
         if not any(launcher.with_suffix(ext).is_file() for ext in ("", ".cmd", ".exe")):
@@ -713,7 +717,6 @@ def _install_frontend_packages(
         # Only restore the root pins on a miss. Restoring them before the cache
         # lookup would discard the previous install's intentionally different output.
         frontend_skeleton.sync_root_lockfiles_to_web()
-    frontend_skeleton.ensure_package_json_scripts()
     _run_frontend_install(
         packages, development_dependencies, frozen_lockfile, install_package_managers
     )
@@ -923,8 +926,11 @@ def install_frontend_packages(packages: set[str], config: Config):
         config.frozen_lockfile,
         install_package_managers,
     )
+    # Repair even on cache hits. Restoring a root manifest on a miss also
+    # supplies the current framework commands.
+    manifest = frontend_skeleton.repair_web_package_json()
     cache = _frontend_packages_cache_path()
-    if cache.is_file() and not _frontend_modules_present():
+    if cache.is_file() and not _frontend_modules_present(manifest):
         cache.unlink(missing_ok=True)
     if environment.REFLEX_PERSIST_LOCKFILES.get():
         _sync_root_lockfiles_for_frontend_install()
