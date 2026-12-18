@@ -166,24 +166,27 @@ rx.el.ul(
 ```
 
 ```python test
-def test_ui_overview_lists_ui_library_pages(demo, page):
+def test_ui_overview_lists_ui_library_pages(demo, page, reflex_app_manager):
+    import os
     from urllib.parse import urlparse
 
     from reflex_docs.pages.docs import ui_library_pages
 
-    pages = {
-        title: (route, components)
+    # The app lists the rx.ui pages it built: the ones its whitelist lets in.
+    name = "REFLEX_DOCS_WHITELIST"
+    whitelist = os.environ.get(name, reflex_app_manager.settings.extra_env.get(name))
+    built = [path for path in (whitelist or "").split(",") if path]
+    expected = sorted(
+        (title, route, ", ".join(components.names))
         for route, title, components in ui_library_pages.values()
-    }
+        if not built or any(route.startswith(path) for path in built)
+    )
     prefix = urlparse(page.url).path.removesuffix("/rx-ui/overview/")
+    expect(demo.locator("ul")).to_be_attached()
     items = demo.get_by_role("listitem")
-    expect(items.first).to_be_visible()
-    titles = items.get_by_role("link").all_inner_texts()
-    assert titles == sorted(titles)
-    expect(items).to_have_count(len(titles))
-    for index, title in enumerate(titles):
-        route, components = pages[title]
-        expect(items.nth(index)).to_have_text(f"{title}: {', '.join(components.names)}")
+    expect(items).to_have_count(len(expected))
+    for index, (title, route, names) in enumerate(expected):
+        expect(items.nth(index)).to_have_text(f"{title}: {names}")
         expect(items.nth(index).get_by_role("link")).to_have_attribute(
             "href", prefix + route
         )
