@@ -301,6 +301,21 @@ class LifespanMixin(AppMixin):
         """
         return tuple(self._lifespan_tasks)
 
+    def _is_lifespan_task_registered(self, lifespan: Callable) -> bool:
+        """Check whether a transformer hook is registered as a Reflex task.
+
+        Args:
+            lifespan: The transformer hook to check.
+
+        Returns:
+            Whether the hook is registered.
+        """
+        try:
+            return lifespan in self._lifespan_tasks
+        except TypeError:
+            # FastAPI accepts unhashable hooks, which cannot be task keys.
+            return False
+
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
         self._lifespan_tasks_started = True

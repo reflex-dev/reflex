@@ -1334,7 +1334,7 @@ class App(MiddlewareMixin, LifespanMixin):
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
                     if any(
-                        lifespan in self._lifespan_tasks
+                        self._is_lifespan_task_registered(lifespan)
                         for lifespan in _transformer_lifespans(api_transformer)
                     ):
                         logger.warning(
