@@ -558,7 +558,7 @@ def _update_react_router_config(config: Config, prerender_routes: bool = False):
     return f"export default {json.dumps(react_router_config)};"
 
 
-def _compile_package_json():
+def _compile_package_json(*, source: dict | None = None):
     """Build package.json content for .web.
 
     Recovers ``dependencies`` and ``devDependencies`` from the persisted
@@ -576,12 +576,16 @@ def _compile_package_json():
     ``constants.PackageJson.OVERRIDES`` merged in by
     :func:`update_package_json_overrides` after the frozen install.
 
+    Args:
+        source: Local manifest to repair when no persisted manifest is available.
+
     Returns:
         Rendered package.json content as string.
     """
-    persisted = _read_persisted_package_json()
+    persisted = source.copy() if source is not None else _read_persisted_package_json()
+    extra_scripts = persisted.pop("scripts", None)
     scripts = {
-        **(persisted.pop("scripts", None) or {}),
+        **(extra_scripts if isinstance(extra_scripts, dict) else {}),
         "dev": constants.PackageJson.Commands.DEV,
         "export": constants.PackageJson.Commands.EXPORT,
     }
@@ -592,6 +596,17 @@ def _compile_package_json():
         overrides=persisted.pop("overrides", None) or {},
         **persisted,
     )
+
+
+def ensure_package_json_scripts():
+    """Restore framework scripts before installing into a damaged web directory."""
+    path = get_web_lockfile_path(constants.PackageJson.PATH)
+    manifest = _read_package_json_object(path)
+    scripts = manifest.get("scripts")
+    if not isinstance(scripts, dict) or not (
+        scripts.get("dev") and scripts.get("export")
+    ):
+        _write_package_json(path, _compile_package_json(source=manifest))
 
 
 def update_package_json_overrides() -> bool:

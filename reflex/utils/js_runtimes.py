@@ -474,18 +474,9 @@ def _existing_web_package_sections() -> tuple[set[str], set[str]]:
         A tuple ``(deps, dev_deps)`` of bare package names. Both empty if
         the file is missing or unreadable.
     """
-    web_pkg_json_path = frontend_skeleton.get_web_lockfile_path(
-        constants.PackageJson.PATH
+    data = frontend_skeleton._read_package_json_object(
+        frontend_skeleton.get_web_lockfile_path(constants.PackageJson.PATH)
     )
-    if not web_pkg_json_path.exists():
-        return set(), set()
-    try:
-        data = json.loads(web_pkg_json_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-        logger.warning(
-            f"Failed to read {web_pkg_json_path}: {e}; skipping existing package check."
-        )
-        return set(), set()
     return (
         set(data.get("dependencies") or {}),
         set(data.get("devDependencies") or {}),
@@ -632,11 +623,36 @@ def _lockfile_fingerprint(directory: Path) -> tuple[str | None, ...]:
     Returns:
         Content digests in filename order, with None for absent files.
     """
-    names = frontend_skeleton.LOCKFILE_NAMES + frontend_skeleton.NO_PRUNE_LOCKFILE_NAMES
-    return tuple(
+    locks = tuple(
         hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-        for path in (directory / name for name in names)
+        for path in (directory / name for name in frontend_skeleton.LOCKFILE_NAMES)
     )
+    manifest = directory / constants.PackageJson.PATH
+    if not manifest.is_file():
+        return (*locks, None)
+    data = frontend_skeleton._read_package_json_object(manifest)
+    return (
+        *locks,
+        hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest(),
+    )
+
+
+def _frontend_modules_present() -> bool:
+    """Check direct dependencies and the build launcher without walking node_modules.
+
+    Returns:
+        Whether the installed packages required by the web manifest are present.
+    """
+    modules = get_web_dir() / "node_modules"
+    if not modules.is_dir():
+        return False
+    deps, dev_deps = _existing_web_package_sections()
+    names = deps | dev_deps
+    if "@react-router/dev" in names:
+        launcher = modules / ".bin" / "react-router"
+        if not any(launcher.with_suffix(ext).is_file() for ext in ("", ".cmd", ".exe")):
+            return False
+    return all((modules / name / "package.json").is_file() for name in names)
 
 
 def _frontend_packages_cache_payload(
@@ -690,13 +706,14 @@ def _install_frontend_packages(
     Returns:
         Generated lockfile digests when the root files are read-only.
     """
+    # An interrupted install can leave node_modules partially updated in either mode.
+    _frontend_packages_cache_path().unlink(missing_ok=True)
     persist = environment.REFLEX_PERSIST_LOCKFILES.get()
     if not persist:
         # Only restore the root pins on a miss. Restoring them before the cache
         # lookup would discard the previous install's intentionally different output.
-        # A failed install can leave node_modules partially updated.
-        _frontend_packages_cache_path().unlink(missing_ok=True)
         frontend_skeleton.sync_root_lockfiles_to_web()
+    frontend_skeleton.ensure_package_json_scripts()
     _run_frontend_install(
         packages, development_dependencies, frozen_lockfile, install_package_managers
     )
@@ -906,6 +923,9 @@ def install_frontend_packages(packages: set[str], config: Config):
         config.frozen_lockfile,
         install_package_managers,
     )
+    cache = _frontend_packages_cache_path()
+    if cache.is_file() and not _frontend_modules_present():
+        cache.unlink(missing_ok=True)
     if environment.REFLEX_PERSIST_LOCKFILES.get():
         _sync_root_lockfiles_for_frontend_install()
         install()
@@ -914,9 +934,6 @@ def install_frontend_packages(packages: set[str], config: Config):
         return
 
     web = get_web_dir()
-    cache = _frontend_packages_cache_path()
-    if not (web / "node_modules").is_dir():
-        cache.unlink(missing_ok=True)
     # The cached result describes the last successful install, not the root pins.
     expected = install()
     if expected != _lockfile_fingerprint(web):

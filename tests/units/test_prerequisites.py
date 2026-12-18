@@ -462,6 +462,7 @@ def install_packages_env(
     web_dir.mkdir()
     _patch_web_dir(monkeypatch, web_dir)
     _stub_framework_packages(monkeypatch)
+    (web_dir / "node_modules").mkdir()
     config = Config(app_name="test")
 
     def patch_pm(package_managers: list[str], run_package_manager: Callable) -> None:
@@ -1046,6 +1047,9 @@ def test_install_frontend_packages_cache_ignores_package_json_formatting(
             **kwargs: Package manager invocation options.
         """
         calls.append(list(args))
+        package = env.web_dir / "node_modules" / "some-pkg"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").touch()
         package_json = json.loads(env.web_package_json.read_text())
         package_json["dependencies"] = {"some-pkg": "1.0.0"}
         env.web_package_json.write_text(
@@ -1227,6 +1231,11 @@ def test_react_compiler_dependencies_toggle(install_packages_env: InstallPackage
     assert "remove" in calls[1]
     assert set(compiler_deps) <= set(calls[1])
 
+    # Model the manifest after the mocked remove command.
+    manifest = json.loads(env.web_package_json.read_text())
+    manifest["devDependencies"] = {}
+    env.web_package_json.write_text(json.dumps(manifest))
+    frontend_skeleton.sync_web_lockfiles_to_root()
     env.install()
     assert len(calls) == 2
 
@@ -2492,8 +2501,12 @@ def test_read_only_install_reuses_generated_lockfiles(
         """Record the lock used for resolution and simulate an updated lock."""
         inputs.append((args[1], web.read_text() if web.exists() else None))
         web.write_text("generated")
-        env.web_package_json.write_text('{"dependencies": {"pkg": "1.0.0"}}')
-        (env.web_dir / "node_modules").mkdir(exist_ok=True)
+        manifest = json.loads(env.web_package_json.read_text())
+        manifest["dependencies"] = {"pkg": "1.0.0"}
+        env.web_package_json.write_text(json.dumps(manifest))
+        package = env.web_dir / "node_modules" / "pkg"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").touch()
 
     env.patch_pm([manager], run_manager)
     packages = {"pkg@1.0.0"}
@@ -2529,7 +2542,6 @@ def test_read_only_install_invalidates_on_manifest_and_dependency_changes(
     env = install_packages_env
     monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
     modules = env.web_dir / "node_modules"
-    modules.mkdir()
     calls = _record_calls(env)
     packages = {"pkg@1.0.0"}
     env.root_package_json.write_text('{"dependencies": {}}')
@@ -2556,6 +2568,100 @@ def test_read_only_install_invalidates_on_manifest_and_dependency_changes(
     monkeypatch.delenv(environment.REFLEX_PERSIST_LOCKFILES.name)
     env.install({"pkg@2.0.0"})
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+@pytest.mark.parametrize("missing", ["react-router/package.json", ".bin/react-router"])
+def test_install_repairs_incomplete_modules(
+    install_packages_env, monkeypatch, persist, missing
+):
+    """An existing node_modules directory can be missing a package or CLI."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    modules = env.web_dir / "node_modules"
+    env.root_package_json.write_text(
+        json.dumps({
+            "dependencies": {"react-router": "1"},
+            "devDependencies": {"@react-router/dev": "1"},
+        })
+    )
+    monkeypatch.setattr(
+        constants.PackageJson, "DEV_DEPENDENCIES", {"@react-router/dev": "1"}
+    )
+    calls = _record_calls(env)
+    for name in (
+        "react-router/package.json",
+        "@react-router/dev/package.json",
+        ".bin/react-router",
+    ):
+        path = modules / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    packages = {"react-router@1"}
+    env.install(packages)
+    calls.clear()
+    env.install(packages)
+    assert calls == []
+    (modules / missing).unlink()
+    env.install(packages)
+    assert [args[1] for args in calls] == ["add", "add"]
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+def test_failed_install_discards_previous_cache(
+    install_packages_env, monkeypatch, persist
+):
+    """An interrupted install must invalidate the old result across mode changes."""
+    env = install_packages_env
+    env.root_package_json.write_text("{}")
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    _record_calls(env)
+    env.install({"pkg@1"})
+
+    def fail(*args, **kwargs):
+        msg = "interrupted"
+        raise RuntimeError(msg)
+
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    env.patch_pm(["bun"], fail)
+    with pytest.raises(RuntimeError, match=r"^interrupted$"):
+        env.install({"pkg@2"})
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("content", [None, "{invalid", '{"dependencies": {}}'])
+def test_install_restores_scripts_without_root_manifest(
+    install_packages_env, monkeypatch, content
+):
+    """Recover the framework scripts even without a persisted package.json."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    if content is not None:
+        env.web_package_json.write_text(content)
+    _record_calls(env)
+    env.install()
+    assert json.loads(env.web_package_json.read_text())["scripts"] == {
+        "dev": constants.PackageJson.Commands.DEV,
+        "export": constants.PackageJson.Commands.EXPORT,
+    }
+    assert not env.root_package_json.exists()
+
+
+def test_read_only_cache_ignores_manifest_formatting(install_packages_env, monkeypatch):
+    """Whitespace and key order in either manifest do not change resolution."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    env.root_package_json.write_text('{"name":"reflex","dependencies":{}}')
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    calls.clear()
+    for path in (env.root_package_json, env.web_package_json):
+        path.write_text(json.dumps(json.loads(path.read_text()), sort_keys=True))
+        env.install({"pkg@1"})
+        assert calls == []
 
 
 def test_install_leaves_root_lockfiles_alone_when_not_persisting(
