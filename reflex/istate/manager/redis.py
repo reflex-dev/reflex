@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import enum
 import logging
 import os
 import time
@@ -35,6 +36,7 @@ from reflex.istate.manager import (
     _save_after_failure,
 )
 from reflex.state import BaseState
+from reflex.utils._redis_retry import is_transient
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
@@ -218,12 +220,41 @@ return redis.call('PTTL', KEYS[1])
 # Paces a lease's retries of its write-back and lock renewal after redis errors.
 _LEASE_RETRY_BACKOFF = EqualJitterBackoff(cap=1.0, base=0.1)
 
-# Constant, so that error trackers group every loss as one issue; the token and
-# the cause go in the record's extra.
+# Constant, so that error trackers group every loss as one issue; the token, the
+# loss and its cause go in the record's extra.
 LEASE_CHANGES_LOST_MESSAGE = (
     "Could not store the changes of an opportunistic lock lease; the client "
     "resyncs to the stored state with its next event."
 )
+
+
+class _LeaseLoss(enum.Enum):
+    """Why a lease could not store its changes, logged as the record's `loss`."""
+
+    # The lock lapsed past the deadline the lease set, as in a stall of the
+    # process, and another holder took it or wrote the state since.
+    LOCK_LAPSED = "lock_lapsed"
+    # Redis stayed unreachable through the retries.
+    REDIS_UNREACHABLE = "redis_unreachable"
+    # The lock was gone or held by another before its deadline: redis lost it
+    # or expired it early, or another holder took it.
+    LOCK_LOST_EARLY = "lock_lost_early"
+    # A use of the cached state ran past its lock expiration.
+    USE_OVERRAN = "use_overran"
+    # Any other failure.
+    UNEXPECTED = "unexpected"
+
+    @property
+    def level(self) -> int:
+        """The level the loss is logged at.
+
+        Returns:
+            Warning for the losses a stall or an outage causes, as the client
+            resyncs, error for the others.
+        """
+        if self in {_LeaseLoss.LOCK_LAPSED, _LeaseLoss.REDIS_UNREACHABLE}:
+            return logging.WARNING
+        return logging.ERROR
 
 
 def _resend_tree(state: BaseState) -> None:
@@ -1090,6 +1121,7 @@ class StateManagerRedis(StateManager):
                     redis_lock_key,
                     cleanup_ctx.pop_all(),
                     context,
+                    leased_at=extended_at,
                     lock_deadline=extended_at + self.lock_expiration / 1000,
                     last_writer=last_writer,
                 )
@@ -1632,6 +1664,8 @@ class _Lease:
     lease_ctx: contextlib.AsyncExitStack
     # The state modification context of the event that took the lock.
     context: StateModificationContext
+    # The monotonic time the lease took the lock over.
+    leased_at: float
     # The earliest monotonic time the lock may expire at, as far as this
     # instance knows.
     lock_deadline: float
@@ -1918,19 +1952,47 @@ class _Lease:
             error: Why the write-back failed.
         """
         self.reported_error = error
-        logger.error(
+        now = time.monotonic()
+        # The write-back found the lock lost just now, unless a renewal did before.
+        lost_at = now if self.lock_lost_at is None else self.lock_lost_at
+        loss = self._loss(error, lost_at)
+        logger.log(
+            loss.level,
             LEASE_CHANGES_LOST_MESSAGE,
-            # An outage or an expired lock needs no traceback; anything else is
-            # a bug, which its traceback groups apart.
-            exc_info=None
-            if isinstance(error, (RedisError, LockExpiredError))
-            else error,
+            # An unexpected failure is likely a bug, which its traceback groups
+            # apart.
+            exc_info=error if loss is _LeaseLoss.UNEXPECTED else None,
             extra={
                 "token": str(self.token),
                 "lock_id": self.lock_id.decode(),
+                "loss": loss.value,
                 "cause": f"{type(error).__name__}: {error}",
+                # In seconds: how long a stall that lapsed the lock lasted
+                # shows in how far past its deadline the loss was found.
+                "lease_age": now - self.leased_at,
+                "deadline_overshoot": lost_at - self.lock_deadline,
             },
         )
+
+    def _loss(self, error: Exception, lost_at: float) -> _LeaseLoss:
+        """Tell why the write-back failed.
+
+        Args:
+            error: The failure of the write-back.
+            lost_at: When the lease found its lock lost.
+
+        Returns:
+            The kind of loss.
+        """
+        if is_transient(error):
+            return _LeaseLoss.REDIS_UNREACHABLE
+        if not isinstance(error, LockExpiredError):
+            return _LeaseLoss.UNEXPECTED
+        if self.use_overran:
+            return _LeaseLoss.USE_OVERRAN
+        if lost_at < self.lock_deadline:
+            return _LeaseLoss.LOCK_LOST_EARLY
+        return _LeaseLoss.LOCK_LAPSED
 
     def _report_unreported(self, task: asyncio.Task) -> None:
         """Retrieve a finished task's failure and report it, unless the flush did.

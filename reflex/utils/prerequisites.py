@@ -494,7 +494,8 @@ def _redis_client_kwargs(
         The retry policy and no socket timeout.
     """
     from redis.backoff import EqualJitterBackoff
-    from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
+
+    from reflex.utils._redis_retry import TRANSIENT_ERRORS
 
     # A Sentinel failover or a restarting server refuses connections, answers
     # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
@@ -504,7 +505,7 @@ def _redis_client_kwargs(
     retry = retry_class(
         EqualJitterBackoff(cap=1.0, base=0.1),
         retries=8,
-        supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
+        supported_errors=TRANSIENT_ERRORS,
     )
     # A socket timeout makes redis-py send every command through
     # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
