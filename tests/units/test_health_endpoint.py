@@ -1,5 +1,8 @@
 import json
-from importlib.util import find_spec
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
@@ -95,11 +98,6 @@ async def test_close_health_redis(mocker: MockerFixture):
     assert mock_get_redis.call_count == 2
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantici"),
-    reason="sqlmodel not installed or pydantic is not installed",
-)
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("mock_engine", "execute_side_effect", "expected_status"),
     [
@@ -137,10 +135,37 @@ def test_get_db_status(
     mock_get_engine.assert_called_once()
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantic"),
-    reason="sqlmodel not installed or pydantic is not installed",
-)
+_NO_SQLMODEL_SCRIPT = """
+import sys
+
+# None in sys.modules makes find_spec report sqlmodel as not installed.
+sys.modules["sqlmodel"] = None
+
+from reflex.model import get_db_status
+
+print(get_db_status())
+"""
+
+
+def test_get_db_status_without_sqlmodel(tmp_path: Path):
+    """The database health check only needs sqlalchemy, not sqlmodel.
+
+    Args:
+        tmp_path: Working directory for the subprocess.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _NO_SQLMODEL_SCRIPT],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "REFLEX_DB_URL": "sqlite:///reflex.db"},
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "{'db': True}\n"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     (
