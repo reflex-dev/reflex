@@ -746,8 +746,7 @@ class EnvironmentVariables:
     # Whether to write the lockfiles of a frontend install back to the app's
     # reflex.lock/ directory. They are always read from it. Disable when the app
     # runs from a checkout that must stay unchanged, e.g. under a test harness.
-    # With persistence disabled, missing or stale lockfiles in reflex.lock/
-    # can cause Reflex to reinstall frontend dependencies on every compile.
+    # Generated lockfiles stay in .web and can be reused across compiles.
     REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
 
     # The working directory for the frontend directory.

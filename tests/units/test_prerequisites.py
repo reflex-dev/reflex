@@ -2468,6 +2468,96 @@ def test_bun_install_drops_stale_npm_lock_instead_of_persisting_both(
     assert implies_npm is False
 
 
+@pytest.mark.parametrize("manager", ["bun", "npm"])
+@pytest.mark.parametrize("root_content", [None, "committed"])
+def test_read_only_install_reuses_generated_lockfiles(
+    install_packages_env: InstallPackagesEnv, monkeypatch, manager, root_content
+):
+    """Reuse generated files until the root inputs or local output change."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    name = (
+        constants.Bun.LOCKFILE_PATH
+        if manager == "bun"
+        else constants.Node.LOCKFILE_PATH
+    )
+    root = env.root_lock.parent / name
+    web = env.web_dir / name
+    if root_content:
+        root.write_text(root_content)
+        env.root_package_json.write_text('{"dependencies": {}}')
+    inputs = []
+
+    def run_manager(args, **kwargs):
+        """Record the lock used for resolution and simulate an updated lock."""
+        inputs.append((args[1], web.read_text() if web.exists() else None))
+        web.write_text("generated")
+        env.web_package_json.write_text('{"dependencies": {"pkg": "1.0.0"}}')
+        (env.web_dir / "node_modules").mkdir(exist_ok=True)
+
+    env.patch_pm([manager], run_manager)
+    packages = {"pkg@1.0.0"}
+    env.install(packages)
+    assert inputs[0][1] == root_content
+    inputs.clear()
+    env.install(packages)
+    assert inputs == []
+    assert web.read_text() == "generated"
+    assert (root.read_text() if root.exists() else None) == root_content
+
+    root.write_text("updated")
+    env.install(packages)
+    assert inputs[0] == ("install", "updated")
+    inputs.clear()
+    env.install(packages)
+    assert inputs == []
+
+    web.unlink()
+    env.install(packages)
+    assert inputs[0] == ("install", "updated")
+    inputs.clear()
+    root.unlink()
+    env.install(packages)
+    assert inputs[0] == ("add", None)
+    assert not root.exists()
+
+
+def test_read_only_install_invalidates_on_manifest_and_dependency_changes(
+    install_packages_env: InstallPackagesEnv, monkeypatch
+):
+    """Reinstall on changed inputs, missing modules, or a damaged local manifest."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    modules = env.web_dir / "node_modules"
+    modules.mkdir()
+    calls = _record_calls(env)
+    packages = {"pkg@1.0.0"}
+    env.root_package_json.write_text('{"dependencies": {}}')
+    env.install(packages)
+    calls.clear()
+
+    env.root_package_json.write_text('{"dependencies": {"pkg": "1.0.0"}}')
+    env.install(packages)
+    assert len(calls) == 1
+    calls.clear()
+    env.web_package_json.write_text("{}")
+    env.install(packages)
+    assert len(calls) == 1
+    calls.clear()
+    modules.rmdir()
+    env.install(packages)
+    assert len(calls) == 1
+    modules.mkdir()
+    calls.clear()
+    env.install({"pkg@2.0.0"})
+    assert len(calls) == 1
+
+    calls.clear()
+    monkeypatch.delenv(environment.REFLEX_PERSIST_LOCKFILES.name)
+    env.install({"pkg@2.0.0"})
+    assert len(calls) == 1
+
+
 def test_install_leaves_root_lockfiles_alone_when_not_persisting(
     install_packages_env: InstallPackagesEnv, monkeypatch
 ):

@@ -1,1 +1,1 @@
-Set `REFLEX_PERSIST_LOCKFILES=false` to read lockfiles from `reflex.lock/` without writing or pruning them. If those lockfiles are missing or differ from the ones the install generates, Reflex may reinstall frontend dependencies on every compile.
+Set `REFLEX_PERSIST_LOCKFILES=false` to read lockfiles from `reflex.lock/` without writing or pruning them. Reflex reuses the local install across compiles even when the generated lockfiles differ from the checkout.

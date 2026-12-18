@@ -1,6 +1,7 @@
 """This module provides utilities for managing JavaScript runtimes like Node.js and Bun."""
 
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -622,6 +623,22 @@ def _pinned_args_from_constants(deps: dict[str, str]) -> set[str]:
     return {f"{name}@{version}" for name, version in deps.items()}
 
 
+def _lockfile_fingerprint(directory: Path) -> tuple[str | None, ...]:
+    """Fingerprint the manifest and both manager locks, including missing files.
+
+    Args:
+        directory: Directory containing the lockfiles.
+
+    Returns:
+        Content digests in filename order, with None for absent files.
+    """
+    names = frontend_skeleton.LOCKFILE_NAMES + frontend_skeleton.NO_PRUNE_LOCKFILE_NAMES
+    return tuple(
+        hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        for path in (directory / name for name in names)
+    )
+
+
 def _frontend_packages_cache_payload(
     packages: set[str],
     development_dependencies: set[str],
@@ -639,13 +656,17 @@ def _frontend_packages_cache_payload(
     Returns:
         Stable fingerprint string for the cached procedure.
     """
-    return (
+    payload = (
         f"{sorted(packages)!r},{sorted(development_dependencies)!r},"
         f"{frozen_lockfile!r},{list(install_package_managers)!r},"
         f"{sorted(constants.PackageJson.DEPENDENCIES.items())!r},"
         f"{sorted(constants.PackageJson.DEV_DEPENDENCIES.items())!r},"
         f"{sorted(constants.PackageJson.OVERRIDES.items())!r}"
     )
+    if environment.REFLEX_PERSIST_LOCKFILES.get():
+        return payload
+    root = Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR
+    return f"{payload},read-only:{_lockfile_fingerprint(root)!r}"
 
 
 @cached_procedure(
@@ -653,6 +674,39 @@ def _frontend_packages_cache_payload(
     payload_fn=_frontend_packages_cache_payload,
 )
 def _install_frontend_packages(
+    packages: set[str],
+    development_dependencies: set[str],
+    frozen_lockfile: bool,
+    install_package_managers: Sequence[str],
+):
+    """Install on a cache miss and track local outputs when root locks are read-only.
+
+    Args:
+        packages: Requested frontend packages.
+        development_dependencies: Requested development packages.
+        frozen_lockfile: Whether to enforce the recovered lockfile.
+        install_package_managers: Package managers in priority order.
+
+    Returns:
+        Generated lockfile digests when the root files are read-only.
+    """
+    persist = environment.REFLEX_PERSIST_LOCKFILES.get()
+    if not persist:
+        # Only restore the root pins on a miss. Restoring them before the cache
+        # lookup would discard the previous install's intentionally different output.
+        # A failed install can leave node_modules partially updated.
+        _frontend_packages_cache_path().unlink(missing_ok=True)
+        frontend_skeleton.sync_root_lockfiles_to_web()
+    _run_frontend_install(
+        packages, development_dependencies, frozen_lockfile, install_package_managers
+    )
+    if not persist:
+        _drop_lockfile_of_other_package_manager(install_package_managers[0])
+        return _lockfile_fingerprint(get_web_dir())
+    return None
+
+
+def _run_frontend_install(
     packages: set[str],
     development_dependencies: set[str],
     frozen_lockfile: bool,
@@ -845,15 +899,29 @@ def install_frontend_packages(packages: set[str], config: Config):
         development_dependencies.update(plugin.get_frontend_development_dependencies())
         packages.update(plugin.get_frontend_dependencies())
 
-    _sync_root_lockfiles_for_frontend_install()
-    _install_frontend_packages(
+    install = functools.partial(
+        _install_frontend_packages,
         packages,
         development_dependencies,
         config.frozen_lockfile,
         install_package_managers,
     )
-    _drop_lockfile_of_other_package_manager(install_package_managers[0])
-    frontend_skeleton.sync_web_lockfiles_to_root()
+    if environment.REFLEX_PERSIST_LOCKFILES.get():
+        _sync_root_lockfiles_for_frontend_install()
+        install()
+        _drop_lockfile_of_other_package_manager(install_package_managers[0])
+        frontend_skeleton.sync_web_lockfiles_to_root()
+        return
+
+    web = get_web_dir()
+    cache = _frontend_packages_cache_path()
+    if not (web / "node_modules").is_dir():
+        cache.unlink(missing_ok=True)
+    # The cached result describes the last successful install, not the root pins.
+    expected = install()
+    if expected != _lockfile_fingerprint(web):
+        cache.unlink(missing_ok=True)
+        install()
 
 
 def _drop_lockfile_of_other_package_manager(primary_package_manager: str) -> None:
