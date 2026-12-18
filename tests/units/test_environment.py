@@ -833,6 +833,27 @@ def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
     assert interpret_env_var_value("lower", _Level | str, "TEST_FIELD") == "lower"
 
 
+@pytest.mark.parametrize(
+    ("setting_type", "members", "raw"),
+    [
+        (
+            Annotated[list[_Color], SequenceOptions(delimiter=",")],
+            [_Color.RED, _Color.GREEN],
+            "#ff0000,#00ff00",
+        ),
+        (list[_Delay], [_Delay.LONG], "300s"),
+        (list[_Level], [_Level.HIGH], "2"),
+    ],
+)
+def test_enum_list_round_trip(monkeypatch, setting_type, members, raw) -> None:
+    """List items use the same serialized values as scalar enum settings."""
+    monkeypatch.setenv("TEST_ENUM_LIST", "")
+    setting = EnvVar("TEST_ENUM_LIST", [], setting_type)
+    setting.set(members)
+    assert os.environ["TEST_ENUM_LIST"] == raw
+    assert setting.get() == members
+
+
 def test_interpret_enum_list_reads_member_names() -> None:
     """Each item of an enum list is read by value or by name."""
     assert interpret_env_var_value("low:HIGH:1", list[_Level], "TEST_FIELD") == [
