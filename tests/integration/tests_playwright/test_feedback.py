@@ -1156,6 +1156,30 @@ def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     assert bounds is not None
     assert bounds["width"] == bounds["height"]
 
+    # Keep both the compact preview and the wider editor next to a right-edge pin.
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(160, 295)
+    page.mouse.down()
+    page.mouse.move(306, 380, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Near the edge")
+    page.mouse.move(10, 10)
+    note.press("Enter")
+    card = page.locator(".rxfb-card")
+    expect(card).to_have_css("opacity", "0")
+    pin = page.get_by_role("button", name="Edit comment 1")
+    pin.hover()
+    expect(card).to_have_css("opacity", "1")
+    preview = card.bounding_box()
+    assert preview is not None
+    assert (preview["x"], preview["width"]) == (108, 200)
+    pin.click()
+    expect(note).to_be_focused()
+    editor = card.bounding_box()
+    assert editor is not None
+    assert (editor["x"], editor["width"]) == (44, 264)
+
 
 def test_feedback_unavailable(feedback_app: AppHarness, capture_page: Page):
     """A browser without tab capture explains why it cannot record.

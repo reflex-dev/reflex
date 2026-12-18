@@ -687,14 +687,18 @@ function bindPins(root, toolbar, on) {
     exit.removeAttribute("data-note-id");
     exit.removeAttribute("data-morph");
     box.after(exit);
-    exit.querySelector(".rxfb-card").animate(
-      { opacity: [1, 0], scale: [1, 0.95] },
-      { duration: 150, easing: "ease-in", fill: "forwards" },
-    );
-    const shrink = exit.querySelector(PIN).animate(
-      { opacity: [1, 0], scale: [1, 0.3] },
-      { duration: 200, easing: "ease-out" },
-    );
+    exit
+      .querySelector(".rxfb-card")
+      .animate(
+        { opacity: [1, 0], scale: [1, 0.95] },
+        { duration: 150, easing: "ease-in", fill: "forwards" },
+      );
+    const shrink = exit
+      .querySelector(PIN)
+      .animate(
+        { opacity: [1, 0], scale: [1, 0.3] },
+        { duration: 200, easing: "ease-out" },
+      );
     shrink.onfinish = shrink.oncancel = () => exit.remove();
   }
 

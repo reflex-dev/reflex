@@ -129,6 +129,8 @@
   box-shadow: var(--elevation);
   opacity: 0;
   pointer-events: none;
+  /* Center the preview on the pin within the editor's bounds as it expands. */
+  transform: translateX(clamp(0px, var(--origin) - 50%, var(--editor-width) - 100%));
   transform-origin: var(--origin) top;
   transition: opacity 100ms ease-out, width 0s 100ms, height 0s 100ms;
 }
