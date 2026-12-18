@@ -28,6 +28,33 @@ A date picker given no children renders a field with an input and the trigger, a
 rx.ui.date_picker(default_value="2026-10-16")
 ```
 
+```python test
+def test_ui_date_picker_types_and_picks(demo, page):
+    field = demo.get_by_role("textbox")
+    trigger = demo.get_by_role("button")
+    expect(field).to_have_value("10/16/2026")
+    expect(trigger).to_have_accessible_name("Choose date, Friday, October 16, 2026")
+    trigger.click()
+    popup = page.get_by_role("dialog")
+    grid = popup.get_by_role("grid")
+    expect(grid).to_have_accessible_name("October 2026")
+    expect(grid.locator('[aria-selected="true"]')).to_have_accessible_name(
+        "Friday, October 16, 2026"
+    )
+    grid.get_by_role("gridcell", name="Tuesday, October 20, 2026").click()
+    expect(popup).to_have_count(0)
+    expect(field).to_have_value("10/20/2026")
+    expect(trigger).to_have_accessible_name("Choose date, Tuesday, October 20, 2026")
+    # A typed date is read on Enter.
+    field.fill("11/05/2026")
+    field.press("Enter")
+    expect(trigger).to_have_accessible_name("Choose date, Thursday, November 5, 2026")
+    field.press("Alt+ArrowDown")
+    expect(popup.get_by_role("grid")).to_have_accessible_name("November 2026")
+    page.keyboard.press("Escape")
+    expect(popup).to_have_count(0)
+```
+
 ## Dates in State
 
 A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the details of the change, a `ChangeDetails` with its `reason` and `source`; a handler may take the value alone.
@@ -60,12 +87,48 @@ def ui_date_picker_state_example():
     )
 ```
 
+```python test
+def test_ui_date_picker_sets_state(demo, page):
+    field = demo.get_by_role("textbox")
+    days_left = demo.locator("p")
+    expect(days_left).to_have_text("No date")
+    field.fill("10/21/2026")
+    field.press("Enter")
+    expect(days_left).to_have_text("20 days after October 1")
+    demo.get_by_role("button", name=re.compile("^Choose date")).click()
+    page.get_by_role("dialog").get_by_role(
+        "gridcell", name="Sunday, October 11, 2026"
+    ).click()
+    expect(days_left).to_have_text("10 days after October 1")
+    expect(field).to_have_value("10/11/2026")
+```
+
 ## Range
 
 `mode="range"` renders an input for each end, and keeps the popup open until both ends are picked. The value is `[start, end]`, or None until both are set; a handler takes a `list[str]`. `months=2` shows two grids.
 
 ```python demo
 rx.ui.date_picker(mode="range", months=2, default_value=["2026-10-12", "2026-10-16"])
+```
+
+```python test
+def test_ui_date_picker_range(demo, page):
+    start, end = demo.get_by_role("textbox").all()
+    expect(start).to_have_value("10/12/2026")
+    expect(end).to_have_value("10/16/2026")
+    demo.get_by_role("button").click()
+    popup = page.get_by_role("dialog")
+    grids = popup.get_by_role("grid")
+    expect(grids).to_have_count(2)
+    expect(grids.first).to_have_accessible_name("October 2026")
+    expect(grids.nth(1)).to_have_accessible_name("November 2026")
+    grids.first.get_by_role("gridcell", name="Tuesday, October 20, 2026").click()
+    # The popup stays open until both ends are picked.
+    expect(popup).to_be_visible()
+    grids.nth(1).get_by_role("gridcell", name="Tuesday, November 3, 2026").click()
+    expect(popup).to_have_count(0)
+    expect(start).to_have_value("10/20/2026")
+    expect(end).to_have_value("11/03/2026")
 ```
 
 ## Composing the Parts
@@ -103,6 +166,32 @@ rx.ui.date_picker.root(
 )
 ```
 
+```python test
+def test_ui_date_picker_composed_parts(demo, page):
+    check_in = demo.get_by_role("textbox", name="Check in")
+    check_out = demo.get_by_role("textbox", name="Check out")
+    clear = demo.locator('[data-slot="date-picker-clear"]')
+    year = page.evaluate("new Date().getFullYear()")
+    expect(demo.locator('[data-slot="date-picker-hint"]')).to_have_text(
+        f"Like 12/31/{year}"
+    )
+    expect(check_in).to_have_accessible_description(f"Like 12/31/{year}")
+    expect(clear).to_have_attribute("data-empty", "")
+    expect(clear).to_be_hidden()
+    demo.get_by_role("button", name="Choose dates").click()
+    popup = page.get_by_role("dialog")
+    expect(popup.get_by_role("heading")).to_have_text("October 2026")
+    popup.get_by_text("This week", exact=True).click()
+    expect(popup).to_have_count(0)
+    expect(check_in).to_have_value("10/12/2026")
+    expect(check_out).to_have_value("10/18/2026")
+    demo.get_by_role("button", name="Clear dates").click()
+    expect(check_in).to_have_value("")
+    expect(check_out).to_have_value("")
+    expect(check_in).to_be_focused()
+    expect(clear).to_be_hidden()
+```
+
 A preset chooses its value and closes the popup; it is selected while its value is the one chosen. Clear empties the value and focuses the input, and hides while there is nothing to clear. The hint describes the format to the input; its state has `placeholder`, like `"MM/DD/YYYY"`, and `example`.
 
 ## Rules and Forms
@@ -124,6 +213,30 @@ rx.ui.form(
         spacing="2",
     ),
 )
+```
+
+```python test
+def test_ui_date_picker_rules_in_form(demo):
+    field = demo.get_by_role("textbox")
+    root = demo.locator('[data-slot="date-picker"]')
+    hidden = demo.locator('input[name="delivery"]')
+    form = demo.locator("form")
+    expect(field).to_have_attribute("required", "")
+    assert not form.evaluate("form => form.checkValidity()")
+    # October 10, 2026 is a Saturday, which unavailable rules out.
+    field.fill("10/10/2026")
+    field.press("Enter")
+    expect(root).to_have_attribute("data-invalid", "")
+    assert not form.evaluate("form => form.checkValidity()")
+    field.fill("10/12/2026")
+    field.press("Enter")
+    expect(root).not_to_have_attribute("data-invalid", "")
+    expect(hidden).to_have_value("2026-10-12")
+    assert form.evaluate("form => form.checkValidity()")
+    # After max is invalid too.
+    field.fill("11/23/2026")
+    field.press("Enter")
+    expect(root).to_have_attribute("data-invalid", "")
 ```
 
 `disabled` stops typing and opening; `read_only` lets the calendar open without changing the value. `close_on_select=False` keeps the popup open after a pick, and `dismissible=False` keeps it open against Escape and outside presses, which `on_dismiss_attempt` reports.

@@ -51,6 +51,27 @@ def ui_form_example():
     )
 ```
 
+```python test
+def test_ui_form_submits_named_values(demo):
+    results = demo.locator("p")
+    first = demo.get_by_placeholder("First Name")
+    expect(results).to_have_text("{}")
+    first.fill("Ada")
+    demo.get_by_placeholder("Last Name").fill("Lovelace")
+    demo.get_by_role("checkbox", name="Checked").check()
+    demo.get_by_role("switch", name="Switched").click()
+    demo.get_by_role("button", name="Submit").click()
+    expect(results).to_have_text(
+        '{"first_name":"Ada","last_name":"Lovelace","check":"on","switch":"on"}'
+    )
+    # reset_on_submit empties the form.
+    expect(first).to_have_value("")
+    expect(demo.get_by_role("checkbox", name="Checked")).not_to_be_checked()
+    expect(demo.get_by_role("switch", name="Switched")).not_to_be_checked()
+    demo.get_by_role("button", name="Submit").click()
+    expect(results).to_have_text('{"first_name":"","last_name":""}')
+```
+
 ## Fields and Messages
 
 `rx.ui.form.field` ties a label, a control and its messages together.
@@ -76,4 +97,24 @@ rx.ui.form.root(
     on_submit=lambda form_data: rx.window_alert(form_data.to_string()),
     reset_on_submit=True,
 )
+```
+
+```python test
+def test_ui_form_field_message_and_submit(demo, page):
+    email = demo.get_by_role("textbox", name="Email")
+    message = demo.get_by_text("Please enter a valid email.", exact=True)
+    alerts = []
+    page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
+    expect(message).to_have_count(0)
+    email.fill("ada")
+    demo.get_by_role("button", name="Submit").click()
+    expect(message).to_be_visible()
+    expect(email).to_have_attribute("aria-invalid", "true")
+    email.fill("ada@example.com")
+    expect(message).to_have_count(0)
+    with page.expect_event("dialog"):
+        demo.get_by_role("button", name="Submit").click()
+    expect(email).to_have_value("")
+    # Only the valid submit reached on_submit.
+    assert alerts == ['{"email":"ada@example.com"}']
 ```

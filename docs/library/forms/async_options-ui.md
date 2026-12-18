@@ -85,6 +85,20 @@ def ui_async_options_example():
     )
 ```
 
+```python test
+def test_ui_async_options_from_state(demo, page):
+    field = demo.get_by_role("combobox", name="City")
+    expect(field).to_have_attribute("placeholder", "Type a city")
+    field.press_sequentially("ber")
+    expect(page.get_by_role("option")).to_have_text(["Berlin", "Bern", "Bergen"])
+    field.fill("")
+    expect(page.get_by_role("option")).to_have_count(0)
+    field.press_sequentially("por")
+    expect(page.get_by_role("option")).to_have_text(["Porto"])
+    page.get_by_role("option", name="Porto").click()
+    expect(field).to_have_value("Porto")
+```
+
 | Argument | Does |
 | --- | --- |
 | `items` | The Var of the options. |

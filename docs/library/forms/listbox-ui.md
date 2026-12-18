@@ -49,6 +49,34 @@ def ui_listbox_example():
     )
 ```
 
+```python test
+def test_ui_listbox_multiple_selection(demo, page):
+    listbox = demo.get_by_role("listbox", name="Email me about")
+    selected = demo.locator("p")
+    expect(listbox.get_by_role("option")).to_have_text([
+        "Comments",
+        "Mentions",
+        "Reactions",
+        "New sign-ins",
+    ])
+    expect(listbox).to_have_attribute("aria-multiselectable", "true")
+    expect(listbox.get_by_role("option", name="Mentions")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(selected).to_have_text("Selected: mentions")
+    listbox.get_by_role("option", name="Comments").click()
+    expect(selected).to_have_text("Selected: mentions, comments")
+    expect(listbox.get_by_role("option", name="Comments")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    # Space toggles the focused option.
+    page.keyboard.press("Space")
+    expect(selected).to_have_text("Selected: mentions")
+    # Shift and a press select the range from the last option pressed.
+    listbox.get_by_role("option", name="New sign-ins").click(modifiers=["Shift"])
+    expect(selected).to_have_text("Selected: mentions, comments, reactions, sign-ins")
+```
+
 Press an option, or Space, to toggle it. Hold Shift and press another one to select the range between them. With `activation="automatic"` the selection follows the focus, as in a native select.
 
 ## Composing the Parts
@@ -69,6 +97,31 @@ rx.ui.listbox.root(
     variant="soft",
     max_width="260px",
 )
+```
+
+```python test
+def test_ui_listbox_single_selection_with_groups(demo, page):
+    listbox = demo.get_by_role("listbox", name="Groceries")
+    fruit = listbox.get_by_role("group", name="Fruit")
+    expect(fruit.get_by_role("option")).to_have_text(["Apple", "Banana"])
+    expect(listbox.get_by_role("option")).to_have_count(3)
+    banana = listbox.get_by_role("option", name="Banana")
+    apple = listbox.get_by_role("option", name="Apple")
+    bread = listbox.get_by_role("option", name="Bread")
+    expect(banana).to_have_attribute("aria-selected", "true")
+    expect(bread).to_have_attribute("aria-disabled", "true")
+    apple.click()
+    expect(apple).to_have_attribute("aria-selected", "true")
+    expect(banana).to_have_attribute("aria-selected", "false")
+    bread.click(force=True)
+    expect(bread).to_have_attribute("aria-selected", "false")
+    expect(apple).to_have_attribute("aria-selected", "true")
+    apple.focus()
+    page.keyboard.press("ArrowDown")
+    expect(banana).to_be_focused()
+    page.keyboard.press("Space")
+    expect(banana).to_have_attribute("aria-selected", "true")
+    expect(apple).to_have_attribute("aria-selected", "false")
 ```
 
 ```text

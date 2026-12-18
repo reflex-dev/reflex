@@ -38,6 +38,33 @@ rx.ui.accordion.root(
 )
 ```
 
+```python test
+def test_ui_accordion_opens_one_item_at_a_time(demo):
+    first = demo.get_by_role("button", name="First Item")
+    second = demo.get_by_role("button", name="Second Item")
+    expect(demo.get_by_role("heading")).to_have_text([
+        "First Item",
+        "Second Item",
+        "Third Item",
+    ])
+    expect(demo.get_by_role("region")).to_have_count(0)
+    first.click()
+    expect(first).to_have_attribute("aria-expanded", "true")
+    expect(demo.get_by_role("region", name="First Item")).to_have_text(
+        "The first accordion item's content"
+    )
+    second.click()
+    expect(first).to_have_attribute("aria-expanded", "false")
+    expect(second).to_have_attribute("aria-expanded", "true")
+    expect(demo.get_by_role("region")).to_have_text([
+        "The second accordion item's content"
+    ])
+    # Collapsible: a second press closes the open item.
+    second.click()
+    expect(second).to_have_attribute("aria-expanded", "false")
+    expect(demo.get_by_role("region")).to_have_count(0)
+```
+
 ## Multiple Open Items
 
 ```python demo
@@ -49,6 +76,21 @@ rx.ui.accordion.root(
     variant="outline",
     style={"width": "300px"},
 )
+```
+
+```python test
+def test_ui_accordion_multiple_open_items(demo):
+    expect(demo.get_by_role("button", name="First Item")).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    expect(demo.get_by_role("region")).to_have_text(["Opens on its own."])
+    demo.get_by_role("button", name="Second Item").click()
+    expect(demo.get_by_role("region")).to_have_text([
+        "Opens on its own.",
+        "So does this one.",
+    ])
+    demo.get_by_role("button", name="First Item").click()
+    expect(demo.get_by_role("region")).to_have_text(["So does this one."])
 ```
 
 ## Tracking the Open Item
@@ -77,6 +119,19 @@ def ui_controlled_accordion():
         direction="column",
         spacing="3",
     )
+```
+
+```python test
+def test_ui_accordion_tracks_open_item_in_state(demo):
+    open_value = demo.locator("code")
+    expect(open_value).to_have_text("item_1")
+    expect(demo.get_by_role("region", name="First Item")).to_have_text("One")
+    demo.get_by_role("button", name="Second Item").click()
+    expect(open_value).to_have_text("item_2")
+    expect(demo.get_by_role("region")).to_have_text(["Two"])
+    demo.get_by_role("button", name="Second Item").click()
+    expect(open_value).to_have_text("")
+    expect(demo.get_by_role("region")).to_have_count(0)
 ```
 
 Tab and Shift+Tab move between the headers, and Tab passes the header of a

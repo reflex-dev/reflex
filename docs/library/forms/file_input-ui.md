@@ -55,6 +55,36 @@ def ui_file_input_example():
     )
 ```
 
+```python test
+def test_ui_file_input_accepts_and_rejects(demo, page):
+    expect(demo.locator('[data-slot="file-input-dropzone"] span')).to_have_text(
+        "Drag files here, or paste them"
+    )
+    with page.expect_file_chooser() as chooser:
+        demo.get_by_role("button", name="Browse files").click()
+    assert chooser.value.is_multiple()
+    chooser.value.set_files([
+        {"name": "photo.png", "mimeType": "image/png", "buffer": b"\x89PNG"},
+        {"name": "report.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"},
+        {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
+    ])
+    expect(demo.locator(":scope > div > p")).to_have_text([
+        "photo.png (4 bytes)",
+        "report.pdf (8 bytes)",
+        "notes.txt: file-type",
+    ])
+    items = demo.get_by_role("listitem")
+    expect(items).to_have_count(2)
+    remove = demo.get_by_role("button", name="Remove report.pdf")
+    expect(remove).to_have_attribute("tabindex", "-1")
+    remove.click()
+    expect(items).to_have_count(1)
+    expect(demo.locator(":scope > div > p")).to_have_text([
+        "photo.png (4 bytes)",
+        "notes.txt: file-type",
+    ])
+```
+
 The list has one tab stop: the arrow keys, Home and End move between files, and Delete or Backspace removes the focused one. Each remove button is named for its file, such as "Remove report.pdf", and stays out of the tab order. Every change is announced to screen readers.
 
 ## Uploading
@@ -122,6 +152,26 @@ rx.ui.file_input.root(
 )
 ```
 
+```python test
+def test_ui_file_input_composed_parts(demo, page):
+    expect(demo.get_by_text("Drop your résumé here", exact=True)).to_be_visible()
+    input_ = demo.locator('input[type="file"]')
+    expect(input_).to_have_attribute("name", "resume")
+    expect(input_).to_have_attribute("accept", ".pdf")
+    with page.expect_file_chooser() as chooser:
+        demo.get_by_role("button", name="Choose a file").click()
+    assert not chooser.value.is_multiple()
+    chooser.value.set_files({
+        "name": "resume.pdf",
+        "mimeType": "application/pdf",
+        "buffer": b"%PDF-1.4",
+    })
+    item = demo.get_by_role("listitem")
+    expect(item.locator("p")).to_have_text(["resume.pdf", "application/pdf"])
+    item.get_by_role("button").click()
+    expect(item).to_have_count(0)
+```
+
 ## Sizes, Colors and Radius
 
 `size` (`"1"` to `"3"`) sets the text, the drop zone and the rows, `color_scheme` the accent of the drop zone while files it accepts are over it and of the trigger, and `radius` the corners. The one-call form takes `label` and `trigger_label` for what the drop zone and its trigger say.
@@ -134,6 +184,15 @@ rx.ui.flex(
     spacing="3",
     style={"width": "100%"},
 )
+```
+
+```python test
+def test_ui_file_input_sizes(demo):
+    zones = demo.locator('[data-slot="file-input-dropzone"]')
+    expect(zones.locator("span")).to_have_text(["Small", "Large"])
+    expect(demo.get_by_role("button")).to_have_text(["Browse", "Browse files"])
+    small, large = (zone.bounding_box()["height"] for zone in zones.all())
+    assert small < large
 ```
 
 ## Rules and Forms

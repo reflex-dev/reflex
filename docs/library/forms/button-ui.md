@@ -44,6 +44,18 @@ def ui_counter():
     )
 ```
 
+```python test
+def test_ui_button_counter(demo):
+    count = demo.get_by_role("heading", level=2)
+    expect(count).to_have_text("0")
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text("1")
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text("2")
+    demo.get_by_role("button", name="Decrement").click()
+    expect(count).to_have_text("1")
+```
+
 ## Variants and Sizes
 
 ```python demo
@@ -60,6 +72,21 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_button_variants(demo):
+    expect(demo.get_by_role("button")).to_have_text([
+        "Classic",
+        "Solid",
+        "Soft",
+        "Surface",
+        "Outline",
+        "Ghost",
+    ])
+    for button in demo.get_by_role("button").all():
+        expect(button).to_have_attribute("data-slot", "button")
+        expect(button).to_be_enabled()
+```
+
 ```python demo
 rx.ui.flex(
     rx.ui.button("Size 1", size="1"),
@@ -69,6 +96,14 @@ rx.ui.flex(
     spacing="3",
     align="center",
 )
+```
+
+```python test
+def test_ui_button_sizes_grow(demo):
+    buttons = demo.get_by_role("button")
+    expect(buttons).to_have_text(["Size 1", "Size 2", "Size 3", "Size 4"])
+    heights = [button.bounding_box()["height"] for button in buttons.all()]
+    assert heights == sorted(set(heights)), heights
 ```
 
 ## Loading and Disabled
@@ -85,6 +120,17 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_button_loading_and_disabled(demo):
+    expect(demo.get_by_role("button", name="Regular")).to_be_enabled()
+    loading = demo.get_by_role("button", name="Loading")
+    expect(loading).to_be_disabled()
+    expect(loading).to_have_attribute("data-disabled", "")
+    # The label stays for screen readers while the spinner covers it.
+    expect(loading.locator("span[aria-hidden=true]")).to_have_text("Loading")
+    expect(demo.get_by_role("button", name="Disabled")).to_be_disabled()
+```
+
 ## Icon Button
 
 `rx.ui.icon_button` is a square button for one icon. Give it an `aria_label`:
@@ -99,6 +145,16 @@ rx.ui.flex(
     ),
     spacing="3",
 )
+```
+
+```python test
+def test_ui_icon_buttons_are_named(demo):
+    expect(demo.get_by_role("button")).to_have_count(3)
+    for name in ["Add", "Edit", "Delete"]:
+        button = demo.get_by_role("button", name=name, exact=True)
+        expect(button).to_have_attribute("aria-label", name)
+        expect(button.locator("svg")).to_have_count(1)
+        expect(button).to_have_text("")
 ```
 
 ## Forms
@@ -126,6 +182,26 @@ rx.ui.form(
 )
 ```
 
+```python test
+def test_ui_button_submits_and_resets_form(demo, page):
+    field = demo.get_by_role("textbox")
+    navigations = []
+    page.on(
+        "framenavigated",
+        lambda frame: frame == page.main_frame and navigations.append(frame.url),
+    )
+    expect(demo.get_by_role("button", name="Subscribe")).to_have_attribute(
+        "type", "submit"
+    )
+    expect(demo.get_by_role("button", name="Reset")).to_have_attribute("type", "reset")
+    field.fill("grace@example.com")
+    demo.get_by_role("button", name="Subscribe").click()
+    demo.get_by_role("button", name="Reset").click()
+    expect(field).to_have_value("ada@example.com")
+    # The form handles the submit in the page, without navigating.
+    assert navigations == []
+```
+
 ## Focusable When Disabled
 
 `disabled=True` takes a button out of the tab order. With
@@ -147,6 +223,16 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_button_focusable_when_disabled(demo):
+    button = demo.get_by_role("button", name="Publish")
+    expect(button).to_have_attribute("aria-disabled", "true")
+    expect(button).to_have_accessible_description("Add a title to publish.")
+    button.focus()
+    expect(button).to_be_focused()
+    expect(button).to_be_disabled()
+```
+
 ## Links
 
 With `as_child=True` the button renders its only child, such as a link, with
@@ -160,6 +246,26 @@ rx.ui.flex(
     rx.ui.button(rx.el.a("Changelog", href="#links"), as_child=True, disabled=True),
     spacing="3",
 )
+```
+
+```python test
+def test_ui_button_links(demo, page):
+    url = page.url
+    navigations = []
+    page.on(
+        "framenavigated",
+        lambda frame: frame == page.main_frame and navigations.append(frame.url),
+    )
+    disabled = demo.get_by_role("link", name="Changelog")
+    expect(disabled).to_have_attribute("aria-disabled", "true")
+    expect(disabled).to_have_attribute("tabindex", "-1")
+    disabled.dispatch_event("click")
+    link = demo.get_by_role("link", name="Get started")
+    expect(link).to_have_attribute("href", "/docs/library/forms/button/ui/#links")
+    link.click()
+    expect(page).to_have_url(url + "#links")
+    # Only the enabled link navigated.
+    assert navigations == [url + "#links"]
 ```
 
 ## Pending
