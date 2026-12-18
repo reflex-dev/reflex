@@ -71,6 +71,44 @@ rx.ui.navigation_menu.root(
 )
 ```
 
+```python test
+def test_ui_navigation_menu_panels(demo, page):
+    nav = demo.get_by_role("navigation", name="Main")
+    expect(nav.get_by_role("listitem")).to_have_count(3)
+    blog = nav.get_by_role("link", name="Blog")
+    expect(blog).to_have_attribute("aria-current", "page")
+    expect(blog).to_have_attribute("href", "#blog")
+    products = nav.get_by_role("button", name="Products")
+    products.click()
+    expect(products).to_have_attribute("aria-expanded", "true")
+    expect(nav.get_by_role("link", name=re.compile("^Analytics"))).to_have_text(
+        "AnalyticsMeasure what matters."
+    )
+    panel_links = nav.locator('[data-slot="navigation-menu-content"]').get_by_role("link")
+    expect(panel_links).to_have_text(["AnalyticsMeasure what matters.", "StorageFiles and databases."])
+    expect(panel_links.first).to_have_attribute("href", "#analytics")
+    page.keyboard.press("Escape")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    expect(nav.locator('[data-slot="navigation-menu-content"]')).to_have_count(0)
+```
+
+```python test
+def test_ui_navigation_menu_hover_and_arrow_keys(demo, page):
+    nav = demo.get_by_role("navigation", name="Main")
+    learn = nav.get_by_role("button", name="Learn")
+    learn.hover()
+    expect(learn).to_have_attribute("aria-expanded", "true")
+    expect(nav.locator('[data-slot="navigation-menu-content"]').get_by_role("link")).to_have_text([
+        "Guides",
+        "Examples",
+    ])
+    page.keyboard.press("Escape")
+    products = nav.get_by_role("button", name="Products")
+    products.focus()
+    products.press("ArrowRight")
+    expect(learn).to_be_focused()
+```
+
 Rest the pointer on Products, or focus it and press Enter. The arrow keys move between the triggers, and Escape closes the panel.
 
 ## Without a Viewport
@@ -92,6 +130,22 @@ rx.ui.navigation_menu.root(
     open_on_hover=False,
     aria_label="Account",
 )
+```
+
+```python test
+def test_ui_navigation_menu_without_viewport(demo, page):
+    nav = demo.get_by_role("navigation", name="Account")
+    trigger = nav.get_by_role("button", name="Account")
+    trigger.hover()
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    trigger.click()
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    panel = page.locator('[data-slot="navigation-menu-content"]')
+    expect(panel.get_by_role("link")).to_have_text(["Profile", "Billing"])
+    expect(panel.get_by_role("link", name="Billing")).to_have_attribute("href", "#billing")
+    expect(nav.locator('[data-slot="navigation-menu-viewport"]')).to_have_count(0)
+    page.mouse.click(5, 5)
+    expect(trigger).to_have_attribute("aria-expanded", "false")
 ```
 
 ## Controlled
@@ -137,6 +191,22 @@ def ui_controlled_navigation_menu():
     )
 ```
 
+```python test
+def test_ui_navigation_menu_controlled(demo, page):
+    nav = demo.get_by_role("navigation", name="Site")
+    open_item = demo.get_by_role("paragraph")
+    expect(open_item).to_have_text("Open:")
+    nav.get_by_role("button", name="Docs").click()
+    expect(open_item).to_have_text("Open: docs")
+    expect(nav.get_by_role("link", name="Getting started")).to_be_visible()
+    nav.get_by_role("button", name="Community").click()
+    expect(open_item).to_have_text("Open: community")
+    expect(nav.get_by_role("link", name="Forum")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(open_item).to_have_text("Open:")
+    expect(nav.get_by_role("button", name="Community")).to_have_attribute("aria-expanded", "false")
+```
+
 ## Vertical
 
 A vertical menu moves between its items with the up and down arrows, and opens its panels at the inline end.
@@ -160,6 +230,24 @@ rx.ui.navigation_menu.root(
     aria_label="Sidebar",
     style={"width": "160px"},
 )
+```
+
+```python test
+def test_ui_navigation_menu_vertical(demo, page):
+    nav = demo.get_by_role("navigation", name="Sidebar")
+    expect(nav.get_by_role("list")).to_have_attribute("data-orientation", "vertical")
+    overview = nav.get_by_role("link", name="Overview")
+    expect(overview).to_have_attribute("aria-current", "page")
+    settings = nav.get_by_role("button", name="Settings")
+    overview.focus()
+    overview.press("ArrowDown")
+    expect(settings).to_be_focused()
+    settings.press("Enter")
+    panel = page.locator('[data-slot="navigation-menu-content"]')
+    expect(panel.get_by_role("link")).to_have_text(["Members", "Security"])
+    settings_box = settings.bounding_box()
+    panel_box = panel.bounding_box()
+    assert panel_box["x"] >= settings_box["x"] + settings_box["width"]
 ```
 
 ## Props and Events
@@ -210,4 +298,13 @@ rx.ui.navigation_menu.root(
     color_scheme="crimson",
     aria_label="Marketing",
 )
+```
+
+```python test
+def test_ui_navigation_menu_indicator_style(demo):
+    nav = demo.get_by_role("navigation", name="Marketing")
+    expect(nav.get_by_role("link")).to_have_text(["Home", "Pricing"])
+    expect(nav.get_by_role("link", name="Home")).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("link", name="Pricing")).not_to_have_attribute("aria-current", "page")
+    expect(nav.locator('[data-slot="navigation-menu-indicator"]')).to_have_css("height", "3px")
 ```

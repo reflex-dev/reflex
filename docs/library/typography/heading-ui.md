@@ -16,6 +16,13 @@ import reflex as rx
 rx.ui.heading("The quick brown fox jumps over the lazy dog.", as_="h2")
 ```
 
+```python test
+def test_ui_heading_renders_level(demo):
+    heading = demo.get_by_role("heading", level=2)
+    expect(heading).to_have_text("The quick brown fox jumps over the lazy dog.")
+    expect(heading).to_have_css("font-size", "24px")
+```
+
 ## Size and Weight
 
 ```python demo
@@ -26,4 +33,14 @@ rx.ui.flex(
     direction="column",
     spacing="2",
 )
+```
+
+```python test
+def test_ui_heading_sizes_and_weight(demo):
+    headings = demo.get_by_role("heading", level=3)
+    expect(headings).to_have_text(["Size 3", "Size 6", "Size 8, light"])
+    for index, size in enumerate(["16px", "24px", "35px"]):
+        expect(headings.nth(index)).to_have_css("font-size", size)
+    expect(headings.first).to_have_css("font-weight", "700")
+    expect(headings.last).to_have_css("font-weight", "300")
 ```

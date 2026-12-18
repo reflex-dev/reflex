@@ -39,6 +39,16 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_toast_shows_title_and_description(demo, page):
+    demo.get_by_role("button", name="Create event").click()
+    toast = page.locator('[data-slot="toast"]')
+    expect(toast.locator('[data-slot="toast-title"]')).to_have_text("Event created")
+    expect(toast.locator('[data-slot="toast-description"]')).to_have_text("Friday at 10:00 AM")
+    toast.get_by_role("button", name="Close").click()
+    expect(toast).to_have_count(0)
+```
+
 ## Types
 
 `rx.ui.toast.success`, `.info`, `.warning`, `.error` and `.loading` set the toast's type, which it shows with the icon and the accent of a callout of that type, and on `data-type`. An error is announced right away, the others wait for a pause; `priority` changes that.
@@ -59,6 +69,34 @@ rx.ui.flex(
     wrap="wrap",
     spacing="2",
 )
+```
+
+```python test
+def test_ui_toast_types(demo, page):
+    toasts = page.locator('[data-slot="toast"]')
+    for button, title, kind in [
+        ("Success", "Changes saved", "success"),
+        ("Info", "A new version is available", "info"),
+        ("Warning", "Storage is almost full", "warning"),
+        ("Error", "Couldn't save changes", "error"),
+    ]:
+        demo.get_by_role("button", name=button).click()
+        toast = toasts.filter(has=page.get_by_text(title, exact=True))
+        expect(toast).to_have_attribute("data-type", kind)
+        expect(toast.locator('[data-slot="toast-title"]')).to_have_text(title)
+```
+
+```python test
+def test_ui_toast_loading_updates_in_place(demo, page):
+    demo.get_by_role("button", name="Loading").click()
+    toasts = page.locator('[data-slot="toast"]')
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator('[data-slot="toast-title"]')).to_have_text("Uploading…")
+    expect(toasts).to_have_attribute("data-type", "loading")
+    demo.get_by_role("button", name="Finish upload").click()
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator('[data-slot="toast-title"]')).to_have_text("Uploaded")
+    expect(toasts).to_have_attribute("data-type", "success")
 ```
 
 ## From the Backend, with an Action
@@ -94,6 +132,21 @@ def ui_toast_actions():
         direction="column",
         spacing="2",
     )
+```
+
+```python test
+def test_ui_toast_action_and_cancel_from_backend(demo, page):
+    log = demo.get_by_role("paragraph")
+    demo.get_by_role("button", name="Archive").click()
+    toast = page.locator('[data-slot="toast"]')
+    expect(toast.locator('[data-slot="toast-title"]')).to_have_text("Message archived")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_have_count(0)
+    expect(log).to_have_text("restored, closed (action)")
+    demo.get_by_role("button", name="Archive").click()
+    toast.get_by_role("button", name="Dismiss").click()
+    expect(toast).to_have_count(0)
+    expect(log).to_have_text("restored, closed (action), closed (close-press)")
 ```
 
 ## One Region for the App

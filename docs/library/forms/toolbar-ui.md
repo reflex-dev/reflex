@@ -45,6 +45,38 @@ rx.ui.toolbar.root(
 )
 ```
 
+```python test
+def test_ui_toolbar_arrow_keys_move_between_items(demo):
+    toolbar = demo.get_by_role("toolbar", name="Editor")
+    expect(toolbar).to_have_attribute("aria-orientation", "horizontal")
+    expect(toolbar.get_by_role("group", name="Format").get_by_role("button")).to_have_text([
+        "Bold",
+        "Italic",
+        "Underline",
+    ])
+    expect(toolbar.get_by_role("button")).to_have_text([
+        "Bold",
+        "Italic",
+        "Underline",
+        "Undo",
+        "Redo",
+    ])
+    expect(toolbar.get_by_role("separator")).to_have_count(2)
+    help_link = toolbar.get_by_role("link", name="Help")
+    expect(help_link).to_have_attribute("href", "#")
+    bold = toolbar.get_by_role("button", name="Bold")
+    expect(bold).to_have_attribute("tabindex", "0")
+    bold.focus()
+    bold.press("ArrowRight")
+    expect(toolbar.get_by_role("button", name="Italic")).to_be_focused()
+    toolbar.get_by_role("button", name="Italic").press("End")
+    expect(help_link).to_be_focused()
+    help_link.press("ArrowLeft")
+    expect(toolbar.get_by_role("button", name="Redo")).to_be_focused()
+    toolbar.get_by_role("button", name="Redo").press("Home")
+    expect(bold).to_be_focused()
+```
+
 Press Tab to reach the toolbar, then the arrow keys to move between its items.
 
 ## Sizes and Variants
@@ -68,6 +100,20 @@ rx.ui.flex(
     align="start",
     spacing="3",
 )
+```
+
+```python test
+def test_ui_toolbar_sizes_and_variants(demo):
+    # Cut and Copy are ghost buttons, which hug their text; Paste is soft.
+    for index, (ghost, soft) in enumerate([(24, 24), (28, 32), (36, 40)]):
+        toolbar = demo.get_by_role("toolbar", name=f"Clipboard {index + 1}")
+        expect(toolbar.get_by_role("button")).to_have_text(["Cut", "Copy", "Paste"])
+        expect(toolbar.get_by_role("button", name="Cut")).to_have_js_property(
+            "offsetHeight", ghost
+        )
+        expect(toolbar.get_by_role("button", name="Paste")).to_have_js_property(
+            "offsetHeight", soft
+        )
 ```
 
 ## Fields and State
@@ -113,6 +159,80 @@ def ui_toolbar_state():
     )
 ```
 
+```python test
+def test_ui_toolbar_buttons_and_field_bound_to_state(demo):
+    toolbar = demo.get_by_role("toolbar", name="View")
+    status = demo.get_by_role("paragraph")
+    expect(status).to_have_text("Zoom: 100%. Finding:")
+    toolbar.get_by_role("button", name="Zoom in").click()
+    expect(status).to_have_text("Zoom: 110%. Finding:")
+    toolbar.get_by_role("button", name="Zoom out").click()
+    toolbar.get_by_role("button", name="Zoom out").click()
+    expect(status).to_have_text("Zoom: 90%. Finding:")
+    find = toolbar.get_by_role("textbox", name="Find")
+    find.fill("needle")
+    expect(status).to_have_text("Zoom: 90%. Finding: needle")
+    find.press("End")
+    find.press("ArrowLeft")
+    expect(find).to_be_focused()
+    expect(find).to_have_js_property("selectionStart", 5)
+    find.press("Home")
+    find.press("ArrowLeft")
+    expect(toolbar.get_by_role("button", name="Zoom in")).to_be_focused()
+```
+
+```python test
+@pytest.mark.xfail(
+    strict=True,
+    raises=KnownDemoError,
+    reason="rx.ui.toolbar.input bound to state with value and on_change is a plain"
+    " controlled input, not debounced as rx.ui.text_field is: until the state"
+    " update for a key arrives, the field returns to the state's value, so the"
+    " keys typed meanwhile are lost",
+)
+def test_ui_toolbar_field_keeps_keys_typed_while_state_catches_up(demo, page):
+    # Hold the backend's updates of the demo's state until every key is typed.
+    hold = {"on": False}
+    held = []
+    sockets = []
+
+    def route(ws):
+        server = ws.connect_to_server()
+        sockets.append(ws)
+
+        def from_server(message):
+            if hold["on"] and "ui_toolbar_state" in str(message):
+                held.append(message)
+            else:
+                ws.send(message)
+
+        server.on_message(from_server)
+
+    page.route_web_socket(re.compile("/_event"), route)
+    page.reload()
+    page.wait_for_function("() => window.__docsDemoHydrated === true")
+    find = demo.get_by_role("textbox", name="Find")
+    status = demo.get_by_role("paragraph")
+    expect(status).to_have_text("Zoom: 100%. Finding:")
+    hold["on"] = True
+    find.press_sequentially("new")
+    while not held:
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(500)
+    hold["on"] = False
+    while held:
+        sockets[-1].send(held.pop(0))
+    try:
+        expect(status).to_have_text("Zoom: 100%. Finding: new")
+    except AssertionError:
+        typed = iter("new")
+        value = find.input_value()
+        if len(value) < len("new") and all(char in typed for char in value):
+            raise KnownDemoError(f"Typed 'new', the field kept {value!r}") from None
+        raise
+    expect(find).to_have_value("new")
+```
+
 ## Disabled Items
 
 A disabled button, group or toolbar stays reachable with the arrow keys and says `aria-disabled`, so a tooltip can say why. `focusable_when_disabled=False` skips a disabled item instead.
@@ -126,6 +246,22 @@ rx.ui.toolbar.root(
 )
 ```
 
+```python test
+def test_ui_toolbar_disabled_items(demo):
+    toolbar = demo.get_by_role("toolbar", name="Document")
+    save = toolbar.get_by_role("button", name="Save")
+    publish = toolbar.get_by_role("button", name="Publish")
+    delete = toolbar.get_by_role("button", name="Delete")
+    expect(save).to_be_enabled()
+    expect(publish).to_have_attribute("aria-disabled", "true")
+    expect(delete).to_have_attribute("disabled", "")
+    save.focus()
+    save.press("ArrowRight")
+    expect(publish).to_be_focused()
+    publish.press("End")
+    expect(publish).to_be_focused()
+```
+
 ## Vertical
 
 ```python demo
@@ -137,6 +273,22 @@ rx.ui.toolbar.root(
     orientation="vertical",
     aria_label="Tools",
 )
+```
+
+```python test
+def test_ui_toolbar_vertical(demo):
+    toolbar = demo.get_by_role("toolbar", name="Tools")
+    expect(toolbar).to_have_attribute("aria-orientation", "vertical")
+    expect(toolbar.get_by_role("button")).to_have_text(["Select", "Draw", "Erase"])
+    expect(toolbar.get_by_role("separator")).to_have_attribute("aria-orientation", "horizontal")
+    select = toolbar.get_by_role("button", name="Select")
+    select.focus()
+    select.press("ArrowRight")
+    expect(select).to_be_focused()
+    select.press("ArrowDown")
+    expect(toolbar.get_by_role("button", name="Draw")).to_be_focused()
+    toolbar.get_by_role("button", name="Draw").press("ArrowDown")
+    expect(toolbar.get_by_role("button", name="Erase")).to_be_focused()
 ```
 
 ## Props
@@ -165,4 +317,12 @@ rx.ui.toolbar.root(
     aria_label="Status",
     style={"border_radius": "9999px", "padding": "4px 8px"},
 )
+```
+
+```python test
+def test_ui_toolbar_style_on_root(demo):
+    toolbar = demo.get_by_role("toolbar", name="Status")
+    expect(toolbar.get_by_role("button")).to_have_text(["Draft", "Review"])
+    expect(toolbar).to_have_css("border-radius", "9999px")
+    expect(toolbar).to_have_css("padding", "4px 8px")
 ```

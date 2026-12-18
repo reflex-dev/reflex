@@ -41,5 +41,31 @@ rx.ui.alert_dialog.root(
 )
 ```
 
+```python test
+def test_ui_alert_dialog_cancel_escape_and_action(demo, page):
+    trigger = demo.get_by_role("button", name="Revoke access")
+    trigger.click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_have_accessible_name("Revoke access")
+    expect(dialog.get_by_role("heading")).to_have_text("Revoke access")
+    expect(dialog).to_have_accessible_description(
+        "Are you sure? This application will no longer be accessible and any existing sessions will be expired."
+    )
+    expect(dialog.get_by_role("button")).to_have_text(["Cancel", "Revoke access"])
+    # A press outside does not close an alert dialog.
+    page.mouse.click(5, 5)
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(trigger).to_be_focused()
+    trigger.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    trigger.click()
+    dialog.get_by_role("button", name="Revoke access").click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+```
+
 An alert dialog does not close on a press outside it: only its action and
 cancel buttons, or Escape, close it.

@@ -55,6 +55,35 @@ def ui_token_input_example():
     )
 ```
 
+```python test
+def test_ui_token_input_sends_text_and_tokens(demo):
+    editor = demo.get_by_role("textbox", name="Message")
+    sent = demo.get_by_role("paragraph")
+    token = editor.locator('[data-slot="token-input-token"]')
+    expect(editor).to_have_attribute("aria-placeholder", "Write a message")
+    expect(token).to_have_text("Ada Lovelace")
+    expect(token).to_have_attribute("data-token-type", "mention")
+    expect(sent).to_have_text("Sent:")
+    editor.click()
+    editor.press("End")
+    editor.press_sequentially(" today")
+    editor.press("Enter")
+    expect(sent).to_have_text("Sent: Ask @ada to review the draft today")
+```
+
+```python test
+def test_ui_token_input_shift_enter_adds_a_line(demo):
+    editor = demo.get_by_role("textbox", name="Message")
+    editor.click()
+    editor.press("End")
+    editor.press("Shift+Enter")
+    editor.press_sequentially("Thanks")
+    editor.press("Enter")
+    expect(demo.get_by_role("paragraph")).to_have_text(
+        "Sent: Ask @ada to review the draft Thanks"
+    )
+```
+
 Press Enter to send, or Shift+Enter for a new line. The arrow keys move past a token in one press, Backspace and Delete remove it, and Ctrl+Z (⌘Z) undoes.
 
 ## Composing the Parts
@@ -87,6 +116,21 @@ rx.ui.token_input.root(
     ],
     token_deletion="select",
 )
+```
+
+```python test
+def test_ui_token_input_composed_token_and_remove(demo):
+    editor = demo.get_by_role("textbox")
+    token = editor.locator('[data-slot="token-input-token"]')
+    expect(editor).to_have_attribute("aria-placeholder", "Describe the change")
+    expect(token).to_have_text("file: routes.py")
+    expect(token).to_have_attribute("data-token-type", "file")
+    editor.click()
+    token.locator('[data-slot="token-input-token-remove"]').click()
+    expect(token).to_have_count(0)
+    expect(editor).to_be_focused()
+    editor.press("ControlOrMeta+z")
+    expect(token).to_have_text("file: routes.py")
 ```
 
 ## Options

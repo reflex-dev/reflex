@@ -16,6 +16,13 @@ import reflex as rx
 rx.ui.blockquote("Perfect typography is certainly the most elusive of all arts.")
 ```
 
+```python test
+def test_ui_blockquote_renders_quote(demo):
+    quote = demo.get_by_role("blockquote")
+    expect(quote).to_have_text("Perfect typography is certainly the most elusive of all arts.")
+    expect(quote).to_have_css("font-size", "16px")
+```
+
 ## Size and Color
 
 ```python demo
@@ -26,4 +33,13 @@ rx.ui.flex(
     direction="column",
     spacing="3",
 )
+```
+
+```python test
+def test_ui_blockquote_sizes_and_color(demo):
+    quotes = demo.get_by_role("blockquote")
+    expect(quotes).to_have_text(["Size 2", "Size 5", "Cyan"])
+    for index, size in enumerate(["14px", "20px", "16px"]):
+        expect(quotes.nth(index)).to_have_css("font-size", size)
+    expect(quotes.nth(2)).to_have_css("border-left-color", "rgba(0, 167, 193, 0.384)")
 ```

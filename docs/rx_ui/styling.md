@@ -99,6 +99,17 @@ rx.ui.box(
 )
 ```
 
+```python test
+def test_ui_styling_hover_condition(demo):
+    box = demo.get_by_text("Hover me", exact=True)
+    expect(box).to_have_css("padding", "12px 16px")
+    expect(box).to_have_css("border-radius", "8px")
+    expect(box).to_have_css("background-color", "rgb(244, 240, 254)")
+    expect(box).to_have_css("transition-property", "background-color")
+    box.hover()
+    expect(box).to_have_css("background-color", "rgb(225, 217, 255)")
+```
+
 A style that sets a property only under a condition keeps the earlier value
 everywhere else. One that sets it outright replaces the earlier conditions too.
 
@@ -127,6 +138,26 @@ rx.ui.flex(
         "button": {"border_radius": "999px"},
     },
 )
+```
+
+```python test
+def test_ui_styling_slots_style_parts(demo, page):
+    trigger = demo.get_by_role("combobox")
+    expect(trigger).to_have_text("Apple")
+    expect(demo.get_by_role("button", name="Order")).to_have_css("border-radius", "999px")
+    trigger.click()
+    listbox = page.get_by_role("listbox")
+    expect(listbox.get_by_role("option")).to_have_text(["Apple", "Grape", "Pear"])
+    grape = listbox.get_by_role("option", name="Grape")
+    grape.hover()
+    expect(grape).to_have_attribute("data-highlighted", "")
+    expect(grape).to_have_css("background-color", "rgb(235, 228, 255)")
+    # The list is at least as wide as the trigger it is anchored to.
+    expect(page.locator('[data-slot="select-content"]')).to_have_css(
+        "min-width", trigger.evaluate("el => getComputedStyle(el).width")
+    )
+    grape.click()
+    expect(trigger).to_have_text("Grape")
 ```
 
 Every `rx.ui` component takes `slots`: `rx.ui.theme`, to style part of a
@@ -181,12 +212,33 @@ rx.ui.box(
 )
 ```
 
+```python test
+def test_ui_styling_value_per_breakpoint(demo, page):
+    box = demo.get_by_text("Resize the window", exact=True)
+    expect(box).to_have_css("color", "rgb(255, 255, 255)")
+    for width, color in [
+        (1280, "rgb(75, 0, 130)"),
+        (800, "rgb(0, 128, 128)"),
+        (400, "rgb(255, 99, 71)"),
+    ]:
+        page.set_viewport_size({"width": width, "height": 720})
+        expect(box).to_have_css("background-color", color)
+```
+
 A prop given per breakpoint, such as `size=rx.breakpoints(initial="1", md="3")`,
 uses the breakpoints of Radix Themes, as `rx` components do: 520, 768, 1024,
 1280 and 1640px for `xs` to `xl`.
 
 ```python demo
 rx.ui.button("Responsive size", size=rx.breakpoints(initial="1", sm="2", md="3"))
+```
+
+```python test
+def test_ui_styling_prop_per_radix_breakpoint(demo, page):
+    button = demo.get_by_role("button", name="Responsive size")
+    for width, height in [(1280, "40px"), (900, "32px"), (600, "24px")]:
+        page.set_viewport_size({"width": width, "height": 720})
+        expect(button).to_have_css("height", height)
 ```
 
 ## Tokens
@@ -205,6 +257,15 @@ rx.ui.box(
         "box_shadow": rx.ui.tokens.shadow[3],
     },
 )
+```
+
+```python test
+def test_ui_styling_tokens(demo):
+    box = demo.get_by_text("Tokens", exact=True)
+    expect(box).to_have_css("padding", "8px 16px")
+    expect(box).to_have_css("border-radius", "9px")
+    expect(box).to_have_css("color", "rgb(255, 255, 255)")
+    expect(box).to_have_css("background-color", "rgb(110, 86, 207)")
 ```
 
 A token follows the theme around the element, so a style written with
@@ -271,6 +332,23 @@ def ui_state_styles():
     )
 ```
 
+```python test
+def test_ui_styling_values_bound_to_state(demo):
+    grow = demo.get_by_role("button", name="Grow")
+    expect(grow).to_have_css("width", "120px")
+    grow.click()
+    expect(grow).to_have_css("width", "160px")
+    variant = demo.get_by_role("button", name=re.compile("^Variant: "))
+    expect(variant).to_have_text("Variant: soft")
+    for name in ["surface", "outline", "solid", "soft"]:
+        variant.click()
+        expect(variant).to_have_text(f"Variant: {name}")
+    expect(variant).to_have_css("background-color", "rgba(67, 0, 255, 0.106)")
+    variant.click()
+    expect(variant).to_have_text("Variant: surface")
+    expect(variant).to_have_css("box-shadow", "rgba(43, 0, 208, 0.4) 0px 0px 0px 1px inset")
+```
+
 A thousand rows bound to one value that changes cost a little more than they
 do with an `rx` component, which swaps one class: about 14.7 ms against
 12.7 ms. Rows bound to values of their own cost less.
@@ -334,7 +412,7 @@ StyleError: rx.ui.box: "pt" is not a CSS property, and rx.box ignores it too. Us
 
 The parity allowlist records the difference every component shares:
 
-```python eval
+```python eval notest
 rx.box(render_markdown(shared_differences_markdown()))
 ```
 
@@ -406,6 +484,13 @@ natively, a utility class in `class_name` beats the component's styles:
 
 ```python demo
 rx.ui.button("Tailwind wins", class_name="rounded-none bg-[var(--grass-9)]")
+```
+
+```python test
+def test_ui_styling_tailwind_class_wins(demo):
+    button = demo.get_by_role("button", name="Tailwind wins")
+    expect(button).to_have_css("border-radius", "0px")
+    expect(button).to_have_css("background-color", "rgb(70, 167, 88)")
 ```
 
 Tailwind v3 does not use native cascade layers: its CSS is unlayered, so it

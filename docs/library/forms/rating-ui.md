@@ -19,6 +19,22 @@ Name the rating with `aria_label`, or with a label that points at it.
 rx.ui.rating(default_value=3, aria_label="Rating")
 ```
 
+```python test
+def test_ui_rating_press_and_arrow_keys(demo):
+    rating = demo.get_by_role("radiogroup", name="Rating")
+    stars = rating.locator('[data-slot="rating-item"]')
+    expect(rating.get_by_role("radio")).to_have_count(5)
+    expect(rating.get_by_role("radio", name="3 stars")).to_be_checked()
+    expect(rating.locator('[data-slot="rating-item"][data-filled]')).to_have_count(3)
+    rating.get_by_role("radio", name="5 stars").click()
+    expect(rating.get_by_role("radio", name="5 stars")).to_be_checked()
+    expect(rating.locator('[data-slot="rating-item"][data-filled]')).to_have_count(5)
+    rating.get_by_role("radio", name="5 stars").press("ArrowLeft")
+    expect(rating.get_by_role("radio", name="4 stars")).to_be_checked()
+    expect(rating.get_by_role("radio", name="4 stars")).to_be_focused()
+    expect(stars.nth(3)).to_have_attribute("data-checked", "")
+```
+
 ## Bound to State
 
 `on_value_change` fires with the score, or `None` when `deselectable` lets a press on the checked star clear it.
@@ -46,6 +62,22 @@ def ui_rating_state_example():
     )
 ```
 
+```python test
+def test_ui_rating_bound_to_state_and_deselectable(demo):
+    rating = demo.get_by_role("radiogroup", name="Score")
+    score = demo.get_by_role("paragraph")
+    expect(score).to_have_text("Score: 4")
+    rating.get_by_role("radio", name="2 stars").click()
+    expect(score).to_have_text("Score: 2")
+    expect(rating.get_by_role("radio", name="2 stars")).to_be_checked()
+    rating.get_by_role("radio", name="2 stars").click()
+    expect(score).to_have_text("Score: null")
+    expect(rating.locator('[role="radio"][aria-checked="true"]')).to_have_count(0)
+    rating.get_by_role("radio", name="1 star").focus()
+    rating.get_by_role("radio", name="1 star").press("Space")
+    expect(score).to_have_text("Score: 1")
+```
+
 Tab moves into the rating, onto the checked star; the arrow keys move to the next or the previous score and check it, and Space checks the focused star. `loop` lets the keys go round from the last star to the first.
 
 ## Half Stars and Averages
@@ -59,6 +91,23 @@ rx.ui.flex(
     direction="column",
     spacing="3",
 )
+```
+
+```python test
+def test_ui_rating_half_stars_and_read_only_average(demo):
+    half = demo.get_by_role("radiogroup", name="Half stars")
+    expect(half.get_by_role("radio")).to_have_count(10)
+    expect(half.get_by_role("radio", name="3.5 stars")).to_be_checked()
+    expect(half.locator('[data-slot="rating-item"]').nth(3)).to_have_attribute(
+        "data-partial", ""
+    )
+    half.get_by_role("radio", name="3.5 stars").press("ArrowRight")
+    expect(half.get_by_role("radio", name="4 stars")).to_be_checked()
+    average = demo.get_by_role("img", name="4.2 out of 5")
+    expect(average).to_be_visible()
+    expect(average.get_by_role("radio")).to_have_count(0)
+    expect(average.locator('[data-slot="rating-item"][data-filled]')).to_have_count(4)
+    expect(average.locator('[data-slot="rating-item"][data-partial]')).to_have_count(1)
 ```
 
 ## Sizes and Colors
@@ -77,6 +126,17 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_rating_sizes_colors_and_max(demo):
+    for name, count, checked in [("Small", 5, "2 stars"), ("Amber", 5, "3 stars"), ("Ten", 10, "7 stars")]:
+        rating = demo.get_by_role("radiogroup", name=name)
+        expect(rating.get_by_role("radio")).to_have_count(count)
+        expect(rating.get_by_role("radio", name=checked)).to_be_checked()
+    for name, width in [("Small", "16px"), ("Amber", "20px"), ("Ten", "24px")]:
+        star = demo.get_by_role("radiogroup", name=name).locator('[data-slot="rating-item"]')
+        expect(star.first).to_have_css("width", width)
+```
+
 ## Parts
 
 `rx.ui.rating(...)` is `rx.ui.rating.root` with one `rx.ui.rating.item`, which UI SDK renders once for each star. Without children an item draws a star of Radix Icons twice: whole in gray, then in the accent color cut where the score ends. Give an item children to draw something else for each star; it holds its radios over them, so they need no events of their own.
@@ -87,6 +147,16 @@ rx.ui.rating.root(
     default_value=2,
     aria_label="Love",
 )
+```
+
+```python test
+def test_ui_rating_custom_item(demo):
+    rating = demo.get_by_role("radiogroup", name="Love")
+    expect(rating.locator("svg.lucide-heart")).to_have_count(5)
+    expect(rating.get_by_role("radio", name="2 stars")).to_be_checked()
+    rating.get_by_role("radio", name="4 stars").click()
+    expect(rating.get_by_role("radio", name="4 stars")).to_be_checked()
+    expect(rating.locator('[data-slot="rating-item"][data-filled]')).to_have_count(4)
 ```
 
 ## Forms

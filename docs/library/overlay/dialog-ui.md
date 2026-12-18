@@ -36,6 +36,29 @@ rx.ui.dialog.root(
 )
 ```
 
+```python test
+def test_ui_dialog_opens_and_closes(demo, page):
+    trigger = demo.get_by_role("button", name="Open Dialog")
+    trigger.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_have_accessible_name("Welcome to Reflex!")
+    expect(dialog).to_have_accessible_description(
+        "This is a dialog component. You can render anything you want in here."
+    )
+    expect(dialog.get_by_role("button")).to_have_text(["Close"])
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(trigger).to_be_focused()
+    trigger.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    trigger.click()
+    expect(dialog).to_be_visible()
+    page.mouse.click(5, 5)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+```
+
 An open dialog makes the page behind it inert and keeps the focus inside;
 Escape and a press outside close it.
 
@@ -69,4 +92,22 @@ def ui_controlled_dialog():
         spacing="3",
         align="center",
     )
+```
+
+```python test
+def test_ui_dialog_controlled_counts_opens(demo, page):
+    badge = demo.get_by_text(re.compile(r"^Opened \d+ times$"))
+    expect(badge).to_have_text("Opened 0 times")
+    demo.get_by_role("button", name="Open Dialog").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_have_accessible_name("Controlled")
+    expect(dialog).to_have_accessible_description("Its open state lives in UIDialogState.")
+    expect(demo.get_by_text("Opened 1 times", exact=True)).to_be_attached()
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    demo.get_by_role("button", name="Open Dialog").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(badge).to_have_text("Opened 2 times")
 ```

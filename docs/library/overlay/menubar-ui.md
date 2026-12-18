@@ -78,6 +78,63 @@ rx.ui.menubar.root(
 )
 ```
 
+```python test
+def test_ui_menubar_opens_menus_and_submenu(demo, page):
+    bar = demo.get_by_role("menubar", name="Application")
+    expect(bar.get_by_role("menuitem")).to_have_text(["File", "Edit"])
+    file = bar.get_by_role("menuitem", name="File")
+    file.click()
+    expect(file).to_have_attribute("aria-expanded", "true")
+    menu = page.get_by_role("menu")
+    # UI SDK writes "mod" as Ctrl, or as ⌘ on Apple systems, between isolates.
+    apple = page.evaluate("/Mac|iPhone|iPad/.test(navigator.platform)")
+
+    def keys(other, glyphs):
+        return f"\u2066{glyphs if apple else other}\u2069"
+
+    expect(menu.get_by_role("menuitem")).to_have_text([
+        "New Document" + keys("Ctrl+N", "⌘N"),
+        "Open…" + keys("Ctrl+O", "⌘O"),
+        "Export",
+    ])
+    expect(menu.get_by_role("menuitem", name="New Document")).to_have_attribute(
+        "aria-keyshortcuts", "Meta+N" if apple else "Control+N"
+    )
+    menu.get_by_role("menuitem", name="Export").hover()
+    expect(page.get_by_role("menu").last.get_by_role("menuitem")).to_have_text(["PDF", "Markdown"])
+    # Pointing at another trigger switches the open menu.
+    bar.get_by_role("menuitem", name="Edit").hover()
+    expect(page.get_by_role("menu")).to_have_count(1)
+    expect(page.get_by_role("menu").get_by_role("menuitem")).to_have_text([
+        "Undo" + keys("Ctrl+Z", "⌘Z"),
+        "Redo" + keys("Ctrl+Shift+Z", "⌘⇧Z"),
+    ])
+    expect(page.get_by_role("menuitem", name="Undo")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+```
+
+```python test
+def test_ui_menubar_keyboard(demo, page):
+    bar = demo.get_by_role("menubar", name="Application")
+    file = bar.get_by_role("menuitem", name="File")
+    edit = bar.get_by_role("menuitem", name="Edit")
+    expect(file).to_have_attribute("tabindex", "0")
+    expect(edit).to_have_attribute("tabindex", "-1")
+    file.focus()
+    file.press("ArrowRight")
+    expect(edit).to_be_focused()
+    edit.press("ArrowDown")
+    expect(page.get_by_role("menu")).to_be_visible()
+    # A disabled item stays focusable, with aria-disabled.
+    expect(page.get_by_role("menuitem", name="Undo")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_role("menuitem", name="Redo")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(edit).to_be_focused()
+```
+
 Tab into the bar, then use Left and Right to choose a menu and Down to open it. Once a menu is open, pointing at another trigger opens its menu instead.
 
 ## Actions, Checkboxes and Radio Groups
@@ -142,6 +199,26 @@ def ui_menubar_state():
     )
 ```
 
+```python test
+def test_ui_menubar_actions_checkboxes_and_radios(demo, page):
+    bar = demo.get_by_role("menubar")
+    paragraphs = demo.get_by_role("paragraph")
+    expect(paragraphs).to_have_text(["Last action:", "Appearance: system"])
+    bar.get_by_role("menuitem", name="File").click()
+    page.get_by_role("menuitem", name="Print").click()
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(paragraphs).to_have_text(["Last action: print", "Appearance: system"])
+    bar.get_by_role("menuitem", name="View").click()
+    ruler = page.get_by_role("menuitemcheckbox", name="Show Ruler")
+    expect(ruler).to_be_checked()
+    expect(page.get_by_role("menuitemradio")).to_have_text(["Light", "Dark", "System"])
+    expect(page.get_by_role("menuitemradio", name="System")).to_be_checked()
+    ruler.click()
+    expect(ruler).not_to_be_checked()
+    page.get_by_role("menuitemradio", name="Dark").click()
+    expect(paragraphs).to_have_text(["Last action: print", "Appearance: dark"])
+```
+
 A menu's own `on_checked_change` and `on_value_change` fire for every checkbox item and radio group in it: a handler that takes two arguments also receives the item's `value`, or the group's `name`.
 
 ## Sizes, Variants and Orientation
@@ -179,6 +256,31 @@ rx.ui.flex(
     spacing="4",
     align="start",
 )
+```
+
+```python test
+def test_ui_menubar_vertical_and_variants(demo, page):
+    bars = demo.get_by_role("menubar")
+    expect(bars).to_have_count(2)
+    vertical = bars.first
+    expect(vertical).to_have_attribute("aria-orientation", "vertical")
+    expect(vertical.get_by_role("menuitem")).to_have_text(["Inbox", "Drafts", "Archive"])
+    inbox = vertical.get_by_role("menuitem", name="Inbox")
+    inbox.focus()
+    inbox.press("ArrowDown")
+    expect(vertical.get_by_role("menuitem", name="Drafts")).to_be_focused()
+    vertical.get_by_role("menuitem", name="Drafts").press("ArrowRight")
+    expect(page.get_by_role("menu").get_by_role("menuitem")).to_have_text([
+        "Open Drafts",
+        "Mark all as read",
+    ])
+    expect(page.get_by_role("menu")).to_have_attribute("data-side", "right")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    bars.last.get_by_role("menuitem", name="Share").click()
+    expect(page.get_by_role("menu").get_by_role("menuitem")).to_have_text(["Copy link"])
+    page.get_by_role("menuitem", name="Copy link").click()
+    expect(page.get_by_role("menu")).to_have_count(0)
 ```
 
 ## Props and Events
@@ -237,4 +339,13 @@ rx.ui.menubar.root(
         rx.ui.menubar.content(rx.ui.menubar.item("Sign out", color_scheme="red")),
     ),
 )
+```
+
+```python test
+def test_ui_menubar_trigger_style(demo, page):
+    trigger = demo.get_by_role("menuitem", name="Account")
+    expect(trigger).to_have_css("text-transform", "uppercase")
+    expect(trigger).to_have_css("letter-spacing", "1.12px")
+    trigger.click()
+    expect(page.get_by_role("menu").get_by_role("menuitem")).to_have_text(["Sign out"])
 ```

@@ -38,6 +38,23 @@ def ui_password_input_example():
     )
 ```
 
+```python test
+def test_ui_password_input_tracks_length_and_toggles(demo):
+    field = demo.get_by_role("textbox", name="Password")
+    toggle = demo.get_by_role("button", name="Show password")
+    field.press_sequentially("hunter2")
+    expect(demo.get_by_role("paragraph")).to_have_text("Length: 7")
+    expect(field).to_have_attribute("type", "password")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    toggle.click()
+    expect(field).to_have_attribute("type", "text")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(field).to_be_focused()
+    toggle.click()
+    expect(field).to_have_attribute("type", "password")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+```
+
 `on_value_change` receives the password on every change. A field bound to state shows what is typed at once: no key is lost while the state catches up.
 
 ## Showing the Password
@@ -66,6 +83,21 @@ def ui_password_visible_example():
         spacing="3",
         style={"max_width": "280px"},
     )
+```
+
+```python test
+def test_ui_password_input_visible_bound_to_state(demo):
+    field = demo.get_by_role("textbox", name="Password")
+    toggle = demo.get_by_role("button", name="Show password")
+    shown = demo.get_by_role("paragraph")
+    expect(field).to_have_value("correct horse battery staple")
+    expect(shown).to_have_text("Shown: false")
+    toggle.click()
+    expect(shown).to_have_text("Shown: true")
+    expect(field).to_have_attribute("type", "text")
+    toggle.click()
+    expect(shown).to_have_text("Shown: false")
+    expect(field).to_have_attribute("type", "password")
 ```
 
 ## Forms
@@ -102,6 +134,25 @@ def ui_password_form_example():
     )
 ```
 
+```python test
+def test_ui_password_input_form_validates_and_hides_on_submit(demo):
+    field = demo.get_by_role("textbox", name="New password")
+    submit = demo.get_by_role("button", name="Sign up")
+    result = demo.get_by_role("paragraph")
+    expect(field).to_have_attribute("autocomplete", "new-password")
+    submit.click()
+    expect(field).to_have_js_property("validity.valueMissing", True)
+    field.press_sequentially("short")
+    submit.click()
+    expect(field).to_have_js_property("validity.tooShort", True)
+    field.fill("correct horse")
+    demo.get_by_role("button", name="Show password").click()
+    expect(field).to_have_attribute("type", "text")
+    submit.click()
+    expect(result).to_have_text("{'password': 'correct horse'}")
+    expect(field).to_have_attribute("type", "password")
+```
+
 ## Sizes and Variants
 
 `size` (`"1"` to `"3"`), `variant` (`"surface"`, `"classic"` or `"soft"`), `color_scheme` and `radius` are those of `rx.ui.text_field`.
@@ -125,6 +176,22 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_password_input_sizes_and_variants(demo):
+    roots = demo.locator('[data-slot="password-input"]')
+    expect(roots).to_have_count(3)
+    for index, (name, height) in enumerate([
+        ("Small", "24px"),
+        ("Classic", "32px"),
+        ("Soft", "40px"),
+    ]):
+        field = demo.get_by_role("textbox", name=name)
+        expect(field).to_have_value("secret")
+        expect(field).to_have_attribute("type", "password")
+        expect(roots.nth(index)).to_have_css("height", height)
+    expect(demo.get_by_role("button", name="Show password")).to_have_count(3)
+```
+
 ## Parts
 
 The high-level `rx.ui.password_input(...)` builds this anatomy; its `id`, `placeholder`, `min_length`, `max_length`, `pattern`, `aria_*` and the handlers of the keys and the focus go to the input, its look, value and form options to the root.
@@ -141,6 +208,19 @@ rx.ui.password_input.root(
     ),
     style={"max_width": "280px"},
 )
+```
+
+```python test
+def test_ui_password_input_composed_parts(demo):
+    field = demo.get_by_role("textbox", name="Passphrase")
+    toggle = demo.get_by_role("button", name="Show passphrase")
+    expect(field).to_have_attribute("placeholder", "Passphrase")
+    expect(toggle).to_have_text("Show")
+    field.press_sequentially("open sesame")
+    toggle.click()
+    expect(field).to_have_attribute("type", "text")
+    expect(field).to_have_value("open sesame")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
 ```
 
 ## Styling

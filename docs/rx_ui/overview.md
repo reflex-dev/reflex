@@ -122,6 +122,18 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_overview_icons_inside_components(demo):
+    add = demo.get_by_role("button", name="Add")
+    expect(add).to_have_text("Add")
+    expect(add.locator("svg.lucide-plus")).to_have_attribute("width", "16")
+    delete = demo.get_by_role("button", name="Delete")
+    expect(delete).to_have_text("")
+    expect(delete.locator("svg.lucide-trash-2")).to_have_count(1)
+    badge = demo.get_by_text("Paid", exact=True)
+    expect(badge.locator("svg.lucide-check")).to_have_attribute("width", "12")
+```
+
 Moving to `rx.ui` does not mean dropping every `rx` name: `rx.icon`, `rx.cond`,
 `rx.foreach`, `rx.el` and `rx.State` stay. Only components `rx.ui` has its own
 version of move.
@@ -151,6 +163,25 @@ rx.el.ul(
     ),
     class_name="list-disc pl-6 mb-6",
 )
+```
+
+```python test
+def test_ui_overview_lists_ui_library_pages(demo, page):
+    from urllib.parse import urlparse
+
+    from reflex_docs.pages.docs import ui_library_pages
+
+    pages = {title: (route, components) for route, title, components in ui_library_pages.values()}
+    prefix = urlparse(page.url).path.removesuffix("/rx-ui/overview/")
+    items = demo.get_by_role("listitem")
+    expect(items.first).to_be_visible()
+    titles = items.get_by_role("link").all_inner_texts()
+    assert titles == sorted(titles)
+    expect(items).to_have_count(len(titles))
+    for index, title in enumerate(titles):
+        route, components = pages[title]
+        expect(items.nth(index)).to_have_text(f"{title}: {', '.join(components.names)}")
+        expect(items.nth(index).get_by_role("link")).to_have_attribute("href", prefix + route)
 ```
 
 ## Learn More
