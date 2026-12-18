@@ -360,18 +360,19 @@ class SitemapPlugin(PluginBase):
         object.__setattr__(
             self, "index_path", _public_file_path("index_path", self.index_path)
         )
-        if self.path.startswith(self.index_path + "/") or self.index_path.startswith(
-            self.path + "/"
-        ):
-            msg = (
-                f"SitemapPlugin cannot use {self.path!r} and {self.index_path!r} "
-                "as files because one is a directory of the other."
-            )
-            raise ValueError(msg)
-        if self.index_path == self.path:
+        # Compare as the host filesystem does, preserving the URL spelling.
+        sitemap = Path(self.path)
+        index = Path(self.index_path)
+        if index == sitemap:
             msg = (
                 "SitemapPlugin index_path must name a file other than the sitemap "
                 f"{self.path!r}, got {self.index_path!r}."
+            )
+            raise ValueError(msg)
+        if sitemap.is_relative_to(index) or index.is_relative_to(sitemap):
+            msg = (
+                f"SitemapPlugin cannot use {self.path!r} and {self.index_path!r} "
+                "as files because one is a directory of the other."
             )
             raise ValueError(msg)
 
