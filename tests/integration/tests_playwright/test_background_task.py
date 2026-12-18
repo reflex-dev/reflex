@@ -172,8 +172,8 @@ def BackgroundTask():
         async def cancel_on_disconnect_foreground(self):
             self.cancel_cleaned = False
             self.counter += 1
-            yield
             try:
+                yield
                 await asyncio.sleep(60)
             finally:
                 self.cancel_cleaned = True
@@ -209,6 +209,10 @@ def BackgroundTask():
             rx.hstack(
                 rx.heading(State.counter, id="counter"),
                 rx.text(State.counter_async_cv, size="1", id="counter-async-cv"),
+                rx.text(
+                    rx.cond(State.cancel_cleaned, "cleaned", "pending"),
+                    id="cancel-cleaned",
+                ),
             ),
             rx.input(
                 id="iterations",
@@ -610,28 +614,38 @@ def test_cancel_on_disconnect(
     button_id: str,
 ) -> None:
     """Test that closing the client page cancels handlers with cancel=rx.Cancel.ON_DISCONNECT."""
-    from reflex.istate.manager.memory import StateManagerMemory
+    import json
 
-    assert background_task.app_instance is not None
-    manager = background_task.app_instance.state_manager
-    if not isinstance(manager, StateManagerMemory):
-        pytest.skip("Only applicable with in-memory state manager")
-    state_name = background_task.get_state_name("State")
+    assert background_task.frontend_url is not None
 
     counter = background_page.locator("#counter")
     expect(counter).to_have_text("0")
 
     background_page.locator(f"#{button_id}").click()
     expect(counter).to_have_text("1")
+    expect(background_page.locator("#cancel-cleaned")).to_have_text("pending")
+
+    context = background_page.context
+    stored = background_page.evaluate("Object.entries(sessionStorage)")
 
     # Closing the page disconnects the client socket and cancels the handler.
     background_page.close()
 
-    def _is_cleaned() -> bool:
-        root_state = manager.states.get(token)
-        if root_state is None:
-            return False
-        substate = root_state.substates.get(state_name)
-        return bool(getattr(substate, "cancel_cleaned", False))
-
-    AppHarness.expect(_is_cleaned, timeout=5)
+    reconnect_page = context.new_page()
+    try:
+        reconnect_page.add_init_script(
+            "for (const [key, value] of "
+            + json.dumps(stored)
+            + ") sessionStorage.setItem(key, value);"
+        )
+        reconnect_page.goto(background_task.frontend_url)
+        reconnect_token = reconnect_page.locator("#token")
+        expect(reconnect_token).not_to_have_value("", timeout=30_000)
+        if reconnect_token.input_value() != token:
+            reconnect_page.reload()
+            expect(reconnect_token).to_have_value(token, timeout=30_000)
+        expect(reconnect_page.locator("#cancel-cleaned")).to_have_text(
+            "cleaned", timeout=5_000
+        )
+    finally:
+        reconnect_page.close()

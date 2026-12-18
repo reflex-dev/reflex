@@ -12,7 +12,14 @@ import itertools
 import logging
 import sys
 import time
-from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Callable,
+    Coroutine,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextvars import Token, copy_context
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
@@ -241,6 +248,9 @@ class EventProcessor:
     _disconnect_watchers: set[asyncio.Task] = dataclasses.field(
         default_factory=set, init=False, repr=False
     )
+    _watched_disconnects: set[tuple[asyncio.Task, str]] = dataclasses.field(
+        default_factory=set, init=False, repr=False
+    )
 
     def configure(
         self,
@@ -391,6 +401,7 @@ class EventProcessor:
                 emit_event_impl=emit_event_impl,
                 emit_result_impl=emit_result_impl,
                 call_frontend_impl=call_frontend_impl,
+                watch_disconnect_impl=self._watch_disconnect_scope,
                 middleware=self.middleware,
             )
         )
@@ -1171,30 +1182,40 @@ class EventProcessor:
             task._event_ctx = entry.ctx  # pyright: ignore[reportAttributeAccessIssue]
         self._tasks[entry.ctx.txid] = task
         task.add_done_callback(self._finish_task)
-        if (
-            registered_handler.handler.cancel is Cancel.ON_DISCONNECT
-            and self._token_manager is not None
-            and entry.ctx.token
-            and not task.done()
-        ):
+        if registered_handler.handler.cancel is Cancel.ON_DISCONNECT:
             self._watch_disconnect(task, entry.ctx.token)
         return task
 
-    def _watch_disconnect(self, task: asyncio.Task, token: str) -> None:
+    def _watch_disconnect(
+        self, task: asyncio.Task, token: str
+    ) -> tuple[asyncio.Task, Callable[[asyncio.Task], Any]] | None:
         """Cancel ``task`` if ``token`` disconnects before ``task`` finishes.
+
+        If ``(task, token)`` is already being watched on this processor, no
+        duplicate watcher is created.
 
         Args:
             task: The event handler task to cancel on disconnect.
             token: The originating client token.
+
+        Returns:
+            ``(watcher, done_callback)`` if a new watcher task was created, or
+            ``None`` if no watcher is needed or one already exists.
         """
-        if self._token_manager is None:
-            return
+        if self._token_manager is None or not token or task.done():
+            return None
+        key = (task, token)
+        if key in self._watched_disconnects:
+            return None
         disconnect_event = self._token_manager.when_token_disconnects(token)
         if disconnect_event.is_set():
             task.cancel()
-            return
+            return None
+
+        self._watched_disconnects.add(key)
 
         async def _cancel_on_disconnect() -> None:
+            """Cancel the event handler task when the client disconnects."""
             await disconnect_event.wait()
             if not task.done():
                 task.cancel()
@@ -1204,8 +1225,37 @@ class EventProcessor:
             name=f"reflex_disconnect_watcher|{token}|{task.get_name()}",
         )
         self._disconnect_watchers.add(watcher)
-        watcher.add_done_callback(self._disconnect_watchers.discard)
-        task.add_done_callback(lambda _: watcher.cancel())
+
+        def _cleanup_watcher(_: asyncio.Task) -> None:
+            self._disconnect_watchers.discard(watcher)
+            self._watched_disconnects.discard(key)
+
+        def _cancel_watcher(_: asyncio.Task) -> None:
+            watcher.cancel()
+
+        watcher.add_done_callback(_cleanup_watcher)
+        task.add_done_callback(_cancel_watcher)
+        return watcher, _cancel_watcher
+
+    @contextlib.contextmanager
+    def _watch_disconnect_scope(self, task: asyncio.Task, token: str) -> Iterator[None]:
+        """Scope a disconnect watcher to an inline handler execution.
+
+        Args:
+            task: The executing asyncio task to cancel on disconnect.
+            token: The originating client token.
+
+        Yields:
+            None.
+        """
+        watched = self._watch_disconnect(task, token)
+        try:
+            yield
+        finally:
+            if watched is not None:
+                watcher, cancel_cb = watched
+                task.remove_done_callback(cancel_cb)
+                watcher.cancel()
 
     def _enqueue_for_token(
         self,

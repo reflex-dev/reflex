@@ -2428,6 +2428,16 @@ class _DisconnectTestNamespace(_FakeEventNamespace):
 def _make_handler(
     fn: Any, *, background: bool = False, cancel: Any = None
 ) -> EventHandler:
+    """Create and register an EventHandler for disconnect-cancellation tests.
+
+    Args:
+        fn: The handler function.
+        background: Whether to mark the handler as a background task.
+        cancel: Optional cancellation policy marker to attach to ``fn``.
+
+    Returns:
+        The registered EventHandler instance.
+    """
     from reflex_base.event import BACKGROUND_TASK_MARKER, CANCEL_MARKER
 
     if background:

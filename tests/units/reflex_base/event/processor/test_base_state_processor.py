@@ -8011,3 +8011,238 @@ async def test_cancel_on_disconnect_releases_state_locks(
     assert state.bg_status == "cleaned"
     assert state.other_count == 2
     assert processor._disconnect_watchers == set()
+
+
+async def test_cancel_on_disconnect_inline_handler_from_unmarked_caller(
+    wired_app: App,
+    token: str,
+):
+    """An opted-in inline handler is cancelled on disconnect, runs finally, and releases locks."""
+    from reflex.utils.token_manager import LocalTokenManager
+
+    inline_started = asyncio.Event()
+    inline_cleaned = asyncio.Event()
+    outer_cleaned = asyncio.Event()
+
+    class InlineCancelState(State):
+        status: str = "init"
+        other_count: int = 0
+
+        @event
+        async def unmarked_outer(self):
+            try:
+                await InlineCancelState.opted_in_inline()
+            finally:
+                outer_cleaned.set()
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def opted_in_inline(self):
+            self.status = "running"
+            inline_started.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.status = "cleaned"
+                inline_cleaned.set()
+
+        @event
+        def bump(self):
+            self.other_count += 1
+
+    namespace = unittest.mock.MagicMock(spec=EventNamespace)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit_update = unittest.mock.AsyncMock()
+    await namespace._token_manager.link_token_to_sid(token, "sid1")
+
+    processor = BaseStateEventProcessor().configure(
+        state_manager=wired_app.state_manager,
+        event_namespace=namespace,
+    )
+
+    async with processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(InlineCancelState.unmarked_outer())[0]
+        )
+        await inline_started.wait()
+
+        await namespace._token_manager.disconnect_token(token, "sid1")
+        await inline_cleaned.wait()
+        await outer_cleaned.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await future
+
+        # State lock was released so subsequent events execute cleanly.
+        await namespace._token_manager.link_token_to_sid(token, "sid2")
+        bump_future = await processor.enqueue(
+            token, Event.from_event_type(InlineCancelState.bump())[0]
+        )
+        await bump_future
+
+    root_state = await wired_app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=InlineCancelState)
+    )
+    state = await root_state.get_state(InlineCancelState)
+    assert state.status == "cleaned"
+    assert state.other_count == 1
+
+
+async def test_cancel_on_disconnect_inline_scope_does_not_leak_to_unmarked_caller(
+    wired_app: App,
+    token: str,
+):
+    """Completing an opted-in inline handler does not make an unmarked caller or later unmarked inline handler cancellable."""
+    from reflex.utils.token_manager import LocalTokenManager
+
+    unmarked_started = asyncio.Event()
+    unmarked_release = asyncio.Event()
+
+    class ScopedInlineState(State):
+        log: list[str] = []
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def quick_opted_in(self):
+            self.log.append("opted_in_done")
+
+        @event
+        async def unmarked_inline(self):
+            self.log.append("unmarked_start")
+            unmarked_started.set()
+            await unmarked_release.wait()
+            self.log.append("unmarked_done")
+
+        @event
+        async def unmarked_outer(self):
+            await ScopedInlineState.quick_opted_in()
+            await ScopedInlineState.unmarked_inline()
+            self.log.append("outer_done")
+
+    namespace = unittest.mock.MagicMock(spec=EventNamespace)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit_update = unittest.mock.AsyncMock()
+    await namespace._token_manager.link_token_to_sid(token, "sid1")
+
+    processor = BaseStateEventProcessor().configure(
+        state_manager=wired_app.state_manager,
+        event_namespace=namespace,
+    )
+
+    async with processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(ScopedInlineState.unmarked_outer())[0]
+        )
+        await unmarked_started.wait()
+
+        # Disconnect after quick_opted_in finished; unmarked_inline & unmarked_outer must not cancel.
+        await namespace._token_manager.disconnect_token(token, "sid1")
+        await asyncio.sleep(0)
+        assert not future.done()
+
+        unmarked_release.set()
+        await future
+
+    root_state = await wired_app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=ScopedInlineState)
+    )
+    state = await root_state.get_state(ScopedInlineState)
+    assert state.log == [
+        "opted_in_done",
+        "unmarked_start",
+        "unmarked_done",
+        "outer_done",
+    ]
+
+
+async def test_cancel_on_disconnect_nested_inline_no_duplicate_watchers(
+    wired_app: App,
+    token: str,
+):
+    """Nested and repeated opted-in inline handlers reuse one watcher per (task, token) and propagate cancellation."""
+    from reflex.utils.token_manager import LocalTokenManager
+
+    inner_started = asyncio.Event()
+    inner_cleaned = asyncio.Event()
+    mid_cleaned = asyncio.Event()
+
+    class NestedInlineState(State):
+        trace: list[str] = []
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def opted_in_outer(self):
+            self.trace.append("outer_start")
+            await NestedInlineState.opted_in_mid()
+            await NestedInlineState.opted_in_mid()
+            self.trace.append("outer_end")
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def opted_in_mid(self):
+            self.trace.append("mid")
+
+        @event
+        async def unmarked_outer(self):
+            await NestedInlineState.nested_mid()
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def nested_mid(self):
+            try:
+                await NestedInlineState.nested_inner()
+            finally:
+                self.trace.append("mid_cleaned")
+                mid_cleaned.set()
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def nested_inner(self):
+            inner_started.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.trace.append("inner_cleaned")
+                inner_cleaned.set()
+
+    namespace = unittest.mock.MagicMock(spec=EventNamespace)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit_update = unittest.mock.AsyncMock()
+    await namespace._token_manager.link_token_to_sid(token, "sid1")
+
+    processor = BaseStateEventProcessor().configure(
+        state_manager=wired_app.state_manager,
+        event_namespace=namespace,
+    )
+
+    with unittest.mock.patch.object(
+        namespace._token_manager,
+        "when_token_disconnects",
+        wraps=namespace._token_manager.when_token_disconnects,
+    ) as watch_spy:
+        async with processor:
+            # 1. Opted-in outer calling opted-in inline twice: only 1 watcher registered.
+            outer_future = await processor.enqueue(
+                token, Event.from_event_type(NestedInlineState.opted_in_outer())[0]
+            )
+            await outer_future
+            assert watch_spy.call_count == 1
+
+            # 2. Unmarked outer -> opted-in mid -> opted-in inner: 1 more watcher, propagates cancellation.
+            nested_future = await processor.enqueue(
+                token, Event.from_event_type(NestedInlineState.unmarked_outer())[0]
+            )
+            await inner_started.wait()
+            assert watch_spy.call_count == 2
+
+            await namespace._token_manager.disconnect_token(token, "sid1")
+            await inner_cleaned.wait()
+            await mid_cleaned.wait()
+            with pytest.raises(asyncio.CancelledError):
+                await nested_future
+
+    root_state = await wired_app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=NestedInlineState)
+    )
+    state = await root_state.get_state(NestedInlineState)
+    assert state.trace == [
+        "outer_start",
+        "mid",
+        "mid",
+        "outer_end",
+        "inner_cleaned",
+        "mid_cleaned",
+    ]
