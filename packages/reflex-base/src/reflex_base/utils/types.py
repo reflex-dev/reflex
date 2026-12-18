@@ -1023,7 +1023,13 @@ def is_unserialized_property(
     if serializer is serializers.serialize_sqlalchemy_base:
         import sqlalchemy
 
-        return name not in sqlalchemy.inspect(cls).attrs
+        mapper = sqlalchemy.inspect(cls)
+        # Serialization dispatches on the runtime model, which may be a
+        # subclass whose serializer includes the property.
+        return name not in mapper.attrs and all(
+            serializers.get_serializer(descendant.class_) is serializer
+            for descendant in mapper.self_and_descendants
+        )
 
     if dataclasses.is_dataclass(cls):
         return serializer is None and name not in {
