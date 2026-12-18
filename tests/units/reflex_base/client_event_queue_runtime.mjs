@@ -43,7 +43,7 @@ export async function createQueueRuntime(
   const dependencies = {
     "test:browser": {
       window: {
-        location: { host: "localhost", pathname: "/", search: "", hash: "" },
+        location: new URL("http://localhost/"),
       },
       document: {},
       localStorage: { clear() {}, removeItem() {} },

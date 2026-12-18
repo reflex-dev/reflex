@@ -1,0 +1,1 @@
+Disconnect the websocket when `rx.redirect` navigates the page to another site, as `beforeunload` does, so a later event can no longer cancel that navigation in browsers without `beforeunload` (iOS Safari).
