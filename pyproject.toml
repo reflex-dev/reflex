@@ -509,10 +509,6 @@ backend_pinned = [
     "ruff",
 ]
 frontend_held = [
-    # 18.x removes the bundled MIME fallback table; 19.x partially accepts batches
-    # over max_files instead of rejecting them. Preserve rx.upload behavior until
-    # these changes have a compatibility path.
-    "react-dropzone",
     # Held at 4.3.0: 4.3.1+ reworked source-file scanning (tailwindlabs/tailwindcss#20214)
     # and walks the git-ignored `.web` tree, which collapses the docs prod build at scale.
     # See the note on `Constants.VERSION` in reflex_base/plugins/tailwind_v4.py and #7022.
@@ -526,9 +522,12 @@ frontend_pinned = [
     "lucide-react",
     "@splinetool/runtime",
     "framer-motion",
+    "@mantine/core",
+    "@xyflow/react",
     # ag-grid-community, -enterprise and -react release in lockstep; the shell filter
-    # needed both `ag-grid` and `ag-grid-react` to cover them.
+    # needed both `ag-grid` and `ag-grid-react` to cover them. ag-charts-* likewise.
     "ag-grid*",
+    "ag-charts*",
 ]
 
 [tool.uv]
@@ -566,9 +565,6 @@ reflex-components-sonner = false
 reflex-enterprise = false
 reflex-hosting-cli = false
 xy = false
-pillow = "2026-10-21T00:00:00Z"
-certifi = "2026-10-21T00:00:00Z"
-virtualenv = "2026-10-23T00:00:00Z"
 
 [tool.uv.sources]
 hatch-reflex-pyi.workspace = true

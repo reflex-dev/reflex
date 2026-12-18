@@ -741,6 +741,33 @@ def test_api_transformer_named_routes_resolve(mocker: MockerFixture):
         assert client.get("/admin/").text == "http://testserver/admin/"
 
 
+def test_api_transformer_unhashable_router_lifespan(mocker: MockerFixture):
+    """An unhashable router hook must still run on startup and shutdown.
+
+    Args:
+        mocker: The mock fixture for skipping frontend compilation.
+    """
+    fastapi = pytest.importorskip("fastapi")
+    events = []
+
+    @dataclasses.dataclass
+    class Hook:
+        @contextlib.asynccontextmanager
+        async def __call__(self, app):
+            events.append("startup")
+            yield
+            events.append("shutdown")
+
+    api = fastapi.FastAPI()
+    api.include_router(fastapi.APIRouter(lifespan=Hook()))
+    app = App(api_transformer=api)
+    mocker.patch.object(app, "_compile")
+
+    with TestClient(app()):
+        assert events == ["startup"]
+    assert events == ["startup", "shutdown"]
+
+
 @pytest.mark.parametrize("also_registered", [False, True])
 def test_api_transformer_lifespan_also_registered_warns(
     mocker: MockerFixture, caplog: pytest.LogCaptureFixture, also_registered: bool
