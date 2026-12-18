@@ -8,7 +8,7 @@
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
@@ -155,6 +155,7 @@ const mountEventLoop = async (dispatch = {}) => {
   const mounted = {};
   const Probe = () => {
     [mounted.addEvents, mounted.connectErrors] = state.useEventLoop(dispatch);
+    mounted.navigate = useNavigate();
     return null;
   };
   const container = document.body.appendChild(document.createElement("div"));
@@ -167,6 +168,7 @@ const mountEventLoop = async (dispatch = {}) => {
   return {
     addEvents: (...args) => mounted.addEvents(...args),
     connectErrors: () => mounted.connectErrors,
+    navigate: (...args) => mounted.navigate(...args),
     socket: io.mock.results[0]?.value,
     render,
     unmount: () => act(async () => root.unmount()),
@@ -499,12 +501,15 @@ test("every connect of a page load sends its page id, and a reload sends a new o
     }),
   );
 });
-test("the root element names the route whose on_load handlers finished, never one a redirect leaves", async () => {
+test("the root element names the route whose on_load handlers finished, never one the page leaves", async () => {
   const main = "reflex___state____state";
+  // A state's event, as in an app: the queue holds it while the socket is down.
+  const onLoadInternal = `${main}.on_load_internal`;
   registry.registerApp({
     ...appConfig,
+    on_load_internal_event: onLoadInternal,
     initialEvents: () => [{ name: `${main}.hydrate_and_load` }],
-    onLoadInternalEvent: () => [{ name: appConfig.on_load_internal_event }],
+    onLoadInternalEvent: () => [{ name: onLoadInternal }],
   });
   const loop = await mountEventLoop({ [main]: () => {} });
   const { socket } = loop;
@@ -521,8 +526,7 @@ test("the root element names the route whose on_load handlers finished, never on
     });
   const onLoadId = () =>
     socket.emit.mock.calls.findLast(
-      ([name, event]) =>
-        name === "event" && event.name === appConfig.on_load_internal_event,
+      ([name, event]) => name === "event" && event.name === onLoadInternal,
     )[1].id;
   const seen = [];
   const see = () => seen.push(loadedRoute());
@@ -566,6 +570,14 @@ test("the root element names the route whose on_load handlers finished, never on
   });
   see();
 
+  // A link leaves the route too, while the next page's on_load_internal waits
+  // for the socket to reconnect.
+  socket.connected = false;
+  await act(async () => loop.navigate("/other"));
+  see();
+  await act(async () => hydrated(true));
+  see();
+
   expect(seen).toEqual([
     null,
     null,
@@ -577,6 +589,8 @@ test("the root element names the route whose on_load handlers finished, never on
     "/next",
     null,
     "/next",
+    null,
+    null,
   ]);
   await loop.unmount();
 });
