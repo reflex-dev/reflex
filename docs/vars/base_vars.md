@@ -160,8 +160,26 @@ the backend compares a client's first hydrate against the same defaults. A
 `default_factory` that returns a different value on each call, such as
 `time.time` above or a random id, changes the compiled frontend on every build,
 and a backend that builds the defaults itself sends that state in full on the
-first hydrate. While these defaults are built, `is_building_initial_state()`
-returns `True`, so the factory can return a stable placeholder instead:
+first hydrate. Give such a var an `initial_value`, like a
+[computed var's](/docs/vars/computed-vars/#initial-values): the initial state
+gets a copy of it in place of the default, and each new session still gets the
+default.
+
+```python
+import time
+
+
+class WatchlistState(rx.State):
+    opened_at: rx.Field[float] = rx.field(default_factory=time.time, initial_value=0.0)
+```
+
+The initial value takes the place of a plain `default` too. A backend var, or a
+field declared with `is_var=False`, never reaches the frontend itself, but its
+initial value is what a computed var reading it is compiled from.
+
+A factory that many vars share, such as one making the ids of new records, can
+check `is_building_initial_state()` instead. It returns `True` while the initial
+state is built, so the factory can return a stable placeholder:
 
 ```python
 import time

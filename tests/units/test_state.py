@@ -88,6 +88,7 @@ from reflex.state import (
     _apply_client_storage_vars,
     _frontend_schema,
     _get_client_storage_delta,
+    _initial_state_dict,
     _load_events_for_page,
     _override_base_method,
     _shared_storage_groups,
@@ -1706,6 +1707,18 @@ def test_initial_dict_reads_substate_defaults_in_name_order() -> None:
         {"n" + FIELD_MARKER: 0},
         {"n" + FIELD_MARKER: 1},
     )
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_initial_state_gets_a_copy_of_a_field_initial_value() -> None:
+    """So a build that changes it leaves the next build's value intact."""
+
+    class CopyRoot(BaseState):
+        tags: rx.Field[list[str]] = rx.field(default_factory=list, initial_value=["a"])
+
+    key = "tags" + FIELD_MARKER
+    _initial_state_dict(CopyRoot)[CopyRoot.get_full_name()][key].append("b")
+    assert _initial_state_dict(CopyRoot)[CopyRoot.get_full_name()][key] == ["a"]
 
 
 def test_not_dirty_computed_var_from_var(

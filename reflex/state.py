@@ -75,6 +75,7 @@ from reflex_base.vars.base import (
     DynamicRouteVar,
     ToOperation,
     Var,
+    _building_initial_state,
     _declared_value,
     _inherited_value,
     _initial_dict_cache,
@@ -2272,11 +2273,6 @@ async def _get_client_storage_delta(
 
 
 T = TypeVar("T", bound=BaseState)
-
-
-_building_initial_state: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "_building_initial_state", default=False
-)
 
 
 def is_building_initial_state() -> bool:

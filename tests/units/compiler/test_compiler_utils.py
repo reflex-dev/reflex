@@ -749,6 +749,55 @@ def test_compile_state_builds_defaults_in_a_context_of_their_own(
     assert PlaceholderState().first == "fresh"
 
 
+def test_compile_state_compiles_the_initial_values_of_fields(
+    forked_registration_context: RegistrationContext,
+):
+    """A field's initial value is compiled in place of its default.
+
+    A new state still gets the default, and a computed var reading a field that
+    is no var is compiled from that field's initial value.
+
+    Args:
+        forked_registration_context: Keeps the test's state out of other tests.
+    """
+
+    def fresh() -> str:
+        return "fresh"
+
+    class InitialMixin(State, mixin=True):
+        mixed: rx.Field[str] = rx.field(default_factory=fresh, initial_value="initial")
+
+    class InitialFieldState(InitialMixin, State):
+        made: rx.Field[str] = rx.field(default_factory=fresh, initial_value="initial")
+        plain: rx.Field[str] = rx.field(default="plain", initial_value="initial")
+        listed: rx.Field[list[str]] = rx.field(
+            default=["plain"], initial_value=["initial"]
+        )
+        hidden: str = rx.field(
+            default_factory=fresh, is_var=False, initial_value="initial"
+        )
+
+        @computed_var
+        def shown(self) -> str:
+            return self.hidden
+
+    assert _get_state_values(compile_state(InitialFieldState), InitialFieldState) == {
+        f"mixed{FIELD_MARKER}": "initial",
+        f"made{FIELD_MARKER}": "initial",
+        f"plain{FIELD_MARKER}": "initial",
+        f"listed{FIELD_MARKER}": ["initial"],
+        f"shown{FIELD_MARKER}": "initial",
+    }
+    state = InitialFieldState()
+    assert (state.mixed, state.made, state.plain, state.listed, state.shown) == (
+        "fresh",
+        "fresh",
+        "plain",
+        ["plain"],
+        "fresh",
+    )
+
+
 def test_compile_state_hashes_dict_with_mixed_key_types(
     forked_registration_context: RegistrationContext,
 ):
