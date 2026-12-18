@@ -156,7 +156,8 @@ except ImportError as exc:
         pytest.param("sqlmodel", "{'db': True}\n", id="without_sqlmodel"),
         pytest.param(
             "sqlalchemy",
-            "ImportError: Database is not available.",
+            "ImportError: Database is not available. Please install the required"
+            " packages: `pip install reflex[db]`.\n",
             id="without_sqlalchemy",
         ),
     ],
@@ -169,7 +170,7 @@ def test_get_db_status_detection(
     Args:
         tmp_path: Working directory for the subprocess.
         missing_module: The module the subprocess hides.
-        expected_output: The start of what the subprocess prints.
+        expected_output: What the subprocess prints.
     """
     result = subprocess.run(
         [sys.executable, "-c", _GET_DB_STATUS_SCRIPT, missing_module],
@@ -181,7 +182,7 @@ def test_get_db_status_detection(
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith(expected_output), result.stdout
+    assert result.stdout == expected_output
 
 
 @pytest.mark.asyncio
