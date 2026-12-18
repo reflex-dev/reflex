@@ -1,0 +1,1 @@
+An environment variable typed as an enum whose values are not strings, such as an `IntEnum`, now reads a member from its value in the form `EnvVar.set` writes it (`ROLE=1`), instead of rejecting every value. `EnvVar.set` also writes lists of enum members using each member's value.
