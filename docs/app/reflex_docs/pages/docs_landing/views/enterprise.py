@@ -9,23 +9,30 @@ def enterprise_section() -> rx.Component:
     return rx.el.section(
         section_heading(
             "Enterprise",
-            "Learn how to build enterprise-ready applications with Reflex.",
+            "Add sign-in and access controls to your app, or explore advanced components for working with data.",
         ),
         rx.el.div(
             link_item(
+                "ShieldUserIcon",
+                "Authentication",
+                "Set up sign-in and control who can access your app.",
+                enterprise_page.auth.overview.path,
+            ),
+            link_item(
                 "MenuSquareIcon",
-                "Components",
-                "Explore reusable enterprise-grade Reflex UI components designed for scalability, security, and efficient development in complex business environments.",
+                "AG Grid",
+                "Build a table with sorting, filtering, and pagination in Python.",
                 enterprise_page.ag_grid.index.path,
+                has_padding_left=True,
             ),
             link_item(
                 "SquareLockPasswordIcon",
-                "Extensible Auth",
-                "Implement flexible and secure authentication and authorization systems tailored for enterprise requirements, with support for SSO, OAuth, and advanced access controls.",
+                "Enterprise Overview",
+                "Explore enterprise components, authentication, and access controls.",
                 enterprise_page.overview.path,
                 has_padding_left=True,
             ),
-            class_name="grid grid-cols-1 gap-4 lg:grid-cols-2",
+            class_name="grid grid-cols-1 gap-4 lg:grid-cols-3",
         ),
         class_name=f"{SECTION} border-t border-border-subtle",
     )

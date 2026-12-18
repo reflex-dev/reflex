@@ -12,7 +12,7 @@ The example uses [react-colorful](https://github.com/omgovich/react-colorful), w
 
 The npm package is `react-colorful`, and the named React export is `HexColorPicker`. Reflex needs both names: `library` identifies the package to install, while `tag` identifies the component to import.
 
-This example pins the library to `react-colorful@5.7.0`. Reflex installs this frontend dependency during compilation; you do not install it with a Python package manager.
+This example pins the library to `react-colorful@5.9.0`. Reflex installs this frontend dependency during compilation; you do not install it with a Python package manager.
 
 Use `is_default = True` only for a default export. `HexColorPicker` is a named export, so the example keeps the default value of `False`.
 
@@ -38,7 +38,7 @@ from reflex.components.component import NoSSRComponent
 
 
 class TutorialColorPicker(NoSSRComponent):
-    library = "react-colorful@5.7.0"
+    library = "react-colorful@5.9.0"
     tag = "HexColorPicker"
     color: rx.Var[str]
     on_change: rx.EventHandler[lambda color: [color]]
@@ -62,6 +62,16 @@ def wrapped_color_example():
         spacing="4",
         align="center",
     )
+```
+
+```python test
+def test_wrapped_picker_updates_state(demo):
+    text = demo.get_by_text(re.compile("^Selected color: "))
+    expect(text).to_have_text("Selected color: #6750a4")
+    demo.get_by_role("slider", name="Hue").focus()
+    demo.get_by_role("slider", name="Hue").press("ArrowRight")
+    expect(text).not_to_have_text("Selected color: #6750a4")
+    expect(text).to_have_text(re.compile("^Selected color: #[0-9a-f]{6}$"))
 ```
 
 For a standalone app, add this after the example:
