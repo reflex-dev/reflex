@@ -866,7 +866,7 @@ rx.flex(
 )
 ```
 
-To close the dialog after a valid submission, add `add_user_dialog_open` and its setter to your existing `State` class, then close it in `add_user` as shown in the full code below. The isolated embedded demo uses `DialogState3` for the same behavior. The browser will not call `add_user` while a required field is empty, so the dialog remains open for native validation in that case.
+To close the dialog after a valid submission, add `add_user_dialog_open` and its setter to your existing `State` class, then close it in `add_user` as shown in the full code below. The layout demo uses `DialogLayoutState` and the full app below it uses `DialogState3` so each dialog opens independently. The browser will not call `add_user` while a required field is empty, so the dialog remains open for native validation in that case.
 
 ```python exec
 class AddUserDialogState(rx.State, mixin=True):

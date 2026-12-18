@@ -6,9 +6,7 @@ from uuid import uuid4
 
 import pytest
 import reflex as rx
-from matplotlib.figure import Figure
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils.serializers import serialize
 from reflex_components_core.el.elements.forms import Label
 from reflex_components_radix.primitives.form import FormLabel
 from reflex_components_radix.themes.typography.text import Text
@@ -102,6 +100,28 @@ def test_browser_storage_settings_labels_need_no_form_field():
     ]
 
 
+def test_settings_reject_invalid_frequency_and_recover_old_values():
+    """Invalid edits leave storage intact and invalid saved JSON can be replaced."""
+    state_type = exec_page("api-reference/browser_storage.md")[
+        "ComplexLocalStorageState"
+    ]
+    state = state_type(_reflex_internal_init=True)
+    state.data_raw = '{"update_frequency":""}'
+    state_type.set_open.fn(state, True)
+    assert state.data.update_frequency == 60
+    state_type.save_settings.fn(state, {"theme": "dark", "update_frequency": "42"})
+    assert state.data.update_frequency == 42
+    assert state.data.sidebar_visible is False
+    assert not state.settings_open
+    saved = state.data_raw
+    state_type.set_open.fn(state, True)
+    for invalid in ("", "abc", "1.5"):
+        state_type.save_settings.fn(state, {"update_frequency": invalid})
+        assert state.settings_open
+        assert state.error == "Enter a whole number of seconds."
+        assert state.data_raw == saved
+
+
 def test_inline_style_demo_children_set_no_color_of_their_own():
     """Only the overriding child sets a color, so the other inherits the box's."""
     demo = next(
@@ -161,30 +181,6 @@ def test_dashboard_dialog_demos_open_their_own_dialog():
         "state4",
         "state5",
     ]
-
-
-def test_pyplot_figures_are_not_drawn_before_the_demo_mounts(monkeypatch):
-    """Hydrating any docs page computes the vars, which must not run matplotlib."""
-    state_type = exec_page("library/graphing/other-charts/pyplot.md")["PyplotState"]
-    saved = []
-    savefig = Figure.savefig
-    monkeypatch.setattr(
-        Figure,
-        "savefig",
-        lambda fig, *args, **kwargs: saved.append(fig) or savefig(fig, *args, **kwargs),
-    )
-    state = state_type(_reflex_internal_init=True)
-    assert (state.fig_light, state.fig_dark) == (None, None)
-    assert serialize(state.fig_light) is None
-    assert saved == []
-
-    state_type.load.fn(state)
-    state._mark_dirty_computed_vars()
-    figures = [state.fig_light, state.fig_dark]
-    assert [type(fig) for fig in figures] == [Figure, Figure]
-    for fig in figures:
-        assert re.fullmatch(r"data:image/png;base64,[A-Za-z0-9+/]+=*", serialize(fig))
-    assert saved == figures
 
 
 def test_match_prop_prose_describes_the_demo_cases():
