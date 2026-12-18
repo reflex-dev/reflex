@@ -5519,14 +5519,17 @@ async def test_await_from_substate_targets_sibling_state(
     assert (await state.get_state(SiblingB)).seen == 5
 
 
-async def test_await_background_handler_from_locked_context_raises(
+@pytest.mark.parametrize("detached", [False, True])
+async def test_await_independent_handler_from_locked_context_raises(
+    detached: bool,
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
 ):
-    """Awaiting a background handler under the state lock is refused (it would deadlock).
+    """A handler requiring a separate chain cannot run inline under the state lock.
 
     Args:
+        detached: Whether the child runs detached or in the background.
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
@@ -5534,7 +5537,7 @@ async def test_await_background_handler_from_locked_context_raises(
     from reflex_base.utils.exceptions import EventHandlerTypeError
 
     class BgAwaitState(State):
-        @event(background=True)
+        @event(background=not detached, detached=detached)
         async def work(self):
             pass
 
@@ -5548,8 +5551,14 @@ async def test_await_background_handler_from_locked_context_raises(
         future = await processor.enqueue(
             token, Event.from_event_type(BgAwaitState.caller())[0]
         )
-        with pytest.raises(EventHandlerTypeError, match="yield it instead"):
+        with pytest.raises(EventHandlerTypeError) as error:
             await future
+        name = Event.from_event_type(BgAwaitState.work())[0].name
+        kind = "Detached" if detached else "Background"
+        assert str(error.value) == (
+            f"{kind} event handler `{name}` cannot be awaited while the "
+            "state lock is held, as it would wait for that lock; yield it instead."
+        )
 
 
 async def test_await_from_background_enqueues_outside_and_runs_inline_inside(
@@ -7568,10 +7577,12 @@ async def test_cancelled_request_completes_after_the_handlers_final_changes(
         (False, [], ["ValueError('boom')"]),
     ],
 )
+@pytest.mark.parametrize("detached", [False, True])
 async def test_exception_of_handler_awaited_from_background_is_the_callers(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    detached: bool,
     catches: bool,
     expected_results: list[str],
     expected_reported: list[str],
@@ -7586,6 +7597,7 @@ async def test_exception_of_handler_awaited_from_background_is_the_callers(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        detached: Whether the awaited child runs independently.
         catches: Whether the background task catches the exception.
         expected_results: The exceptions the background task caught.
         expected_reported: The exceptions the backend exception handler got.
@@ -7596,7 +7608,7 @@ async def test_exception_of_handler_awaited_from_background_is_the_callers(
     class BgBoomState(State):
         total: int = 0
 
-        @event
+        @event(detached=detached)
         def boom(self):
             self.total += 1000
             msg = "boom"

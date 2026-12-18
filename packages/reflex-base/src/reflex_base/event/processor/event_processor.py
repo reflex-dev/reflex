@@ -640,6 +640,9 @@ class EventProcessor:
                     raise RuntimeError(msg) from le
         elif event.router_data:
             ev_ctx = dataclasses.replace(ev_ctx, router_data=event.router_data)
+        registered = _registered_handler(event.name)
+        if registered is not None and registered.handler.detached:
+            ev_ctx = dataclasses.replace(ev_ctx, parent_txid=None)
         queue = self._ensure_queue_task()
         txid = ev_ctx.txid
         parent_future = (
@@ -682,7 +685,9 @@ class EventProcessor:
             # event) so the child runs instead of crashing.
             if not parent_future.done():
                 parent_future.add_child(tracked)
-        if not self._supersede_previous(token=token, event=event, tracked=tracked):
+        if not self._supersede_previous(
+            token=token, event=event, tracked=tracked, registered=registered
+        ):
             return tracked
         await queue.put(EventQueueEntry(event=event, ctx=ev_ctx))
         return tracked
@@ -847,7 +852,12 @@ class EventProcessor:
             future = parent
 
     def _supersede_previous(
-        self, *, token: str, event: Event, tracked: EventFuture
+        self,
+        *,
+        token: str,
+        event: Event,
+        tracked: EventFuture,
+        registered: RegisteredEventHandler | None,
     ) -> bool:
         """Apply latest-wins supersession for a superseding event handler.
 
@@ -863,15 +873,12 @@ class EventProcessor:
             token: The client token associated with the event.
             event: The event being enqueued.
             tracked: The future of the event being enqueued.
+            registered: Registration for the enqueued event, if available.
 
         Returns:
             True if the event should be queued, False if it was dropped as a
             stale invocation (``tracked`` is cancelled in that case).
         """
-        try:
-            registered = RegistrationContext.get().event_handlers.get(event.name)
-        except LookupError:
-            return True
         if registered is None or not registered.handler.supersedes:
             return True
         key = (event.name, token)
@@ -1326,7 +1333,11 @@ class EventProcessor:
             self._try_clean_future(future)
 
     def _resolve_future(
-        self, task: asyncio.Task, task_ctx: EventContext, future: EventFuture | None
+        self,
+        task: asyncio.Task,
+        task_ctx: EventContext,
+        future: EventFuture | None,
+        original_tb: TracebackType | None = None,
     ) -> bool:
         """Propagate a finished task's outcome to its tracked future.
 
@@ -1334,6 +1345,8 @@ class EventProcessor:
             task: The finished task.
             task_ctx: The event context the task ran in.
             future: The future tracking the task, if still registered.
+            original_tb: The handler traceback saved before a cancelled caller
+                abandoned the failure. Reading task.result() again loses it.
 
         Returns:
             True if a backend exception handler task was spawned and now owns
@@ -1347,6 +1360,8 @@ class EventProcessor:
         except Exception as ex:
             from reflex.utils import telemetry
 
+            if original_tb is not None:
+                ex.with_traceback(original_tb)
             tb = ex.__traceback__
             if future is not None and not future.done():
                 future.set_exception(ex)
@@ -1354,8 +1369,10 @@ class EventProcessor:
                     # Trigger the future to avoid warnings if the caller didn't wait.
                     future.result()
                 if future.awaited:
-                    # The caller awaiting the event received the exception:
-                    # reporting is its failure path's, if it does not catch it.
+                    # Cancellation may still prevent delivery to the waiter.
+                    future._report_if_abandoned = functools.partial(
+                        self._resolve_future, task, task_ctx, None, tb
+                    )
                     return False
             telemetry.send_error(ex, context="backend")
             if (
@@ -1383,3 +1400,18 @@ __all__ = [
     "EventProcessor",
     "EventQueueEntry",
 ]
+
+
+def _registered_handler(name: str) -> RegisteredEventHandler | None:
+    """Look up a handler in the active registration context.
+
+    Args:
+        name: The event name.
+
+    Returns:
+        The registered handler, or None outside an app or for unknown events.
+    """
+    try:
+        return RegistrationContext.get().event_handlers.get(name)
+    except LookupError:
+        return None
