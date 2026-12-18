@@ -1167,7 +1167,29 @@ def test_deserialize_timedelta_round_trips(value: datetime.timedelta, serialized
 
 @pytest.mark.parametrize(
     "value",
-    ["", "2 hours", "2:00", "2:0:00", "1 day 2:00:00", "2:00:00.5", " 2:00:00", "PT2H"],
+    [
+        "",
+        "2 hours",
+        "2:00",
+        "2:0:00",
+        "1 day 2:00:00",
+        "2:00:00.5",
+        " 2:00:00",
+        "PT2H",
+        "0:99:00",
+        "0:60:00",
+        "0:00:60",
+        "24:00:00",
+        "99:99:99",
+        "02:00:00",
+        "2:00:00.000000",
+        "1 days, 0:00:00",
+        "2 day, 0:00:00",
+        "0 days, 2:00:00",
+        "-0 days, 2:00:00",
+        "\uff12:\uff10\uff10:\uff10\uff10",
+        "\u0662:\u0660\u0660:\u0660\u0660",
+    ],
 )
 def test_deserialize_timedelta_rejects_other_formats(value: str):
     """Only the output of str(timedelta) is accepted.

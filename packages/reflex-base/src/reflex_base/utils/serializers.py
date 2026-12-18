@@ -67,21 +67,24 @@ def _deserialize_timedelta(value: str) -> timedelta:
         The timedelta.
 
     Raises:
-        ValueError: If the value is not a serialized timedelta.
+        ValueError: If the value is not the output of str() for a timedelta.
     """
-    if (match := _TIMEDELTA_PATTERN.fullmatch(value)) is None:
-        msg = f"Invalid timedelta format: {value!r}"
-        raise ValueError(msg)
-    days, hours, minutes, seconds, microseconds = (
-        int(group or 0) for group in match.groups()
-    )
-    return timedelta(
-        days=days,
-        hours=hours,
-        minutes=minutes,
-        seconds=seconds,
-        microseconds=microseconds,
-    )
+    if (match := _TIMEDELTA_PATTERN.fullmatch(value)) is not None:
+        days, hours, minutes, seconds, microseconds = (
+            int(group or 0) for group in match.groups()
+        )
+        result = timedelta(
+            days=days,
+            hours=hours,
+            minutes=minutes,
+            seconds=seconds,
+            microseconds=microseconds,
+        )
+        # The pattern also matches clock fields out of range and other digits.
+        if str(result) == value:
+            return result
+    msg = f"Invalid timedelta format: {value!r}"
+    raise ValueError(msg)
 
 
 deserializers = {
