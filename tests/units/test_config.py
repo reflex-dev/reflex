@@ -2068,3 +2068,33 @@ def test_reload_config_failure_keeps_previous_config(
         reflex_base.config.reload_config()
     assert reflex_base.config.get_config() is good_config
     assert reflex_base.config.get_state_explicit_event_handlers() is True
+
+
+def test_get_config_chains_and_restores_custom_builtins_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """_get_config() chains to an existing builtins.__import__ hook and restores it."""
+    import builtins
+
+    (tmp_path / "custom_hook_helper.py").write_text("VALUE = 42\n")
+    (tmp_path / "rxconfig.py").write_text(
+        "import custom_hook_helper\n"
+        "import reflex as rx\n"
+        "config = rx.Config(app_name='hooked')\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "custom_hook_helper", raising=False)
+
+    orig_import = builtins.__import__
+    seen: list[str] = []
+
+    def custom_import(name, globals=None, locals=None, fromlist=(), level=0):
+        seen.append(name)
+        return orig_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", custom_import)
+
+    config = reflex_base.config._get_config()
+    assert config.app_name == "hooked"
+    assert "custom_hook_helper" in seen
+    assert builtins.__import__ is custom_import
