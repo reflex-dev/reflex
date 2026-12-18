@@ -978,8 +978,17 @@ def get_attribute_descriptor(cls: GenericType, name: str) -> Any:
     Returns:
         The resolved attribute/descriptor, or ``None`` if it is absent.
     """
-    if isinstance(cls, type) and "__mapper__" in cls.__dict__:
-        descriptor = inspect.getattr_static(cls, name, None)
+    if (
+        isinstance(cls, type)
+        and (orm := sys.modules.get("sqlalchemy.orm")) is not None
+        and (
+            "__mapper__" in cls.__dict__
+            or issubclass(cls, getattr(orm, "DeclarativeBase", ()))
+        )
+    ):
+        descriptor = cls.__dict__.get(name, _NO_DESCRIPTOR)
+        if descriptor is _NO_DESCRIPTOR:
+            descriptor = inspect.getattr_static(cls, name, None)
         if _is_sqlalchemy_hybrid(descriptor):
             return descriptor
     try:
@@ -1023,7 +1032,10 @@ def is_unserialized_property(
     if serializer is serializers.serialize_sqlalchemy_base:
         import sqlalchemy
 
-        mapper = sqlalchemy.inspect(cls)
+        mapper = sqlalchemy.inspect(cls, raiseerr=False)
+        if mapper is None:
+            # An abstract declarative base has no mapper to check.
+            return False
         # Serialization dispatches on the runtime model, which may be a
         # subclass whose serializer includes the property.
         return name not in mapper.attrs and all(
