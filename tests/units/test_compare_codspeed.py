@@ -25,12 +25,21 @@ def test_combined_profile(tmp_path: Path):
 def test_comparison():
     """Report increases, decreases and changes to coverage separately."""
     report = compare({"a": 100, "b": 100, "c": 50}, {"b": 90, "a": 120, "d": 90})
-    assert "+20.00%" in report
-    assert "-10.00%" in report
-    assert "1 base only" in report
-    assert "1 head only" in report
-    with pytest.raises(ValueError, match="No matching"):
+    assert report == (
+        "## CodSpeed simulation on the same runner\n"
+        "2 compared, 1 base only, 1 head only.\n"
+        "\n"
+        "Executed instructions in named Callgrind dumps. Lower is better. "
+        "These counts exclude unnamed subprocess work and do not estimate elapsed time.\n"
+        "\n"
+        "| Benchmark | Base | Head | Change |\n"
+        "| --- | ---: | ---: | ---: |\n"
+        "| <code>a</code> | 100 | 120 | +20.00% |\n"
+        "| <code>b</code> | 100 | 90 | -10.00% |"
+    )
+    with pytest.raises(ValueError) as error:
         compare({"a": 1}, {"b": 2})
+    assert str(error.value) == "No matching CodSpeed benchmark profiles found"
 
 
 def test_pr_simulations_share_one_job():
