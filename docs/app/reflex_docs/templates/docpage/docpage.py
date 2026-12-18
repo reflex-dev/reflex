@@ -17,7 +17,6 @@ from reflex_site_shared.components.blocks.typography import *
 from reflex_site_shared.components.docs_page_actions import docs_page_actions
 from reflex_site_shared.components.docs_shell import (
     docs_feedback_button_toc,
-    docs_left_sidebar,
     docs_right_sidebar,
 )
 from reflex_site_shared.components.icons import get_icon
@@ -464,9 +463,7 @@ def docpage(
             from reflex_docs.templates.docpage.sidebar import sidebar as sb
             from reflex_docs.views.docs_navbar import docs_navbar
 
-            sidebar = sb(url=path)
-
-            nav_sidebar = sb(url=path, mobile=True)
+            nav_sidebar = sb(mobile=True)
 
             prev, next = get_prev_next(path)
             links = []
@@ -509,7 +506,9 @@ def docpage(
             return docs_layout_shell(
                 docs_navbar(active_tab=navbar_tab(path)),
                 rx.el.main(
-                    docs_left_sidebar(sidebar),
+                    # The desktop sidebar itself is the persistent app wrap
+                    # from ``persistent_sidebar``; this only reserves its column.
+                    rx.el.div(class_name="docs-sidebar-slot hidden shrink-0 lg:block"),
                     # Precedes the reading column in the DOM (docs-theme.css restores the
                     # visual order) so a page painted mid-parse already reserves its width.
                     docs_right_sidebar(

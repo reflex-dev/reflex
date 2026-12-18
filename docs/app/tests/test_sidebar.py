@@ -1,6 +1,5 @@
 """Tests for the docs sidebar structure and prev/next chain."""
 
-import inspect
 from pathlib import Path
 
 import pytest
@@ -19,10 +18,10 @@ def test_sidebar_instances_have_separate_ids():
     """The drawer and desktop rail can coexist without duplicate IDs."""
     from reflex_docs.templates.docpage.sidebar.sidebar import sidebar
 
-    assert [
-        sidebar(url="/platform/", mobile=mobile).custom_attrs["id"]
-        for mobile in (False, True)
-    ] == ["sidebar-container", "mobile-sidebar-container"]
+    assert [sidebar(mobile=mobile).custom_attrs["id"] for mobile in (False, True)] == [
+        "sidebar-container",
+        "mobile-sidebar-container",
+    ]
 
 
 def test_sidebar_labels_keep_acronyms():
@@ -95,9 +94,7 @@ def test_single_page_group_is_a_direct_link(active):
         children=[SideBarItem(names="Webhooks", link="/ai/webhooks/")],
     )
     component = sidebar_item_comp(
-        0,
         group,
-        rx.Var.create([0, 0]),
         rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
     )
     rendered = str(component)
@@ -135,9 +132,7 @@ def test_group_with_nested_pages_remains_expandable():
             )
         ],
     )
-    rendered = str(
-        sidebar_item_comp(0, group, rx.Var.create([0, 0]), rx.Var.create("/postgres/"))
-    )
+    rendered = str(sidebar_item_comp(group, rx.Var.create("/postgres/")))
     assert rendered.count('jsx("details"') == 2
     assert 'href:"/postgres/"' in rendered
     assert 'href:"/sqlite/"' in rendered
@@ -153,12 +148,10 @@ def test_single_page_group_label_uses_foreground(title, active):
     from reflex_docs.templates.docpage.sidebar.state import SideBarItem
 
     component = sidebar_item_comp(
-        0,
         SideBarItem(
             names=title,
             children=[SideBarItem(names="Overview", link="/enterprise/ag-chart/")],
         ),
-        rx.Var.create([]),
         rx.Var.create("/enterprise/ag-chart/" if active else "/enterprise/testing/"),
     )
     label = component.children[0].children[0].children[0]
@@ -230,6 +223,37 @@ def test_api_reference_section_order_places_every_page_once():
 
     links = [item.link for item in api_reference]
     assert len(links) == len(set(links)) == len(paths)
+
+
+def test_groups_open_for_any_descendant_of_the_initial_route():
+    """Groups start open around the first route and are never closed by navigation."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import (
+        SIDEBAR_URL,
+        sidebar_item_comp,
+    )
+    from reflex_docs.templates.docpage.sidebar.state import SideBarItem
+
+    group = SideBarItem(
+        names="Data",
+        children=[
+            SideBarItem(
+                names="Databases",
+                children=[
+                    SideBarItem(names="Postgres", link="/postgres/"),
+                    SideBarItem(names="SQLite", link="/sqlite/"),
+                ],
+            ),
+            SideBarItem(names="Files", link="/files/"),
+        ],
+    )
+    details = sidebar_item_comp(group, SIDEBAR_URL).children[0]
+    nested = details.children[1].children[1].children[0]
+    assert str(details.open) == (
+        '["/postgres/", "/sqlite/", "/files/"].includes(docsSidebarInitialUrl)'
+    )
+    assert str(nested.open) == (
+        '["/postgres/", "/sqlite/"].includes(docsSidebarInitialUrl)'
+    )
 
 
 def test_workflow_sidebar_labels_match_page_headings():
@@ -409,12 +433,60 @@ def test_every_integration_card_is_in_the_sidebar():
         ("/hosting/deploy-quick-start/", "platform"),
     ],
 )
-def test_sidebar_receives_the_route_section(url, section):
-    """The sidebar picks its content from the section computed at build time."""
-    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar
+def test_sidebar_picks_the_route_section_on_the_client(url, section):
+    """The persistent sidebar picks the section the build assigns to the route."""
+    import json
+    import subprocess
 
-    rendered = sidebar(url=url).children[0]
-    assert str(rendered.section) == f'"{section}"'
+    import reflex as rx
+
+    from reflex_docs import sections
+    from reflex_docs.templates.docpage.sidebar.sidebar import _normalize_route_js
+
+    route = rx.Var(_normalize_route_js(json.dumps(url)), _var_type=str).to(str)
+    script = "process.stdout.write(" + str(sections.docs_section_var(route)) + ");"
+    result = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    )
+    assert result.stdout == section
+
+
+def test_platform_category_follows_the_route_on_the_client():
+    """The persistent sidebar shows the Platform category the build-time index picks."""
+    import json
+    import subprocess
+
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import (
+        _descendant_links,
+        _platform_category_index,
+        calculate_index,
+        platform_items,
+    )
+
+    # Anchor links never match: the route carries no fragment. Routes outside
+    # every category, like the retired /ai/ chooser, fall back to the first.
+    routes = sorted(
+        {
+            link
+            for category in platform_items
+            for link in _descendant_links(category)
+            if "#" not in link
+        }
+        | {"/ai/"}
+    )
+    expression = str(_platform_category_index(rx.Var("url", _var_type=str).to(str)))
+    script = (
+        f"const routes = {json.dumps(routes)};"
+        "process.stdout.write(JSON.stringify(routes.map((url) => " + expression + ")));"
+    )
+    result = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout) == [
+        (calculate_index(platform_items, route) or [0])[0] for route in routes
+    ]
 
 
 def _category_labels(component) -> list[str]:
@@ -449,16 +521,9 @@ def _category_labels(component) -> list[str]:
 
 def test_sidebar_categories_use_the_navbar_section_names():
     """Both product tabs use the same category navigation."""
-    import reflex as rx
-
     from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_comp
 
-    params = inspect.signature(sidebar_comp.__wrapped__).parameters
-    args = {name: rx.Var.create([]) for name in params}
-    args["url"] = rx.Var.create("/platform/")
-    args["section"] = rx.Var.create("platform")
-
-    assert _category_labels(sidebar_comp.__wrapped__(**args)) == [
+    assert _category_labels(sidebar_comp.__wrapped__()) == [
         "Platform",
         "Integrations",
         "Administration",
@@ -550,7 +615,6 @@ def test_section_heading_is_current_only_on_a_landing_page_without_a_leaf(
         title,
         landing,
         getattr(learn, items_name),
-        rx.Var.create([0]),
         rx.Var("url", _var_type=str),
     )
     heading = section.children[0]
@@ -579,7 +643,6 @@ def test_section_rows_leave_out_the_landing_page_entry():
         "State",
         "/state/overview/",
         backend,
-        rx.Var.create([0]),
         rx.Var("url", _var_type=str),
     )
     assert backend[0].names == "State Overview"
