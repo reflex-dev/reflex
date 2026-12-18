@@ -1584,6 +1584,11 @@ async def test_linked_leaf_does_not_scan_other_links(
 
     class Links(dict[str, str]):
         def __iter__(self):
+            """Fail if linking a leaf tries to enumerate the link table.
+
+            Raises:
+                AssertionError: Whenever the link table is iterated.
+            """
             msg = "A leaf has no descendants to check"
             raise AssertionError(msg)
 
