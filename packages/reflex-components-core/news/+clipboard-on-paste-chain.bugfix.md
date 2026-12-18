@@ -1,0 +1,1 @@
+`rx.clipboard` now accepts a list of event handlers or a lambda as `on_paste` instead of raising `AttributeError` when the component is created. `prevent_default` and `stop_propagation` on those handlers now apply to the native paste event.
