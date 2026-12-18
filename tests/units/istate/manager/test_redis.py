@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from types import ModuleType
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import pytest_asyncio
@@ -1106,6 +1106,38 @@ async def test_keyspace_notifications_enabled_again_after_reconnect():
 
         await state_manager._ensure_lock_task_subscribed()
         assert config_set.await_count == 3
+    finally:
+        await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_keyspace_notifications_rechecked_after_failed_subscribe():
+    """Test that a subscriber start failing after CONFIG SET does not keep the cached flag.
+
+    Redis may restart between CONFIG SET and PSUBSCRIBE, so the next attempt
+    must set the config again.
+    """
+    redis = mock_redis()
+    config_set = cast(AsyncMock, redis.config_set)
+    state_manager = StateManagerRedis(redis=redis)
+
+    @contextlib.asynccontextmanager
+    async def failing_pubsub():
+        pubsub_mock = AsyncMock()
+        pubsub_mock.psubscribe.side_effect = ConnectionError("redis restarted")
+        yield pubsub_mock
+
+    try:
+        with (
+            patch.object(redis, "pubsub", failing_pubsub),
+            pytest.raises(ConnectionError),
+        ):
+            await state_manager._subscribe_lock_updates()
+        assert config_set.await_count == 1
+        assert not state_manager._redis_notify_keyspace_events_enabled
+
+        await state_manager._ensure_lock_task_subscribed()
+        assert config_set.await_count == 2
     finally:
         await state_manager.close()
 
