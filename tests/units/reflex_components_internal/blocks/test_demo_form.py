@@ -77,3 +77,11 @@ def test_demo_request_tracking_includes_the_phone_number() -> None:
 
     assert "posthog.capture('demo_request', props)" in script
     assert f'"{PHONE_NUMBER_KEY}": "+15551234567"' in script
+
+
+def test_demo_form_no_longer_carries_a_scheduler_form_id() -> None:
+    """The form is no longer marked for Default.com's importer."""
+    rendered = str(demo_form())
+
+    assert "data-default-form-id" not in rendered
+    assert "965991" not in rendered
