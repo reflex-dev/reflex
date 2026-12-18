@@ -347,16 +347,18 @@ class SharedStateBaseInternal(State):
             )
             raise ReflexRuntimeError(msg)
         state_name = self.get_full_name()
-        if links := self._reflex_internal_links:
+        if (links := self._reflex_internal_links) and self.get_substates():
             prefix = f"{state_name}."
-            for linked_name in sorted(links):
-                if linked_name.startswith(prefix):
-                    substate_cls = self.get_root_state().get_class_substate(linked_name)
-                    msg = (
-                        f"Cannot link {type(self).__name__} because its substate "
-                        f"{substate_cls.__name__} is already linked."
-                    )
-                    raise ReflexRuntimeError(msg)
+            linked_name = min(
+                (name for name in links if name.startswith(prefix)), default=None
+            )
+            if linked_name is not None:
+                substate_cls = self.get_root_state().get_class_substate(linked_name)
+                msg = (
+                    f"Cannot link {type(self).__name__} because its substate "
+                    f"{substate_cls.__name__} is already linked."
+                )
+                raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
         if self._linked_to and self._linked_to != token:
