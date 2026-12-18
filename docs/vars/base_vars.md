@@ -153,6 +153,30 @@ app has started running: such a change only affects the worker process that made
 it.
 ```
 
+## Defaults That Differ per Call
+
+The app compiles every var's default into the frontend as its initial value, and
+the backend compares a client's first hydrate against the same defaults. A
+`default_factory` that returns a different value on each call, such as
+`time.time` above or a random id, changes the compiled frontend on every build,
+and a backend that builds the defaults itself sends that state in full on the
+first hydrate. While these defaults are built, `is_building_initial_state()`
+returns `True`, so the factory can return a stable placeholder instead:
+
+```python
+import time
+
+from reflex.state import is_building_initial_state
+
+
+def opened_at() -> float:
+    return 0.0 if is_building_initial_state() else time.time()
+```
+
+Each build runs in a copy of the current context, so a context variable that a
+factory sets while building, such as a counter that keeps placeholders distinct,
+starts over with the next build.
+
 ## Backend-only Vars
 
 Any Var in a state class that starts with an underscore (`_`) is considered backend

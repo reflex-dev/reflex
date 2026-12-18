@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
 import shutil
+from collections.abc import Iterator
+from contextvars import ContextVar
 from copy import deepcopy
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
@@ -23,7 +26,12 @@ from reflex.compiler import utils
 from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
 from reflex.constants.state import FIELD_MARKER
-from reflex.state import BaseState, State, state_snapshot_hashes
+from reflex.state import (
+    BaseState,
+    State,
+    is_building_initial_state,
+    state_snapshot_hashes,
+)
 from reflex.utils.exceptions import VarTypeError
 from reflex.utils.path_ops import write_file
 from reflex.vars.base import computed_var
@@ -700,6 +708,45 @@ def test_write_file_skips_byte_identical_write(tmp_path):
     bumped = path.stat().st_mtime_ns
     write_file(path, "same")  # identical -> no rewrite
     assert path.stat().st_mtime_ns == bumped
+
+
+def test_compile_state_builds_defaults_in_a_context_of_their_own(
+    forked_registration_context: RegistrationContext,
+):
+    """Default factories see the initial state being built, each build afresh.
+
+    A context variable a factory sets while building does not outlive the
+    build, so a per-build counter compiles the same state every time.
+
+    Args:
+        forked_registration_context: Keeps the test's state out of other tests.
+    """
+    ids: ContextVar[Iterator[int] | None] = ContextVar("ids", default=None)
+
+    def item_id() -> str:
+        if not is_building_initial_state():
+            return "fresh"
+        if (counter := ids.get()) is None:
+            ids.set(counter := itertools.count())
+        return f"placeholder-{next(counter)}"
+
+    class PlaceholderState(State):
+        first: rx.Field[str] = rx.field(default_factory=item_id)
+        second: rx.Field[str] = rx.field(default_factory=item_id)
+
+    expected = {
+        f"first{FIELD_MARKER}": "placeholder-0",
+        f"second{FIELD_MARKER}": "placeholder-1",
+    }
+    assert _get_state_values(compile_state(PlaceholderState), PlaceholderState) == (
+        expected
+    )
+    assert _get_state_values(compile_state(PlaceholderState), PlaceholderState) == (
+        expected
+    )
+    assert ids.get() is None
+    assert is_building_initial_state() is False
+    assert PlaceholderState().first == "fresh"
 
 
 def test_compile_state_hashes_dict_with_mixed_key_types(
