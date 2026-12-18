@@ -198,10 +198,7 @@ class TextArea(TextareaOptions, elements.Textarea):
         control: Component = TextAreaInput.create(
             *children, box=(props.get("size"), props.get("variant")), **own
         )
-        if own.get("value") is not None and own.get("on_change") is not None:
-            # create a debounced input if the user requests full control to avoid typing jank
-            control = DebouncedControl.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
-        return super().create(control, **props)
+        return super().create(DebouncedControl.bind(control, own, wrapper), **props)
 
 
 text_area = TextArea.create

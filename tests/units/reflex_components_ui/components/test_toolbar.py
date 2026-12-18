@@ -184,20 +184,38 @@ def test_toolbar_link_renders_as_its_child(ui_plugin: UIPlugin):
 
 
 def test_toolbar_input_bound_to_state(ui_plugin: UIPlugin):
-    """The field hands what it holds to its handler, as an input does."""
+    """A field a state controls is wrapped to keep what is typed while the state catches up, as an input is."""
     component = rx.ui.toolbar.input(
-        value=ToolbarState.query, on_change=ToolbarState.set_query
+        value=ToolbarState.query,
+        on_change=ToolbarState.set_query,
+        debounce_timeout=500,
     )
-    assert component.render()["props"] == [
-        "className:sx_9826122515_c",
-        (
-            "onChange:((_e) => (addEvents([(ReflexEvent("
-            '"reflex___state____state.tests___units___reflex_components_ui___'
-            'components___test_toolbar____toolbar_state.set_query", '
-            '({ ["query"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))'
-        ),
-        f'value:(isNotNullOrUndefined({QUERY}) ? {QUERY} : "")',
-    ]
+    assert component.render() == {
+        "name": "DebounceInput",
+        "props": [
+            "className:sx_9826122515_c",
+            "debounceTimeout:500",
+            "element:UISDKToolbarInput",
+            (
+                "onChange:((_e) => (addEvents([(ReflexEvent("
+                '"reflex___state____state.tests___units___reflex_components_ui___'
+                'components___test_toolbar____toolbar_state.set_query", '
+                '({ ["query"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))'
+            ),
+            f'value:(isNotNullOrUndefined({QUERY}) ? {QUERY} : "")',
+        ],
+        "children": [],
+    }
+
+
+def test_toolbar_input_not_bound_is_the_field_itself(ui_plugin: UIPlugin):
+    """A field no state controls has no wrapper, and the props of one go nowhere."""
+    component = rx.ui.toolbar.input(placeholder="Find", debounce_timeout=500)
+    assert component.render() == {
+        "name": "UISDKToolbarInput",
+        "props": ["className:sx_9826122515_c", 'placeholder:"Find"'],
+        "children": [],
+    }
 
 
 def test_toolbar_imports_ui_sdk(ui_plugin: UIPlugin):

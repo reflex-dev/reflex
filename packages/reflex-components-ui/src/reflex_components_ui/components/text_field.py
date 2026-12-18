@@ -115,6 +115,25 @@ class DebouncedControl(DebounceInput):
         """
         return {prop: props.pop(prop) for prop in WRAPPER_PROPS if prop in props}
 
+    @classmethod
+    def bind(
+        cls, control: Component, props: dict[str, Any], wrapper: dict[str, Any]
+    ) -> Component:
+        """Wrap a control if a state controls it, to avoid typing jank.
+
+        Args:
+            control: The input or the text area.
+            props: The props the control was created with.
+            wrapper: The props of the wrapper, from ``take_props``.
+
+        Returns:
+            The control in a wrapper if it has a value and an ``on_change``,
+            otherwise the control.
+        """
+        if props.get("value") is None or props.get("on_change") is None:
+            return control
+        return cls.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
+
     def _render(self) -> CommonTag:
         """Render the wrapper with the class names of the control's styles.
 
@@ -303,9 +322,7 @@ class TextFieldRoot(UIComponent, elements.Input):
         control: Component = TextFieldInput.create(
             box=(props.get("size"), props.get("variant")), **own
         )
-        if own.get("value") is not None and own.get("on_change") is not None:
-            # create a debounced input if the user requests full control to avoid typing jank
-            control = DebouncedControl.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
+        control = DebouncedControl.bind(control, own, wrapper)
         if not children:
             return super().create(control, **props)
         _place_slots(children)

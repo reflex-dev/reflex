@@ -182,14 +182,6 @@ def test_ui_toolbar_buttons_and_field_bound_to_state(demo):
 ```
 
 ```python test
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownDemoError,
-    reason="rx.ui.toolbar.input bound to state with value and on_change is a plain"
-    " controlled input, not debounced as rx.ui.text_field is: until the state"
-    " update for a key arrives, the field returns to the state's value, so the"
-    " keys typed meanwhile are lost",
-)
 def test_ui_toolbar_field_keeps_keys_typed_while_state_catches_up(demo, page):
     # Hold the backend's updates of the demo's state until every key is typed.
     hold = {"on": False}
@@ -222,14 +214,7 @@ def test_ui_toolbar_field_keeps_keys_typed_while_state_catches_up(demo, page):
     hold["on"] = False
     while held:
         sockets[-1].send(held.pop(0))
-    try:
-        expect(status).to_have_text("Zoom: 100%. Finding: new")
-    except AssertionError:
-        typed = iter("new")
-        value = find.input_value()
-        if len(value) < len("new") and all(char in typed for char in value):
-            raise KnownDemoError(f"Typed 'new', the field kept {value!r}") from None
-        raise
+    expect(status).to_have_text("Zoom: 100%. Finding: new")
     expect(find).to_have_value("new")
 ```
 

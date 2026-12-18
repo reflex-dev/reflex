@@ -18,6 +18,7 @@ from reflex_components_ui.components._as_child import AsChildPart
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.button import LiteralButtonSize
+from reflex_components_ui.components.text_field import DebouncedControl
 from reflex_components_ui.props import LiteralVariant, style_before
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.toolbar import (
@@ -149,6 +150,20 @@ class ToolbarInput(SDKPart, elements.Input):
     focusable_when_disabled: Var[bool] = field(
         doc="Whether a disabled field stays reachable with arrow keys. Turn it off to skip it, natively disabled."
     )
+
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create a field, wrapped to keep what is typed if a state controls it.
+
+        Args:
+            *children: The children of the field.
+            **props: The props of the field, and of its wrapper.
+
+        Returns:
+            The field, in a wrapper if it has a value and an ``on_change``.
+        """
+        wrapper = DebouncedControl.take_props(props)
+        return DebouncedControl.bind(super().create(*children, **props), props, wrapper)
 
 
 class ToolbarGroup(SDKPart, elements.Div):
