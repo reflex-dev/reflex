@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import cast
 
 from reflex_base.components.component import field
 from reflex_base.components.tags.tag import CommonTag
@@ -54,23 +55,18 @@ class Clipboard(Fragment):
                     c.id = f"clipboard_{get_unique_variable_name()}"
                 targets.append(c.id)
 
-        if "on_paste" in props:
-            # Convert the trigger first so handler lists and lambdas expose the
-            # event actions to apply to the native paste event.
-            chain = props["on_paste"] = EventChain.create(
-                props["on_paste"],
-                args_spec=cls.get_event_triggers()["on_paste"],
-                key="on_paste",
-            )
+        clipboard = cast("Clipboard", super().create(*children, **props))
+        # The component has already resolved handler lists and lambdas.
+        chain = clipboard.event_triggers.get("on_paste")
+        if chain is not None and clipboard.on_paste_event_actions is None:
             event_actions = {}
             if isinstance(chain, EventChain):
                 for event in chain.events:
                     if isinstance(event, EventSpec):
                         event_actions.update(event.event_actions)
                 event_actions.update(chain.event_actions)
-            props.setdefault("on_paste_event_actions", event_actions)
-
-        return super().create(*children, **props)
+            clipboard.on_paste_event_actions = Var.create(event_actions)
+        return clipboard
 
     def _exclude_props(self) -> list[str]:
         return [*super()._exclude_props(), "on_paste", "on_paste_event_actions"]
@@ -98,7 +94,7 @@ class Clipboard(Fragment):
         Returns:
             The hooks to add to the component.
         """
-        on_paste = self.event_triggers["on_paste"]
+        on_paste = self.event_triggers.get("on_paste")
         if on_paste is None:
             return []
         if isinstance(on_paste, EventChain):
