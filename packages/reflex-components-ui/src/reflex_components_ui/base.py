@@ -208,13 +208,20 @@ def _chain_handlers(first: Any, second: Any) -> Var:
 def _renders_ref(component: Component) -> bool:
     """Whether a component renders a ref, given as a prop or made for its id.
 
+    An element with ``as_child`` renders the ref of the child it is rendered
+    as, and that child may be one too.
+
     Args:
         component: The component.
 
     Returns:
         Whether its tag has a ref.
     """
-    return component.ref is not None or component.get_ref() is not None
+    while component.ref is None and component.get_ref() is None:
+        if not isinstance(component, UIComponent) or component._slot is None:
+            return False
+        component = component._slot
+    return True
 
 
 def _responsive(style: breakpoints.Breakpoints) -> dict[str, Any]:

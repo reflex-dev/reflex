@@ -1246,6 +1246,25 @@ def test_as_child_imports_what_joins_refs_only_when_both_give_one(
     assert component._get_all_imports()["$/utils/refs"] == imports
 
 
+def test_nested_as_child_imports_what_joins_the_ref_a_child_passes_on(
+    ui_plugin: UIPlugin,
+):
+    """An element given a ref by an id two levels apart imports what joins the refs."""
+    component = Tag.create(
+        Tag.create(rx.el.input(id="inner"), as_child=True, size="1"),
+        as_child=True,
+        id="target",
+        size="1",
+    )
+    assert [p for p in component.render()["props"] if p.startswith("ref:")] == [
+        "ref:joinRefs(ref_inner, ref_target)"
+    ]
+    assert component._get_all_imports()["$/utils/refs"] == [
+        ImportVar(tag="useRegisteredRef"),
+        ImportVar(tag="joinRefs"),
+    ]
+
+
 def test_as_child_runs_the_handlers_of_both_the_child_first(ui_plugin: UIPlugin):
     """A handler both give runs the child's, then the element's, as Radix's Slot does."""
     state = AsChildState.get_full_name()
