@@ -1,1 +1,1 @@
-`rx.form.field` without a `name` now raises a `ValueError` at compile time when a label, control, message or validity state in it needs one. Rendering such a field already crashed the page in the browser. Give the field a `name`.
+`rx.form.field` now raises a compile-time error when a part needs a missing field name. Omit empty `name` props on labels, messages and validity states so they inherit the field name.

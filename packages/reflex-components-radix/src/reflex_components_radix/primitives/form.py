@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable
+from itertools import chain
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import (
@@ -54,45 +55,75 @@ class FormRoot(FormComponent, HTMLForm):
         return {"width": "100%"}
 
 
-def _has_name(component: Component) -> bool:
-    """Return whether a form component has a name, or may have one at runtime.
+def _form_name(component: Component) -> str | Var | None:
+    """Get the name passed to Radix, including custom attribute overrides.
 
     Args:
         component: The form component to inspect.
 
     Returns:
-        False when the name is missing or statically empty, which Radix treats
-        as missing.
+        The literal name, a dynamic Var or None when omitted.
     """
-    # Custom attributes override the props they share a name with.
     name = component.custom_attrs.get("name", getattr(component, "name", None))
-    if isinstance(name, LiteralVar):
-        name = name._decode()
-    return isinstance(name, Var) or bool(name)
+    return name._decode() if isinstance(name, LiteralVar) else name
 
 
-def _iter_unnamed_field_parts(component: BaseComponent) -> Iterator[FormComponent]:
-    """Yield the parts below a form field that have no name of their own.
+class _FormFieldPart(FormComponent):
+    """A part that inherits the field name only when its name is nullish."""
+
+    @classmethod
+    def create(cls, *children, **props):
+        """Reject empty names that override even a named enclosing field.
+
+        Args:
+            *children: The part's children.
+            **props: The part's props.
+
+        Returns:
+            The form part.
+
+        Raises:
+            ValueError: If the part has a statically empty name.
+        """
+        part = super().create(*children, **props)
+        name = _form_name(part)
+        if isinstance(name, str) and not name:
+            msg = (
+                f"rx.form.{to_snake_case(part.tag or '')} received an empty `name`. "
+                "Omit it to inherit the field name or pass a non-empty name."
+            )
+            raise ValueError(msg)
+        return part
+
+
+def _validate_unnamed_field(component: BaseComponent) -> None:
+    """Check the parts that inherit an unnamed field's name.
 
     Args:
         component: The component tree to walk.
 
-    Yields:
-        Each label, control, message and validity state taking its name from the
-        form field, except those of a nested form field or passed to a memo,
-        whose body may render them in a form field of its own.
+    Raises:
+        ValueError: If a part needs the enclosing field's name.
     """
-    children = list(component.children)
-    if isinstance(component, Component):
-        children.extend(component._get_components_in_props())
+    children: Iterable[BaseComponent] = component.children
+    if isinstance(component, Component) and (
+        props := component._get_components_in_props()
+    ):
+        children = chain(children, props)
     for child in children:
+        # A memo can render its children inside a named field of its own.
         if isinstance(child, (FormField, MemoComponent)):
             continue
-        if isinstance(
-            child, (FormLabel, FormControl, FormMessage, FormValidityState)
-        ) and not _has_name(child):
-            yield child
-        yield from _iter_unnamed_field_parts(child)
+        if isinstance(child, (_FormFieldPart, FormControl)):
+            name = _form_name(child)
+            if not isinstance(name, Var) and not name:
+                msg = (
+                    f"rx.form.{to_snake_case(child.tag or '')} takes its `name` from "
+                    "the enclosing rx.form.field, which has none. Set one, such as "
+                    '`rx.form.field(..., name="email")`.'
+                )
+                raise ValueError(msg)
+        _validate_unnamed_field(child)
 
 
 class FormField(FormComponent):
@@ -128,16 +159,9 @@ class FormField(FormComponent):
             ValueError: If the form field has no name and a part in it needs one.
         """
         component = super().create(*children, **props)
-        # Radix throws while rendering such a part, which takes down the page.
-        if not _has_name(component) and (
-            part := next(_iter_unnamed_field_parts(component), None)
-        ):
-            msg = (
-                f"rx.form.{to_snake_case(part.tag or '')} takes its `name` from "
-                "the enclosing rx.form.field, which has none. Set one, such as "
-                '`rx.form.field(..., name="email")`.'
-            )
-            raise ValueError(msg)
+        name = _form_name(component)
+        if not isinstance(name, Var) and not name:
+            _validate_unnamed_field(component)
         return component
 
     def add_style(self) -> dict[str, Any] | None:
@@ -149,7 +173,7 @@ class FormField(FormComponent):
         return {"display": "grid", "margin_bottom": "10px"}
 
 
-class FormLabel(FormComponent):
+class FormLabel(_FormFieldPart):
     """A form label component."""
 
     tag = "Label"
@@ -237,7 +261,7 @@ LiteralMatcher = Literal[
 ]
 
 
-class FormMessage(FormComponent):
+class FormMessage(_FormFieldPart):
     """A form message component."""
 
     tag = "Message"
@@ -278,7 +302,7 @@ class FormMessage(FormComponent):
         return super()._exclude_props()
 
 
-class FormValidityState(FormComponent):
+class FormValidityState(_FormFieldPart):
     """A form validity state component."""
 
     tag = "ValidityState"
