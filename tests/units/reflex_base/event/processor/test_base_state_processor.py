@@ -7914,3 +7914,100 @@ async def test_await_browser_call_without_a_frontend_raises(
             "catch BrowserDisconnectedError where no page may be connected."
         )
     ]
+
+
+async def test_cancel_on_disconnect_releases_state_locks(
+    wired_app: App,
+    token: str,
+):
+    """Foreground and background handlers with cancel=rx.Cancel.ON_DISCONNECT release locks on disconnect."""
+    from reflex.utils.token_manager import LocalTokenManager
+
+    fg_started = asyncio.Event()
+    fg_cleaned = asyncio.Event()
+    bg_started = asyncio.Event()
+    bg_cleaned = asyncio.Event()
+
+    class CancelLockState(State):
+        fg_status: str = "init"
+        bg_status: str = "init"
+        other_count: int = 0
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def long_fg(self):
+            self.fg_status = "running"
+            fg_started.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.fg_status = "cleaned"
+                fg_cleaned.set()
+
+        @event(background=True, cancel=rx.Cancel.ON_DISCONNECT)
+        async def long_bg(self):
+            async with self:
+                self.bg_status = "running"
+                bg_started.set()
+                try:
+                    await asyncio.sleep(60)
+                finally:
+                    self.bg_status = "cleaned"
+                    bg_cleaned.set()
+
+        @event
+        def bump(self):
+            self.other_count += 1
+
+    namespace = unittest.mock.MagicMock(spec=EventNamespace)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit_update = unittest.mock.AsyncMock()
+    await namespace._token_manager.link_token_to_sid(token, "sid1")
+
+    processor = BaseStateEventProcessor().configure(
+        state_manager=wired_app.state_manager,
+        event_namespace=namespace,
+    )
+
+    async with processor:
+        fg_future = await processor.enqueue(
+            token, Event.from_event_type(CancelLockState.long_fg())[0]
+        )
+        await fg_started.wait()
+
+        await namespace._token_manager.disconnect_token(token, "sid1")
+        await fg_cleaned.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await fg_future
+
+        # Reconnect and verify state lock was released and next event runs cleanly.
+        await namespace._token_manager.link_token_to_sid(token, "sid2")
+        bump_future = await processor.enqueue(
+            token, Event.from_event_type(CancelLockState.bump())[0]
+        )
+        await bump_future
+
+        # Now test background handler holding `async with self` when disconnect occurs.
+        bg_future = await processor.enqueue(
+            token, Event.from_event_type(CancelLockState.long_bg())[0]
+        )
+        await bg_started.wait()
+
+        await namespace._token_manager.disconnect_token(token, "sid2")
+        await bg_cleaned.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await bg_future
+
+        # Verify state lock was released after background cancellation too.
+        bump_future_2 = await processor.enqueue(
+            token, Event.from_event_type(CancelLockState.bump())[0]
+        )
+        await bump_future_2
+
+    root_state = await wired_app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=CancelLockState)
+    )
+    state = await root_state.get_state(CancelLockState)
+    assert state.fg_status == "cleaned"
+    assert state.bg_status == "cleaned"
+    assert state.other_count == 2
+    assert processor._disconnect_watchers == set()

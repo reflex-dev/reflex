@@ -2119,3 +2119,81 @@ def test_repeated_rx_event_on_a_decentralized_handler_in_main():
     assert twice.fn is once.fn
     assert twice.event_actions == {"stopPropagation": True}
     assert S.event_handlers[twice.fn.__name__] is twice
+
+
+def test_cancel_enum_public_api():
+    """rx.Cancel is exported in reflex, reflex.event, and reflex_base.event."""
+    from reflex_base.event import Cancel as BaseCancel
+
+    import reflex as rx
+
+    assert rx.Cancel is BaseCancel
+    assert rx.event.Cancel is BaseCancel
+    assert rx.Cancel.ON_DISCONNECT.value == "on_disconnect"
+
+
+def test_event_decorator_cancel_metadata():
+    """@rx.event(cancel=...) stores Cancel metadata on async handlers and preserves defaults."""
+
+    class CancelState(BaseState):
+        @rx.event
+        async def default_handler(self):
+            pass
+
+        @rx.event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def async_foreground(self):
+            pass
+
+        @rx.event(background=True, cancel=rx.Cancel.ON_DISCONNECT)
+        async def async_background(self):
+            pass
+
+        @rx.event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def async_generator(self):
+            yield
+
+    assert isinstance(CancelState.default_handler, EventHandler)
+    assert isinstance(CancelState.async_foreground, EventHandler)
+    assert isinstance(CancelState.async_background, EventHandler)
+    assert isinstance(CancelState.async_generator, EventHandler)
+    assert CancelState.default_handler.cancel is None
+    assert CancelState.async_foreground.cancel is rx.Cancel.ON_DISCONNECT
+    assert CancelState.async_foreground.is_background is False
+    assert CancelState.async_background.cancel is rx.Cancel.ON_DISCONNECT
+    assert CancelState.async_background.is_background is True
+    assert CancelState.async_generator.cancel is rx.Cancel.ON_DISCONNECT
+
+
+def test_event_decorator_cancel_validation():
+    """@rx.event rejects invalid cancel values and sync handlers with cancel."""
+    with pytest.raises(TypeError) as exc_info:
+
+        @event(cancel=rx.Cancel.ON_DISCONNECT)
+        def sync_handler(self):
+            pass
+
+    assert (
+        str(exc_info.value)
+        == "Event handler with cancel must be async function or generator."
+    )
+
+    with pytest.raises(TypeError) as exc_info:
+
+        @rx.event(cancel="on_disconnect")  # pyright: ignore[reportArgumentType, reportCallIssue]
+        async def invalid_str_handler(self):
+            pass
+
+    assert (
+        str(exc_info.value)
+        == "Invalid cancel option: 'on_disconnect'. Expected Cancel or None."
+    )
+
+    with pytest.raises(TypeError) as exc_info:
+
+        @rx.event(cancel=True)  # pyright: ignore[reportArgumentType, reportCallIssue]
+        async def invalid_bool_handler(self):
+            pass
+
+    assert (
+        str(exc_info.value) == "Invalid cancel option: True. Expected Cancel or None."
+    )

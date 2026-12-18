@@ -21,7 +21,7 @@ from reflex.app_mixins.middleware import MiddlewareMixin
 from reflex.istate.manager import StateManager
 from reflex_base import constants, otel
 from reflex_base.environment import environment
-from reflex_base.event import EventHandler, EventSpec
+from reflex_base.event import Cancel, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor.blocking import (
     EVENT_TASK_PREFIX,
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from reflex.app import EventNamespace
     from reflex.event import Event
+    from reflex.utils.token_manager import TokenManager
 
 if hasattr(asyncio, "QueueShutDown"):
 
@@ -234,6 +235,12 @@ class EventProcessor:
     _browser_calls: BrowserCalls = dataclasses.field(
         default_factory=BrowserCalls, init=False, repr=False
     )
+    _token_manager: TokenManager | None = dataclasses.field(
+        default=None, init=False, repr=False
+    )
+    _disconnect_watchers: set[asyncio.Task] = dataclasses.field(
+        default_factory=set, init=False, repr=False
+    )
 
     def configure(
         self,
@@ -256,6 +263,7 @@ class EventProcessor:
         """
         from reflex.istate.manager.memory import StateManagerMemory
         from reflex.state import StateUpdate
+        from reflex.utils.token_manager import TokenManager
 
         if self._root_context is not None:
             msg = (
@@ -265,6 +273,9 @@ class EventProcessor:
 
         emit_delta_impl = emit_event_impl = emit_result_impl = call_frontend_impl = None
         if event_namespace is not None:
+            token_manager = getattr(event_namespace, "_token_manager", None)
+            if isinstance(token_manager, TokenManager):
+                self._token_manager = token_manager
 
             async def emit_delta(
                 token: str, delta: Mapping[str, Mapping[str, Any]]
@@ -541,6 +552,12 @@ class EventProcessor:
         await asyncio.sleep(0)
         while self._result_tasks:
             await asyncio.gather(*tuple(self._result_tasks), return_exceptions=True)
+        for watcher in tuple(self._disconnect_watchers):
+            watcher.cancel()
+        while self._disconnect_watchers:
+            await asyncio.gather(
+                *tuple(self._disconnect_watchers), return_exceptions=True
+            )
         self._browser_calls.close()
         if self._blocking_monitor is not None:
             self._blocking_monitor.stop()
@@ -1154,7 +1171,41 @@ class EventProcessor:
             task._event_ctx = entry.ctx  # pyright: ignore[reportAttributeAccessIssue]
         self._tasks[entry.ctx.txid] = task
         task.add_done_callback(self._finish_task)
+        if (
+            registered_handler.handler.cancel is Cancel.ON_DISCONNECT
+            and self._token_manager is not None
+            and entry.ctx.token
+            and not task.done()
+        ):
+            self._watch_disconnect(task, entry.ctx.token)
         return task
+
+    def _watch_disconnect(self, task: asyncio.Task, token: str) -> None:
+        """Cancel ``task`` if ``token`` disconnects before ``task`` finishes.
+
+        Args:
+            task: The event handler task to cancel on disconnect.
+            token: The originating client token.
+        """
+        if self._token_manager is None:
+            return
+        disconnect_event = self._token_manager.when_token_disconnects(token)
+        if disconnect_event.is_set():
+            task.cancel()
+            return
+
+        async def _cancel_on_disconnect() -> None:
+            await disconnect_event.wait()
+            if not task.done():
+                task.cancel()
+
+        watcher = asyncio.create_task(
+            _cancel_on_disconnect(),
+            name=f"reflex_disconnect_watcher|{token}|{task.get_name()}",
+        )
+        self._disconnect_watchers.add(watcher)
+        watcher.add_done_callback(self._disconnect_watchers.discard)
+        task.add_done_callback(lambda _: watcher.cancel())
 
     def _enqueue_for_token(
         self,

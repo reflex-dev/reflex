@@ -183,6 +183,7 @@ _MAPPING: lazy_loader.SubmodAttrsType = {
     ],
     "event": [
         "event",
+        "Cancel",
         "EventChain",
         "EventHandler",
         "call_script",

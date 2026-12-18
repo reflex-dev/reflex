@@ -19,6 +19,7 @@ def BackgroundTask():
 
     class State(rx.State):
         counter: int = 0
+        cancel_cleaned: bool = False
         _task_id: int = 0
         iterations: rx.Field[int] = rx.field(10)
 
@@ -156,6 +157,27 @@ def BackgroundTask():
             async with self:
                 self.counter += 1
 
+        @rx.event(background=True, cancel=rx.Cancel.ON_DISCONNECT)
+        async def cancel_on_disconnect_background(self):
+            async with self:
+                self.cancel_cleaned = False
+                self.counter += 1
+            try:
+                await asyncio.sleep(60)
+            finally:
+                async with self:
+                    self.cancel_cleaned = True
+
+        @rx.event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def cancel_on_disconnect_foreground(self):
+            self.cancel_cleaned = False
+            self.counter += 1
+            yield
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.cancel_cleaned = True
+
     class OtherState(rx.State):
         @rx.event(background=True)
         async def get_other_state(self):
@@ -239,6 +261,16 @@ def BackgroundTask():
                 "Disconnect / Reconnect Background",
                 on_click=State.disconnect_reconnect_background,
                 id="disconnect-reconnect-background",
+            ),
+            rx.button(
+                "Cancel On Disconnect Background",
+                on_click=State.cancel_on_disconnect_background,
+                id="cancel-on-disconnect-background",
+            ),
+            rx.button(
+                "Cancel On Disconnect Foreground",
+                on_click=State.cancel_on_disconnect_foreground,
+                id="cancel-on-disconnect-foreground",
             ),
             rx.button(
                 "Fast Yielding",
@@ -562,3 +594,44 @@ def test_fast_yielding(
 
     fast_yielding_button.click()
     expect(counter).to_have_text("1000", timeout=50_000)
+
+
+@pytest.mark.parametrize(
+    "button_id",
+    [
+        "cancel-on-disconnect-background",
+        "cancel-on-disconnect-foreground",
+    ],
+)
+def test_cancel_on_disconnect(
+    background_task: AppHarness,
+    background_page: Page,
+    token: str,
+    button_id: str,
+) -> None:
+    """Test that closing the client page cancels handlers with cancel=rx.Cancel.ON_DISCONNECT."""
+    from reflex.istate.manager.memory import StateManagerMemory
+
+    assert background_task.app_instance is not None
+    manager = background_task.app_instance.state_manager
+    if not isinstance(manager, StateManagerMemory):
+        pytest.skip("Only applicable with in-memory state manager")
+    state_name = background_task.get_state_name("State")
+
+    counter = background_page.locator("#counter")
+    expect(counter).to_have_text("0")
+
+    background_page.locator(f"#{button_id}").click()
+    expect(counter).to_have_text("1")
+
+    # Closing the page disconnects the client socket and cancels the handler.
+    background_page.close()
+
+    def _is_cleaned() -> bool:
+        root_state = manager.states.get(token)
+        if root_state is None:
+            return False
+        substate = root_state.substates.get(state_name)
+        return bool(getattr(substate, "cancel_cleaned", False))
+
+    AppHarness.expect(_is_cleaned, timeout=5)
