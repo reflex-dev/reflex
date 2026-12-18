@@ -2160,6 +2160,54 @@ async def test_oplock_lease_keeps_its_change_when_a_stall_lapses_its_lock(
     assert not await _resync_pending(state_manager_redis, token)
 
 
+@pytest.mark.asyncio
+async def test_oplock_lease_keeps_its_change_when_its_write_back_lands_after_its_lock_lapsed(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A write-back sent before its lock's deadline takes the lock again if it lands after it.
+
+    The attempt cannot take the lock again, as the deadline had not passed
+    when it was sent, but a stall of the connection or the process holds it
+    up until the lock lapsed. Nobody wrote the state since the lease read it,
+    so the lease sends it again, taking the lock.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    await _subscribed(state_manager_redis)
+    set_state = state_manager_redis.set_state
+    held_up: list[bytes | None] = []
+
+    async def held_up_until_the_lock_lapsed(*args: Any, **kwargs: Any) -> None:
+        if not held_up:
+            held_up.append(kwargs["last_writer"])
+            _stall_event_loop(short_lock_expiration * 1.5 / 1000)
+        await set_state(*args, **kwargs)
+
+    # The first lease stores the state, which the second reads with its writer.
+    await (await _increment_in_a_lease(state_manager_redis, token))
+    lease_task = await _increment_in_a_lease(state_manager_redis, token)
+    monkeypatch.setattr(state_manager_redis, "set_state", held_up_until_the_lock_lapsed)
+    await lease_task
+    monkeypatch.undo()
+
+    assert held_up == [None]
+    assert await _stored_count(state_manager_redis, token) == 2
+    assert _lost_change_logs(caplog) == []
+    assert not await _resync_pending(state_manager_redis, token)
+
+
 @pytest.mark.parametrize(
     "writer",
     [

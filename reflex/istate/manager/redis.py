@@ -1970,6 +1970,9 @@ class _Lease:
         The write only lands while the lease holds the lock, or takes it again
         while nobody else wrote since, so sending it again is safe whether or
         not the failed attempt reached redis, also once the lock may have expired.
+        An attempt sent before the lock's deadline that finds the lock lapsed
+        is sent again once, as one that may take it again: a stall of the
+        connection or the process may have held it up past the deadline.
 
         Args:
             state: The cached state.
@@ -1978,14 +1981,18 @@ class _Lease:
         give_up_at = time.monotonic() + manager.lock_expiration / 1000
         failures = 0
         while True:
+            last_writer = self._writer_to_retake_after()
             try:
                 await manager.set_state(
                     self.token,
                     state,
                     lock_id=self.lock_id,
-                    last_writer=self._writer_to_retake_after(),
+                    last_writer=last_writer,
                     **self.context,
                 )
+            except LockExpiredError:
+                if last_writer is not None or self._writer_to_retake_after() is None:
+                    raise
             except RedisError:
                 failures += 1
                 delay = _LEASE_RETRY_BACKOFF.compute(failures)
