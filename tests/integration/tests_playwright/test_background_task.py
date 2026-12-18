@@ -19,6 +19,7 @@ def BackgroundTask():
 
     class State(rx.State):
         counter: int = 0
+        cancel_cleaned: bool = False
         _task_id: int = 0
         iterations: rx.Field[int] = rx.field(10)
 
@@ -156,6 +157,27 @@ def BackgroundTask():
             async with self:
                 self.counter += 1
 
+        @rx.event(background=True, cancel=rx.Cancel.ON_DISCONNECT)
+        async def cancel_on_disconnect_background(self):
+            async with self:
+                self.cancel_cleaned = False
+                self.counter += 1
+            try:
+                await asyncio.sleep(60)
+            finally:
+                async with self:
+                    self.cancel_cleaned = True
+
+        @rx.event(cancel=rx.Cancel.ON_DISCONNECT)
+        async def cancel_on_disconnect_foreground(self):
+            self.cancel_cleaned = False
+            self.counter += 1
+            try:
+                yield
+                await asyncio.sleep(60)
+            finally:
+                self.cancel_cleaned = True
+
     class OtherState(rx.State):
         @rx.event(background=True)
         async def get_other_state(self):
@@ -187,6 +209,10 @@ def BackgroundTask():
             rx.hstack(
                 rx.heading(State.counter, id="counter"),
                 rx.text(State.counter_async_cv, size="1", id="counter-async-cv"),
+                rx.text(
+                    rx.cond(State.cancel_cleaned, "cleaned", "pending"),
+                    id="cancel-cleaned",
+                ),
             ),
             rx.input(
                 id="iterations",
@@ -239,6 +265,16 @@ def BackgroundTask():
                 "Disconnect / Reconnect Background",
                 on_click=State.disconnect_reconnect_background,
                 id="disconnect-reconnect-background",
+            ),
+            rx.button(
+                "Cancel On Disconnect Background",
+                on_click=State.cancel_on_disconnect_background,
+                id="cancel-on-disconnect-background",
+            ),
+            rx.button(
+                "Cancel On Disconnect Foreground",
+                on_click=State.cancel_on_disconnect_foreground,
+                id="cancel-on-disconnect-foreground",
             ),
             rx.button(
                 "Fast Yielding",
@@ -562,3 +598,54 @@ def test_fast_yielding(
 
     fast_yielding_button.click()
     expect(counter).to_have_text("1000", timeout=50_000)
+
+
+@pytest.mark.parametrize(
+    "button_id",
+    [
+        "cancel-on-disconnect-background",
+        "cancel-on-disconnect-foreground",
+    ],
+)
+def test_cancel_on_disconnect(
+    background_task: AppHarness,
+    background_page: Page,
+    token: str,
+    button_id: str,
+) -> None:
+    """Test that closing the client page cancels handlers with cancel=rx.Cancel.ON_DISCONNECT."""
+    import json
+
+    assert background_task.frontend_url is not None
+
+    counter = background_page.locator("#counter")
+    expect(counter).to_have_text("0")
+
+    background_page.locator(f"#{button_id}").click()
+    expect(counter).to_have_text("1")
+    expect(background_page.locator("#cancel-cleaned")).to_have_text("pending")
+
+    context = background_page.context
+    stored = background_page.evaluate("Object.entries(sessionStorage)")
+
+    # Closing the page disconnects the client socket and cancels the handler.
+    background_page.close()
+
+    reconnect_page = context.new_page()
+    try:
+        reconnect_page.add_init_script(
+            "for (const [key, value] of "
+            + json.dumps(stored)
+            + ") sessionStorage.setItem(key, value);"
+        )
+        reconnect_page.goto(background_task.frontend_url)
+        reconnect_token = reconnect_page.locator("#token")
+        expect(reconnect_token).not_to_have_value("", timeout=30_000)
+        if reconnect_token.input_value() != token:
+            reconnect_page.reload()
+            expect(reconnect_token).to_have_value(token, timeout=30_000)
+        expect(reconnect_page.locator("#cancel-cleaned")).to_have_text(
+            "cleaned", timeout=5_000
+        )
+    finally:
+        reconnect_page.close()

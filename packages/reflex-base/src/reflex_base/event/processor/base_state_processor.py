@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import inspect
@@ -23,6 +24,7 @@ from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
+    Cancel,
     Event,
     EventCallback,
     EventHandler,
@@ -899,24 +901,32 @@ async def execute_event_inline(spec: EventSpec) -> Any:
     # task that starts while the lock is held is always seen by its release.
     # A nested inline run on an already registered task leaves the outer
     # run's registration in place.
-    task = asyncio.current_task()
-    if task is None or task in ctx.inline_tasks:
+    current_task = asyncio.current_task()
+    if current_task is None or current_task in ctx.inline_tasks:
         # Nothing to register here, and nothing to unregister after.
         task = None
     else:
+        task = current_task
         ctx.inline_tasks.add(task)
     try:
-        # Inside the registered run, so the lock stays held while a
-        # middleware awaits.
-        if await _process_middleware(ctx, root_state, event):
-            return None
-        substate = await root_state.get_state(registered.states[0])
-        return await process_event(
-            handler=handler,
-            payload=event.payload,
-            state=substate,
-            root_state=root_state,
-        )
+        with (
+            ctx.watch_disconnect_impl(current_task, ctx.token)
+            if handler.cancel is Cancel.ON_DISCONNECT
+            and current_task is not None
+            and ctx.watch_disconnect_impl is not None
+            else contextlib.nullcontext()
+        ):
+            # Inside the registered run, so the lock stays held while a
+            # middleware awaits.
+            if await _process_middleware(ctx, root_state, event):
+                return None
+            substate = await root_state.get_state(registered.states[0])
+            return await process_event(
+                handler=handler,
+                payload=event.payload,
+                state=substate,
+                root_state=root_state,
+            )
     finally:
         if task is not None:
             ctx.inline_tasks.discard(task)

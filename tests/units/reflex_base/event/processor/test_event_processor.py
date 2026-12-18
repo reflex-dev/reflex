@@ -2413,3 +2413,284 @@ async def test_call_frontend_sends_the_event_and_awaits_its_result(
         await namespace.next_rid()
     with pytest.raises(asyncio.CancelledError):
         await pending
+
+
+class _DisconnectTestNamespace(_FakeEventNamespace):
+    """Fake namespace backed by a real LocalTokenManager for disconnect tests."""
+
+    def __init__(self):
+        """Initialize the fake namespace with a local token manager."""
+        from reflex.utils.token_manager import LocalTokenManager
+
+        super().__init__()
+        self._token_manager = LocalTokenManager()
+
+
+def _make_handler(
+    fn: Any, *, background: bool = False, cancel: Any = None
+) -> EventHandler:
+    """Create and register an EventHandler for disconnect-cancellation tests.
+
+    Args:
+        fn: The handler function.
+        background: Whether to mark the handler as a background task.
+        cancel: Optional cancellation policy marker to attach to ``fn``.
+
+    Returns:
+        The registered EventHandler instance.
+    """
+    from reflex_base.event import BACKGROUND_TASK_MARKER, CANCEL_MARKER
+
+    if background:
+        setattr(fn, BACKGROUND_TASK_MARKER, True)
+    if cancel is not None:
+        setattr(fn, CANCEL_MARKER, cancel)
+    handler = EventHandler(fn=fn)
+    RegistrationContext.register_event_handler(handler)
+    return handler
+
+
+async def test_cancel_on_disconnect_background_handler(processor: EventProcessor):
+    """A background handler with cancel=Cancel.ON_DISCONNECT is cancelled on disconnect."""
+    from reflex_base.event import Cancel
+
+    started = asyncio.Event()
+    cleaned_up = asyncio.Event()
+    cancelled = False
+
+    async def _long_bg():
+        nonlocal cancelled
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        finally:
+            cleaned_up.set()
+
+    long_bg = _make_handler(_long_bg, background=True, cancel=Cancel.ON_DISCONNECT)
+    namespace = _DisconnectTestNamespace()
+    await namespace._token_manager.link_token_to_sid("tok1", "sid1")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+
+    async with processor:
+        future = await processor.enqueue("tok1", Event.from_event_type(long_bg())[0])
+        await started.wait()
+        assert len(processor._disconnect_watchers) == 1
+
+        await namespace._token_manager.disconnect_token("tok1", "sid1")
+        await cleaned_up.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await future
+        await asyncio.sleep(0)
+        assert cancelled is True
+        assert processor._disconnect_watchers == set()
+
+
+async def test_cancel_on_disconnect_normal_completion_and_error_cleanup(
+    processor: EventProcessor,
+):
+    """Normal completion and handler errors clean up disconnect watchers without cancelling."""
+    from reflex_base.event import Cancel
+
+    async def _quick_ok() -> str:
+        await asyncio.sleep(0)
+        return "done"
+
+    async def _quick_fail():
+        await asyncio.sleep(0)
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    quick_ok = _make_handler(_quick_ok, background=True, cancel=Cancel.ON_DISCONNECT)
+    quick_fail = _make_handler(_quick_fail, cancel=Cancel.ON_DISCONNECT)
+    namespace = _DisconnectTestNamespace()
+    await namespace._token_manager.link_token_to_sid("tok1", "sid1")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+
+    async with processor:
+        ok_future = await processor.enqueue(
+            "tok1", Event.from_event_type(quick_ok())[0]
+        )
+        assert await ok_future == "done"
+        await asyncio.gather(
+            *tuple(processor._disconnect_watchers), return_exceptions=True
+        )
+        assert processor._disconnect_watchers == set()
+
+        fail_future = await processor.enqueue(
+            "tok1", Event.from_event_type(quick_fail())[0]
+        )
+        with pytest.raises(RuntimeError) as exc_info:
+            await fail_future
+        assert str(exc_info.value) == "boom"
+        await asyncio.gather(
+            *tuple(processor._disconnect_watchers), return_exceptions=True
+        )
+        assert processor._disconnect_watchers == set()
+
+
+async def test_cancel_on_disconnect_foreground_handler(processor: EventProcessor):
+    """An async foreground handler with cancel=Cancel.ON_DISCONNECT is cancelled on disconnect."""
+    from reflex_base.event import Cancel
+
+    started = asyncio.Event()
+    cleaned_up = asyncio.Event()
+    after_ran = asyncio.Event()
+
+    async def _long_fg():
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            cleaned_up.set()
+
+    def _after_fg():
+        after_ran.set()
+
+    long_fg = _make_handler(_long_fg, cancel=Cancel.ON_DISCONNECT)
+    after_fg = _make_handler(_after_fg)
+    namespace = _DisconnectTestNamespace()
+    await namespace._token_manager.link_token_to_sid("tok1", "sid1")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+
+    async with processor:
+        future = await processor.enqueue("tok1", Event.from_event_type(long_fg())[0])
+        await started.wait()
+        await namespace._token_manager.disconnect_token("tok1", "sid1")
+        await cleaned_up.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await future
+
+        # Subsequent events for the same token can still execute.
+        after_future = await processor.enqueue(
+            "tok1", Event.from_event_type(after_fg())[0]
+        )
+        await after_future
+        assert after_ran.is_set()
+        assert processor._disconnect_watchers == set()
+
+
+async def test_cancel_on_disconnect_multiple_clients_stale_sid_and_reconnect(
+    processor: EventProcessor,
+):
+    """Disconnecting one client or a stale sid does not cancel other connected work; reconnect does not revive."""
+    from reflex_base.event import Cancel
+
+    started_1 = asyncio.Event()
+    started_2 = asyncio.Event()
+    cleaned_1 = asyncio.Event()
+    release_2 = asyncio.Event()
+
+    async def _work(client: int):
+        if client == 1:
+            started_1.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                cleaned_1.set()
+        else:
+            started_2.set()
+            await release_2.wait()
+            return "client2_done"
+
+    work = _make_handler(_work, background=True, cancel=Cancel.ON_DISCONNECT)
+    namespace = _DisconnectTestNamespace()
+    await namespace._token_manager.link_token_to_sid("tok1", "sid1")
+    await namespace._token_manager.link_token_to_sid("tok2", "sid2")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+
+    async with processor:
+        f1 = await processor.enqueue("tok1", Event.from_event_type(work(1))[0])
+        f2 = await processor.enqueue("tok2", Event.from_event_type(work(2))[0])
+        await started_1.wait()
+        await started_2.wait()
+
+        # Stale sid disconnect for tok2 must not cancel tok2's work.
+        await namespace._token_manager.disconnect_token("tok2", "stale_sid")
+        await asyncio.sleep(0)
+        assert not f2.done()
+
+        # Disconnecting tok1 cancels f1, leaves f2 running.
+        await namespace._token_manager.disconnect_token("tok1", "sid1")
+        await cleaned_1.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await f1
+        assert not f2.done()
+
+        # Reconnecting tok1 does not revive f1.
+        await namespace._token_manager.link_token_to_sid("tok1", "sid1_new")
+        await asyncio.sleep(0)
+        assert f1.cancelled()
+
+        # tok2 finishes normally.
+        release_2.set()
+        assert await f2 == "client2_done"
+        await asyncio.gather(
+            *tuple(processor._disconnect_watchers), return_exceptions=True
+        )
+        assert processor._disconnect_watchers == set()
+
+
+async def test_cancel_on_disconnect_opt_in_and_chaining(processor: EventProcessor):
+    """Handlers without cancel=Cancel.ON_DISCONNECT are unaffected; chained children cancel with parent."""
+    from reflex_base.event import Cancel
+
+    bg_started = asyncio.Event()
+    bg_release = asyncio.Event()
+    parent_started = asyncio.Event()
+    child_started = asyncio.Event()
+    child_cleaned = asyncio.Event()
+
+    async def _regular_bg():
+        bg_started.set()
+        await bg_release.wait()
+        return "regular_done"
+
+    async def _child_handler():
+        child_started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            child_cleaned.set()
+
+    child_handler = _make_handler(_child_handler)
+
+    async def _parent_handler():
+        parent_started.set()
+        ctx = EventContext.get()
+        await ctx.enqueue(Event.from_event_type(child_handler())[0])
+        await asyncio.sleep(60)
+
+    regular_bg = _make_handler(_regular_bg, background=True)
+    parent_handler = _make_handler(
+        _parent_handler, background=True, cancel=Cancel.ON_DISCONNECT
+    )
+    namespace = _DisconnectTestNamespace()
+    await namespace._token_manager.link_token_to_sid("tok1", "sid1")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+
+    async with processor:
+        regular_future = await processor.enqueue(
+            "tok1", Event.from_event_type(regular_bg())[0]
+        )
+        parent_future = await processor.enqueue(
+            "tok1", Event.from_event_type(parent_handler())[0]
+        )
+        await bg_started.wait()
+        await parent_started.wait()
+        await child_started.wait()
+
+        await namespace._token_manager.disconnect_token("tok1", "sid1")
+        await child_cleaned.wait()
+        with pytest.raises(asyncio.CancelledError):
+            await parent_future
+        assert parent_future.children[0].cancelled()
+
+        # Handler without cancel=Cancel.ON_DISCONNECT still finishes.
+        assert not regular_future.done()
+        bg_release.set()
+        assert await regular_future == "regular_done"
+        await asyncio.sleep(0)
+        assert processor._disconnect_watchers == set()

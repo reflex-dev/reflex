@@ -150,6 +150,23 @@ class EmitResultProtocol(Protocol):
         ...
 
 
+class WatchDisconnectProtocol(Protocol):
+    """Protocol for scoping a disconnect watcher to an executing task."""
+
+    def __call__(
+        self,
+        task: asyncio.Task,
+        token: str,
+    ) -> contextlib.AbstractContextManager[None]:
+        """Watch ``token`` for disconnect while ``task`` executes inside the block.
+
+        Args:
+            task: The executing asyncio task to cancel on disconnect.
+            token: The originating client token.
+        """
+        ...
+
+
 @dataclasses.dataclass(eq=False, slots=True)
 class StateLocks:
     """The state locks an event context holds, making those states writable in it."""
@@ -338,6 +355,10 @@ class EventContext(BaseContext):
     call_frontend_impl: CallFrontendProtocol | None = dataclasses.field(
         default=None, repr=False
     )
+    # Scopes a disconnect watcher to an executing task for inline handlers.
+    watch_disconnect_impl: WatchDisconnectProtocol | None = dataclasses.field(
+        default=None, repr=False
+    )
     # The app middleware an event passes through before its handler runs,
     # whether it is queued or awaited inline.
     middleware: MiddlewareMixin | None = dataclasses.field(default=None, repr=False)
@@ -493,6 +514,7 @@ class EventContext(BaseContext):
             emit_result_impl=self.emit_result_impl,
             request_id=request_id,
             call_frontend_impl=self.call_frontend_impl,
+            watch_disconnect_impl=self.watch_disconnect_impl,
             middleware=self.middleware,
             router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),

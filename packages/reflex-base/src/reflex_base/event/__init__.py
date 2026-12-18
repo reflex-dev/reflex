@@ -9,6 +9,7 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
+from enum import Enum
 from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
@@ -293,7 +294,16 @@ def _scan_detach(value: Any, memo: dict[int, Any], active: set[int]) -> Any:
 
 BACKGROUND_TASK_MARKER = "_reflex_background_task"
 SUPERSEDES_MARKER = "_reflex_supersedes"
+CANCEL_MARKER = "_reflex_cancel"
 EVENT_ACTIONS_MARKER = "_rx_event_actions"
+
+
+class Cancel(str, Enum):
+    """Cancellation policy for asynchronous event handlers."""
+
+    ON_DISCONNECT = "on_disconnect"
+
+
 _UNDECORATED_STATE_METHOD_MARKER = "_rx_undecorated_state_method"
 # How to fix a reference to an undecorated state method; ends its error.
 _UNDECORATED_STATE_METHOD_HINT = (
@@ -744,6 +754,17 @@ class EventHandler(EventActionsMixin):
             True if the event handler is marked as superseding.
         """
         return getattr(self.fn, SUPERSEDES_MARKER, False)
+
+    @cached_property
+    def cancel(self) -> Cancel | None:
+        """When the event handler should be cancelled automatically.
+
+        Read on the first access, so the function has to be marked before then.
+
+        Returns:
+            The cancellation policy, or None if not set.
+        """
+        return getattr(self.fn, CANCEL_MARKER, None)
 
     @property
     def __wrapped__(self) -> Callable:
@@ -3874,6 +3895,7 @@ class EventNamespace:
     # already specialized, and mypy reads a plain assignment here as a variable.
 
     # Core Event Classes
+    Cancel: TypeAlias = Cancel
     Event: TypeAlias = Event
     EventActionsMixin: TypeAlias = EventActionsMixin
     EventHandler: TypeAlias = EventHandler
@@ -3915,6 +3937,7 @@ class EventNamespace:
     # Constants
     BACKGROUND_TASK_MARKER = BACKGROUND_TASK_MARKER
     SUPERSEDES_MARKER = SUPERSEDES_MARKER
+    CANCEL_MARKER = CANCEL_MARKER
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
@@ -3948,6 +3971,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        cancel: Cancel | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3962,6 +3986,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        cancel: Cancel | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3976,6 +4001,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        cancel: Cancel | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3989,6 +4015,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        cancel: Cancel | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -4004,6 +4031,9 @@ class EventNamespace:
                 chain of the same event for the same client token (latest-wins).
                 Cancellation is cooperative, so a handler that never yields to the
                 event loop is not interrupted. Defaults to False.
+            cancel: Automatic cancellation policy for the event handler (for example,
+                ``rx.Cancel.ON_DISCONNECT``). Only async functions and async generators
+                are supported. Defaults to None.
             stop_propagation: Whether to stop the event from bubbling up the DOM tree.
             prevent_default: Whether to prevent the default behavior of the event.
             throttle: Throttle the event handler to limit calls (in milliseconds).
@@ -4015,6 +4045,7 @@ class EventNamespace:
 
         Raises:
             TypeError: If background is True and the function is not a coroutine or async generator,
+                if cancel is invalid or used on a non-async handler,
                 or the function is a handler already bound to a state. # noqa: DAR402
         """
 
@@ -4069,6 +4100,18 @@ class EventNamespace:
                 setattr(func, BACKGROUND_TASK_MARKER, background)
             if supersedes is not None:
                 setattr(func, SUPERSEDES_MARKER, supersedes)
+            if cancel is not None:
+                if not isinstance(cancel, Cancel):
+                    msg = f"Invalid cancel option: {cancel!r}. Expected Cancel or None."
+                    raise TypeError(msg)
+                if not inspect.iscoroutinefunction(
+                    func
+                ) and not inspect.isasyncgenfunction(func):
+                    msg = (
+                        "Event handler with cancel must be async function or generator."
+                    )
+                    raise TypeError(msg)
+                setattr(func, CANCEL_MARKER, cancel)
             # A registered handler was checked before its rename, which
             # starts with "_" for a module named like `__main__`.
             if not registered and getattr(func, "__name__", "").startswith("_"):

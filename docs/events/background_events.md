@@ -164,7 +164,40 @@ retrieve the current list item again while holding the state lock instead.
 
 ## Stopping background tasks on disconnect
 
-A background task can outlive the WebSocket that started it. Use
+A background task can outlive the WebSocket that started it. Pass
+`cancel=rx.Cancel.ON_DISCONNECT` to `@rx.event` to automatically cancel an
+asynchronous handler when its originating client disconnects:
+
+```python
+import asyncio
+import reflex as rx
+
+
+class State(rx.State):
+    @rx.event(background=True, cancel=rx.Cancel.ON_DISCONNECT)
+    async def loop_function(self):
+        try:
+            while True:
+                print("Running background task...")
+                await asyncio.sleep(5)
+        finally:
+            # Cleanup runs when the task is cancelled or finishes
+            print("Cleaning up...")
+```
+
+`cancel=rx.Cancel.ON_DISCONNECT` also works on asynchronous foreground event
+handlers (`@rx.event(cancel=rx.Cancel.ON_DISCONNECT)`). Synchronous handlers
+cannot be interrupted while executing and raise `TypeError` if `cancel` is
+specified.
+
+When the originating client disconnects, Reflex cancels the running handler
+task, which raises `asyncio.CancelledError` at the next `await` point. Use a
+`try/finally` block to perform cleanup. A temporary network drop can disconnect
+the socket and cancel the task; reconnecting with the same token does not
+revive an already cancelled task, and disconnecting a stale socket does not
+cancel a client that has already reconnected with a newer socket.
+
+For custom disconnect handling without cancelling the task, use
 `rx.get_token_manager().when_token_disconnects(client_token)` to stop work
 when the token disconnects. To watch a single socket instead, use
 `when_session_disconnects(sid)`. Both methods return an `asyncio.Event` that
