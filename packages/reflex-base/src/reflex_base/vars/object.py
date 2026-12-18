@@ -17,7 +17,7 @@ from typing import (
     overload,
 )
 
-from reflex_base.utils import types
+from reflex_base.utils import serializers, types
 from reflex_base.utils.exceptions import VarAttributeError
 from reflex_base.utils.types import (
     GenericType,
@@ -84,6 +84,16 @@ def _unserialized_property_error(var_type: GenericType, name: str) -> VarAttribu
     """
     if types.is_union(var_type):
         detail = f"union type '{var_type}' may not be included in serialized state."
+    elif (
+        isinstance(var_type, type)
+        and serializers.get_serializer(var_type)
+        is serializers.serialize_sqlalchemy_base
+    ):
+        detail = (
+            f"SQLAlchemy model '{var_type.__name__}' is not included in serialized "
+            "state. Register an `rx.serializer` for the model to include the "
+            "value, or access a mapped attribute instead."
+        )
     elif isinstance(var_type, type) and dataclasses.is_dataclass(var_type):
         detail = (
             f"dataclass '{var_type.__name__}' is not included in serialized state. "
@@ -376,9 +386,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
                     )
                     raise VarAttributeError(msg)
                 return hybrid_var
-            if isinstance(descriptor, property) and types.is_unserialized_property(
-                fixed_type, name, descriptor
-            ):
+            if types.is_unserialized_property(fixed_type, name, descriptor):
                 raise _unserialized_property_error(fixed_type, name)
             attribute_type = get_attribute_access_type(var_type, name, descriptor)
         elif is_typeddict(fixed_type) or fixed_type in types.UnionTypes:
