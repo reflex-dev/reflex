@@ -330,7 +330,7 @@ def test_settings_persist_in_local_storage(demo, page):
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
     page.wait_for_function("""() => Object.keys(localStorage).some(key =>
-        key.endsWith('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
+        key.endsWith('.data_raw_rx_state_') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
     )""")
     page.reload(wait_until="domcontentloaded")
     page.wait_for_function("() => window.__docsDemoHydrated === true")
