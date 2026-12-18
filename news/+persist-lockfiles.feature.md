@@ -1,1 +1,1 @@
-Set `REFLEX_PERSIST_LOCKFILES=false` to keep a frontend install from writing to or pruning the app's `reflex.lock/` directory, e.g. when a test harness runs the app from a checkout that must stay unchanged. Lockfiles there are still used to pin the install.
+Set `REFLEX_PERSIST_LOCKFILES=false` to read lockfiles from `reflex.lock/` without writing or pruning them. Reflex reuses the local install across compiles even when the generated lockfiles differ from the checkout.

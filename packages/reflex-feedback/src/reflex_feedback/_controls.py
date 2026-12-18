@@ -26,7 +26,7 @@ class _FeedbackControls(Component):
 class _Icon(Component):
     """A single icon imported from the free Hugeicons set."""
 
-    library = "@hugeicons/react@1.1.10"
+    library = "@hugeicons/react@1.1.11"
     tag = "HugeiconsIcon"
     icon: Var[str]
     size: Var[int]
@@ -46,7 +46,7 @@ def _icon(name: str, size: int = 16, **props: Any) -> Component:
     """
     data = VarData(
         imports={
-            "@hugeicons/core-free-icons@4.3.5": ImportVar(
+            "@hugeicons/core-free-icons@4.5.0": ImportVar(
                 tag=name, is_default=True, package_path=f"/{name}"
             )
         }
