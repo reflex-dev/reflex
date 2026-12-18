@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# How many rounds in a row the release may find blocks sharing the lock before
+# it warns that a task keeps the event open.
+SHARER_ROUNDS_WARNING = 10
+
 # The task taking or releasing a state lock through `modify_state`. A task it
 # starts meanwhile, like one resolving a computed var of the delta, inherits it.
 _locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
@@ -160,6 +164,12 @@ class StateLocks:
 
     # Whether a state lock was taken by entering a state (`async with state`).
     entered: bool = False
+
+    # While the lock on the context's token is shared, like a regular
+    # handler's with the tasks it starts, a future for each `async with` block
+    # of another task sharing it, done when the block exits, and that task. The
+    # lock is released once none is left. None while it is not shared.
+    sharers: dict[asyncio.Future[None], asyncio.Task | None] | None = None
 
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
@@ -351,7 +361,12 @@ class EventContext(BaseContext):
 
     @contextlib.asynccontextmanager
     async def modify_state(
-        self, token: StateToken, *, with_links: bool = True, **context: Any
+        self,
+        token: StateToken,
+        *,
+        with_links: bool = True,
+        shared: bool = False,
+        **context: Any,
     ) -> AsyncIterator[Any]:
         """Hold the lock on a state tree; its states are writable in this context meanwhile.
 
@@ -362,6 +377,9 @@ class EventContext(BaseContext):
         Args:
             token: The token of the state to modify.
             with_links: Whether to patch in the linked states of the tree.
+            shared: Whether the tasks this one starts share the lock, entering
+                a state without waiting for it, for a lock held throughout an
+                event they may be awaited in. It is released once they exit.
             **context: The state modification context.
 
         Yields:
@@ -389,6 +407,8 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                if shared:
+                    locks.sharers = {}
                 # Only while the lock is taken and released: a task started
                 # by the body does not take part in it.
                 _locking_task.set(previous_locking_task)
@@ -397,9 +417,11 @@ class EventContext(BaseContext):
                 finally:
                     _locking_task.set(task)
                     try:
-                        if self.inline_tasks and token.ident == self.token:
+                        if token.ident == self.token:
                             await self._finish_inline_tasks()
                     finally:
+                        if shared:
+                            locks.sharers = None
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
@@ -481,42 +503,77 @@ class EventContext(BaseContext):
         object.__setattr__(self, "result_sent", True)
 
     async def _finish_inline_tasks(self) -> None:
-        """Wait for the inline handler runs started under the lock.
+        """Wait for the inline handler runs started under the lock and the blocks sharing it.
 
         A handler run that another task started inline (``asyncio.ensure_future``
         on a handler) still holds references to the locked tree, so the lock
-        stays held until it finishes. When the releasing task is being
-        cancelled, those runs are cancelled too.
+        stays held until it finishes, like until a block sharing the lock
+        exits. When the releasing task is being cancelled, those runs and the
+        tasks of those blocks are cancelled too.
+
+        Raises:
+            CancelledError: If the waiting task was cancelled meanwhile, once
+                nothing is left using the tree.
         """
         current = asyncio.current_task()
         # A task already being cancelled (the cancellation arrived inside
         # the locked block) is not interrupted again while it waits, so the
         # runs it waits for are cancelled up front.
         cancelling = current is not None and current.cancelling()
-        # Drain until nothing is left: a run may start another while
-        # the earlier ones are awaited.
-        while pending := [
-            t for t in self.inline_tasks if t is not current and not t.done()
-        ]:
-            if cancelling:
-                for task in pending:
-                    task.cancel()
-            try:
-                results = await asyncio.gather(*pending, return_exceptions=True)
-            except asyncio.CancelledError:
-                for task in pending:
-                    task.cancel()
-                raise
-            for task, result in zip(pending, results, strict=True):
-                if isinstance(result, BaseException) and not isinstance(
-                    result, asyncio.CancelledError
-                ):
-                    # Gathering retrieved the exception, so asyncio would
-                    # not report it as unretrieved; keep it visible.
-                    logger.error(
-                        f"Inline event handler task {task.get_name()} failed:",
-                        exc_info=result,
+        cancelled = None
+        # The tasks the latest cancellation was passed on to: one entering the
+        # state again to clean up is cancelled again only by another.
+        notified: set[asyncio.Task | None] = set()
+        # Drain until nothing is left: a run or a block may start another
+        # of either while the earlier ones are awaited.
+        sharer_rounds = 0
+        while pending := {
+            **{t: t for t in self.inline_tasks if t is not current and not t.done()},
+            **(self.state_locks.sharers or {}),
+        }:
+            if self.state_locks.sharers:
+                sharer_rounds += 1
+                if sharer_rounds == SHARER_ROUNDS_WARNING:
+                    names = ", ".join(
+                        sorted(
+                            task.get_name()
+                            for task in self.state_locks.sharers.values()
+                            if task is not None
+                        )
                     )
+                    logger.warning(
+                        f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
+                        f"`async with self` blocks of task(s) {names}, and the "
+                        "client's next event waits for it. A task that enters "
+                        "the state again right after leaving it keeps the event "
+                        "open: wait between the blocks, for example with "
+                        "`await asyncio.sleep(0.01)` (a single "
+                        "`await asyncio.sleep(0)` is not enough), or run "
+                        "long-running work in a background event."
+                    )
+            else:
+                sharer_rounds = 0
+            if cancelling or cancelled:
+                for task in {*pending.values()} - notified:
+                    notified.add(task)
+                    if task is not None:
+                        task.cancel()
+            try:
+                await asyncio.wait(pending)
+            except asyncio.CancelledError as err:
+                cancelled = err
+                notified.clear()
+                continue
+            for done in pending:
+                if not done.cancelled() and (error := done.exception()) is not None:
+                    # Retrieving the exception keeps asyncio from reporting
+                    # it as unretrieved; keep it visible.
+                    logger.error(
+                        f"Inline event handler task {pending[done].get_name()} failed:",
+                        exc_info=error,
+                    )
+        if cancelled is not None:
+            raise cancelled
 
     async def emit_delta(self, delta: Mapping[str, Mapping[str, Any]]) -> None:
         """Emit a delta to the frontend.

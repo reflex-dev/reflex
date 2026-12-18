@@ -1,40 +1,39 @@
 ---
 tags: Authentication
-description: Add sign-in with any OpenID Connect identity provider to your Reflex Build apps.
+description: Add sign-in with any OpenID Connect identity provider to your Reflex apps.
 ---
 # Custom OIDC Integration
 
-The **Custom OIDC Integration** adds user sign-in to your app with any OpenID Connect (OIDC) identity provider that does not have its own card, such as Amazon Cognito, PingFederate, Authentik, or Descope. Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user.
+Use **Custom OIDC** to sign users in with an OpenID Connect provider such as Amazon Cognito, PingFederate, Authentik or Descope. If your app already uses a [Descope connection](/docs/ai/integrations/descope/), you can keep it.
 
-This card replaces the legacy Descope integration. Projects that already have a Descope connection keep it.
+## Step 1: Find the redirect URI
 
-## Step 1: Copy Your Redirect URIs
+In your project, open **Data & integrations → Explore** and choose **Custom OIDC**. Keep the form open while you register your app.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Custom OIDC** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with your provider: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
-
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Register an Application With Your Provider
 
 1. In your identity provider, create an application (sometimes called a client) that uses the **authorization code** flow.
-2. Add each redirect URI from Step 1 as an allowed redirect or callback URI.
+2. Add any redirect URIs from Step 1 as an allowed redirect or callback URI.
 3. Copy the application's **client ID** and, for a confidential client, its **client secret**.
-4. Find your provider's **issuer URL**: it is the `issuer` value in the provider's `/.well-known/openid-configuration` document.
+4. Find your provider's **issuer URL** by looking up `issuer` in its `/.well-known/openid-configuration` document.
 
-## Step 3: Connect in Reflex Build
+## Step 3: Connect in Reflex
 
-Fill in the form you opened in Step 1:
+Return to **Custom OIDC**. Enter credentials in the connection form only. Keep them out of the thread.
 
-- **OIDC_ISSUER_URI**: your provider's issuer URL, exactly as it appears in its discovery document.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2. Leave it blank only for a public client that uses PKCE.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. `offline_access` keeps users signed in after their access token expires, up to the 7-day session limit; `groups` enables group-based access if your provider offers that scope.
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — your provider's issuer URL, exactly as it appears in its discovery document.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2. Leave this blank only for a public client using PKCE.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. If your provider supports them, request `offline_access` for refresh tokens or `groups` for group membership.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-## Notes
+## Test sign-in
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+1. Open your app's thread and ask the agent to use the saved **Custom OIDC** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.
