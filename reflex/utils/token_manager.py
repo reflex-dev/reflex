@@ -482,6 +482,10 @@ class RedisTokenManager(LocalTokenManager):
             and not self._lost_and_found_task.done()
         ):
             return
+        # A connect can arrive before the scheduled subscriber gets to run.
+        self._lost_and_found_wait_deadline = (
+            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+        )
         subscriber = ensure_task(
             owner=self,
             task_attribute="_lost_and_found_task",
@@ -518,11 +522,7 @@ class RedisTokenManager(LocalTokenManager):
         if self._lost_and_found_subscribed.is_set():
             return
         loop = asyncio.get_running_loop()
-        if self._lost_and_found_task is None or self._lost_and_found_task.done():
-            self.ensure_lost_and_found_task(emit_update)
-            self._lost_and_found_wait_deadline = (
-                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-            )
+        self.ensure_lost_and_found_task(emit_update)
         waited = False
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
