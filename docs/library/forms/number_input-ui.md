@@ -43,6 +43,28 @@ def ui_number_input_example():
     )
 ```
 
+```python test
+def test_ui_number_input_sets_state(demo):
+    quantity = demo.locator("p code")
+    field = demo.get_by_role("textbox", name="Quantity")
+    expect(quantity).to_have_text("1")
+    demo.get_by_role("button", name="Increase").click()
+    expect(quantity).to_have_text("2")
+    expect(field).to_have_value("2")
+    field.press("ArrowDown")
+    expect(quantity).to_have_text("1")
+    field.fill("")
+    expect(quantity).to_have_text("null")
+    field.fill("42")
+    expect(quantity).to_have_text("42")
+    # A typed number past max is brought back once committed.
+    field.fill("150")
+    field.press("Enter")
+    expect(field).to_have_value("99")
+    expect(quantity).to_have_text("99")
+    expect(demo.get_by_role("button", name="Increase")).to_be_disabled()
+```
+
 `on_value_change` receives the number as soon as what is typed is a valid number, and on every step; it receives `None` while the field is empty. `on_value_commit` receives the number once an interaction ends: Enter or leaving the field, releasing a key or a button, or the end of a drag. Save there.
 
 A field bound to state shows what is typed at once: no key is lost while the state catches up.
@@ -62,6 +84,27 @@ rx.ui.number_input(
     wheel=True,
     aria_label="Volume",
 )
+```
+
+```python test
+def test_ui_number_input_steps(demo, page):
+    field = demo.get_by_role("textbox", name="Volume")
+    expect(field).to_have_value("50")
+    field.press("ArrowUp")
+    expect(field).to_have_value("55")
+    field.press("PageUp")
+    expect(field).to_have_value("80")
+    field.press("Alt+ArrowDown")
+    expect(field).to_have_value("79")
+    field.press("Shift+ArrowUp")
+    expect(field).to_have_value("100")
+    field.fill("52")
+    field.press("Enter")
+    expect(field).to_have_value("50")
+    # wheel=True: the mouse wheel steps the focused field.
+    field.hover()
+    page.mouse.wheel(0, -100)
+    expect(field).to_have_value("55")
 ```
 
 ## Format and Locale
@@ -95,6 +138,34 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_number_input_formats(demo, page):
+    def kilograms(value):
+        return page.evaluate(
+            "value => new Intl.NumberFormat('de', {style: 'unit', unit: 'kilogram'})"
+            ".format(value)",
+            value,
+        )
+
+    price = demo.get_by_role("textbox", name="Price")
+    discount = demo.get_by_role("textbox", name="Discount")
+    weight = demo.get_by_role("textbox", name="Weight")
+    hidden = demo.locator('[data-slot="number-input-hidden-input"]')
+    expect(price).to_have_value("$19.99")
+    expect(discount).to_have_value("15%")
+    expect(weight).to_have_value(kilograms(2.5))
+    for index, value in enumerate(["19.99", "0.15", "2.5"]):
+        expect(hidden.nth(index)).to_have_value(value)
+    price.press("ArrowUp")
+    expect(price).to_have_value("$20.00")
+    discount.press("ArrowUp")
+    expect(discount).to_have_value("16%")
+    expect(hidden.nth(1)).to_have_value("0.16")
+    weight.press("ArrowDown")
+    expect(weight).to_have_value(kilograms(2.4))
+    expect(hidden.nth(2)).to_have_value("2.4")
+```
+
 ## Sizes and Variants
 
 `size` (`"1"` to `"3"`), `variant` (`"surface"`, `"classic"` or `"soft"`), `color_scheme` and `radius` are those of `rx.ui.text_field`.
@@ -117,6 +188,19 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_number_input_sizes_and_variants(demo):
+    fields = demo.get_by_role("textbox")
+    expect(fields).to_have_count(3)
+    for name, value in [("Small", "1"), ("Classic", "2"), ("Soft", "3")]:
+        expect(demo.get_by_role("textbox", name=name)).to_have_value(value)
+    groups = demo.get_by_role("group")
+    heights = [group.bounding_box()["height"] for group in groups.all()]
+    assert heights == sorted(set(heights)), heights
+    demo.get_by_role("group").nth(2).get_by_role("button", name="Increase").click()
+    expect(demo.get_by_role("textbox", name="Soft")).to_have_value("4")
+```
+
 ## Disabled, Read-Only and Forms
 
 `disabled` stops every change and leaves the field out of the form. `read_only` keeps it focusable and submitted, but stops changes. `required` blocks the form while the field is empty. `name` is what the number submits under, and `form` the id of a form the field belongs to when it is not inside it.
@@ -129,6 +213,24 @@ rx.ui.flex(
     spacing="3",
     style={"max_width": "240px"},
 )
+```
+
+```python test
+def test_ui_number_input_disabled_and_read_only(demo):
+    disabled = demo.get_by_role("textbox", name="Disabled")
+    read_only = demo.get_by_role("textbox", name="Read-only")
+    expect(disabled).to_be_disabled()
+    expect(disabled).to_have_value("4")
+    for button in demo.get_by_role("group").first.get_by_role("button").all():
+        expect(button).to_be_disabled()
+    expect(read_only).to_be_editable(editable=False)
+    expect(read_only).to_be_enabled()
+    read_only.focus()
+    expect(read_only).to_be_focused()
+    read_only.press("ArrowUp")
+    expect(read_only).to_have_value("4")
+    for button in demo.get_by_role("group").nth(1).get_by_role("button").all():
+        expect(button).to_have_attribute("aria-disabled", "true")
 ```
 
 ## Parts
@@ -156,6 +258,20 @@ rx.ui.number_input.root(
     min=0,
     style={"max_width": "160px"},
 )
+```
+
+```python test
+def test_ui_number_input_scrub_area(demo, page):
+    field = demo.get_by_role("textbox", name="Width")
+    scrub = demo.get_by_text("W", exact=True)
+    expect(field).to_have_value("320")
+    box = scrub.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 10, y, steps=10)
+    page.mouse.up()
+    expect(field).to_have_value("330")
 ```
 
 ## Styling

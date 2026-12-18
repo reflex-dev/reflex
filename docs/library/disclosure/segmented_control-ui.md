@@ -38,6 +38,23 @@ def ui_segmented_control():
     )
 ```
 
+```python test
+def test_ui_segmented_control_sets_state(demo):
+    selected = demo.locator("p code")
+    expect(demo.get_by_role("radio")).to_have_count(3)
+    expect(demo.get_by_role("radio", name="Home")).to_be_checked()
+    expect(selected).to_have_text("home")
+    demo.get_by_role("radio", name="About").click()
+    expect(selected).to_have_text("about")
+    expect(demo.get_by_role("radio", name="About")).to_be_checked()
+    expect(demo.get_by_role("radio", name="Home")).not_to_be_checked()
+    # The arrow keys move through the items and choose.
+    demo.get_by_role("radio", name="About").press("ArrowRight")
+    expect(selected).to_have_text("test")
+    expect(demo.get_by_role("radio", name="Test")).to_be_checked()
+    expect(demo.get_by_text("Test", exact=True)).to_have_count(1)
+```
+
 ## Variants and Sizes
 
 ```python demo
@@ -62,6 +79,20 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_segmented_control_variants_and_sizes(demo):
+    groups = demo.get_by_role("radiogroup")
+    expect(groups).to_have_count(2)
+    expect(groups.first.get_by_role("radio", name="Day")).to_be_checked()
+    expect(groups.first.get_by_role("radio", name="Week")).not_to_be_checked()
+    expect(groups.nth(1).get_by_role("radio", name="Week")).to_be_checked()
+    expect(groups.nth(1).get_by_role("radio", name="Day")).not_to_be_checked()
+    groups.first.get_by_role("radio", name="Week").click()
+    expect(groups.first.get_by_role("radio", name="Week")).to_be_checked()
+    # The second control keeps its own value.
+    expect(groups.nth(1).get_by_role("radio", name="Week")).to_be_checked()
+```
+
 ## Narrow Containers
 
 The control is never wider than its container: its items share its width, and
@@ -82,6 +113,20 @@ rx.ui.box(
     ),
     width="240px",
 )
+```
+
+```python test
+def test_ui_segmented_control_fits_narrow_container(demo):
+    control = demo.get_by_role("radiogroup")
+    radios = control.get_by_role("radio")
+    expect(radios).to_have_count(5)
+    expect(demo.get_by_role("radio", name="7 days")).to_be_checked()
+    box = demo.locator(":scope > div").bounding_box()
+    assert box["width"] == 240
+    assert control.bounding_box()["width"] <= 240
+    demo.get_by_role("radio", name="All time").click()
+    expect(demo.get_by_role("radio", name="All time")).to_be_checked()
+    expect(demo.get_by_role("radio", name="7 days")).not_to_be_checked()
 ```
 
 ## Testing and Assistive Technology

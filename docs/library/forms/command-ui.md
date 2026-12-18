@@ -78,6 +78,32 @@ def ui_command_example():
     )
 ```
 
+```python test
+def test_ui_command_runs_commands(demo, page):
+    field = demo.get_by_role("combobox", name="Search commands")
+    ran = demo.locator("p")
+    expect(
+        demo.get_by_role("group", name="Suggestions").get_by_role("option")
+    ).to_have_text(["Calendar", "Search emoji", "Calculator"])
+    expect(demo.get_by_role("option", name="Calculator")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    field.fill("bil")
+    expect(demo.get_by_role("option")).to_have_text(["Billing"])
+    field.press("Enter")
+    expect(ran).to_have_text("Ran: billing")
+    field.press("Escape")
+    expect(field).to_have_value("")
+    # The keyword finds Billing too.
+    field.fill("invoice")
+    expect(demo.get_by_role("option")).to_have_text(["Billing"])
+    field.fill("")
+    page.keyboard.press("ControlOrMeta+Shift+P")
+    expect(ran).to_have_text("Ran: profile")
+    demo.get_by_role("option", name="Calendar").click()
+    expect(ran).to_have_text("Ran: Calendar")
+```
+
 Type "bil" to find Billing, and press Enter to run it. `on_action` gets the command's value. Escape clears the search. A command's `shortcut`, such as `"mod+shift+p"` (⌘ on Apple platforms, Ctrl elsewhere), runs it while the list is in the page, and `rx.ui.command.shortcut` shows it.
 
 ## Command Palette
@@ -120,6 +146,26 @@ def ui_palette_example():
     )
 ```
 
+```python test
+def test_ui_command_palette_in_dialog(demo, page):
+    ran = demo.locator("p")
+    demo.get_by_role("button", name="Search…").click()
+    dialog = page.get_by_role("dialog", name="Command palette")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("option")).to_have_text([
+        "New file",
+        "Open recent",
+        "Toggle theme",
+        "Sign out",
+    ])
+    field = dialog.get_by_role("combobox", name="Search commands")
+    field.fill("theme")
+    expect(dialog.get_by_role("option")).to_have_text(["Toggle theme"])
+    field.press("Enter")
+    expect(dialog).to_have_count(0)
+    expect(ran).to_have_text("Ran: Toggle theme")
+```
+
 ## Composing the Parts
 
 ```python demo
@@ -155,6 +201,22 @@ rx.ui.command.root(
     ),
     max_width="360px",
 )
+```
+
+```python test
+def test_ui_command_pages(demo):
+    field = demo.get_by_role("combobox", name="Search commands")
+    expect(field).to_have_attribute("placeholder", "What do you need?")
+    expect(
+        demo.get_by_role("group", name="Workspace").get_by_role("option")
+    ).to_have_count(2)
+    expect(demo.get_by_role("option", name="Change theme…")).to_be_visible()
+    demo.get_by_role("option", name="Change theme…").click()
+    expect(demo.get_by_role("option")).to_have_text(["Light", "Dark"])
+    field.press("Backspace")
+    expect(demo.get_by_role("option", name="Change theme…")).to_be_visible()
+    field.fill("zzz")
+    expect(demo.get_by_text("No results found.", exact=True)).to_be_visible()
 ```
 
 Choose "Change theme…" to open its page. Backspace in the empty field goes back. `pages`, with `on_pages_change`, controls the stack of open pages from state.

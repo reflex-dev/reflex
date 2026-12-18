@@ -65,6 +65,27 @@ def ui_combobox_example():
     )
 ```
 
+```python test
+def test_ui_combobox_chooses_option(demo, page):
+    field = demo.get_by_role("combobox", name="Fruit")
+    badge = demo.locator("span").last
+    expect(badge).to_have_text("None")
+    field.fill("ap")
+    expect(page.get_by_role("option")).to_have_text(["Apple", "Apricot", "Grape"])
+    field.press("ArrowDown")
+    field.press("ArrowDown")
+    field.press("Enter")
+    expect(badge).to_have_text("Apricot")
+    expect(field).to_have_value("Apricot")
+    expect(field).to_be_focused()
+    # Typing only filters; Escape brings back the chosen label.
+    field.fill("man")
+    expect(page.get_by_role("option")).to_have_text(["Mango"])
+    field.press("Escape")
+    expect(field).to_have_value("Apricot")
+    expect(badge).to_have_text("Apricot")
+```
+
 Type "ap", press Down Arrow to move the highlight, then Enter to choose. The focus stays in the input. Each option marks the part the text matched. Escape closes the list and brings back the label of the chosen option.
 
 An option is a string, or a dict with a `value`, a `label` and maybe `keywords` (more words the search matches) and `disabled`. The options can also be a list in state.
@@ -96,6 +117,33 @@ def ui_combobox_tags_example():
         on_value_change=UIComboboxTagsState.set_tags,
         max_width="300px",
     )
+```
+
+```python test
+def test_ui_combobox_multiple_values(demo, page):
+    field = demo.get_by_role("combobox", name="Labels")
+    chips = demo.get_by_role("button", name=re.compile("^Remove "))
+    expect(chips).to_have_count(1)
+    expect(demo.get_by_role("button", name="Remove Bug")).to_be_visible()
+    field.click()
+    field.fill("readme")
+    expect(page.get_by_role("option")).to_have_text(["Documentation"])
+    page.get_by_role("option", name="Documentation").click()
+    expect(demo.get_by_role("button", name="Remove Documentation")).to_be_visible()
+    expect(chips).to_have_count(2)
+    field.fill("")
+    expect(page.get_by_role("option", name="Won't fix")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    page.get_by_role("option", name="Feature").click()
+    expect(chips).to_have_count(3)
+    # Backspace in the empty input removes the last chip.
+    field.press("Backspace")
+    expect(chips).to_have_count(2)
+    expect(demo.get_by_role("button", name="Remove Feature")).to_have_count(0)
+    demo.get_by_role("button", name="Remove Bug").click()
+    expect(chips).to_have_count(1)
+    expect(demo.get_by_role("button", name="Remove Documentation")).to_be_visible()
 ```
 
 ## Composing the Parts
@@ -134,6 +182,33 @@ rx.ui.combobox.root(
     default_value="reflex",
     max_width="300px",
 )
+```
+
+```python test
+def test_ui_combobox_composed_parts(demo, page):
+    field = demo.get_by_role("combobox", name="Framework")
+    expect(field).to_have_value("Reflex")
+    demo.get_by_role("button", name="Show options").click()
+    expect(
+        page.get_by_role("group", name="Python").get_by_role("option")
+    ).to_have_text(["Reflex", "Django"])
+    expect(
+        page.get_by_role("group", name="JavaScript").get_by_role("option")
+    ).to_have_text(["Next.js", "Remix"])
+    expect(page.get_by_role("option", name="Reflex")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_role("option", name="Remix")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    page.get_by_role("option", name="Django").click()
+    expect(field).to_have_value("Django")
+    field.fill("svelte")
+    expect(page.get_by_text("No frameworks found.", exact=True)).to_be_visible()
+    field.press("Escape")
+    expect(field).to_have_value("Django")
+    demo.get_by_role("button", name="Clear").click()
+    expect(field).to_have_value("")
 ```
 
 The anatomy, one part per export of UI SDK:

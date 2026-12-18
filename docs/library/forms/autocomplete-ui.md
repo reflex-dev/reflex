@@ -61,6 +61,33 @@ def ui_autocomplete_example():
     )
 ```
 
+```python test
+def test_ui_autocomplete_fills_and_submits(demo, page):
+    field = demo.get_by_role("combobox", name="Favorite fruit")
+    searched = demo.locator("p")
+    expect(field).to_have_attribute("placeholder", "e.g. Mango")
+    expect(searched).to_have_text("Searched: ")
+    field.fill("a")
+    expect(field).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_role("option")).to_have_text([
+        "Apple",
+        "Apricot",
+        "Avocado",
+        "Banana",
+    ])
+    field.press("ArrowDown")
+    field.press("Enter")
+    expect(field).to_have_value("Apple")
+    expect(field).to_have_attribute("aria-expanded", "false")
+    expect(searched).to_have_text("Searched: ")
+    # Enter with no suggestion highlighted submits the text, which any text is.
+    field.fill("Mango")
+    field.press("Enter")
+    expect(searched).to_have_text("Searched: Mango")
+    demo.get_by_role("button", name="Clear").click()
+    expect(field).to_have_value("")
+```
+
 Type "a", press Down Arrow, then Enter to fill in a suggestion. Press Enter with no suggestion highlighted to submit the text, which fires `on_submit`. `inline_complete=True` completes the text with the first suggestion as you type. `open_on_focus=True` shows the suggestions before anything is typed, and `empty_items` shows suggestions, such as recent searches, while the field is empty.
 
 ## Composing the Parts
@@ -91,6 +118,31 @@ rx.ui.autocomplete.root(
     filter="startsWith",
     max_width="300px",
 )
+```
+
+```python test
+def test_ui_autocomplete_composed_parts(demo, page):
+    field = demo.get_by_role("combobox", name="City")
+    field.fill("P")
+    expect(
+        page.get_by_role("group", name="Europe").get_by_role("option")
+    ).to_have_text(["Paris", "Prague"])
+    expect(page.get_by_role("option")).to_have_count(2)
+    field.fill("T")
+    expect(page.get_by_role("option")).to_have_text(["Tokyo"])
+    # filter="startsWith": "ok" is inside Tokyo but starts nothing.
+    field.fill("ok")
+    expect(page.get_by_role("option")).to_have_count(0)
+    expect(
+        page.get_by_text("No city matches, but you can keep it.", exact=True)
+    ).to_be_visible()
+    field.press("Escape")
+    expect(field).to_have_value("ok")
+    field.fill("Pr")
+    page.get_by_role("option", name="Prague").click()
+    expect(field).to_have_value("Prague")
+    demo.get_by_role("button", name="Clear").click()
+    expect(field).to_have_value("")
 ```
 
 ```text

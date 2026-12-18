@@ -64,6 +64,38 @@ def ui_color_picker_example():
     )
 ```
 
+```python test
+def test_ui_color_picker_changes_and_saves(demo):
+    picker = demo.get_by_role("group", name="Brand color")
+    field = picker.get_by_role("textbox", name="Color")
+    saved = demo.locator("p")
+    presets = picker.get_by_role("listbox", name="Presets")
+    expect(field).to_have_value("#0ea5e9")
+    expect(saved).to_have_text("Saved: #0ea5e9")
+    expect(presets.get_by_role("option")).to_have_count(8)
+    expect(presets.locator('[aria-selected="true"]')).to_have_accessible_name("blue")
+    expect(picker.get_by_role("img")).to_have_accessible_name("blue")
+    expect(
+        picker.get_by_role("button", name="Pick a color from the screen")
+    ).to_be_visible()
+    presets.get_by_role("option", name="vivid red").click()
+    expect(field).to_have_value("#ef4444")
+    expect(saved).to_have_text("Saved: #ef4444")
+    expect(picker.get_by_role("img")).to_have_accessible_name("vivid red")
+    # A typed color is read on Enter.
+    field.fill("#22c55e")
+    field.press("Enter")
+    expect(saved).to_have_text("Saved: #22c55e")
+    expect(presets.locator('[aria-selected="true"]')).to_have_accessible_name("green")
+    hue = picker.get_by_role("slider", name="Hue")
+    expect(hue).to_have_attribute("aria-valuetext", "142 degrees")
+    hue.press("ArrowRight")
+    expect(hue).to_have_attribute("aria-valuetext", "143 degrees")
+    expect(field).not_to_have_value("#22c55e")
+    expect(saved).to_have_text("Saved: " + field.input_value())
+    expect(presets.locator('[aria-selected="true"]')).to_have_count(0)
+```
+
 The high-level `rx.ui.color_picker` holds an area for saturation and brightness, a swatch beside a hue slider, a text input that reads any CSS color on Enter, and an eye dropper, which browsers that can't pick from the screen hide. `presets` adds a list of preset colors, and `alpha=True` a slider for the alpha. Name the picker with `aria_label`.
 
 ## Composing the Parts
@@ -88,6 +120,40 @@ rx.ui.color_picker.root(
     default_value="rgb(14 165 233 / 80%)",
     aria_label="Overlay color",
 )
+```
+
+```python test
+def test_ui_color_picker_composed_parts(demo):
+    picker = demo.get_by_role("group", name="Overlay color")
+    hidden = picker.locator('input[type="hidden"]')
+    expect(hidden).to_have_value("rgb(14 165 233 / 80%)")
+    expect(picker.get_by_role("slider", name="Red and green")).to_have_attribute(
+        "aria-valuetext", "Red 14, Green 165"
+    )
+    # In the srgb space the hue slider edits the third channel, blue.
+    expect(picker.get_by_role("slider")).to_have_count(3)
+    expect(picker.get_by_role("slider", name="Blue")).to_have_attribute(
+        "aria-valuenow", "233"
+    )
+    for name, value in [
+        ("Red", "14"),
+        ("Green", "165"),
+        ("Blue", "233"),
+        ("Alpha", "80"),
+    ]:
+        expect(picker.get_by_role("spinbutton", name=name)).to_have_value(value)
+    expect(picker.get_by_role("img")).to_have_accessible_name("blue, 80% opaque")
+    red = picker.get_by_role("spinbutton", name="Red")
+    red.fill("255")
+    red.press("Enter")
+    # The picker writes the alpha of a value it changed as a number.
+    expect(hidden).to_have_value("rgb(255 165 233 / 0.8)")
+    expect(picker.get_by_role("slider", name="Red and green")).to_have_attribute(
+        "aria-valuetext", "Red 255, Green 165"
+    )
+    picker.get_by_role("slider", name="Alpha").press("ArrowLeft")
+    expect(hidden).to_have_value("rgb(255 165 233 / 0.79)")
+    expect(picker.get_by_role("spinbutton", name="Alpha")).to_have_value("79")
 ```
 
 - `root` holds the value and is a group around the parts.
@@ -137,6 +203,28 @@ rx.ui.color_picker.root(
 )
 ```
 
+```python test
+def test_ui_color_picker_oklch(demo):
+    picker = demo.get_by_role("group", name="Accent")
+    field = picker.get_by_role("textbox", name="Color")
+    expect(picker.locator("canvas")).to_have_count(1)
+    expect(field).to_have_value("oklch(0.7 0.15 250)")
+    expect(picker.get_by_role("slider", name="Chroma and lightness")).to_have_attribute(
+        "aria-valuetext", "Chroma 0.15, Lightness 70%"
+    )
+    hue = picker.get_by_role("slider", name="Hue")
+    expect(hue).to_have_attribute("aria-orientation", "vertical")
+    hue.press("ArrowUp")
+    expect(hue).to_have_attribute("aria-valuetext", "251 degrees")
+    expect(field).to_have_value("oklch(0.7 0.15 251)")
+    field.fill("oklch(0.5 0.1 120)")
+    field.press("Enter")
+    expect(hue).to_have_attribute("aria-valuetext", "120 degrees")
+    expect(picker.get_by_role("slider", name="Chroma and lightness")).to_have_attribute(
+        "aria-valuetext", "Chroma 0.1, Lightness 50%"
+    )
+```
+
 ## Sizes and Variants
 
 `size` (`"1"` to `"3"`) sizes the thumbs, the sliders, the area, the swatch and the inputs. `variant` (`"classic"`, `"surface"` or `"soft"`) draws the text inputs as a text field of that variant, `color_scheme` sets the accent of soft inputs and of the focus rings, and `radius` rounds every part.
@@ -157,6 +245,22 @@ rx.ui.flex(
 )
 ```
 
+```python test
+def test_ui_color_picker_sizes_and_variants(demo):
+    small = demo.get_by_role("group", name="Small")
+    large = demo.get_by_role("group", name="Large")
+    expect(small.get_by_role("textbox", name="Color")).to_have_value("#22c55e")
+    expect(large.get_by_role("textbox", name="Color")).to_have_value("#a855f7")
+    expect(small.get_by_role("img")).to_have_accessible_name("green")
+    expect(large.get_by_role("img")).to_have_accessible_name("vivid purple")
+    small_area = small.locator('[data-slot="color-picker-area"]').bounding_box()
+    large_area = large.locator('[data-slot="color-picker-area"]').bounding_box()
+    assert small_area["height"] < large_area["height"]
+    small_thumb = small.get_by_role("slider", name="Hue").bounding_box()
+    large_thumb = large.get_by_role("slider", name="Hue").bounding_box()
+    assert small_thumb["height"] < large_thumb["height"]
+```
+
 ## Disabled and Read-Only
 
 `disabled` disables every part: they can't be focused or changed, and the value isn't submitted. `read_only` keeps the parts focusable and the value submitted, but stops changes.
@@ -174,6 +278,27 @@ rx.ui.flex(
     spacing="5",
     wrap="wrap",
 )
+```
+
+```python test
+def test_ui_color_picker_disabled_and_read_only(demo):
+    disabled = demo.get_by_role("group", name="Disabled")
+    read_only = demo.get_by_role("group", name="Read-only")
+    expect(disabled.get_by_role("textbox", name="Color")).to_be_disabled()
+    expect(
+        disabled.get_by_role("button", name="Pick a color from the screen")
+    ).to_be_disabled()
+    for slider in disabled.get_by_role("slider").all():
+        expect(slider).to_have_attribute("aria-disabled", "true")
+        expect(slider).to_have_attribute("tabindex", "-1")
+    field = read_only.get_by_role("textbox", name="Color")
+    expect(field).to_be_enabled()
+    expect(field).to_be_editable(editable=False)
+    expect(read_only.locator('input[type="hidden"]')).to_have_value("#0ea5e9")
+    field.focus()
+    expect(field).to_be_focused()
+    field.press("Backspace")
+    expect(field).to_have_value("#0ea5e9")
 ```
 
 ## Forms
@@ -202,6 +327,21 @@ def ui_color_picker_form_example():
         ),
         on_submit=UIColorPickerFormState.submit,
     )
+```
+
+```python test
+def test_ui_color_picker_in_form(demo):
+    picker = demo.get_by_role("group", name="Brand color")
+    data = demo.locator("p")
+    expect(data).to_have_text("{}")
+    demo.get_by_role("button", name="Submit").click()
+    expect(data).to_have_text('{"brand":"#f97316"}')
+    field = picker.get_by_role("textbox", name="Color")
+    field.fill("#6366f1")
+    field.press("Enter")
+    expect(picker.locator('input[type="hidden"]')).to_have_value("#6366f1")
+    demo.get_by_role("button", name="Submit").click()
+    expect(data).to_have_text('{"brand":"#6366f1"}')
 ```
 
 ## Colors as Data
@@ -259,6 +399,19 @@ def ui_color_data_example():
     )
 ```
 
+```python test
+def test_ui_color_picker_colors_as_data(demo):
+    picker = demo.get_by_role("group", name="Color")
+    values = demo.locator("dd")
+    expect(demo.locator("dt")).to_have_text(["OKLCH", "Contrast on white", "Tint"])
+    expect(values).to_have_text(["oklch(0.59 0.2 277)", "4.47", "#abb6fd"])
+    field = picker.get_by_role("textbox", name="Color")
+    field.fill("#000000")
+    field.press("Enter")
+    # Mixed in Oklab, half black and half white is #636363.
+    expect(values).to_have_text(["oklch(0 0 0)", "21", "#636363"])
+```
+
 ## Styling
 
 Each part keeps the `data-slot` of UI SDK, such as `color-picker-area`, and its state attributes: `data-disabled`, `data-readonly`, `data-required` and `data-out-of-gamut` on every part, `data-orientation` and `data-channel` on a slider and its thumb, `data-selected` on a preset, and `data-unsupported` on an eye dropper the browser can't use. UI SDK writes the color as `--color-picker-color` on every part (a preset's own color on a preset), the gradients of the area as `--color-area-background` and of a slider as `--color-slider-background`, and where a slider's thumb is as `--color-slider-thumb-position`.
@@ -276,6 +429,31 @@ rx.ui.color_picker.root(
     default_value="#22c55e",
     aria_label="Label color",
 )
+```
+
+```python test
+def test_ui_color_picker_preset_swatches(demo, page):
+    picker = demo.get_by_role("group", name="Label color")
+    presets = picker.get_by_role("listbox", name="Presets")
+    hidden = picker.locator('input[type="hidden"]')
+    options = presets.get_by_role("option")
+    expect(options).to_have_count(4)
+    for option, name in zip(
+        options.all(), ["vivid red", "green", "blue", "vivid purple"]
+    ):
+        expect(option).to_have_accessible_name(name)
+        expect(option).to_have_css("border-radius", "9999px")
+    expect(presets.locator('[aria-selected="true"]')).to_have_accessible_name("green")
+    presets.get_by_role("option", name="blue").click()
+    expect(hidden).to_have_value("#0ea5e9")
+    expect(presets.locator('[aria-selected="true"]')).to_have_accessible_name("blue")
+    # One tab stop the arrow keys move through.
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    expect(hidden).to_have_value("#a855f7")
+    expect(presets.locator('[aria-selected="true"]')).to_have_accessible_name(
+        "vivid purple"
+    )
 ```
 
 ## Not Available From Python
