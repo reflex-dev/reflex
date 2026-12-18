@@ -1708,6 +1708,113 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert isinstance(component.event_triggers["event"], EventChain)
 
 
+def test_component_memo_event_handler_applies_key_renaming_spec_once():
+    """Key-renaming event specs must not be applied at both memo body and call site."""
+    from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError
+
+    class MemoPointerState(rx.State):
+        @rx.event
+        def handle(self, info: rx.event.PointerEventInfo):
+            pass
+
+        @rx.event
+        def handle_x(self, x: int):
+            pass
+
+        @rx.event
+        def handle_key(self, key: str, info: rx.event.KeyInputInfo):
+            pass
+
+        @rx.event
+        def handle_str(self, value: str):
+            pass
+
+        @rx.event
+        def handle_empty(self):
+            pass
+
+    @rx.memo
+    def pointer_pad(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return rx.box("press", on_click=on_press)
+
+    @rx.memo
+    def key_pad(
+        on_key: rx.EventHandler[rx.event.key_event],
+    ) -> rx.Component:
+        return rx.input(on_key_down=on_key)
+
+    @rx.memo
+    def lambda_spec_pad(
+        on_val: rx.EventHandler[lambda e: [e.target.value]],
+    ) -> rx.Component:
+        return rx.input(on_change=on_val)
+
+    @rx.memo
+    def multi_spec_pad(
+        on_press: rx.EventHandler[
+            rx.event.pointer_event_spec, rx.event.no_args_event_spec
+        ],
+    ) -> rx.Component:
+        return rx.box("press", on_click=on_press)
+
+    expected_pointer_prop = (
+        'onClick:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => '
+        '(onPressRxMemo(({ ["button"] : _e?.["button"], ["buttons"] : _e?.["buttons"], '
+        '["client_x"] : _e?.["clientX"], ["client_y"] : _e?.["clientY"], '
+        '["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"], '
+        '["detail"] : _e?.["detail"] })))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    pointer_def = MEMOS["PointerPad", __name__]
+    assert isinstance(pointer_def, MemoComponentDefinition)
+    pointer_render_body = pointer_def.component.render()
+    assert pointer_render_body["props"] == [expected_pointer_prop]
+
+    expected_key_prop = (
+        'onKeyDown:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => '
+        '(onKeyRxMemo(_e?.["key"], ({ ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"] })))), '
+        '["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    key_def = MEMOS["KeyPad", __name__]
+    assert isinstance(key_def, MemoComponentDefinition)
+    key_render_body = key_def.component.render()
+    assert key_render_body["props"] == [expected_key_prop]
+
+    state_name = MemoPointerState.get_full_name()
+    pointer_render = pointer_pad(on_press=MemoPointerState.handle).render()
+    assert pointer_render["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle", ({{ ["info"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+    lambda_render = pointer_pad(
+        on_press=lambda info: MemoPointerState.handle_x(info.client_x)
+    ).render()
+    assert lambda_render["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_x", ({{ ["x"] : _ev_0?.["client_x"] }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+    key_render = key_pad(on_key=MemoPointerState.handle_key).render()
+    assert key_render["props"] == [
+        f'onKey:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{state_name}.handle_key", ({{ ["key"] : _ev_0, ["info"] : _ev_1 }}), ({{  }})))], [_ev_0, _ev_1], ({{  }}))))'
+    ]
+
+    lambda_spec_render = lambda_spec_pad(on_val=MemoPointerState.handle_str).render()
+    assert lambda_spec_render["props"] == [
+        f'onVal:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_str", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+    multi_render = multi_spec_pad(on_press=MemoPointerState.handle_empty).render()
+    assert multi_render["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{state_name}.handle_empty", ({{  }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+    with pytest.raises(EventHandlerArgTypeMismatchError):
+        pointer_pad(on_press=MemoPointerState.handle_x)
+
+
 def test_var_returning_memo_rejects_event_handler():
     """Var-returning memos should reject EventHandler params."""
     with pytest.raises(TypeError, match="component-returning"):
