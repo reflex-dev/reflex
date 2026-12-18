@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from reflex_base import constants
@@ -76,6 +77,91 @@ def _is_excluded_archive_path(
     return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
 
+def _symlink_in_relative_path(path: Path, root: Path) -> Path | None:
+    """Find the first symlink among ``path`` and its parents below ``root``.
+
+    Args:
+        path: Matched path under ``root``.
+        root: Archive root directory.
+
+    Returns:
+        The first symlinked path segment below ``root``, or None if there is none.
+    """
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            return current
+    return None
+
+
+def _glob_archive_paths(
+    root: Path, globs: list[str], excluded_file_ids: set[tuple[int, int]]
+) -> tuple[list[Path], set[Path]]:
+    """Match globs under the archive root, leaving out anything reached through a symlink.
+
+    Args:
+        root: The archive root directory.
+        globs: The globs to match from ``root``.
+        excluded_file_ids: Device and inode pairs that must be excluded.
+
+    Returns:
+        The matched paths to archive, and the symlinks that were skipped.
+    """
+    paths: list[Path] = []
+    symlinks: set[Path] = set()
+    for glob in globs:
+        for path in root.glob(glob):
+            if symlink := _symlink_in_relative_path(path, root):
+                symlinks.add(symlink)
+            elif not _is_excluded_archive_path(path, excluded_file_ids):
+                paths.append(path)
+    return paths, symlinks
+
+
+def _split_symlinks(paths: Iterable[Path]) -> tuple[list[Path], list[Path]]:
+    """Split paths into regular entries and symlinks.
+
+    Args:
+        paths: The paths to split.
+
+    Returns:
+        The paths that are not symlinks, and the paths that are.
+    """
+    regular_paths: list[Path] = []
+    symlinks: list[Path] = []
+    for path in paths:
+        (symlinks if path.is_symlink() else regular_paths).append(path)
+    return regular_paths, symlinks
+
+
+def _warn_lost_symlinks(symlinks: set[Path], root: Path) -> None:
+    """Warn about skipped symlinks whose files are left out of the archive.
+
+    A link to a target inside ``root`` loses nothing: the target is archived
+    under its own path. Links in assets/external are skipped silently: Reflex
+    makes them for shared assets, and the frontend build copies their files.
+
+    Args:
+        symlinks: The skipped symlinks.
+        root: The archive root directory.
+    """
+    external_assets = (
+        root / constants.Dirs.APP_ASSETS / constants.Dirs.EXTERNAL_APP_ASSETS
+    )
+    for link in symlinks:
+        if link.is_relative_to(external_assets):
+            continue
+        name = link.relative_to(root).as_posix()
+        if not link.exists():
+            logger.warning(f"Skipping broken symlink {name}.")
+        elif not (target := link.resolve()).is_relative_to(root):
+            logger.warning(
+                f"Skipping symlink {name}, which points outside the app to {target}. "
+                "Copy the files into the app to include them."
+            )
+
+
 def _zip(
     *,
     component_name: constants.ComponentName,
@@ -111,13 +197,16 @@ def _zip(
             excluded_file_ids.add((stat.st_dev, stat.st_ino))
 
     files_to_zip: list[Path] = []
+    # Symlinks are never archived, so nothing outside the app is pulled in.
+    skipped_symlinks: set[Path] = set()
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
-        root_directory, topdown=True, followlinks=True
+        root_directory, topdown=True
     ):
-        directory_path = Path(directory_path).resolve()
+        directory_path = Path(directory_path)
         # Modify the dirs in-place so excluded and hidden directories are skipped in next traversal.
+        # os.walk lists a symlinked directory here but never descends into it.
         subdirectories_names[:] = [
             subdirectory_name
             for subdirectory_name in subdirectories_names
@@ -131,27 +220,30 @@ def _zip(
                 or not _looks_like_venv_directory(directory_path / subdirectory_name)
             )
         ]
-        # Modify the files in-place so the hidden files and db files are excluded.
-        subfiles_names[:] = [
-            subfile_name
+        skipped_symlinks.update(
+            subdirectory_path
+            for subdirectory_name in subdirectories_names
+            if (subdirectory_path := directory_path / subdirectory_name).is_symlink()
+        )
+        # Hidden files and db files are excluded.
+        subfile_paths, subfile_symlinks = _split_symlinks(
+            directory_path / subfile_name
             for subfile_name in subfiles_names
             if not subfile_name.startswith(".")
             and (include_db_file or not subfile_name.endswith(".db"))
-        ]
+        )
+        skipped_symlinks.update(subfile_symlinks)
         files_to_zip += [
-            directory_path / subfile_name
-            for subfile_name in subfiles_names
-            if not _is_excluded_archive_path(
-                directory_path / subfile_name, excluded_file_ids
-            )
+            subfile_path
+            for subfile_path in subfile_paths
+            if not _is_excluded_archive_path(subfile_path, excluded_file_ids)
         ]
-    if globs_to_include:
-        for glob in globs_to_include:
-            files_to_zip += [
-                file
-                for file in root_directory.glob(glob)
-                if not _is_excluded_archive_path(file, excluded_file_ids)
-            ]
+    glob_files, glob_symlinks = _glob_archive_paths(
+        root_directory, globs_to_include or [], excluded_file_ids
+    )
+    files_to_zip += glob_files
+    skipped_symlinks |= glob_symlinks
+    _warn_lost_symlinks(skipped_symlinks, root_directory)
     # Create a progress bar for zipping the component.
     progress = console.progress()
     task = progress.add_task(

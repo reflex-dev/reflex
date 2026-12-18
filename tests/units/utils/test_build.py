@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 import zipfile
 from pathlib import Path
 
@@ -474,3 +475,96 @@ def test_set_env_json_later_plugin_wins(tmp_path: Path, mocker: MockerFixture):
     assert env["SHARED"] == "second"
     assert env["ONLY_FIRST"] == 1
     assert env["ONLY_SECOND"] == 2
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_skips_file_dir_broken_and_glob_symlinks(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """Archive creation skips every symlink and names those that lose files."""
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "secret.txt"
+    outside_file.write_text("secret")
+
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('ok')\n")
+    (root / "link.txt").symlink_to(outside_file)
+    (root / "dir_link").symlink_to(outside_dir, target_is_directory=True)
+    (root / "broken.txt").symlink_to(tmp_path / "does_not_exist")
+    (root / ".hidden_link").symlink_to(outside_file)
+    data_dir = root / "data"
+    data_dir.mkdir()
+    (data_dir / "value.txt").write_text("value")
+    (root / "data_alias").symlink_to(data_dir, target_is_directory=True)
+    shared_assets = root / "assets" / "external" / "lib"
+    shared_assets.mkdir(parents=True)
+    (shared_assets / "secret.txt").symlink_to(outside_file)
+    included_dir = root / ".web" / "backend"
+    included_dir.mkdir(parents=True)
+    (included_dir / "real.txt").write_text("real")
+    (included_dir / "glob_link.txt").symlink_to(outside_file)
+
+    target = tmp_path / "backend.zip"
+    with caplog.at_level(logging.WARNING, logger=build.__name__):
+        build._zip(
+            component_name=constants.ComponentName.BACKEND,
+            target=target,
+            root_directory=root,
+            exclude_venv_directories=True,
+            globs_to_include=[".web/backend/*"],
+        )
+
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == [
+            ".web/backend/real.txt",
+            "app.py",
+            "data/value.txt",
+        ]
+        assert archive.read("app.py") == b"print('ok')\n"
+        assert archive.read("data/value.txt") == b"value"
+        assert archive.read(".web/backend/real.txt") == b"real"
+    hint = "Copy the files into the app to include them."
+    # os.walk lists a directory's entries in no fixed order.
+    assert sorted(caplog.messages) == [
+        "Skipping broken symlink broken.txt.",
+        f"Skipping symlink .web/backend/glob_link.txt, which points outside the app to {outside_file.resolve()}. {hint}",
+        f"Skipping symlink dir_link, which points outside the app to {outside_dir.resolve()}. {hint}",
+        f"Skipping symlink link.txt, which points outside the app to {outside_file.resolve()}. {hint}",
+    ]
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_skips_glob_matches_under_symlinked_parent_dir(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """Globbed files reached through a symlinked parent are skipped, and the link is named once."""
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.txt").write_text("secret")
+    (outside_dir / "other.txt").write_text("other")
+
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('ok')\n")
+    web_dir = root / ".web"
+    web_dir.mkdir()
+    (web_dir / "backend").symlink_to(outside_dir, target_is_directory=True)
+
+    target = tmp_path / "backend.zip"
+    with caplog.at_level(logging.WARNING, logger=build.__name__):
+        build._zip(
+            component_name=constants.ComponentName.BACKEND,
+            target=target,
+            root_directory=root,
+            exclude_venv_directories=True,
+            globs_to_include=[".web/backend/*"],
+        )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == ["app.py"]
+    hint = "Copy the files into the app to include them."
+    assert caplog.messages == [
+        f"Skipping symlink .web/backend, which points outside the app to {outside_dir.resolve()}. {hint}"
+    ]
