@@ -318,22 +318,35 @@ class StateManagerDisk(StateManager):
         Args:
             token: The token used to identify the state object.
             substate: The substate to set.
+
+        Raises:
+            Exception: The first write error after attempting all substates.
         """
-        if token.get_and_reset_touched_state(substate):
-            pickle_state = token.serialize(substate)
-            if pickle_state:
-                substate_token = token.with_cls(type(substate))
-                if not self.states_directory.exists():
-                    self.states_directory.mkdir(parents=True, exist_ok=True)
-                await run_in_thread(
-                    lambda: _atomic_write_bytes(
-                        self.token_path(substate_token), pickle_state
-                    ),
-                )
+        first_error: Exception | None = None
+        try:
+            if token.get_and_reset_touched_state(substate):
+                pickle_state = token.serialize(substate)
+                if pickle_state:
+                    substate_token = token.with_cls(type(substate))
+                    if not self.states_directory.exists():
+                        self.states_directory.mkdir(parents=True, exist_ok=True)
+                    await run_in_thread(
+                        lambda: _atomic_write_bytes(
+                            self.token_path(substate_token), pickle_state
+                        ),
+                    )
+        except Exception as exc:
+            first_error = exc
 
         if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
-            for substate_substate in substate.substates.values():
-                await self.set_state_for_substate(token, substate_substate)
+            for child in substate.substates.values():
+                try:
+                    await self.set_state_for_substate(token, child)
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
