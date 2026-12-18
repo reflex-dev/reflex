@@ -349,7 +349,7 @@ class SitemapPlugin(PluginBase):
         """Normalize the paths, which must name different files.
 
         Raises:
-            ValueError: If index_sitemaps come without index_path, or both paths name the same file.
+            ValueError: If index_sitemaps come without index_path, or the output paths conflict.
         """
         object.__setattr__(self, "path", _public_file_path("path", self.path))
         if self.index_path is None:
@@ -360,6 +360,14 @@ class SitemapPlugin(PluginBase):
         object.__setattr__(
             self, "index_path", _public_file_path("index_path", self.index_path)
         )
+        if self.path.startswith(self.index_path + "/") or self.index_path.startswith(
+            self.path + "/"
+        ):
+            msg = (
+                f"SitemapPlugin cannot use {self.path!r} and {self.index_path!r} "
+                "as files because one is a directory of the other."
+            )
+            raise ValueError(msg)
         if self.index_path == self.path:
             msg = (
                 "SitemapPlugin index_path must name a file other than the sitemap "
