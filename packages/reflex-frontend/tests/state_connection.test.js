@@ -8,7 +8,13 @@
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, useNavigate } from "react-router";
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  Outlet,
+  RouterProvider,
+  useNavigate,
+} from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
@@ -153,26 +159,61 @@ const Page = () => {
   return null;
 };
 
+// The root route's component of an app with child routes.
+const RootRoute = () => {
+  state.usePageRendered();
+  return createElement(Outlet);
+};
+
 /**
  * Mount a component running the event loop, as the app's root layout does.
  * @param dispatch The reducers of the app's states, by state name. One object
  *   for the life of the loop, as the app's dispatch context is: the loop
  *   reloads the route when it changes.
  * @param options.page Whether the route's page is rendered from the start.
+ * @param options.lazyRoute A route module for "/lazy", loaded on the first
+ *   navigation there, as React Router's framework mode loads a page's module:
+ *   with it, a data router renders the root route's component around "/".
  */
-const mountEventLoop = async (dispatch = {}, { page = true } = {}) => {
+const mountEventLoop = async (
+  dispatch = {},
+  { page = true, lazyRoute } = {},
+) => {
   const mounted = {};
   let pageShown = page;
   const Probe = () => {
     [mounted.addEvents, mounted.connectErrors] = state.useEventLoop(dispatch);
     mounted.navigate = useNavigate();
+    if (lazyRoute !== undefined) {
+      return createElement(RootRoute);
+    }
     return pageShown ? createElement(Page) : null;
   };
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
+  const router =
+    lazyRoute &&
+    createMemoryRouter([
+      {
+        path: "/",
+        Component: Probe,
+        children: [
+          { index: true, Component: () => null },
+          // Framework mode's per-property form, as createClientRoutes builds it.
+          {
+            path: "lazy",
+            lazy: { Component: async () => (await lazyRoute).Component },
+          },
+        ],
+      },
+    ]);
   const render = () =>
     act(async () => {
-      root.render(createElement(MemoryRouter, null, createElement(Probe)));
+      root.render(
+        router
+          ? createElement(RouterProvider, { router })
+          : createElement(MemoryRouter, null, createElement(Probe)),
+      );
     });
   await render();
   return {
@@ -591,9 +632,12 @@ const connectLoop = async (options) => {
   };
 };
 
-/** Mount an event loop whose page loaded "/". */
-const loadRoot = async () => {
-  const loop = await connectLoop();
+/**
+ * Mount an event loop whose page loaded "/".
+ * @param options Passed on to mountEventLoop.
+ */
+const loadRoot = async (options) => {
+  const loop = await connectLoop(options);
   await loop.sendHydrated(false);
   await loop.sendHydrated(true);
   expect(loadedRoute()).toBe("/");
@@ -732,6 +776,39 @@ test("a redirect to an anchor keeps the route, a link leaves it", async () => {
   await act(async () => loop.navigate("/other#part"));
   seen.push(loadedRoute());
   expect(seen).toEqual([null, "/", null, null, null]);
+  await loop.unmount();
+});
+
+test("a link to a page whose module still loads keeps the route until that page rendered", async () => {
+  const lazyRoute = deferred();
+  const { loop, socket, sendHydrated, answerOnLoad } = await loadRoot({
+    lazyRoute: lazyRoute.promise,
+  });
+  const onLoads = () =>
+    sent(socket).filter((name) => name === ON_LOAD_INTERNAL);
+  const before = onLoads().length;
+  const lazyPage = () => document.getElementById("lazy-page");
+  const seen = [];
+  // The data router's navigate settles only once the module loaded.
+  await act(async () => {
+    loop.navigate("/lazy");
+  });
+  // React Router keeps the location and the page until the module loaded.
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  await act(async () =>
+    lazyRoute.resolve({
+      Component: () => createElement("p", { id: "lazy-page" }),
+    }),
+  );
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  await answerOnLoad();
+  await sendHydrated(true);
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  expect(seen).toEqual([
+    ["/", false, 0],
+    [null, true, 1],
+    ["/lazy", true, 1],
+  ]);
   await loop.unmount();
 });
 
