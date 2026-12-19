@@ -244,3 +244,40 @@ def test_error_handling_in_dependency_tracking():
 
     expected_deps = {StateWithError.get_full_name(): {"value"}}
     assert deps == expected_deps
+
+
+def test_deps_override_is_respected_by_state_analysis():
+    """A ComputedVar subclass overriding _deps() keeps its dependencies.
+
+    Downstream packages (e.g. reflex_xy) override _deps() to redirect
+    analysis from a wrapper getter to the wrapped builder function.
+    State analysis must dispatch through that override instead of
+    analyzing the wrapper directly.
+    """
+    from reflex_base.vars.base import ComputedVar
+
+    def builder(state) -> int:
+        return state.values * 2
+
+    class RedirectingVar(ComputedVar):
+        """ComputedVar that analyzes a builder instead of its getter."""
+
+        def _deps(self, objclass, obj=None):
+            return ComputedVar._deps(self, objclass, obj=builder)
+
+    def wrapper(state) -> int:
+        return 0
+
+    class StateWithRedirectedDeps(State):
+        values: int = 1
+        chart = RedirectingVar(wrapper)
+
+    computed = StateWithRedirectedDeps.computed_vars["chart"]
+    deps, rebindable = computed._dep_analysis(objclass=StateWithRedirectedDeps)
+    assert deps == {StateWithRedirectedDeps.get_full_name(): {"values"}}
+    # Rebindable names are unknown for an override, so analysis must
+    # re-run when vars are added rather than skip this computed var.
+    assert rebindable is None
+    assert StateWithRedirectedDeps._var_dependencies["values"] == {
+        (StateWithRedirectedDeps.get_full_name(), "chart")
+    }

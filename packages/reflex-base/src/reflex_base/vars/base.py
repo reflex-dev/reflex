@@ -3253,6 +3253,14 @@ class ComputedVar(Var[RETURN_TYPE]):
         """
         from .dep_tracking import DependencyTracker
 
+        if obj is None and type(self)._deps is not ComputedVar._deps:
+            # A subclass overrides _deps() to redirect analysis, e.g. from a
+            # wrapper getter to the wrapped builder function. Dispatch
+            # through the override so its dependencies are registered; the
+            # rebindable names are unknown, so report None to re-analyze
+            # whenever vars are added.
+            return self._deps(objclass), None
+
         d = {}
         if self._static_deps:
             # The tracker adds inferred dependencies to these sets in place.
