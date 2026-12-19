@@ -31,8 +31,6 @@ from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
 
-_CLOSE_FLUSH_TIMEOUT = 5
-
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
     """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
@@ -556,30 +554,31 @@ class StateManagerDisk(StateManager):
             await self.set_state(token, state, **context)
 
     async def close(self):
-        """Allow up to five seconds for pending disk writes during shutdown.
+        """Wait for in-flight and queued disk writes to finish.
 
-        If the wait ends early, the writer keeps draining the queue so later
-        saves cannot overtake an in-flight disk write.
+        Cancelling the caller stops the wait without cancelling the writer.
 
         Raises:
-            asyncio.CancelledError: If the caller was cancelled during shutdown.
+            asyncio.CancelledError: If the caller is cancelled during shutdown.
+            Exception: The first write error after flushing the remaining states.
         """
         async with self._state_manager_lock:
-            if task := self._write_queue_task:
+            task = self._write_queue_task
+            if task is not None:
                 self._write_queue_stop.set()
-                try:
-                    # wait() propagates caller cancellation independently of the writer.
-                    done, _ = await asyncio.wait({task}, timeout=_CLOSE_FLUSH_TIMEOUT)
-                    if done and not task.cancelled():
-                        task.result()
-                finally:
-                    if task.done():
-                        self._write_queue_task = None
-                    else:
-                        logger.warning(
-                            "Disk state writer did not finish during shutdown. "
-                            "Unsaved states may be lost."
-                        )
+
+        if task is not None:
+            try:
+                # wait() keeps cancellation of the caller and writer independent.
+                await asyncio.wait({task})
+                if not task.cancelled():
+                    task.result()
+            finally:
+                # A concurrent save may have already started another writer.
+                if task.done() and self._write_queue_task is task:
+                    self._write_queue_task = None
+
+        async with self._state_manager_lock:
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():

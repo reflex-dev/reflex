@@ -1,1 +1,1 @@
-Give in-flight and queued disk state writes up to five seconds to finish during shutdown. Cancelling shutdown stops the wait immediately. Unfinished writes may be lost in either case.
+Prevent disk-backed state updates from being lost during shutdown by waiting for in-flight and queued writes to finish.
