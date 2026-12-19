@@ -385,6 +385,10 @@ def test_on_load_redirect_static(frontend_path_app: AppHarness, page: Page):
     base = _navigate(frontend_path_app, page, "/bouncer-static")
     expect(page.locator("#page-id")).to_have_text("static page")
     expect(page).to_have_url(f"{base}/static-page")
+    # the route the redirect reached ran its on_load chain, below frontend_path
+    expect(page.locator("html")).to_have_attribute(
+        "data-reflex-loaded-route", "/static-page"
+    )
 
 
 def test_on_load_redirect_dynamic(frontend_path_app: AppHarness, page: Page):
@@ -392,6 +396,10 @@ def test_on_load_redirect_dynamic(frontend_path_app: AppHarness, page: Page):
     base = _navigate(frontend_path_app, page, "/bouncer-dynamic")
     expect(page.locator("#page-id")).to_contain_text("dynamic page")
     expect(page).to_have_url(f"{base}/dynamic/99")
+    # the route the redirect reached ran its on_load chain, below frontend_path
+    expect(page.locator("html")).to_have_attribute(
+        "data-reflex-loaded-route", "/dynamic/99"
+    )
 
 
 def test_asset_image_loads(frontend_path_app: AppHarness, page: Page):
