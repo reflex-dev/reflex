@@ -3,6 +3,8 @@ Added `reflex.utils.prerequisites.get_shared_redis()`, which returns the running
 ```python
 from reflex.utils.prerequisites import get_shared_redis
 
-if (redis := get_shared_redis()) is not None:
-    await redis.set("my-app:greeting", "hello", ex=60)
+
+async def save_greeting():
+    if (redis := get_shared_redis()) is not None:
+        await redis.set("my-app:greeting", "hello", ex=60)
 ```

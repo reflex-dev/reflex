@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import sys
+import threading
 import typing
 import uuid
 from datetime import datetime, timedelta
@@ -625,6 +626,8 @@ async def close_health_redis() -> None:
 # WeakKeyDictionary: the client's connections reference their loop, so the key
 # would never be dropped.
 _shared_redis: dict[asyncio.AbstractEventLoop, Redis] = {}
+# loops in other threads (a test's, a worker's) reach the dict too
+_shared_redis_lock = threading.Lock()
 
 
 def get_shared_redis() -> Redis | None:
@@ -640,20 +643,23 @@ def get_shared_redis() -> Redis | None:
         The asynchronous redis client, or None if redis is not configured.
     """
     loop = asyncio.get_running_loop()
-    if (client := _shared_redis.get(loop)) is not None:
+    with _shared_redis_lock:
+        if (client := _shared_redis.get(loop)) is not None:
+            return client
+        if (client := get_redis()) is None:
+            return None
+        # a closed loop can no longer close its client, only drop it
+        for known in [known for known in _shared_redis if known.is_closed()]:
+            del _shared_redis[known]
+        _shared_redis[loop] = client
         return client
-    if (client := get_redis()) is None:
-        return None
-    # a closed loop can no longer close its client, only drop it
-    for known in [known for known in _shared_redis if known.is_closed()]:
-        _shared_redis.pop(known, None)
-    _shared_redis[loop] = client
-    return client
 
 
 async def close_shared_redis() -> None:
     """Close the running event loop's shared redis client, if one was created."""
-    if (client := _shared_redis.pop(asyncio.get_running_loop(), None)) is not None:
+    with _shared_redis_lock:
+        client = _shared_redis.pop(asyncio.get_running_loop(), None)
+    if client is not None:
         await client.aclose(close_connection_pool=True)
 
 
