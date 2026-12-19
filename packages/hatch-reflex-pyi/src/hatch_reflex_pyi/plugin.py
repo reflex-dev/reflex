@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
@@ -61,15 +63,33 @@ class ReflexPyiBuildHook(BuildHookInterface):
             # Pre-generated .pyi files in the sdist will be used.
             return
 
-        for file in src_dir.rglob("*.pyi"):
-            file.unlink(missing_ok=True)
+        # uv can build a wheel and an editable install from one checkout at once,
+        # so the stubs are generated in a copy and moved into place one by one:
+        # the other build never finds one missing or half written. The copy lives
+        # in __pycache__, which builds and git skip, on the same file system.
+        cache_dir = src_dir / "__pycache__"
+        cache_dir.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache_dir) as staging_dir:
+            staged_dir = pathlib.Path(staging_dir) / src_dir.name
+            shutil.copytree(
+                src_dir,
+                staged_dir,
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyi"),
+            )
+            # Run from the copy's parent so _path_to_module_name produces valid
+            # import names (e.g. "reflex_components_core.core.banner" instead of
+            # "packages.reflex-components-core.src.reflex_components_core.core.banner").
+            subprocess.run(
+                [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
+                cwd=staging_dir,
+                check=True,
+            )
+            stubs = {stub.relative_to(staged_dir) for stub in staged_dir.rglob("*.pyi")}
+            for stub in stubs:
+                (staged_dir / stub).replace(src_dir / stub)
 
-        # Run from src/ so _path_to_module_name produces valid import names
-        # (e.g. "reflex_components_core.core.banner" instead of
-        # "packages.reflex-components-core.src.reflex_components_core.core.banner").
-        subprocess.run(
-            [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
-            cwd=src_dir.parent,
-            check=True,
-        )
+        for stub in src_dir.rglob("*.pyi"):
+            relative = stub.relative_to(src_dir)
+            if relative not in stubs and "__pycache__" not in relative.parts:
+                stub.unlink(missing_ok=True)
         self._marker().touch()

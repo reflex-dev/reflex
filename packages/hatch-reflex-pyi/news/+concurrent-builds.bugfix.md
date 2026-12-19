@@ -1,0 +1,1 @@
+Builds running at the same time from one checkout, such as the wheel and the editable install uv builds for a git dependency, no longer ship wheels that lack some `.pyi` stubs: the hook generates them in a copy and moves each one into place.

@@ -95,6 +95,7 @@ dev = [
   "darglint",
   "dill",
   "fastapi",
+  "hatch-reflex-pyi",
   "hatchling",
   "libsass",
   "numpy",
