@@ -1,3 +1,29 @@
+## v0.12.1 (2026-12-17)
+
+### Deprecations
+
+- A button without a `type` that submits a form from inside `rx.dialog.close` or `rx.alert_dialog.action` is deprecated: it still submits, and logs a warning to the browser console in development mode. In 0.13 only a button with `type="submit"` will submit the form there. Set the type on each such button:
+
+  ```python
+  rx.dialog.close(
+      rx.button("Save", type="submit", on_click=State.saved)
+  )  # submits, then closes
+  rx.dialog.close(
+      rx.button("Cancel", type="button", on_click=State.cancelled)
+  )  # only closes
+  ```
+
+  An untyped button that is the direct child of the close control and has no `on_click` only closes the dialog, as before. When the form fails validation, an untyped button closes the dialog without submitting, as in 0.12.0. ([#8328](https://github.com/reflex-dev/reflex/issues/8328))
+
+### Bug Fixes
+
+- A button with `type="submit"` inside `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open. The form is submitted before click handlers on the close control's ancestors run, so an ancestor's `rx.prevent_default` no longer cancels it. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
+
+### Performance
+
+- Stateful pages with many Radix Themes components compile faster, because they share one color mode provider instead of building one per component. ([#8175](https://github.com/reflex-dev/reflex/issues/8175))
+
+
 ## v0.12.0 (2026-12-09)
 
 ### Features

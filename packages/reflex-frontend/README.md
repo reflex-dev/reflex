@@ -90,6 +90,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
   runs, and an app embedded in another page (`MOUNT_TARGET`) does not set it.
   Browser tests wait for it instead of the load event, which fires before
   on_load runs.
+- **Component refs**: `useRegisteredRef` creates a ref per instance.
+  `getRegisteredRef` caches a read-only handle per id for the life of the module.
+  Its `current` getter reads the existing registry each time.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.

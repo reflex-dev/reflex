@@ -1,23 +1,16 @@
 ---
 tags: Data Infrastructure
-description: Connect with Databricks to run data pipelines and advanced analytics seamlessly.
+description: Connect a Databricks SQL warehouse to a Reflex project using OAuth or a service principal.
 ---
 
 
 # Databricks Integration
 
-The **Databricks Integration** allows your app to connect to [Databricks](https://www.databricks.com/) for secure data access, querying, and analytics. Once connected, you can run SQL queries, retrieve results, and power data-driven workflows directly from your app.
+Connect a [Databricks](https://www.databricks.com/) SQL warehouse to a project so the agent can answer questions about your tables or use them in dashboards and automations.
 
 ## What You Can Do
 
-With Databricks, your app can:
-- Connect securely to your Databricks workspace.  
-- Run **SQL queries** or fetch data programmatically.  
-- Build **dashboards and data visualizations** on top of your Databricks tables.  
-- Automate workflows triggered by new or updated data.  
-- Combine Databricks with AI models for advanced analytics.
-
-
+Choose **OAuth** to run queries with each app visitor’s Databricks permissions. Choose **Service Principal** when the app should run queries under a shared identity.
 
 ## Step 1: Get Your Databricks Credentials
 
@@ -51,7 +44,7 @@ There are two methods to authenticate your app with Databricks: using interactiv
 
 #### Interactive Login with your Databricks Account
 
-If your Databricks account administrator has already added Reflex as an app connection in your Databricks account, you should see a "Login with Databricks" button after entering your DATABRICKS_HOST.
+Open **Data & integrations → Explore → Databricks**. Enter the workspace hostname in **Host** and choose **OAuth**. If Reflex has the connected app’s client ID, select **Sign in with Databricks**. Otherwise, [register the connected app](#how-to-enable-login-as-an-admin).
 
 
 ## Service Principal
@@ -64,7 +57,7 @@ If your Databricks account administrator has already added Reflex as an app conn
 
 - Select `User management`
 
-![Selecting Users and Groups in Databricks account](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_integration_oauth_2.webp)
+![User management in the Databricks account console](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_integration_oauth_2.webp)
 
 - Select the `Service principals` tab and click `Add service principal`.
 
@@ -76,9 +69,9 @@ If your Databricks account administrator has already added Reflex as an app conn
 
 - Open the service principal, click the `Credentials & secrets` tab, and click `Generate secret`.
 
-![Generating a Databricks service principal secret](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_integration_oauth_5.webp)
+![Credentials & secrets on a Databricks service principal](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_integration_oauth_5.webp)
 
-- Set a lifetime (up to 730 days). Under **Scope**, click `Add scope` and add `sql` and `unity-catalog`, which Reflex Build uses to run queries and list catalogs and schemas. Then click `Generate`.
+- Set a lifetime (up to 730 days). Under **Scope**, choose **Other APIs**, then **Add scope** and add `sql` and `unity-catalog`, which Reflex uses to run queries and list catalogs and schemas. Then click `Generate`.
 
 ![Setting Databricks secret lifetime](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_integration_oauth_6.webp)
 
@@ -93,18 +86,15 @@ If your Databricks account administrator has already added Reflex as an app conn
 
 
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Configure the Integration in Your Project
 
-1. In Reflex Build, open the **Integrations** tab, select the **Databricks** card, and click **Add connection**.
-2. Paste your **DATABRICKS_HOST**.
-3. Select your authentication method:
-   - **OAuth**: click **Login with Databricks**. This button appears after a Databricks account admin registers the Connected App and its client ID is added on the card's **OAuth** tab (see [How to Enable Login as an Admin](#how-to-enable-login-as-an-admin)).
-   - **Service Principal**: provide the client ID and secret gathered previously.
-4. Optionally pick a **DATABRICKS_WAREHOUSE_ID**, **DATABRICKS_CATALOG**, and **DATABRICKS_SCHEMA** from the dropdowns, which list what your credentials can access.
-5. Click **Connect** to save the connection.
-
-Once connected, the AI Builder can execute queries directly against your Databricks environment.
-
+1. In the project sidebar, open **Data & integrations → Explore** and select **Databricks**.
+2. Enter the workspace hostname (`DATABRICKS_HOST`) in **Host**.
+3. Choose the authentication method.
+   - **OAuth**. Select **Sign in with Databricks**. If prompted, enter the [registered app’s client ID](#how-to-enable-login-as-an-admin) in **Connected app client ID** and select **Use this client ID** before signing in.
+   - **Service Principal**. Enter **Client ID** (`DATABRICKS_CLIENT_ID`) and **Client secret** (`DATABRICKS_CLIENT_SECRET`).
+4. Select **Warehouse ID** (`DATABRICKS_WAREHOUSE_ID`) for queries unless the connection already has an HTTP path. **Catalog** (`DATABRICKS_CATALOG`) and **Schema** (`DATABRICKS_SCHEMA`) are optional.
+5. Select **Connect**. When [Data Explorer](/docs/ai/features/data-explorer/#read-and-change-records) is available, use **SQL editor** to check a query against a known table.
 
 ## Step 3: Notes
 
@@ -124,9 +114,6 @@ Once connected, the AI Builder can execute queries directly against your Databri
 
 ![Adding a new app connection in Databricks settings](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_admin_auth_2.webp)
 
-- Enter an **Application Name**, add the redirect URL that Reflex Build provides under **Redirect URLs**, under **Access scopes** click `Add scope` and add `all-apis` (Reflex Build requests it at sign-in) alongside the default `openid`, `email`, `profile`, and `offline_access` scopes, leave `Generate a client secret` unchecked, and click `Add`.
-   - URL: `https://build.reflex.dev/_reflex_oidc_databricks/authorization-code/callback`
-
-![Configuring the Reflex redirect URL in Databricks](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/databricks_admin_auth_3.webp)
-
-- Copy the client ID from the **Connection created** dialog (it is also listed in the **Client ID** column under **App connections**) and give it to whoever is connecting in Reflex Build. On the Databricks card's **OAuth** tab, they paste it into **client_id** and click **Add**; **Login with Databricks** then appears.
+- Enter an **Application Name** such as `Reflex`. Copy the redirect URLs displayed by the **OAuth** form in Reflex into **Redirect URLs**, one per line. For example, a hosted callback URL is `https://build.reflex.dev/_reflex_oidc_databricks/authorization-code/callback`.
+- Under **Access scopes**, select **Add scope** and add `all-apis` alongside `openid`, `email`, `profile` and `offline_access`. Leave **Generate a client secret** unchecked and select **Add**.
+- Copy the client ID from **Connection created** or the **Client ID** column under **App connections**. In Reflex, enter it in **Connected app client ID**, choose **Use this client ID**, then **Sign in with Databricks**.

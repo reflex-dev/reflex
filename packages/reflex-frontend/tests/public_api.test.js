@@ -31,6 +31,7 @@ const PUBLIC_API = {
     "getFormData",
     "getRefValue",
     "getRefValues",
+    "getRegisteredRef",
     "getToken",
     "hydrateClientStorage",
     "isBackendDisabled",
@@ -74,6 +75,7 @@ const PUBLIC_API = {
     "getClientStore",
     "setClientState",
     "useClientState",
+    "useClientStateSetter",
     "withClientStateScope",
   ],
   "$/utils/context-registry": [
