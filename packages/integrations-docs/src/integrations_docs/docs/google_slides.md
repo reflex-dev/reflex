@@ -5,8 +5,18 @@ description: Read and update presentations in Google Slides.
 
 # Google Slides
 
-Open **Data & integrations**, choose **Explore**, and select **Google Slides**. Under **Permissions**, choose what the app may do, then select **Connect Google Slides account** and sign in with the Google account whose data the app should use. Review the requested access before granting it. If **Google Slides** isn't listed, or the card says sign-in isn't set up for this workspace, ask your administrator.
+Apps that use this connection act with the Google account’s permissions. Choose an account whose data the app should access.
 
-Attach the connection to the app. To verify it, list the slide titles in an existing presentation. If you granted write access, add a slide to a copy and check its layout. Apps using this connection act with the connected account's access. To change accounts or renew access, reopen the connection's **Configuration**.
+## Connect Google Slides
 
-See [Data Explorer](/docs/ai/features/data-explorer/) for inspecting connections and finding the apps that use them.
+1. In your project, open **Data & integrations → Explore → Google Slides**.
+2. Under **Permissions**, choose the access the app needs. Select **Connect Google Slides account**.
+3. Sign in to Google, review the requested permissions, and approve access. Enable the saved connection in the app.
+
+If **Google Slides** is missing or sign-in is unavailable, ask your administrator whether it is enabled for this workspace.
+
+## Check the connection
+
+To verify it, list the slide titles in an existing presentation. If you granted write access, add a slide to a copy and check its layout.
+
+To change accounts or renew access, open the connection under **Your integrations → Google Slides** and select **Configuration**. Check [which apps use it](/docs/ai/features/data-explorer/) before switching accounts.

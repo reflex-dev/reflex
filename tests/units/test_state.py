@@ -61,7 +61,7 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Field, Var, computed_var, field
+from reflex_base.vars.base import ComputedVar, Field, Var, computed_var, field
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -9197,6 +9197,176 @@ def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
 
     assert ShadowRoot._var_dependencies["slug"] == {
         (ShadowRoot.get_full_name(), "shown")
+    }
+
+
+class _OwnerRoutedValue:
+    """A data descriptor whose dependents are tracked on the state defining it."""
+
+    def __get__(self, instance: object, owner: type) -> str:
+        """Read the value.
+
+        Args:
+            instance: The state instance.
+            owner: The state class.
+
+        Returns:
+            A fixed value.
+        """
+        return "token"
+
+    def __set__(self, instance: object, value: str):
+        """Discard the value.
+
+        Args:
+            instance: The state instance.
+            value: The value to discard.
+        """
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A state replacing ``_init_var_dependency_dicts`` keeps its routing.
+
+    reflex-enterprise replaces the hook with an argument-free classmethod that
+    calls the original and then moves the dependencies of a custom descriptor
+    to the state defining it. Adding a route arg must call that override
+    as it is, and only analyze the other states incrementally.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    hooked = []
+
+    def routed_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+        for state in (cls, *cls.get_substates()):
+            dependencies = state._var_dependencies.pop("_token", None)
+            if dependencies and state is not HookOwner:
+                HookOwner._var_dependencies.setdefault("_token", set()).update(
+                    dependencies
+                )
+
+    class HookRoot(BaseState):
+        pass
+
+    class HookOwner(HookRoot):
+        _token = _OwnerRoutedValue()
+
+    HookOwner._init_var_dependency_dicts = classmethod(  # pyright: ignore[reportAttributeAccessIssue]
+        functools.partial(
+            routed_init,
+            original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+        )
+    )
+
+    class HookReader(HookOwner):
+        @rx.var
+        def label(self) -> str:
+            return self._token + self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class PlainReader(HookRoot):
+        value: str = ""
+
+        @rx.var
+        def unrelated(self) -> str:
+            return self.value
+
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    reader = HookReader.get_full_name()
+    plain = PlainReader.get_full_name()
+    assert hooked == ["HookReader"]
+    assert HookOwner._var_dependencies == {"_token": {(reader, "label")}}
+    assert HookReader._var_dependencies == {}
+
+    hooked.clear()
+    analyzed = []
+    dep_analysis = ComputedVar._dep_analysis
+
+    def record_dep_analysis(self: ComputedVar, objclass: type[BaseState]):
+        analyzed.append((objclass.__name__, self._name))
+        return dep_analysis(self, objclass=objclass)
+
+    monkeypatch.setattr(ComputedVar, "_dep_analysis", record_dep_analysis)
+
+    HookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["HookOwner", "HookReader"]
+    assert sorted(analyzed) == [
+        ("HookReader", "label"),
+        ("HookRoot", "item_id"),
+        ("PlainReader", "item"),
+    ]
+    root = HookRoot.get_full_name()
+    assert _dependency_tables(HookRoot) == {
+        root: (
+            {
+                "rx_router_page": {(root, "item_id")},
+                "item_id": {(reader, "label"), (plain, "item")},
+            },
+            {root, reader, plain},
+        ),
+        HookOwner.get_full_name(): ({"_token": {(reader, "label")}}, set()),
+        reader: ({}, {reader}),
+        plain: (
+            {"value": {(plain, "unrelated")}},
+            {plain},
+        ),
+    }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A hook replaced on ``BaseState`` itself is called for every state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+
+    class BaseHookRoot(BaseState):
+        pass
+
+    class BaseHookChild(BaseHookRoot):
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    hooked = []
+
+    def recording_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+
+    monkeypatch.setattr(
+        BaseState,
+        "_init_var_dependency_dicts",
+        classmethod(
+            functools.partial(
+                recording_init,
+                original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+            )
+        ),
+    )
+
+    BaseHookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["BaseHookChild", "BaseHookRoot"]
+    root = BaseHookRoot.get_full_name()
+    assert BaseHookRoot._var_dependencies == {
+        "rx_router_page": {(root, "item_id")},
+        "item_id": {(BaseHookChild.get_full_name(), "item")},
     }
 
 

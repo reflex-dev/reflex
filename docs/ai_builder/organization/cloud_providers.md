@@ -1,80 +1,77 @@
 ---
 tags: Organization
-description: Connect your own cloud provider account to a Reflex organization so its apps deploy to infrastructure you control.
+description: Connect Google Cloud projects to Reflex, verify deployer access, and manage where your team's apps run.
 ---
 
-# Bring Your Own Cloud
+# Connect a Cloud Provider
 
-```python exec
-import reflex as rx
-```
+Connect a Google Cloud project once so teammates can publish apps to Cloud Run from Reflex. Google bills compute to your project. Each app can use a different connection. Other apps can keep using Reflex-managed hosting.
 
-By default, apps run on Reflex's infrastructure. On the **Enterprise** plan, you can connect your organization's own cloud account instead, so apps run on infrastructure you control and are billed directly by your provider. This is often required by security, procurement, or data-residency policies.
-
-You connect a cloud account once from **Cloud Providers** in the organization sidebar. The whole organization can then deploy to it.
-
-```md alert info
-# Who can connect a cloud provider
-Only organization admins can connect, view, or remove cloud provider accounts. Connecting is an Enterprise feature; [contact sales](https://reflex.dev/pricing/) to enable it.
-```
+If your organization already has a connection, go to [Deploy to a Cloud Provider](/docs/hosting/cloud-providers/). Anyone with permission to deploy an app can use an existing connection.
 
 ## Supported managed provider
 
-The organization-managed connection on this page currently supports **Google Cloud**. AWS and Azure cannot be connected from **Cloud Providers** yet.
+Open the switcher at the top of the sidebar and choose **Organization settings → Cloud providers → Google Cloud**. Google Cloud is currently the only supported connection. The AWS and Azure tabs are disabled.
 
-```md alert info
-# Managed connection and self-service deployment are different
-An organization admin can connect GCP once so members deploy to it through the normal managed Reflex workflow. Separately, Enterprise customers can run `reflex cloud deploy --gcp`, `--aws`, or `--azure` from their own machine. The self-service commands use the operator's local cloud credentials and do not create an organization-level connection.
-```
+````md guide-frame
+![Google Cloud setup in organization settings, with Copy agent setup and Connect GCP.](/docs/platform-guides/gcp-setup.png)
+
+Use Copy agent setup for guided setup or run the script yourself before choosing Connect GCP.
+````
+
+Adding a connection requires the [Enterprise plan](https://reflex.dev/pricing/) and a deployment with connected cloud providers enabled. Organization admins and members with the [Manage cloud provider accounts](/docs/ai/organization/roles-and-permissions/#custom-organization-roles) permission can manage connections.
 
 ## Connecting Google Cloud
 
-Connecting Google Cloud takes two steps:
+### Prepare the Google Cloud project
 
-1. **Run the setup.** Reflex provides a script that prepares your Google Cloud project and creates the credentials it needs. Select **Copy agent setup** to copy a prompt you can hand to an AI coding agent to run the steps for you.
-2. **Enter the details.** Select **Connect GCP** and paste the values the setup produced:
-   - the **service account key** (the contents of the key file),
-   - the **project number**,
-   - the **Cloud Run region** where apps should run, and
-   - optionally, an **Artifact Registry repository** name.
+1. Choose a [Google Cloud project](https://console.cloud.google.com/home/dashboard) with billing enabled. Install the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) and sign in with `gcloud auth login`. Use an account that can enable APIs, create service accounts and keys, and grant IAM roles in that project.
+2. Set `GCP_PROJECT` to your Google Cloud **project ID**, for example `export GCP_PROJECT=my-gcp-project-id`. Run the setup script shown on the **Google Cloud** tab. **Copy agent setup** provides instructions for a coding agent to guide you through the same setup.
+3. Keep the **project number** and the link printed by the script. The script also writes a private key to `reflex-build-deployer-key.json`. Keep this file out of your repository and paste its contents only into the connection form.
 
-Reflex validates the details and marks the provider connected.
+The script creates a Google Cloud service account named `reflex-build-deployer`. Reflex uses this identity to deploy and manage Cloud Run services, publish images to Artifact Registry, and read logs and metrics. Your running app can use a separate identity.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/organization/cloud-providers/connect_gcp.webp",
-    alt="The Connect your GCP account dialog with fields for the service account key, project number, and region",
-    class_name="rounded-md h-auto mb-4",
-)
-```
+### Save the connection
 
-```md alert info
-# Your credentials are kept safe
-The service account key is stored encrypted and used only to deploy and manage your organization's apps.
-```
+Open the link printed by the script to prefill the project number, or select **Connect GCP**. Fill in the following fields.
 
-Once connected, the tab shows the account's status, project, region, and repository.
+| Field | What to enter |
+| --- | --- |
+| Service account key | The complete JSON from `reflex-build-deployer-key.json`. |
+| Project number | The numeric value printed by the script. The setup script used the project ID, which is a different value. |
+| Cloud Run region | The Google Cloud region where the apps should run, such as `us-central1`. |
+| Artifact Registry repository | Optional. Enter a repository name to override the default. |
+| Runtime service account | Optional. Enter the service account email your apps should run as. A blank field uses the project's default Compute Engine service account. The deployer needs `roles/iam.serviceAccountUser` on that identity. |
+
+````md guide-frame 630
+![Connect your GCP account form with the deployer key, project number, Cloud Run region, repository and runtime service account.](/docs/platform-guides/gcp-connect.png)
+
+Enter the numeric project number here. The setup script takes the project ID.
+````
+
+Select **Connect**. Reflex validates the account before saving it. Resolve any validation errors shown in the form. After connecting, check the project, region, repository, and runtime service account under **Default connection**.
+
+## Managing connections
+
+Under **Connections**, select **Add connection** to configure another target. Give it a recognizable name, such as `eu-prod`. Teammates can select that name [when publishing an app](/docs/hosting/cloud-providers/#choosing-a-provider-at-deploy-time).
+
+Open a connection's **…** menu to manage it.
+
+- **Verify access** checks what the stored key can do. Review failed and skipped checks. A skipped check means Reflex could not confirm that permission.
+- **Rotate key** replaces the deployer key within the same Google Cloud project. Paste the new JSON and select **Verify & rotate**. Wait for in-progress deployments to finish before revoking the old key in Google Cloud.
+- **Edit settings** changes the runtime service account, ingress, VPC connector, or VPC egress. Select **Save settings**. Changes take effect on the next deployment. To target a different project, region, or repository, configure another connection.
+- **Make default** changes which connection new apps use when they first deploy to Google Cloud. Existing apps keep their connections.
 
 ## Removing a connection
 
-To disconnect, open the connected provider and select **Remove connection**. Two effects:
+First check which apps depend on the connection. [Switch those apps to another provider](/docs/hosting/cloud-providers/#switching-providers) and redeploy them. Switching providers takes each app offline until you redeploy it.
 
-- New deployments to that cloud fail until an admin reconnects an account.
-- Apps already running there keep running, but Reflex can't manage them.
+- To remove one connection, open its **…** menu and select **Remove connection**. If it is the default, make another connection the default first.
+- To remove **all** Google Cloud connections from the organization, choose **Disconnect Google Cloud**. Review the confirmation carefully, especially if you have multiple connections.
 
-## Deploying to your own cloud
-
-Connecting an account here lets your organization's apps target managed GCP. For self-service cloud deployment and a detailed GCP walkthrough, see:
-
-- [Bring Your Own Cloud](/docs/hosting/bring-your-own-cloud/) — deploying to AWS, GCP, or Azure from the command line.
-- [Deploy to GCP Cloud Run](/docs/hosting/deploy-to-gcp/) — a detailed Google Cloud walkthrough.
-
-## Workload isolation and namespaces
-
-Each organization's apps run in their own isolated space on the underlying infrastructure, separate from other organizations. With bring-your-own-cloud, that isolation is inside your account.
-
-This separation is called a *namespace*. Reflex sets it up and manages it; you don't configure it yourself. Enterprise customers with specific isolation requirements can discuss custom arrangements with the Reflex team.
+If Reflex lists apps that still depend on a connection, follow the message for each app. If cleanup is unconfirmed, select **Release** next to the app. You can also select **Retry release** in the app's [Provider row](/docs/hosting/cloud-providers/#switching-providers). **Delete app** applies to an app left behind by a deleted project. If provisioning is still settling, wait and retry the removal.
 
 ## Related
 
-- [Roles & permissions](/docs/ai/organization/roles-and-permissions/) — who can manage organization settings.
+- [Deploy to a Cloud Provider](/docs/hosting/cloud-providers/) explains how to publish to a connected project and manage the live app.
+- [Bring Your Own Cloud](/docs/hosting/bring-your-own-cloud/) compares managed deployments and standalone deployments with your local Google Cloud credentials.

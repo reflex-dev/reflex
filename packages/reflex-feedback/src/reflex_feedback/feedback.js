@@ -37,11 +37,15 @@ import {
  * @property {"" | "no_sound" | "no_source" | "failed"} problem Why the tab
  *   could not be recorded, when it was last asked for.
  * @property {string} error The browser's description of the problem.
+ * @property {"" | "not_accepting" | "sign_in_required" | "too_large" | "refused"} refusal
+ *   Why the app refused the last upload, when it did: sending it again soon
+ *   would not get past that.
  * @property {number} timeLeft Seconds left of the time limit.
  * @property {"disabled" | "off" | "muted" | "on"} microphone
  * @property {"" | "blocked" | "unavailable" | "ended"} microphoneProblem Why
  *   the microphone is off, when it is.
  * @property {boolean} drawing Whether the user is drawing a comment's box.
+ * @property {boolean} paused Whether recording is paused while sharing the tab.
  * @property {{id: number, text: string}[]} comments
  * @property {boolean} canResume Whether enough of the time limit is left to
  *   continue a paused recording.
@@ -108,7 +112,6 @@ import {
  * @property {MediaRecorder} recorder
  * @property {HTMLVideoElement} preview Plays the capture, for frames to be drawn from.
  * @property {Part} part The video it records.
- * @property {number} startedAt
  */
 
 /**
@@ -122,11 +125,15 @@ import {
  * @property {number} startedAt
  * @property {number} limitMs The longest the videos may run together.
  * @property {number} limitTimer
+ * @property {number | null} pausedAt
+ * @property {number} pausedMs
  * @property {Comment[]} comments
  * @property {number} nextId
  * @property {{time_ms: number, url: string}[]} navigations
  * @property {string} title The title of the page the recording started on.
  * @property {{width: number, height: number}} viewport
+ * @property {boolean} muted
+ * @property {"resume" | "stay-paused" | null} discardPrompt Action on Keep.
  * @property {boolean} stopping
  * @property {boolean} sent Whether the backend received the recording.
  * @property {() => void} unwatch Stops following the page.
@@ -135,6 +142,9 @@ import {
 /**
  * What is kept of a session: everything but its blobs, which are kept apart.
  * @typedef {object} SavedState
+ * @property {number | null} [pausedAt]
+ * @property {number} [pausedMs]
+ * @property {boolean} [muted]
  * @property {number} startedAt
  * @property {string} title
  * @property {{width: number, height: number}} viewport
@@ -230,6 +240,13 @@ const STALE_MS = 24 * 60 * 60 * 1000;
 // recording. A tab duplicated from one still making it waits this long too,
 // then leaves the recording to that tab.
 const LOCK_WAIT_MS = 2000;
+// The refusals the backend's 4xx answers name.
+const REFUSALS = new Set([
+  "not_accepting",
+  "sign_in_required",
+  "too_large",
+  "refused",
+]);
 // Too little left of the time limit to continue the recording.
 const MIN_CONTINUE_MS = 1000;
 
@@ -252,10 +269,12 @@ const IDLE = {
   status: "idle",
   problem: "",
   error: "",
+  refusal: "",
   timeLeft: 0,
   microphone: "off",
   microphoneProblem: "",
   drawing: false,
+  paused: false,
   comments: [],
   canResume: false,
   canSend: false,
@@ -352,6 +371,11 @@ const ROOT_STYLE = {
  * @param {{children?: import("react").ReactNode}} props
  */
 export function FeedbackRoot({ children }) {
+  const pending = useSyncExternalStore(
+    subscribe,
+    () => restoring,
+    () => true,
+  );
   /** @type {import("react").RefObject<HTMLDivElement | null>} */
   const ref = useRef(null);
   useEffect(() => {
@@ -372,6 +396,7 @@ export function FeedbackRoot({ children }) {
       ref,
       popover: "manual",
       "data-feedback-capture": "",
+      "data-restoring": pending || undefined,
       style: ROOT_STYLE,
     },
     children,
@@ -431,19 +456,21 @@ export function FeedbackCommentBox({
   );
 }
 
+/** @typedef {import("react").HTMLAttributes<HTMLDivElement> & {persistent?: boolean}} SurfaceProps */
+
 /**
  * Covers the page while the user draws a comment's box over it.
  *
  * Its children fill the box as it is drawn.
- * @param {import("react").HTMLAttributes<HTMLDivElement>} props
+ * @param {SurfaceProps} props
  */
 export function FeedbackDrawingSurface(props) {
   return useFeedback("drawing") ? createElement(Surface, props) : null;
 }
 
-/** @param {import("react").HTMLAttributes<HTMLDivElement>} props */
-function Surface({ children, ...props }) {
-  /** @type {import("react").RefObject<{x: number, y: number} | null>} */
+/** @param {SurfaceProps} props */
+function Surface({ children, persistent = false, ...props }) {
+  /** @type {import("react").RefObject<{x: number, y: number, pointerId: number} | null>} */
   const origin = useRef(null);
   const [rect, setRect] = useState(
     /** @type {ReturnType<typeof rectTo> | null} */ (null),
@@ -458,10 +485,15 @@ function Surface({ children, ...props }) {
       height: Math.abs(event.clientY - y),
     };
   };
+  const reset = () => {
+    origin.current = null;
+    setRect(null);
+  };
   useEffect(() => {
     /** @param {KeyboardEvent} event */
     const key = (event) => {
-      if (event.key === "Escape") publish({ drawing: false });
+      if (event.key === "Escape" && !event.isComposing)
+        publish({ drawing: false });
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
@@ -475,7 +507,13 @@ function Surface({ children, ...props }) {
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerDown?.(event);
-        origin.current = { x: event.clientX, y: event.clientY };
+        if (origin.current || event.button !== 0 || event.isPrimary === false)
+          return;
+        origin.current = {
+          x: event.clientX,
+          y: event.clientY,
+          pointerId: event.pointerId,
+        };
         event.currentTarget.setPointerCapture(event.pointerId);
         setRect(rectTo(event));
       },
@@ -483,15 +521,25 @@ function Surface({ children, ...props }) {
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerMove?.(event);
-        if (origin.current) setRect(rectTo(event));
+        if (origin.current && origin.current.pointerId === event.pointerId)
+          setRect(rectTo(event));
+      },
+      onLostPointerCapture: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
+        props.onLostPointerCapture?.(event);
+        if (origin.current && origin.current.pointerId === event.pointerId)
+          reset();
       },
       onPointerUp: (
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerUp?.(event);
-        if (!origin.current) return;
+        if (!origin.current || origin.current.pointerId !== event.pointerId)
+          return;
         const drawn = rectTo(event);
-        publish({ drawing: false });
+        reset();
+        if (!persistent) publish({ drawing: false });
         if (
           session?.capture &&
           !session.stopping &&
@@ -546,12 +594,21 @@ export async function startFeedback() {
  */
 export async function sendFeedback() {
   const s = session;
-  if (!s || starting) return;
+  if (!s || starting || s.discardPrompt) return;
   if (state.status === "failed") {
     await submit(s);
     return;
   }
   if (s.stopping || !(s.capture || state.canSend)) return;
+  await stopRecording(s);
+  await submit(s);
+}
+
+/**
+ * Finalize the media independently of the user's decision to submit it.
+ * @param {Session} s
+ */
+async function stopRecording(s) {
   s.stopping = true;
   clearTimeout(s.limitTimer);
   for (const comment of s.comments) {
@@ -559,16 +616,40 @@ export async function sendFeedback() {
     // reload cut short: on another page, a frame would not show it.
     if (
       s.capture &&
+      s.pausedAt === null &&
       comment.url === location.href &&
       comment.text !== comment.capturedText
     )
       captureFrame(s, comment);
   }
-  publish({ status: "finishing", drawing: false, problem: "", error: "" });
+  publish({
+    status: "finishing",
+    drawing: false,
+    paused: false,
+    problem: "",
+    error: "",
+  });
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
   void save(s);
-  await submit(s);
+}
+
+/**
+ * A browser-initiated stop must not resolve an open discard prompt as Send.
+ * @param {Session} s
+ */
+async function sharingEnded(s) {
+  if (s.stopping) return;
+  if (!s.discardPrompt) return sendFeedback();
+  await stopRecording(s);
+  s.discardPrompt = null;
+  s.stopping = false;
+  publish({
+    status: "unsent",
+    canResume: false,
+    canSend: recordedParts(s).length > 0,
+    microphone: "off",
+  });
 }
 
 /**
@@ -727,6 +808,8 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     capture: null,
     parts,
     startedAt: saved.startedAt,
+    pausedAt: saved.pausedAt ?? null,
+    pausedMs: saved.pausedMs ?? 0,
     limitMs: env.FEEDBACK.max_duration * 1000,
     limitTimer: 0,
     comments: [],
@@ -734,6 +817,8 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     navigations: saved.navigations,
     title: saved.title,
     viewport: saved.viewport,
+    muted: saved.muted ?? false,
+    discardPrompt: null,
     stopping: false,
     sent: false,
     unwatch: () => {},
@@ -829,9 +914,10 @@ function startCapture(s, display) {
   const startedAt = Date.now();
   // The recording starts with its first video.
   if (!s.parts.length) s.startedAt = startedAt;
+  resumeClock(s, startedAt);
   /** @type {Part} */
   const part = {
-    timeMs: startedAt - s.startedAt,
+    timeMs: startedAt - s.startedAt - s.pausedMs,
     durationMs: 0,
     mimeType: recorder.mimeType || mimeType || "video/webm",
     microphone: false,
@@ -850,37 +936,33 @@ function startCapture(s, display) {
     recorder,
     preview,
     part,
-    startedAt,
   };
   // Each chunk is kept as it arrives, so a reload loses at most a second.
   recorder.addEventListener("dataavailable", (event) => {
     if (!event.data.size) return;
     part.mimeType = event.data.type || part.mimeType;
     part.chunks.push(event.data);
-    part.durationMs = Date.now() - c.startedAt;
+    part.durationMs = elapsed(s) - part.timeMs;
     void saveChunk(s, part, part.chunks.length - 1);
   });
   s.parts.push(part);
   s.capture = c;
   publish({
     status: "recording",
+    paused: false,
     timeLeft: secondsLeft(s),
     microphoneProblem: "",
-    microphone: config.microphone ? "off" : "disabled",
+    microphone: !config.microphone ? "disabled" : s.muted ? "muted" : "off",
   });
   // Starting the mix may need the user's gesture, which started the recording.
   void audioContext.resume();
   // Not awaited: the UI works while the browser asks for the microphone,
   // which joins the mix once allowed.
-  if (config.microphone) void enableMic(s);
-  // A timer rather than the frame loop, which pauses while the tab is hidden.
-  s.limitTimer = window.setTimeout(
-    () => void sendFeedback(),
-    s.limitMs - recordedMs(s),
-  );
+  if (config.microphone && !s.muted) void enableMic(s);
+  scheduleLimit(s);
   // The browser's own "Stop sharing" button ends the track.
   display.getVideoTracks()[0].addEventListener("ended", () => {
-    if (s.capture === c) void sendFeedback();
+    if (s.capture === c) void sharingEnded(s);
   });
   recorder.start(1000);
   noteNavigation(s);
@@ -916,6 +998,7 @@ async function requestMic(s, c) {
     const source = c.audioContext.createMediaStreamSource(mic);
     source.connect(c.mix);
     c.mic = mic;
+    s.muted = false;
     // The browser ends the track when the device goes away or access is
     // revoked: let the button ask for the microphone again.
     mic.getAudioTracks()[0].addEventListener("ended", () => {
@@ -953,6 +1036,8 @@ export function toggleFeedbackMicrophone() {
     return;
   }
   track.enabled = !track.enabled;
+  s.muted = !track.enabled;
+  void save(s);
   showMic(s, c);
 }
 
@@ -970,9 +1055,114 @@ function showMic(s, c) {
   });
 }
 
+/**
+ * A pause can span a reload and the next tab-sharing prompt.
+ * @param {Session} s
+ * @param {number} now
+ */
+function resumeClock(s, now) {
+  if (s.pausedAt === null) return;
+  s.pausedMs += now - s.pausedAt;
+  s.pausedAt = null;
+}
+
+/** @param {Session} s */
+function scheduleLimit(s) {
+  // A timer rather than the frame loop, which pauses while the tab is hidden.
+  s.limitTimer = window.setTimeout(() => {
+    // The limit can fire before the next clock update.
+    publish({ timeLeft: 0 });
+    void sendFeedback();
+  }, s.limitMs - recordedMs(s));
+}
+
+/** Pause while the default controls ask whether to discard the recording. */
+export function confirmFeedbackDiscard() {
+  const s = session;
+  if (!s?.capture || s.stopping || s.discardPrompt) return;
+  const resume = s.pausedAt === null;
+  if (resume) toggleFeedbackPause();
+  s.discardPrompt = resume ? "resume" : "stay-paused";
+}
+
+/** Restore the state from before the discard prompt. */
+export function keepFeedbackRecording() {
+  const s = session;
+  if (!s?.discardPrompt || s.stopping) return;
+  const action = s.discardPrompt;
+  s.discardPrompt = null;
+  if (action === "resume") toggleFeedbackPause();
+}
+
+/** Pause or resume without ending the browser's sharing session. */
+export function toggleFeedbackPause() {
+  const s = session;
+  const c = s?.capture;
+  if (!c || s.stopping || s.discardPrompt || c.recorder.state === "inactive")
+    return;
+  if (s.pausedAt === null) {
+    c.recorder.pause();
+    // A paused recorder can hold the last partial chunk until the tab reloads.
+    c.recorder.requestData();
+    s.pausedAt = Date.now();
+    clearTimeout(s.limitTimer);
+  } else {
+    c.recorder.resume();
+    resumeClock(s, Date.now());
+    scheduleLimit(s);
+    noteNavigation(s);
+  }
+  publish({
+    drawing: false,
+    paused: s.pausedAt !== null,
+    timeLeft: secondsLeft(s),
+  });
+  void save(s);
+}
+
+/**
+ * Measure only the microphone that is already part of the recording.
+ * @param {import("react").RefObject<HTMLElement | null>} root
+ */
+export function useFeedbackMeter(root) {
+  const microphone = useFeedback("microphone");
+  const paused = useFeedback("paused");
+  const status = useFeedback("status");
+  useEffect(() => {
+    const el = root.current;
+    const c = session?.capture;
+    if (
+      !el ||
+      !c?.mic ||
+      microphone !== "on" ||
+      paused ||
+      status !== "recording"
+    )
+      return;
+    const source = c.audioContext.createMediaStreamSource(c.mic);
+    const analyser = c.audioContext.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(data);
+      const rms = Math.sqrt(
+        data.reduce((sum, n) => sum + n * n, 0) / data.length,
+      );
+      el.style.setProperty("--volume", String(Math.min(1, rms * 8)));
+    }, 80);
+    return () => {
+      clearInterval(timer);
+      source.disconnect();
+      el.style.removeProperty("--volume");
+    };
+  }, [root, microphone, paused, status]);
+}
+
 /** Start drawing a comment's box over the page, or stop. */
 export function toggleFeedbackDrawing() {
-  if (state.status === "recording") publish({ drawing: !state.drawing });
+  if (state.status === "recording" && !state.paused)
+    publish({ drawing: !state.drawing });
 }
 
 /**
@@ -1017,7 +1207,10 @@ function watch(s) {
     if (s.capture && !s.stopping && timeLeft !== state.timeLeft)
       publish({ timeLeft });
     noteNavigation(s);
-    timer = window.setTimeout(everySecond, 1000 - (elapsed(s) % 1000));
+    timer = window.setTimeout(
+      everySecond,
+      state.paused ? 1000 : 1000 - (elapsed(s) % 1000),
+    );
   };
   everySecond();
   return () => {
@@ -1044,7 +1237,7 @@ function secondsLeft(s) {
  * @param {Session} s
  */
 function noteNavigation(s) {
-  if (!s.capture || s.stopping) return;
+  if (!s.capture || s.pausedAt !== null || s.stopping) return;
   const last = s.navigations[s.navigations.length - 1];
   if (last.url !== location.href) {
     s.navigations.push({ time_ms: elapsed(s), url: location.href });
@@ -1132,30 +1325,20 @@ function shownComments(s) {
 }
 
 /**
- * Pin a comment to the page element under its box.
- * @param {Session} s
+ * Locate a new or repositioned comment on the page.
  * @param {{left: number, top: number, width: number, height: number}} rect
  *   The box in viewport coordinates.
  */
-function addComment(s, rect) {
+function commentPosition(rect) {
   const anchor = findAnchor(rect);
-  const anchorRect = anchor.getBoundingClientRect();
-  const id = s.nextId++;
-  const url = location.href;
+  const target = anchor.getBoundingClientRect();
   const selector = cssPath(anchor);
-  s.comments.push({
-    ...newComment,
-    drawn: true,
-    id,
+  const offset = { x: rect.left - target.left, y: rect.top - target.top };
+  return {
     anchor,
-    url,
     selector,
-    offset: { x: rect.left - anchorRect.left, y: rect.top - anchorRect.top },
-    size: { width: rect.width, height: rect.height },
+    offset,
     record: {
-      id,
-      time_ms: elapsed(s),
-      url,
       rect: {
         x: Math.round(rect.left + window.scrollX),
         y: Math.round(rect.top + window.scrollY),
@@ -1163,12 +1346,29 @@ function addComment(s, rect) {
         height: Math.round(rect.height),
       },
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      anchor: {
-        selector,
-        x: Math.round(rect.left - anchorRect.left),
-        y: Math.round(rect.top - anchorRect.top),
-      },
+      anchor: { selector, x: Math.round(offset.x), y: Math.round(offset.y) },
     },
+  };
+}
+
+/**
+ * Pin a comment to the page element under its box.
+ * @param {Session} s
+ * @param {{left: number, top: number, width: number, height: number}} rect
+ *   The box in viewport coordinates.
+ */
+function addComment(s, rect) {
+  const id = s.nextId++;
+  const url = location.href;
+  const { record, ...position } = commentPosition(rect);
+  s.comments.push({
+    ...newComment,
+    ...position,
+    drawn: true,
+    id,
+    url,
+    size: { width: rect.width, height: rect.height },
+    record: { id, time_ms: elapsed(s), url, ...record },
   });
   publish({ comments: shownComments(s) });
   void save(s);
@@ -1193,7 +1393,7 @@ function editable(id) {
  */
 export function editFeedbackComment(id, text) {
   const found = editable(id);
-  if (!found) return;
+  if (!found || found.s.pausedAt !== null) return;
   found.comment.text = text;
   publish({ comments: shownComments(found.s) });
   // Kept as it is typed, as a reload does not leave the note first.
@@ -1206,7 +1406,11 @@ export function editFeedbackComment(id, text) {
  */
 function finishComment(id) {
   const found = editable(id);
-  if (found && found.comment.text !== found.comment.capturedText)
+  if (
+    found &&
+    found.s.pausedAt === null &&
+    found.comment.text !== found.comment.capturedText
+  )
     captureFrame(found.s, found.comment);
 }
 
@@ -1224,6 +1428,29 @@ export function removeFeedbackComment(id) {
 }
 
 /**
+ * Re-anchor a note after the user drags its pin.
+ * @param {number} id
+ * @param {number} dx
+ * @param {number} dy
+ */
+export function moveFeedbackComment(id, dx, dy) {
+  const found = editable(id);
+  if (!found?.comment.el || state.paused) return;
+  const { s, comment } = found;
+  const box = comment.el.getBoundingClientRect();
+  const { record, ...position } = commentPosition({
+    left: box.left + dx,
+    top: box.top + dy,
+    ...comment.size,
+  });
+  Object.assign(comment, position);
+  Object.assign(comment.record, record);
+  placeAll([comment]);
+  captureFrame(s, comment);
+  void save(s);
+}
+
+/**
  * Grab the recording's current frame for a comment, replacing its earlier one.
  *
  * The frame shows the page with the comment's box and note, so the comments
@@ -1232,7 +1459,9 @@ export function removeFeedbackComment(id) {
  * @param {Comment} comment
  */
 function captureFrame(s, comment) {
-  const { preview } = /** @type {Capture} */ (s.capture);
+  const capture = /** @type {Capture} */ (s.capture);
+  const { preview } = capture;
+  const { pausedMs } = s;
   const { text } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
@@ -1245,7 +1474,9 @@ function captureFrame(s, comment) {
   comment.capturing = comment.capturing.then(async () => {
     await settled;
     const canvas =
-      location.href === url ? (drawFrame(preview) ?? early) : early;
+      location.href === url && s.pausedAt === null && s.pausedMs === pausedMs
+        ? (drawFrame(preview) ?? early)
+        : early;
     const image = canvas && (await encodeFrame(canvas));
     if (!image) {
       void save(s);
@@ -1399,7 +1630,7 @@ async function finishCapture(s) {
     recorder.stop();
     await stopped;
   }
-  c.part.durationMs = Date.now() - c.startedAt;
+  c.part.durationMs = elapsed(s) - c.part.timeMs;
   releaseCapture(c);
   s.capture = null;
 }
@@ -1447,9 +1678,7 @@ function recordedMs(s) {
   let total = 0;
   for (const part of s.parts) {
     total +=
-      part === s.capture?.part
-        ? Date.now() - s.capture.startedAt
-        : part.durationMs;
+      part === s.capture?.part ? elapsed(s) - part.timeMs : part.durationMs;
   }
   return total;
 }
@@ -1512,12 +1741,18 @@ async function submit(s) {
     return;
   }
   const videos = videosOf(parts);
-  publish({ status: "uploading" });
+  publish({ status: "uploading", refusal: "" });
+  /** @type {FeedbackState["refusal"]} */
+  let refusal;
   try {
-    await send(s, videos, describe(s, parts, videos));
+    refusal = await send(s, videos, describe(s, parts, videos));
   } catch (err) {
     console.error("Feedback upload failed:", err);
     publish({ status: "failed" });
+    return;
+  }
+  if (refusal) {
+    publish({ status: "failed", refusal });
     return;
   }
   s.sent = true;
@@ -1532,6 +1767,10 @@ async function submit(s) {
  * @param {Session} s
  * @param {Blob[]} videos
  * @param {ReturnType<typeof describe>} metadata
+ * @returns {Promise<FeedbackState["refusal"]>} Why the app refused it, or ""
+ *   once it has it.
+ * @throws {Error} When the backend failed or could not be reached, or a proxy
+ *   in front of it refused the upload for another reason than its size.
  */
 async function send(s, videos, metadata) {
   await waitForSession();
@@ -1552,9 +1791,16 @@ async function send(s, videos, metadata) {
     headers: { "Reflex-Client-Token": getToken() },
     body: form,
   });
-  if (!response.ok) {
+  if (response.ok) return "";
+  if (response.status >= 500) {
     throw new Error(`Feedback endpoint answered ${response.status}`);
   }
+  const body = await response.json().catch(() => null);
+  if (REFUSALS.has(body?.refusal)) return body.refusal;
+  // A 4xx naming no refusal is not the backend's, but a proxy's in front of
+  // it: sending again may get past it, unless it limits the size.
+  if (response.status === 413) return "too_large";
+  throw new Error(`Feedback endpoint answered ${response.status}`);
 }
 
 /**
@@ -1579,7 +1825,7 @@ function teardown(s) {
  * @returns {number} Milliseconds since the recording started.
  */
 function elapsed(s) {
-  return Date.now() - s.startedAt;
+  return (s.pausedAt ?? Date.now()) - s.startedAt - s.pausedMs;
 }
 
 /** @returns {string | null} The recording the tab was making, if any. */
@@ -1695,6 +1941,9 @@ async function save(s, put) {
   /** @type {SavedState} */
   const state = {
     startedAt: s.startedAt,
+    pausedAt: s.pausedAt,
+    pausedMs: s.pausedMs,
+    muted: s.muted,
     title: s.title,
     viewport: s.viewport,
     navigations: s.navigations,
@@ -1708,7 +1957,11 @@ async function save(s, put) {
       offset: comment.offset,
       size: comment.size,
       record: comment.record,
-      text: comment.text,
+      // Reload skips focusout. Preserve a pin's last saved value while its
+      // draft is blank, just as leaving the editor would.
+      text: comment.text.trim()
+        ? comment.text
+        : (comment.el?.dataset.saved ?? comment.text),
     })),
   };
   return transact("readwrite", (stores) => {

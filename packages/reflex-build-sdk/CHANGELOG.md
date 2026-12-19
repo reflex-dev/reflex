@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.9 (2026-12-16)
+
+### Features
+
+- Add `apps.feedback.send`, which sends a recording an app's user made with `reflex-feedback` to the app's owner on Reflex Build, using the app's own access token. ([#8324](https://github.com/reflex-dev/reflex/issues/8324))
+
+
 ## v0.1.8 (2026-12-15)
 
 ### Features
