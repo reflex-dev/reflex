@@ -389,6 +389,7 @@ class LifespanMixin(AppMixin):
         else:
             await state_manager.close()
         await prerequisites.close_health_redis()
+        await prerequisites.close_shared_redis()
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(

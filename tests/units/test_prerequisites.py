@@ -3819,3 +3819,58 @@ async def test_health_probe_does_not_retry(
         assert client.connection_pool.connection_kwargs["retry"].get_retries() == 0
     finally:
         await prerequisites.close_health_redis()
+
+
+@pytest.fixture
+def built_clients(monkeypatch: pytest.MonkeyPatch) -> list[mock.Mock]:
+    """Start without shared clients and let get_redis build a new mock client per call.
+
+    Returns:
+        The clients get_redis built, in order.
+    """
+    monkeypatch.setattr(prerequisites, "_shared_redis", {})
+    clients: list[mock.Mock] = []
+
+    def get_redis() -> mock.Mock:
+        clients.append(mock.Mock(aclose=mock.AsyncMock()))
+        return clients[-1]
+
+    monkeypatch.setattr(prerequisites, "get_redis", get_redis)
+    return clients
+
+
+async def test_shared_redis_is_reused_until_closed(built_clients: list[mock.Mock]):
+    """Every caller on a loop gets one client, and closing it lets the next call build anew."""
+    client = prerequisites.get_shared_redis()
+    assert prerequisites.get_shared_redis() is client
+    assert built_clients == [client]
+
+    await prerequisites.close_shared_redis()
+    await prerequisites.close_shared_redis()
+    built_clients[0].aclose.assert_awaited_once_with(close_connection_pool=True)
+
+    client = prerequisites.get_shared_redis()
+    assert built_clients == [built_clients[0], client]
+
+
+async def test_shared_redis_is_per_event_loop(built_clients: list[mock.Mock]):
+    """Another loop gets its own client, which is dropped once that loop has closed."""
+
+    async def get_in_other_loop():  # noqa: RUF029
+        return prerequisites.get_shared_redis()
+
+    other = await asyncio.to_thread(asyncio.run, get_in_other_loop())
+    client = prerequisites.get_shared_redis()
+
+    assert built_clients == [other, client]
+    assert prerequisites._shared_redis == {asyncio.get_running_loop(): client}
+    built_clients[0].aclose.assert_not_awaited()
+
+
+async def test_shared_redis_without_redis(monkeypatch: pytest.MonkeyPatch):  # noqa: RUF029
+    """Without a redis URL there is no shared client, and none is cached."""
+    monkeypatch.setattr(prerequisites, "_shared_redis", {})
+    monkeypatch.setattr(prerequisites, "get_redis", mock.Mock(return_value=None))
+
+    assert prerequisites.get_shared_redis() is None
+    assert prerequisites._shared_redis == {}
