@@ -198,16 +198,16 @@ class FillHandleState(rx.State):
     @rx.event
     def handle_cell_change(self, data: dict):
         row_index = data.get("rowIndex", 0)
-        field = data.get("colId", "")
+        field = data.get("field", "")
         new_value = data.get("newValue", "")
-        old_value = data.get("oldValue", "")
+        if not 0 <= row_index < len(self.data):
+            return
+        old_value = self.data[row_index].get(field, "")
 
         change_msg = f"Row {row_index + 1}, {field}: '{old_value}' → '{new_value}'"
         self.change_log = [change_msg] + self.change_log[:9]  # Keep last 10 changes
 
-        # Update the data
-        if 0 <= row_index < len(self.data):
-            self.data[row_index][field] = new_value
+        self.data[row_index][field] = new_value
 
 
 fill_column_defs = [
@@ -257,12 +257,6 @@ def fill_handle_example():
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="handle_cell_change reads colId/oldValue, which on_cell_value_changed"
-    " does not send: the log reads \"Row 2, : '' → '20'\"",
-)
 def test_cell_change_is_logged(demo, page):
     banana = demo.get_by_role("row", name=re.compile("^Banana ")).get_by_role(
         "gridcell"
@@ -273,8 +267,6 @@ def test_cell_change_is_logged(demo, page):
     page.keyboard.press("Enter")
     log = demo.get_by_text("Row 2,")
     expect(log).to_be_visible()
-    if log.inner_text() == "Row 2, : '' → '20'":
-        raise KnownDemoError("Missing column and old value")
     expect(log).to_have_text("Row 2, quantity: '15' → '20'")
 ```
 

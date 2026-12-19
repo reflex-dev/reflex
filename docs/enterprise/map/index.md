@@ -242,7 +242,7 @@ class InteractiveMapState(rx.State):
         self.last_click = f"Clicked at: {lat:.4f}, {lng:.4f}"
 
     def handle_zoom_change(self, event):
-        self.current_zoom = float(event.get("target", {}).get("_zoom", 13.0))
+        self.current_zoom = float(event.get("target", {}).get("zoom", 13.0))
 
 
 def interactive_example():
@@ -275,23 +275,12 @@ def test_click_reports_coordinates(demo):
     ).to_be_visible()
 
 
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="handle_zoom_change reads event['target']['_zoom'], but on_zoom sends"
-    " target.zoom, so the zoom always falls back to 13",
-)
 def test_zoom_in_updates_current_zoom(demo, page, event_count):
     expect(demo.get_by_text("Current zoom: 13")).to_be_visible()
     demo.get_by_role("button", name="Zoom in").click()
     page.clock.run_for(1000)
     assert event_count("handle_zoom_change") > 0
-    try:
-        expect(demo.get_by_text("Current zoom: 14")).to_be_visible()
-    except AssertionError:
-        if demo.get_by_text("Current zoom: 13", exact=True).is_visible():
-            raise KnownDemoError("Zoom stayed at 13") from None
-        raise
+    expect(demo.get_by_text("Current zoom: 14")).to_be_visible()
 ```
 
 Zoom and move events fire rapidly while the user interacts with the map. Debounce them to avoid flooding the backend with state updates:
