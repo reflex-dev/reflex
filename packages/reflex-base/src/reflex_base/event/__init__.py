@@ -9,6 +9,7 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
@@ -294,6 +295,8 @@ def _scan_detach(value: Any, memo: dict[int, Any], active: set[int]) -> Any:
 BACKGROUND_TASK_MARKER = "_reflex_background_task"
 SUPERSEDES_MARKER = "_reflex_supersedes"
 EVENT_ACTIONS_MARKER = "_rx_event_actions"
+EXECUTOR_MARKER = "_reflex_event_executor"
+
 _UNDECORATED_STATE_METHOD_MARKER = "_rx_undecorated_state_method"
 # How to fix a reference to an undecorated state method; ends its error.
 _UNDECORATED_STATE_METHOD_HINT = (
@@ -712,6 +715,16 @@ class EventHandler(EventActionsMixin):
             True if the event handler is marked as a background task.
         """
         return getattr(self.fn, BACKGROUND_TASK_MARKER, False)
+
+    @property
+    def executor(self) -> ThreadPoolExecutor | None:
+        """The executor to run a non-async handler in, if any.
+
+        Returns:
+            The executor specified via ``@rx.event(executor=...)`` or
+            ``None`` if no executor was specified.
+        """
+        return getattr(self.fn, EXECUTOR_MARKER, None)
 
     @cached_property
     def _is_coroutine_function(self) -> bool:
@@ -3916,6 +3929,7 @@ class EventNamespace:
     BACKGROUND_TASK_MARKER = BACKGROUND_TASK_MARKER
     SUPERSEDES_MARKER = SUPERSEDES_MARKER
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
+    EXECUTOR_MARKER = EXECUTOR_MARKER
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
     _UNDECORATED_STATE_METHOD_HINT = _UNDECORATED_STATE_METHOD_HINT
@@ -3953,6 +3967,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
+        executor: ThreadPoolExecutor | None = None,
     ) -> EventDecorator: ...
 
     @overload
@@ -3967,6 +3982,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
+        executor: ThreadPoolExecutor | None = None,
     ) -> EventCallback[*P]: ...
 
     @overload
@@ -3981,6 +3997,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
+        executor: ThreadPoolExecutor | None = None,
     ) -> EventCallback[*P]: ...
 
     def __new__(
@@ -3994,6 +4011,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
+        executor: ThreadPoolExecutor | None = None,
     ) -> "EventCallback | EventDecorator":
         """Wrap a function to be used as an event.
 
@@ -4009,6 +4027,9 @@ class EventNamespace:
             throttle: Throttle the event handler to limit calls (in milliseconds).
             debounce: Debounce the event handler to delay calls (in milliseconds).
             temporal: Whether the event should be dropped when the backend is down.
+            executor: The executor to run a non-async handler in. If omitted,
+                the EventProcessor's default thread pool is used. Ignored for
+                async (coroutine or async-generator) handlers.
 
         Returns:
             The wrapped function.
@@ -4067,6 +4088,8 @@ class EventNamespace:
                     msg = "Background task must be async function or generator."
                     raise TypeError(msg)
                 setattr(func, BACKGROUND_TASK_MARKER, background)
+            if executor is not None:
+                setattr(func, EXECUTOR_MARKER, executor)
             if supersedes is not None:
                 setattr(func, SUPERSEDES_MARKER, supersedes)
             # A registered handler was checked before its rename, which
