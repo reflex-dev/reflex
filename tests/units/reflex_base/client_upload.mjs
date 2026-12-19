@@ -55,8 +55,9 @@ const dependencies = {
   "$/utils/helpers/show_error": { default() {} },
 };
 const module = new SourceTextModule(source);
-// Node before 22.21 and 24.6 segfaults evaluating a linked module the GC freed
-// (nodejs/node#59117), so keep every one alive.
+// Node before 22.21 and 24.6 lets go of a linked module once linking is done
+// and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+// keep every one alive.
 const linked = [];
 await module.link((specifier) => {
   const dependency = new SyntheticModule(
