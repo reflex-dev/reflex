@@ -449,12 +449,12 @@ def test_set_log_level_none_is_noop():
     assert log.get_log_level() is LogLevel.INFO
 
 
-def test_set_log_level_in_library_mode_attaches_nothing(library_mode):
+def test_set_log_level_in_library_mode_attaches_no_sink(library_mode):
     """Library-mode level tuning adjusts the logger but never adds sinks."""
     log.set_log_level(LogLevel.DEBUG)
     reflex_logger = logging.getLogger("reflex")
     assert reflex_logger.level == logging.DEBUG
-    assert reflex_logger.handlers == []
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
     assert reflex_logger.propagate is True
 
 
@@ -1073,7 +1073,7 @@ def test_bootstrap_parents_package_loggers_under_reflex(library_mode):
     """Every package logger chains to root through the ``reflex`` logger."""
     log.bootstrap()
     reflex_logger = logging.getLogger("reflex")
-    assert reflex_logger.handlers == []
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
     assert reflex_logger.propagate is True
     for name in log.PACKAGE_LOGGER_NAMES:
         package_logger = logging.getLogger(name)
@@ -1132,6 +1132,190 @@ def test_library_mode_records_propagate_to_root(library_mode, caplog):
     with caplog.at_level(logging.INFO, logger="reflex"):
         logger.info("through the root")
     assert "through the root" in caplog.text
+
+
+def test_library_mode_strips_markup_from_opted_in_records(library_mode, caplog):
+    """Outside the CLI a ``rich=True`` record reaches root as plain text.
+
+    Nothing there renders markup, so its tags and escapes would print
+    literally. A record that did not opt in is passed on untouched.
+    """
+    with caplog.at_level(logging.INFO, logger="reflex"):
+        logger.error(
+            r"Delete the [bold]%s[/bold] directory \[now]",
+            "/tmp/a[1]",
+            extra={"rich": True},
+        )
+        logger.info("got [red]%s[/red] of type dict[str, str]", "x")
+    assert [
+        (record.msg, record.args, record.getMessage(), getattr(record, "rich", None))
+        for record in caplog.records
+    ] == [
+        (
+            "Delete the /tmp/a[1] directory [now]",
+            (),
+            "Delete the /tmp/a[1] directory [now]",
+            False,
+        ),
+        (
+            "got [red]%s[/red] of type dict[str, str]",
+            ("x",),
+            "got [red]x[/red] of type dict[str, str]",
+            None,
+        ),
+    ]
+
+
+def test_managed_mode_detaches_the_plain_text_handler(library_mode, monkeypatch):
+    """The sinks render markup themselves, so the stripper leaves with library mode."""
+    reflex_logger = logging.getLogger("reflex")
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+    monkeypatch.setenv(log._MANAGED_ENV_VAR, "true")
+    log.configure()
+    assert reflex_logger.handlers == [log._console_handler()]
+    log._reset()
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+
+
+class _Capture(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self, level: int = logging.NOTSET):
+        """Create the handler with nothing captured.
+
+        Args:
+            level: The lowest level handled.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Capture a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+class _Silent(_Capture):
+    """A handler that declares it stands aside, as the reflex-otel bridge does."""
+
+    emitting = False
+
+    def handle(self, record: logging.LogRecord) -> bool:
+        """Drop a record.
+
+        Args:
+            record: The log record.
+
+        Returns:
+            False, since nothing is emitted.
+        """
+        return False
+
+
+@pytest.mark.parametrize(
+    ("attach_to", "handler_type", "last_resort_prints"),
+    [
+        (None, None, True),
+        ("reflex", _Silent, True),
+        ("", _Capture, False),
+        ("reflex", _Capture, False),
+        ("reflex.utils", _Capture, False),
+    ],
+)
+def test_plain_text_handler_leaves_last_resort_output(
+    library_mode,
+    monkeypatch: pytest.MonkeyPatch,
+    attach_to: str | None,
+    handler_type: type[_Capture] | None,
+    last_resort_prints: bool,
+):
+    """With no other handler, lastResort still prints, once and without markup.
+
+    A logger hierarchy with any handler skips ``logging.lastResort``, so the
+    plain-text handler stands in for it unless some other handler, on any
+    logger the record passes, takes the record.
+    """
+    last_resort = _Capture(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", last_resort)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    other = None
+    if attach_to is not None and handler_type is not None:
+        other = handler_type()
+        target = logging.getLogger(attach_to)
+        monkeypatch.setattr(target, "handlers", [*target.handlers, other])
+    source = logging.getLogger("reflex.utils.somewhere")
+    source.warning("run [bold]reflex db init[/bold]", extra={"rich": True})
+    source.info("below last resort")
+    plain = ["run reflex db init"]
+    assert last_resort.messages == (plain if last_resort_prints else [])
+    if other is not None:
+        # A handler below the reflex logger runs ahead of the stripper.
+        expected = (
+            ["run [bold]reflex db init[/bold]"]
+            if attach_to == "reflex.utils"
+            else plain
+        )
+        assert other.messages == ([] if handler_type is _Silent else expected)
+
+
+class _Formatting(logging.Handler):
+    """Format each record as a stream handler does, counting the failures."""
+
+    def __init__(self, level: int = logging.NOTSET):
+        """Create the handler with nothing formatted.
+
+        Args:
+            level: The lowest level handled.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+        self.errors: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Format a record, reporting a failure through handleError.
+
+        Args:
+            record: The log record.
+        """
+        try:
+            self.messages.append(self.format(record))
+        except Exception:
+            self.handleError(record)
+
+    def handleError(self, record: logging.LogRecord):
+        """Keep a record that failed to format.
+
+        Args:
+            record: The log record.
+        """
+        self.errors.append(record)
+
+
+@pytest.mark.parametrize("on_root", [True, False])
+def test_plain_text_handler_leaves_a_format_error_to_the_printing_handler(
+    library_mode, monkeypatch: pytest.MonkeyPatch, on_root: bool
+):
+    """A markup record whose args do not fit its message never raises in the caller.
+
+    The handler that prints the record reports the failure, once, as it does
+    for a record without markup; the record reaches it unchanged.
+    """
+    printer = _Formatting(logging.WARNING)
+    unused = _Formatting(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", unused if on_root else printer)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [printer] if on_root else [])
+    args = ("only one",)
+    logging.getLogger("reflex.utils.somewhere").error(
+        "[bold]%s[/bold] and %s", *args, extra={"rich": True}
+    )
+    assert [
+        (record.msg, record.args, getattr(record, "rich", None))
+        for record in printer.errors
+    ] == [("[bold]%s[/bold] and %s", args, True)]
+    assert (printer.messages, unused.messages, unused.errors) == ([], [], [])
 
 
 def test_import_reflex_stays_light():
