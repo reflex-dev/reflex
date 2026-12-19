@@ -377,19 +377,29 @@ test("a page still there after beforeunload stays offline without an event to se
   await loop.unmount();
 });
 
-test("an unmounted event loop is not reconnected by input after beforeunload", async () => {
+test("an unmounted event loop is not reconnected by input or the end of the hold after beforeunload", async () => {
   const loop = await mountConnectedLoop();
   const { socket } = loop;
-  window.dispatchEvent(new Event("beforeunload"));
-  const removed = vi.spyOn(window, "removeEventListener");
-  await loop.unmount();
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => {
+      loop.addEvents([stateful]);
+    });
+    const removed = vi.spyOn(window, "removeEventListener");
+    await loop.unmount();
 
-  window.dispatchEvent(new Event("pointerdown"));
-  expect(socket.connect).not.toHaveBeenCalled();
-  // Released with the socket, not at the next input.
-  expect(removed.mock.calls.map(([type]) => type)).toEqual(
-    expect.arrayContaining(["pointerdown", "keydown"]),
-  );
+    // Released with the socket, not at the next input or after 10 s.
+    expect(removed.mock.calls.map(([type]) => type)).toEqual(
+      expect.arrayContaining(["pointerdown", "keydown"]),
+    );
+    expect(vi.getTimerCount()).toBe(0);
+    window.dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(10000);
+    expect(socket.connect).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 /** Make the fake socket disconnect the way socket.io does: only a connected one reports it. */
