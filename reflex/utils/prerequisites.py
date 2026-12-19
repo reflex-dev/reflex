@@ -625,7 +625,7 @@ async def get_redis_status() -> dict[str, bool | None]:
             status = None
     except Exception:
         status = False
-        # Constant, so that error trackers group every failed check into one issue.
+        # Trackers group by message text, so the error is exc_info, not part of it.
         logger.exception(
             "Redis health check failed (subsequent errors will not be logged)",
             extra={"dedupe": True},
