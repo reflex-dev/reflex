@@ -6505,6 +6505,7 @@ def _extra_handler(self: BaseState) -> None:
     "member",
     [pytest.param("var", id="var"), pytest.param("event_handler", id="event_handler")],
 )
+@pytest.mark.usefixtures("forked_registration_context")
 def test_frontend_schema_changes_when_members_are_added(member: str):
     """Adding a var or event handler to a registered state invalidates the cached hash.
 
