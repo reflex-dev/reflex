@@ -79,6 +79,11 @@ const ERROR_TYPE_DISPATCH_MISSING = "dispatch_function_missing";
 const ERROR_TYPE_STATE_UPDATE = "state_update_processing_error";
 const ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
 
+// How long a page waits after beforeunload before it takes itself as staying
+// when nothing else shows it: the document a navigation leaves lives until the
+// next one commits, and a reconnect meanwhile hydrates the route being left.
+const UNLOAD_HOLD_MS = 10000;
+
 // These hostnames indicate that the backend and frontend are reachable via the same domain.
 // They are compared with URL.hostname, which gives an IPv6 address in brackets
 // and in its shortest form: "[::]" is every spelling of the IPv6 wildcard.
@@ -1853,7 +1858,8 @@ export const connect = async (
     if (
       socket.current &&
       !socket.current.connected &&
-      !socket.current.wait_connect
+      !socket.current.wait_connect &&
+      !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
       const current = socket.current;
@@ -1904,6 +1910,11 @@ export const connect = async (
       return;
     }
     if (document.visibilityState === "visible") {
+      // Shown again: the navigation beforeunload disconnected for did not
+      // leave the page (a download, a 204), or the page is back from the
+      // bfcache.
+      endUnloadHold();
+      socket.current.leavingPage = false;
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -1914,9 +1925,42 @@ export const connect = async (
     }
   }
 
+  // Input after beforeunload: the navigation kept the page (a download, a 204,
+  // a beforeunload prompt the user declined).
+  function pageKept() {
+    endUnloadHold();
+    socket.current.leavingPage = false;
+    if (!socket.current.connected) {
+      socket.current.reconnect();
+    }
+  }
+
+  let unloadHoldTimer;
+  function endUnloadHold() {
+    window.clearTimeout(unloadHoldTimer);
+    window.removeEventListener("pointerdown", pageKept, true);
+    window.removeEventListener("keydown", pageKept, true);
+  }
+
   const disconnectTrigger = (event) => {
     if (socket.current?.connected) {
       console.log("Disconnect websocket on page navigation");
+      // The page lives until the next one commits, and its intervals and
+      // effects still add events. Reconnecting for them would hydrate the
+      // route being left and run its on_load handlers again, so they wait
+      // until the page shows that the navigation kept it.
+      socket.current.leavingPage = true;
+      window.addEventListener("pointerdown", pageKept, true);
+      window.addEventListener("keydown", pageKept, true);
+      window.clearTimeout(unloadHoldTimer);
+      unloadHoldTimer = window.setTimeout(() => {
+        endUnloadHold();
+        socket.current.leavingPage = false;
+        // As after any deliberate disconnect, only an event reconnects.
+        if (!socket.current.connected && isStateful()) {
+          socket.current.reconnect();
+        }
+      }, UNLOAD_HOLD_MS);
       socket.current.disconnect();
     }
   };
@@ -2238,10 +2282,13 @@ export const connect = async (
   socket.current.on(STATE_MISMATCH_EVENT, handleStateMismatch);
 
   document.addEventListener("visibilitychange", checkVisibility);
-  // Called by whoever releases the socket: the listener lives on the document,
-  // so it would otherwise outlive the socket and everything it closes over.
-  socket.current.stopWatchingVisibility = () =>
+  // Called by whoever releases the socket: the listeners live on the document
+  // and the window, so they would otherwise outlive the socket and everything
+  // they close over.
+  socket.current.stopWatchingVisibility = () => {
+    endUnloadHold();
     document.removeEventListener("visibilitychange", checkVisibility);
+  };
   await socket.current.reconnect();
 };
 

@@ -1,0 +1,1 @@
+A page that starts a full navigation no longer reconnects to the backend for the events it adds before the next page replaces it (an `rx.moment` interval, an effect), which hydrated the route being left and ran its `on_load` handlers again. It reconnects once the page shows the navigation kept it: on input, when it becomes visible again, or after 10 seconds if events are waiting.
