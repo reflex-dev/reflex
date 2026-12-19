@@ -2,6 +2,7 @@
 
 import ast
 import logging
+import os
 import re
 import sys
 import tokenize
@@ -316,6 +317,25 @@ def rename_imports_and_app_name(
     file_path.write_text(content, encoding=encoding, newline="")
 
 
+def _source_files(directory: Path, extensions: set[str]) -> Iterator[Path]:
+    """Find the files to rename imports in, skipping virtual environments.
+
+    Args:
+        directory: The root directory to search.
+        extensions: The file extensions to include, without the dot.
+
+    Yields:
+        Each file under the directory with one of the extensions.
+    """
+    for root, dirs, names in os.walk(directory):
+        root_path = Path(root)
+        dirs[:] = [d for d in dirs if not (root_path / d / "pyvenv.cfg").exists()]
+        for name in names:
+            path = root_path / name
+            if path.suffix.lstrip(".") in extensions and path.is_file():
+                yield path
+
+
 def process_directory(
     directory: str | Path,
     old_name: str,
@@ -345,13 +365,7 @@ def process_directory(
 
     root_exclude_dirs = {directory / exclude_dir for exclude_dir in exclude_dirs}
 
-    files = (
-        p
-        for p in directory.glob("**/*")
-        if p.is_file() and p.suffix.lstrip(".") in extensions_set
-    )
-
-    for path in files:
+    for path in _source_files(directory, extensions_set):
         file_path = path.resolve()
         if not any(
             file_path.is_relative_to(exclude_dir) for exclude_dir in root_exclude_dirs
