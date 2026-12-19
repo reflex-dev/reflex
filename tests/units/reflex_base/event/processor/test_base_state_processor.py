@@ -3382,7 +3382,7 @@ async def test_hydrate_diffs_against_async_computed_vars_built_by_the_backend(
         return "placeholder" if is_building_initial_state() else "fresh"
 
     class AsyncItemState(State):
-        _item: str = rx.field(default_factory=item_id)
+        _item: rx.Field[str] = rx.field(default_factory=item_id)
         loads: int = 0
 
         @rx.var

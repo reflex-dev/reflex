@@ -814,8 +814,8 @@ def test_compile_state_resolves_async_computed_vars_while_building(
         return "placeholder" if is_building_initial_state() else "fresh"
 
     class AsyncInitialState(State):
-        _hidden: str = rx.field(default="plain", initial_value="initial")
-        _item: str = rx.field(default_factory=item_id)
+        _hidden: rx.Field[str] = rx.field(default="plain", initial_value="initial")
+        _item: rx.Field[str] = rx.field(default_factory=item_id)
 
         @computed_var
         async def shown(self) -> str:
