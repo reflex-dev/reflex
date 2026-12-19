@@ -1,0 +1,1 @@
+Give each `RegistrationContext` its own copy of the config when project code already imported `rxconfig.py`, so running several apps or tests in one process no longer shares config changes between them.
