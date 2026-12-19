@@ -95,13 +95,18 @@ def index():
 
 The browser's load event fires before `on_load` runs, so a browser test that
 waits for it can act on a page whose `on_load` handlers did not run yet, or
-that one of them is about to redirect away from. Once they ran, set
-`is_hydrated` and the page rendered the result, the root element names the
-route it loaded, as path and query below `frontend_path`:
+that one of them is about to redirect away from. Once they ran and set
+`is_hydrated`, and React rendered the page with the result, the root element
+names the route it loaded, as path and query below `frontend_path`. On a fresh
+load that includes the page's own code, which can arrive after `on_load`
+finished:
 
 ```html
 <html data-reflex-loaded-route="/dashboard?tab=2">
 ```
+
+The path is the one the browser shows: a host that redirects `/dashboard` to
+`/dashboard/` makes it `/dashboard/`, which names the same page.
 
 The attribute goes away as soon as the page leaves the route or starts
 another page load. Background `on_load` handlers, and events an `on_load`
