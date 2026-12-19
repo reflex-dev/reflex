@@ -25,6 +25,7 @@ from reflex_base.utils.exceptions import EnvironmentVarValueError
 from reflex.utils import exec as exec_utils
 from reflex.utils import prerequisites, processes, telemetry
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
+from tests.units.conftest import GcThresholds
 
 DEV_BACKEND_RELOAD_ENV_NAME = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
 
@@ -1608,6 +1609,35 @@ def test_backend_worker_target_loads_config_before_app(
     )
 
     assert result.stdout.splitlines()[-1] == "True"
+
+
+def test_backend_worker_builds_the_app_without_full_collections(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    gc_thresholds: GcThresholds,
+):
+    """A worker imports the app and builds its ASGI app with full collections deferred."""
+    module = "deferred_gc_worker_app"
+    (tmp_path / f"{module}.py").write_text(
+        "import gc_threshold_probe\n\n"
+        "gc_threshold_probe.probe()\n\n\n"
+        "def app():\n"
+        "    gc_threshold_probe.probe()\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv(
+        environment.REFLEX_ENV_MODE.name, exec_utils.constants.Env.DEV.value
+    )
+    mocker.patch.object(exec_utils, "get_app_module", return_value=module)
+
+    try:
+        exec_utils._backend_app()
+    finally:
+        sys.modules.pop(module, None)
+
+    assert gc_thresholds.seen == [[gc_thresholds.deferred], [gc_thresholds.deferred]]
+    assert gc_thresholds.calls == [gc_thresholds.deferred, gc_thresholds.original]
 
 
 @pytest.mark.parametrize(
