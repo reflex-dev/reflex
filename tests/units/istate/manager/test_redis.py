@@ -17,7 +17,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import pytest_asyncio
 from redis.backoff import ConstantBackoff
-from redis.exceptions import AuthenticationError, RedisError, ResponseError
+from redis.exceptions import (
+    AuthenticationError,
+    ClusterDownError,
+    RedisError,
+    ResponseError,
+)
 from redis.exceptions import ConnectionError as RedisConnectionError
 from reflex_base.constants import Env
 from reflex_base.environment import environment
@@ -1945,15 +1950,57 @@ async def test_oplock_lease_retries_its_write_back_after_a_redis_error(
 
 
 @pytest.mark.parametrize(
-    ("error", "level", "loss", "traceback"),
+    ("error", "reply", "level", "loss", "traceback"),
     [
         pytest.param(
-            RedisConnectionError, "WARNING", "redis_unreachable", None, id="outage"
+            RedisConnectionError,
+            "failing",
+            "WARNING",
+            "redis_unreachable",
+            None,
+            id="outage",
         ),
         pytest.param(
-            AuthenticationError, "ERROR", "unexpected", AuthenticationError, id="auth"
+            ResponseError,
+            "BUSY Redis is busy running a script. You can only call SCRIPT KILL "
+            "or SHUTDOWN NOSCRIPT.",
+            "WARNING",
+            "redis_unreachable",
+            None,
+            id="busy",
         ),
-        pytest.param(ResponseError, "ERROR", "unexpected", ResponseError, id="reply"),
+        pytest.param(
+            ClusterDownError,
+            "The cluster is down",
+            "WARNING",
+            "redis_unreachable",
+            None,
+            id="clusterdown",
+        ),
+        pytest.param(
+            AuthenticationError,
+            "failing",
+            "ERROR",
+            "unexpected",
+            AuthenticationError,
+            id="auth",
+        ),
+        pytest.param(
+            ResponseError,
+            "WRONGTYPE Operation against a key holding the wrong kind of value",
+            "ERROR",
+            "unexpected",
+            ResponseError,
+            id="wrongtype",
+        ),
+        pytest.param(
+            ResponseError,
+            "BUSYKEY Target key name already exists.",
+            "ERROR",
+            "unexpected",
+            ResponseError,
+            id="busykey",
+        ),
     ],
 )
 @pytest.mark.asyncio
@@ -1964,6 +2011,7 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     error: type[RedisError],
+    reply: str,
     level: str,
     loss: str,
     traceback: type[RedisError] | None,
@@ -1971,8 +2019,9 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
     """A write-back failing for one lock expiration logs the loss once.
 
     The log message stays the same for every token and cause, so that error
-    trackers group the losses. An outage is a warning without a traceback, as
-    the client resyncs; any other redis error is an error with its traceback.
+    trackers group the losses. An outage, or a reply of a redis that cannot
+    serve for a while, is a warning without a traceback, as the client resyncs;
+    any other redis error is an error with its traceback.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1981,6 +2030,7 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
         monkeypatch: Pytest monkeypatch fixture.
         caplog: Pytest log capture fixture.
         error: The redis error every write and renewal fails with.
+        reply: The error's message.
         level: The level of the log.
         loss: The loss logged.
         traceback: The exception type of the logged traceback, if any.
@@ -1997,8 +2047,7 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
     writes = 0
 
     async def failing(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
-        msg = "failing"
-        raise error(msg)
+        raise error(reply)
 
     async def failing_write(*args: Any, **kwargs: Any) -> None:
         nonlocal writes
@@ -2046,7 +2095,7 @@ async def test_oplock_lease_gives_up_its_write_back_after_one_lock_expiration(
         if record.levelno >= logging.WARNING
     ]
     assert logs == [
-        (LEASE_CHANGES_LOST_MESSAGE, str(token), f"{error.__name__}: failing")
+        (LEASE_CHANGES_LOST_MESSAGE, str(token), f"{error.__name__}: {reply}")
     ]
     assert _lost_change_logs(caplog) == [(level, loss, lock_id, traceback)]
     assert await _resync_pending(state_manager_redis, token)

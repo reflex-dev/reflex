@@ -15,7 +15,7 @@ from typing import Any, TypedDict, cast
 from redis import ResponseError
 from redis.asyncio import Redis
 from redis.backoff import EqualJitterBackoff
-from redis.exceptions import RedisError
+from redis.exceptions import ClusterError, RedisError, TryAgainError
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -229,13 +229,34 @@ LEASE_CHANGES_LOST_MESSAGE = (
 )
 
 
+# A redis that is up answers these while it cannot serve for a while, as in a failover.
+_CANNOT_SERVE_ERRORS = (ClusterError, TryAgainError)
+
+
+def _cannot_serve(error: Exception) -> bool:
+    """Whether redis answered that it is up but cannot serve for a while.
+
+    Args:
+        error: The error.
+
+    Returns:
+        Whether it is a CLUSTERDOWN, MASTERDOWN, TRYAGAIN or BUSY reply, or a
+        cluster client running out of redirects.
+    """
+    if isinstance(error, _CANNOT_SERVE_ERRORS):
+        return True
+    # redis-py has no class for BUSY (a script running too long), so match the
+    # error code the reply starts with, as redis-py parses it.
+    return isinstance(error, ResponseError) and str(error).split(" ", 1)[0] == "BUSY"
+
+
 class _LeaseLoss(enum.Enum):
     """Why a lease could not store its changes, logged as the record's `loss`."""
 
     # The lock lapsed past the deadline the lease set, as in a stall of the
     # process, and another holder took it or wrote the state since.
     LOCK_LAPSED = "lock_lapsed"
-    # Redis stayed unreachable through the retries.
+    # Redis stayed unreachable, or up but unable to serve, through the retries.
     REDIS_UNREACHABLE = "redis_unreachable"
     # The lock was gone or held by another before its deadline: redis lost it
     # or expired it early, or another holder took it.
@@ -2156,7 +2177,7 @@ class _Lease:
         Returns:
             The kind of loss.
         """
-        if is_transient(error):
+        if is_transient(error) or _cannot_serve(error):
             return _LeaseLoss.REDIS_UNREACHABLE
         if not isinstance(error, LockExpiredError):
             return _LeaseLoss.UNEXPECTED
