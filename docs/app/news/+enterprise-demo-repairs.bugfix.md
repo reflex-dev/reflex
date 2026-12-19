@@ -1,0 +1,1 @@
+The enterprise AG Grid and map demos work with their components again: the row selection demos use the `multiRow` selection mode, so AG Grid renders their checkboxes and raises no deprecation overlay, the fill handle demo logs the edited column and its previous value, and the map event demo reads the zoom level `on_zoom` sends.
