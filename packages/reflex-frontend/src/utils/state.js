@@ -1483,16 +1483,18 @@ const LOADED_ROUTE_ATTRIBUTE = "data-reflex-loaded-route";
 let pageLoad;
 // The main state's is_hydrated, as the backend last sent it.
 let pageHydrated = false;
+// Whether React Router rendered the page of the current route.
+let pageRendered = false;
 // Renders the event loop, whose layout effect then sets the attribute.
 let renderLoadedRoute;
 
 /**
- * The route of the newest on_load chain, once it set is_hydrated and while
- * the page stays on it.
+ * The route of the newest on_load chain, once it set is_hydrated and React
+ * Router rendered the route's page, while the page stays on it.
  * @returns {string | undefined}
  */
 const loadedRoute = () =>
-  pageLoad?.started && !pageLoad.leaving && pageHydrated
+  pageLoad?.started && !pageLoad.leaving && pageHydrated && pageRendered
     ? pageLoad.route
     : undefined;
 
@@ -1510,8 +1512,9 @@ const loadedRouteRoot = () =>
  * The load event fires before on_load runs, so a browser test that waits for
  * it can be interrupted by a redirect from on_load. The attribute names the
  * route once the newest on_load chain set is_hydrated and React rendered the
- * updates up to it, and never a route the page is leaving: a chain that
- * redirected still sets is_hydrated as it finishes. It goes away at once.
+ * route's page and the updates up to it, and never a route the page is
+ * leaving: a chain that redirected still sets is_hydrated as it finishes. It
+ * goes away at once.
  */
 const showLoadedRoute = () => {
   if (loadedRoute() === undefined) {
@@ -1520,6 +1523,27 @@ const showLoadedRoute = () => {
     // A new object renders even when the route is the same.
     renderLoadedRoute?.({});
   }
+};
+
+/**
+ * Report that React Router rendered the page of the current route, for the
+ * root route's component.
+ *
+ * The event loop runs in the root layout, which React Router renders before
+ * it loaded the matched route's module: on a fresh page load the on_load chain
+ * can finish while the page is still missing. The root route's component
+ * renders only once that module loaded, and later navigations change the
+ * location together with the page.
+ */
+export const usePageRendered = () => {
+  useLayoutEffect(() => {
+    pageRendered = true;
+    showLoadedRoute();
+    return () => {
+      pageRendered = false;
+      showLoadedRoute();
+    };
+  }, []);
 };
 
 /**

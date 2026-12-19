@@ -146,18 +146,27 @@ const connectSocket = async () => {
   return socketRef;
 };
 
+// The root route's component, which React Router renders once the route's
+// module loaded.
+const Page = () => {
+  state.usePageRendered();
+  return null;
+};
+
 /**
  * Mount a component running the event loop, as the app's root layout does.
  * @param dispatch The reducers of the app's states, by state name. One object
  *   for the life of the loop, as the app's dispatch context is: the loop
  *   reloads the route when it changes.
+ * @param options.page Whether the route's page is rendered from the start.
  */
-const mountEventLoop = async (dispatch = {}) => {
+const mountEventLoop = async (dispatch = {}, { page = true } = {}) => {
   const mounted = {};
+  let pageShown = page;
   const Probe = () => {
     [mounted.addEvents, mounted.connectErrors] = state.useEventLoop(dispatch);
     mounted.navigate = useNavigate();
-    return null;
+    return pageShown ? createElement(Page) : null;
   };
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -172,6 +181,10 @@ const mountEventLoop = async (dispatch = {}) => {
     navigate: (...args) => mounted.navigate(...args),
     socket: io.mock.results[0]?.value,
     render,
+    showPage: (shown) => {
+      pageShown = shown;
+      return render();
+    },
     unmount: () => act(async () => root.unmount()),
   };
 };
@@ -511,15 +524,16 @@ const loadedRoute = () =>
 /**
  * Mount an event loop on "/" and connect it, without the hydrate's answer.
  * The helpers send backend updates, each rendered before they return.
+ * @param options Passed on to mountEventLoop.
  */
-const connectLoop = async () => {
+const connectLoop = async (options) => {
   registry.registerApp({
     ...appConfig,
     on_load_internal_event: ON_LOAD_INTERNAL,
     initialEvents: () => [{ name: `${MAIN_STATE}.hydrate_and_load` }],
     onLoadInternalEvent: () => [{ name: ON_LOAD_INTERNAL }],
   });
-  const loop = await mountEventLoop({ [MAIN_STATE]: () => {} });
+  const loop = await mountEventLoop({ [MAIN_STATE]: () => {} }, options);
   const { socket } = loop;
   const update = (value) => socket.trigger("event", { delta: {}, ...value });
   const send = (value) => act(async () => update(value));
@@ -589,6 +603,19 @@ test("the route shows once React rendered the update that set is_hydrated", asyn
     beforeRender = loadedRoute();
   });
   expect([beforeRender, loadedRoute()]).toEqual([null, "/"]);
+  await loop.unmount();
+});
+
+test("the route waits for its page, which React Router renders once the route's module loaded", async () => {
+  const { loop, sendHydrated } = await connectLoop({ page: false });
+  await sendHydrated(false);
+  await sendHydrated(true);
+  const seen = [loadedRoute()];
+  await loop.showPage(true);
+  seen.push(loadedRoute());
+  await loop.showPage(false);
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, "/", null]);
   await loop.unmount();
 });
 
