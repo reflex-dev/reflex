@@ -21,6 +21,15 @@ Expand a project to see what it contains. Select a resource to open its guide.
 organization_example()
 ```
 
+```python test
+def test_expand_customer_success(demo):
+    policy = demo.get_by_role("link", name="Renewal policy")
+    expect(policy).to_be_hidden()
+    demo.get_by_text("Customer Success", exact=True).click()
+    expect(policy).to_be_visible()
+    expect(policy).to_have_attribute("href", "/docs/ai/features/knowledge/")
+```
+
 Joining Acme doesn’t automatically give someone access to both projects. Give buyers a [role in Supply Chain](/docs/ai/organization/project-access/) so they can work there. Organization admins can open every project.
 
 ## Where settings live

@@ -1,3 +1,10 @@
+## v0.2.10 (2026-12-17)
+
+### Bug Fixes
+
+- `reflex cloud scan` no longer uploads SQLite `.db` files, such as the app's `reflex.db`, with the app source, matching the archives built by `reflex deploy`. ([#8333](https://github.com/reflex-dev/reflex/issues/8333))
+
+
 ## v0.2.9 (2026-12-16)
 
 ### Bug Fixes
