@@ -7,6 +7,7 @@ import json
 import multiprocessing
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1041,3 +1042,243 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+@pytest.mark.parametrize("remover", [path_ops.rm, path_ops.chmod_rm])
+def test_rm_removes_readonly_entries(tmp_path: Path, remover) -> None:
+    """Remove nested read-only files and directories without failing."""
+    ro_file, pkg = tmp_path / "ro.txt", tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    nested = pkg / "f.js"
+    for entry in (ro_file, nested):
+        entry.write_text("data", encoding="utf-8")
+        entry.chmod(stat.S_IREAD)
+    pkg.chmod(stat.S_IREAD | stat.S_IXUSR if os.name != "nt" else stat.S_IREAD)
+    try:
+        remover(ro_file)
+        remover(pkg.parent)
+    finally:
+        for entry in (nested, pkg, ro_file):
+            if entry.exists():
+                entry.chmod(stat.S_IRWXU)
+    assert [ro_file.exists(), pkg.parent.exists()] == [False, False]
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or getattr(os, "geteuid", lambda: -1)() == 0,
+    reason="POSIX directory permissions require an unprivileged user",
+)
+@pytest.mark.parametrize(
+    ("is_root", "mode"), [(False, 0o500), (False, 0o400), (False, 0o000), (True, 0o200)]
+)
+def test_rm_removes_restricted_directories_posix(
+    tmp_path: Path, is_root: bool, mode: int
+) -> None:
+    """Remove directories with restrictive POSIX permissions on child or root."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("export {};", encoding="utf-8")
+    restricted = pkg.parent if is_root else pkg
+    restricted.chmod(mode)
+    try:
+        path_ops.rm(pkg.parent)
+    finally:
+        if restricted.exists():
+            restricted.chmod(stat.S_IRWXU)
+    assert not pkg.parent.exists()
+
+
+@pytest.mark.parametrize("persist", [False, True])
+def test_rm_restores_parent_permissions_and_preserves_readability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker, persist: bool
+) -> None:
+    """Retry failed unlinks after fixing parent permissions; keep dirs readable on failure."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("export {};", encoding="utf-8")
+    pkg.chmod(0o500)
+    expected_mode = pkg.stat().st_mode | stat.S_IRWXU
+    orig_unlink = path_ops.os.unlink
+    spy = mocker.spy(Path, "chmod")
+
+    def flaky_unlink(path: str | Path, *a, **kw) -> None:
+        """Raise PermissionError for ``f.js`` to exercise retry handling.
+
+        Args:
+            path: Entry path passed to ``os.unlink``.
+            *a: Additional positional arguments forwarded to ``os.unlink``.
+            **kw: Additional keyword arguments forwarded to ``os.unlink``.
+
+        Raises:
+            PermissionError: Simulated sharing violation for ``f.js``.
+        """
+        if Path(path).name == "f.js" and (persist or not spy.called):
+            msg = "file is in use"
+            raise PermissionError(msg)
+        orig_unlink(path, *a, **kw)
+
+    monkeypatch.setattr(path_ops.os, "unlink", flaky_unlink)
+    try:
+        if persist:
+            with pytest.raises(PermissionError, match=r"^file is in use$"):
+                path_ops.rm(pkg.parent)
+            assert list(pkg.parent.iterdir()) == [pkg]
+            if os.name != "nt":
+                assert pkg.stat().st_mode & stat.S_IRWXU == stat.S_IRWXU
+        else:
+            path_ops.rm(pkg.parent)
+            assert not pkg.parent.exists()
+        spy.assert_any_call(pkg, expected_mode)
+    finally:
+        for entry in (pkg / "f.js", pkg, pkg.parent):
+            if entry.exists():
+                entry.chmod(stat.S_IRWXU)
+
+
+def test_rm_restores_parent_before_inspecting_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restore parent permissions before calling islink/lstat on a failed child."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    target = pkg / "f.js"
+    target.write_text("export {};", encoding="utf-8")
+    parent_restored = False
+    orig_make_writable = path_ops._make_writable
+    orig_unlink = path_ops.os.unlink
+    orig_islink = path_ops.os.path.islink
+
+    def tracking_make_writable(path: Path) -> None:
+        """Record when ``pkg`` permissions are restored before retrying."""
+        nonlocal parent_restored
+        if path == pkg:
+            parent_restored = True
+        orig_make_writable(path)
+
+    def failing_unlink(path: str | Path, *a, **kw) -> None:
+        """Fail the first unlink of ``f.js`` until ``pkg`` is restored."""
+        if Path(path) == target and not parent_restored:
+            msg = f"Permission denied: {path}"
+            raise PermissionError(errno.EACCES, msg)
+        orig_unlink(path, *a, **kw)
+
+    def guarded_islink(path: str | os.PathLike[str]) -> bool:
+        """Assert ``pkg`` was restored before inspecting ``f.js``.
+
+        Args:
+            path: Entry path passed to ``os.path.islink``.
+
+        Returns:
+            Whether ``path`` is a symbolic link.
+        """
+        if Path(path) == target:
+            assert parent_restored
+        return orig_islink(path)
+
+    def forbidden_is_symlink(self: Path) -> bool:
+        """Simulate Path.is_symlink raising PermissionError on an unsearchable parent.
+
+        Returns:
+            False for paths other than ``target``.
+
+        Raises:
+            PermissionError: Always raised for ``target``.
+        """
+        if self == target:
+            msg = f"Permission denied: {self}"
+            raise PermissionError(errno.EACCES, msg)
+        return False
+
+    monkeypatch.setattr(path_ops, "_make_writable", tracking_make_writable)
+    monkeypatch.setattr(path_ops.os, "unlink", failing_unlink)
+    monkeypatch.setattr(path_ops.os.path, "islink", guarded_islink)
+    monkeypatch.setattr(Path, "is_symlink", forbidden_is_symlink)
+
+    path_ops.rm(pkg.parent)
+
+    assert parent_restored
+    assert not pkg.parent.exists()
+
+
+def test_rm_single_file_restores_parent_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry single-file unlink after making both parent and file writable."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    target = pkg / "f.js"
+    target.write_text("export {};", encoding="utf-8")
+    restored: list[Path] = []
+    orig_make_writable = path_ops._make_writable
+    orig_unlink = Path.unlink
+
+    def tracking_make_writable(path: Path) -> None:
+        """Record paths passed to ``_make_writable`` in order."""
+        restored.append(path)
+        orig_make_writable(path)
+
+    def failing_unlink(self: Path, missing_ok: bool = False) -> None:
+        """Fail the first unlink until both parent and file are restored."""
+        if self == target and not restored:
+            msg = f"Permission denied: {self}"
+            raise PermissionError(errno.EACCES, msg)
+        orig_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(path_ops, "_make_writable", tracking_make_writable)
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    path_ops.rm(target)
+
+    assert restored == [pkg, target]
+    assert not target.exists()
+
+
+def test_rm_preserves_error_when_rmtree_wraps_onexc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unwind shutil.rmtree without letting an outer OSError handler rewrite the error."""
+    pkg = tmp_path / "node_modules" / "pkg"
+    pkg.mkdir(parents=True)
+    target = pkg / "f.js"
+    target.write_text("export {};", encoding="utf-8")
+    on_error_calls: list[tuple[str, Path]] = []
+
+    def fake_rmtree(path: Path, onexc=None, onerror=None) -> None:
+        """Simulate Python 3.12+ _rmtree_safe_fd wrapping onexc in except OSError."""
+
+        def invoke(fn, fp: str, err: OSError) -> None:
+            """Forward an error to ``onexc`` or ``onerror``."""
+            if onexc is not None:
+                onexc(fn, fp, err)
+            elif onerror is not None:
+                onerror(fn, fp, (type(err), err, None))
+            else:
+                raise err
+
+        try:
+            err = PermissionError("file is in use")
+            on_error_calls.append(("unlink", target))
+            invoke(os.unlink, str(target), err)
+        except OSError as wrapped:
+            wrapped.filename = pkg
+            on_error_calls.append(("scandir", pkg))
+            invoke(os.scandir, str(pkg), wrapped)
+
+    orig_unlink = path_ops.os.unlink
+
+    def failing_unlink(path: str | Path, *a, **kw) -> None:
+        """Keep raising PermissionError for ``f.js`` on retry."""
+        if Path(path) == target:
+            msg = "file is in use"
+            raise PermissionError(msg)
+        orig_unlink(path, *a, **kw)
+
+    monkeypatch.setattr(path_ops.shutil, "rmtree", fake_rmtree)
+    monkeypatch.setattr(path_ops.os, "unlink", failing_unlink)
+
+    with pytest.raises(PermissionError) as exc_info:
+        path_ops.rm(pkg.parent)
+
+    assert str(exc_info.value) == "file is in use"
+    assert on_error_calls == [("unlink", target)]
+    assert target.exists()

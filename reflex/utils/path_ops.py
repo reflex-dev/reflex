@@ -63,17 +63,109 @@ def write_file(path: str | Path, code: str):
     path.write_text(code, encoding="utf-8")
 
 
+def _make_writable(path: Path) -> None:
+    """Ensure a file or directory has user permissions needed for removal.
+
+    Args:
+        path: The file or directory to update.
+    """
+    with contextlib.suppress(OSError):
+        mode = path.stat(follow_symlinks=False).st_mode
+        if not stat.S_ISLNK(mode):
+            needed = stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IWUSR
+            if mode & needed != needed:
+                path.chmod(mode | needed)
+
+
+class _AbortRmtree(BaseException):
+    """Carry a fatal error out of shutil.rmtree without outer OSError wrapping."""
+
+    def __init__(self, exc: BaseException) -> None:
+        """Initialize the abort carrier with the original exception.
+
+        Args:
+            exc: Exception to re-raise after ``shutil.rmtree`` unwinds.
+        """
+        self.exc = exc
+
+
+def _rmtree_with_chmod(path: Path, root: Path, seen: set[Path]) -> None:
+    """Remove a directory tree, restoring user permissions on failure.
+
+    Args:
+        path: The directory to remove.
+        root: Normalized lexical path of the top-level directory being removed.
+        seen: Directories already retried after restoring permissions.
+    """
+
+    def on_error(
+        func: Callable[..., object], failed_path: str | Path, exc: BaseException
+    ) -> None:
+        """Restore user permissions for a failed entry and retry removal.
+
+        Args:
+            func: Filesystem function that raised during ``shutil.rmtree``.
+            failed_path: Path passed to ``func`` when removal failed.
+            exc: Exception raised by ``func``.
+
+        Raises:
+            _AbortRmtree: Wrapper around the original or retried exception when
+                removal cannot continue safely.
+        """
+        target = Path(failed_path)
+        if isinstance(exc, FileNotFoundError) and func is os.rmdir:
+            if target.resolve() in seen:
+                return
+            raise _AbortRmtree(exc) from None
+        if not isinstance(exc, PermissionError):
+            raise _AbortRmtree(exc) from None
+        # Use abspath (not resolve) to avoid following symlinks or lstat inside unsearchable dirs.
+        target_abs = Path(os.path.abspath(target))  # noqa: PTH100
+        if target_abs != root and target_abs.is_relative_to(root):
+            _make_writable(target.parent)
+        # os.path.islink returns False on OSError; Path.is_symlink raises PermissionError.
+        is_symlink = os.path.islink(failed_path)  # noqa: PTH114
+        resolved = target.parent.resolve() if is_symlink else target.resolve()
+        _make_writable(target)
+        if func in (os.unlink, os.rmdir):
+            try:
+                func(failed_path)
+            except OSError as retry_exc:
+                raise _AbortRmtree(retry_exc) from None
+            return
+        if func in (os.open, os.scandir, os.listdir, os.lstat):
+            if not is_symlink and resolved not in seen and target.is_dir():
+                seen.add(resolved)
+                try:
+                    _rmtree_with_chmod(target, root, seen)
+                except OSError as retry_exc:
+                    raise _AbortRmtree(retry_exc) from None
+                return
+            if func is os.lstat and (is_symlink or target.is_file()):
+                try:
+                    target.unlink()
+                except OSError as retry_exc:
+                    raise _AbortRmtree(retry_exc) from None
+                return
+        raise _AbortRmtree(exc) from None
+
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=on_error)
+        else:
+            shutil.rmtree(path, onerror=lambda fn, fp, info: on_error(fn, fp, info[1]))
+    except _AbortRmtree as abort:
+        raise abort.exc from None
+
+
 def chmod_rm(path: Path):
     """Remove a file or directory with chmod.
 
     Args:
         path: The path to the file or directory.
     """
-    path.chmod(stat.S_IWRITE)
-    if path.is_dir():
-        shutil.rmtree(path)
-    elif path.is_file():
-        path.unlink()
+    _make_writable(path)
+    rm(path)
 
 
 def rm(path: str | Path):
@@ -84,10 +176,18 @@ def rm(path: str | Path):
     """
     path = Path(path)
     if path.is_dir():
-        # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=lambda _func, _path, _info: chmod_rm(path))
+        _rmtree_with_chmod(
+            path,
+            Path(os.path.abspath(path)),  # noqa: PTH100
+            set(),
+        )
     elif path.is_file():
-        path.unlink()
+        try:
+            path.unlink()
+        except PermissionError:
+            _make_writable(path.parent)
+            _make_writable(path)
+            path.unlink()
 
 
 def copy_tree(
