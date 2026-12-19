@@ -7,9 +7,12 @@ import json
 import subprocess
 import sys
 import weakref
+from enum import IntEnum
+from functools import partial
 from unittest import mock
 
 import pytest
+from reflex_base.constants.base import LogLevel
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import Var
@@ -1138,3 +1141,61 @@ def test_serializer_caches_release_classes_past_their_size():
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+
+
+_snapshot_json = partial(json_dumps, default=serializers.serialize_snapshot)
+
+
+def test_snapshot_preserves_custom_set_serializer():
+    """A registered serializer takes precedence over default set ordering."""
+    with mock.patch.object(
+        serializers, "get_serializer", return_value=lambda _: "custom"
+    ):
+        assert _snapshot_json({2, 1}) == '"custom"'
+
+
+def test_set_serialization_order():
+    """Only unordered collections are reordered, including nested frozensets."""
+    assert _snapshot_json({10, 2, 1}) == "[1, 2, 10]"
+    assert _snapshot_json(frozenset({"z", "a"})) == '["a", "z"]'
+    assert _snapshot_json({1, "two"}) == '["two", 1]'
+    assert (
+        _snapshot_json({frozenset({"d", "a"}), frozenset({"c", "b"})})
+        == '[["a", "d"], ["b", "c"]]'
+    )
+    assert _snapshot_json(["z", "a", "z"]) == '["z", "a", "z"]'
+
+
+def test_set_serialization_orders_int_enums_numerically():
+    """Integer enums and ordinary integers should share the same ordering."""
+
+    class Number(IntEnum):
+        TWO = 2
+        TEN = 10
+
+    assert _snapshot_json({Number.TEN, Number.TWO}) == "[2, 10]"
+    assert _snapshot_json(frozenset({Number.TWO, 10})) == "[2, 10]"
+
+
+def test_set_serialization_uses_string_values_for_log_levels():
+    """Sorting string enums must not invoke their custom comparisons."""
+    assert _snapshot_json({LogLevel.DEBUG, "custom"}) == '["custom", "debug"]'
+    assert (
+        _snapshot_json(frozenset({LogLevel.WARNING, "custom"}))
+        == '["custom", "warning"]'
+    )
+
+
+def test_nested_frozensets_are_serialized_once():
+    """Sorting a parent must not make the encoder serialize its children again."""
+    value: frozenset = frozenset({0})
+    expected = "[0]"
+    for number in range(1, 13):
+        value = frozenset({number, value})
+        expected = f"[{number}, {expected}]"
+
+    with mock.patch.object(
+        serializers, "serialize_snapshot", wraps=serializers.serialize_snapshot
+    ) as serialize:
+        assert json.dumps(value, default=serialize) == expected
+        assert serialize.call_count == 13

@@ -452,6 +452,38 @@ def serialize_frozenset(value: frozenset) -> list:
     return list(value)
 
 
+def serialize_snapshot(
+    value: Any, *, default: Serializer | None = None
+) -> SerializedType:
+    """Serialize initial state deterministically without sorting live updates.
+
+    Args:
+        value: A value that needs a JSON serializer.
+        default: The compiler's serializer for nested values, to collect imports.
+
+    Returns:
+        The serialized value, with unordered collections in stable order.
+    """
+    if not isinstance(value, (set, frozenset)) or get_serializer(type(value)) not in (
+        serialize_set,
+        serialize_frozenset,
+    ):
+        return serialize(value)
+
+    # Compare the JSON primitives, not an enum's custom ordering.
+    if all(isinstance(item, int) for item in value):
+        return sorted(value, key=int.__int__)
+    if all(isinstance(item, str) for item in value):
+        return sorted(value, key=str.__str__)
+
+    # Nested frozensets have no total order. Reuse the encoded sort keys so
+    # the outer encoder doesn't serialize each subtree a second time.
+    encoded = sorted(
+        json.dumps(item, default=default or serialize_snapshot) for item in value
+    )
+    return [json.loads(item) for item in encoded]
+
+
 @serializer
 def serialize_sequence(value: Sequence) -> list:
     """Serialize a sequence to a JSON serializable list.
