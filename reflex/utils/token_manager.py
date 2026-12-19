@@ -466,8 +466,8 @@ class RedisTokenManager(LocalTokenManager):
 
         try:
             token_exists_in_redis = await self.redis.exists(redis_key)
-        except Exception as e:
-            logger.error(f"Redis error checking token existence: {e}")
+        except Exception:
+            logger.exception("Redis error checking token existence")
             return await super().link_token_to_sid(
                 token, sid, token_factory=token_factory
             )
@@ -509,8 +509,8 @@ class RedisTokenManager(LocalTokenManager):
                     nx=nx,
                 )
             )
-        except Exception as e:
-            logger.error(f"Redis error storing token: {e}")
+        except Exception:
+            logger.exception("Redis error storing token")
             return False
 
     async def disconnect_token(self, token: str, sid: str) -> None:
@@ -534,8 +534,8 @@ class RedisTokenManager(LocalTokenManager):
             redis_key = self._get_redis_key(token)
             try:
                 await self.redis.delete(redis_key)
-            except Exception as e:
-                logger.error(f"Redis error deleting token: {e}")
+            except Exception:
+                logger.exception("Redis error deleting token")
 
     @staticmethod
     def _get_lost_and_found_key(instance_id: str) -> str:
@@ -654,8 +654,8 @@ class RedisTokenManager(LocalTokenManager):
 
         try:
             socket_record = await self._fetch_socket_record(token)
-        except Exception as e:
-            logger.error(f"Redis error getting token owner: {e}")
+        except Exception:
+            logger.exception("Redis error getting token owner")
             return None
         return socket_record.instance_id if socket_record is not None else None
 
@@ -725,8 +725,8 @@ class RedisTokenManager(LocalTokenManager):
         try:
             if await self._fetch_socket_record(token) is not None:
                 return True
-        except Exception as e:
-            logger.warning(f"Redis error checking token connection: {e}")
+        except Exception:
+            logger.warning("Redis error checking token connection", exc_info=True)
             return socket_record is not None
         if (
             socket_record is not None
@@ -760,8 +760,8 @@ class RedisTokenManager(LocalTokenManager):
                 f"channel:{self._get_lost_and_found_key(owner_instance_id)}",
                 pickle.dumps(record),
             )
-        except Exception as e:
-            logger.error(f"Redis error publishing lost and found delta: {e}")
+        except Exception:
+            logger.exception("Redis error publishing lost and found delta")
         else:
             return True
         return False
