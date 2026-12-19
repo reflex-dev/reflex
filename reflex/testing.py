@@ -918,7 +918,6 @@ class AppHarnessProd(AppHarness):
         # Set up the frontend.
         with chdir(self.app_path):
             config = get_config()
-            print("Polling for servers...")  # for pytest diagnosis #noqa: T201
             config.api_url = "http://{}:{}".format(
                 *self._poll_for_servers(timeout=30).getsockname(),
             )
@@ -967,7 +966,7 @@ class AppHarnessProd(AppHarness):
         config.deploy_url = self.frontend_url
 
     def _start_backend(self, port: int = 0):
-        """Start a production backend with its worker settings on the requested port.
+        """Start a production backend and wait for it to listen on the requested port.
 
         Args:
             port: Backend port, or zero to choose an available port.
@@ -975,36 +974,32 @@ class AppHarnessProd(AppHarness):
         if self.app_asgi is None:
             msg = "App was not initialized."
             raise RuntimeError(msg)
-        environment.REFLEX_SKIP_COMPILE.set(True)
-        uvicorn = _get_uvicorn()
-        self.backend = uvicorn.Server(
-            uvicorn.Config(
-                app=self.app_asgi,
-                host="127.0.0.1",
-                port=port,
-                workers=reflex.utils.processes.get_num_workers(),
-            ),
-        )
-        self.backend.shutdown = self._get_backend_shutdown_handler()
+        # Keep compilation disabled until the backend has finished starting.
+        with environment.REFLEX_SKIP_COMPILE.override(True):
+            uvicorn = _get_uvicorn()
+            self.backend = uvicorn.Server(
+                uvicorn.Config(
+                    app=self.app_asgi,
+                    host="127.0.0.1",
+                    port=port,
+                    workers=reflex.utils.processes.get_num_workers(),
+                ),
+            )
+            self.backend.shutdown = self._get_backend_shutdown_handler()
 
-        def _run_backend(context: contextvars.Context) -> None:
-            if self.backend is not None:
-                context.run(self.backend.run)
+            def _run_backend(context: contextvars.Context) -> None:
+                if self.backend is not None:
+                    context.run(self.backend.run)
 
-        print(  # noqa: T201
-            "Creating backend in a new thread..."
-        )
-        self.backend_thread = threading.Thread(
-            target=_run_backend, args=(contextvars.copy_context(),)
-        )
-        self.backend_thread.start()
-        print("Backend started.")  # for pytest diagnosis #noqa: T201
-
-    def _poll_for_servers(self, timeout: TimeoutType = None) -> socket.socket:
-        try:
-            return super()._poll_for_servers(timeout)
-        finally:
-            environment.REFLEX_SKIP_COMPILE.set(None)
+            print("Creating backend in a new thread...")  # noqa: T201
+            self.backend_thread = threading.Thread(
+                target=_run_backend, args=(contextvars.copy_context(),)
+            )
+            self.backend_thread.start()
+            print("Polling for servers...")  # noqa: T201
+            with chdir(self.app_path):
+                self._poll_for_servers(timeout=30)
+            print("Backend started.")  # noqa: T201
 
     def stop(self):
         """Stop the frontend and backend servers."""
