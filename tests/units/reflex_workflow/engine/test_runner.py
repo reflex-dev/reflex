@@ -639,6 +639,7 @@ class Batch(Base, Workflow):
 # What each limited workflow is running right now, and the most it ever ran.
 LIVE: dict[str, int] = collections.defaultdict(int)
 PEAK: dict[str, int] = collections.defaultdict(int)
+TENANT_PAIRS: dict[str, asyncio.Event] = {}
 
 
 class Tenant(Base, Workflow):
@@ -658,6 +659,12 @@ class Tenant(Base, Workflow):
         LIVE[self.customer] += 1
         PEAK[self.customer] = max(PEAK[self.customer], LIVE[self.customer])
         try:
+            # The first step can otherwise finish before the next insert or
+            # claim. Only customers expected to fill both slots wait here.
+            if (pair := TENANT_PAIRS.get(self.customer)) is not None:
+                if LIVE[self.customer] >= 2:
+                    pair.set()
+                await asyncio.wait_for(pair.wait(), timeout=30)
             await asyncio.sleep(0.2)
             self.status = "done"
         finally:
@@ -2524,10 +2531,13 @@ async def start_many(cls, prefix: str, count: int, **columns) -> list[str]:
     return keys
 
 
-async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
+async def test_one_customer_cannot_run_more_than_its_limit(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     busy, small = f"busy-{uuid.uuid4().hex}", f"small-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, busy, asyncio.Event())
     await start_many(Tenant, busy, 8, customer=busy)
     await start_many(Tenant, small, 2, customer=small)
 
@@ -2547,10 +2557,13 @@ async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
     assert PEAK[small] <= 2
 
 
-async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
+async def test_a_busy_customer_does_not_starve_a_quiet_one(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     flood, one = f"flood-{uuid.uuid4().hex}", f"one-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, flood, asyncio.Event())
     await start_many(Tenant, flood, 20, customer=flood)
     started = time.monotonic()
     await start_many(Tenant, one, 1, customer=one)
@@ -2567,15 +2580,13 @@ async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
     await wait_until(quiet_done, timeout=30)
     # The flood is still going; the single row did not wait behind all of it.
     assert time.monotonic() - started < 5
-    # Two at a time, though not always by now: a row holds its slot until its
-    # commit lands, after its step has returned, so the claim that let the
-    # quiet row in may have found one flood row committing and taken a single
-    # other, whose step did not overlap it.
+    # The quiet row can finish before the second flood step starts.
+    # TENANT_PAIRS keeps the first flood step waiting until then.
     await wait_until(lambda: PEAK[flood] >= 2)
     assert PEAK[flood] == 2
 
 
-async def test_a_limit_holds_across_workers(session_factory):
+async def test_a_limit_holds_across_workers(session_factory, monkeypatch):
     LIVE.clear()
     PEAK.clear()
     engines = [create_async_engine(ASYNC_URL) for _ in range(3)]
@@ -2594,6 +2605,7 @@ async def test_a_limit_holds_across_workers(session_factory):
     ]
     loops = [asyncio.create_task(worker.loop()) for worker in workers]
     customer = f"shared-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, customer, asyncio.Event())
     keys = await start_many(Tenant, customer, 12, customer=customer)
 
     async def all_done() -> bool:
@@ -3213,11 +3225,11 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
 ):
     key = uuid.uuid4().hex
     rt = runtime.current()
-    await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
+    await RaceReview(key=key).start(RaceReview.submit(hold=True))
     pk = await pk_of(RaceReview, key)
 
-    # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
+    HOLDING.clear()
     with (
         caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
         tracing() as (exporter, _),
@@ -3227,8 +3239,12 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
                 rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
             )
         )
-        await asyncio.sleep(0.2)
-        await claim_row(RaceReview, pk)
+        try:
+            await wait_until(lambda: f"holding:{key}" in EVENTS)
+            # The row is taken over while the step runs, so its commit is refused.
+            await claim_row(RaceReview, pk)
+        finally:
+            HOLDING.set()
         assert await running == "fenced"
     # Nothing of the attempt landed, so it writes no attempt record either.
     assert attempt_records(caplog, "wf_test_race_review") == []

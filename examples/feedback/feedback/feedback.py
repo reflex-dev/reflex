@@ -124,9 +124,10 @@ def index() -> rx.Component:
         rx.text(
             'Press "Feedback" in the corner, choose this tab, and allow the '
             'microphone if you want to narrate. Use "Add comment" to draw a box '
-            'over part of the page and describe it, then press "Stop" to submit. '
+            "over part of the page and describe it. Save or cancel the note, "
+            'then drag again or press Esc to stop drawing. Press "Stop & send" to submit. '
             "The recording keeps going as you move between pages. Reloading "
-            "the page pauses it: continue after the reload, and the submission "
+            "the page pauses it. Continue after the reload and the submission "
             "gets a video for each part."
         ),
         rx.button(f"Clicked {DemoState.count} times", on_click=DemoState.increment),
