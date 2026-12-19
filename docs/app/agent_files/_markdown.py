@@ -9,9 +9,24 @@ _FENCE = re.compile(
 )
 
 
+def _publication_info(info: str) -> str:
+    """Ignore the browser coverage flag when publishing Python fences.
+
+    Args:
+        info: The fence's language and options.
+
+    Returns:
+        The fence info used for presentation.
+    """
+    tokens = info.split()
+    if tokens[:1] == ["python"]:
+        return " ".join(token for token in tokens if token != "notest")
+    return info.strip()
+
+
 def _block(match: re.Match[str]) -> str:
     ticks, info, body = match.groups()
-    language, _, options = info.strip().partition(" ")
+    language, _, options = _publication_info(info).partition(" ")
     if language == "python" or (language == "text" and options.startswith("prompt")):
         label = {"exec": "**Example setup**", "eval": "**Preview code**"}.get(options)
         prefix = f"{label}\n\n" if label else ""
@@ -62,14 +77,18 @@ def readable_markdown(source: str) -> str:
     if (
         source.startswith("```python")
         and not _FENCE.sub(
-            lambda m: "" if m["info"] in {"python eval", "python exec"} else m[0],
+            lambda m: (
+                ""
+                if _publication_info(m["info"]) in {"python eval", "python exec"}
+                else m[0]
+            ),
             source,
         ).strip()
     ):
         return source
     # Some pages define imports or a complete preview before the first heading.
     setup = _FENCE.match(source)
-    if setup and setup["info"] in {"python exec", "python exec box"}:
+    if setup and _publication_info(setup["info"]) in {"python exec", "python exec box"}:
         article = source[setup.end() :].lstrip()
         if article.startswith("# "):
             # Keep the summary and prerequisites next to the page title.

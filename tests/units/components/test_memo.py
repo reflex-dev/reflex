@@ -610,6 +610,64 @@ def test_memo_component_rejects_structural_base_fields_without_rest():
             struct_card(title="hi", **{prop: "x"})
 
 
+@pytest.mark.parametrize(
+    "annotation",
+    [rx.Var[str], rx.RestProp, rx.EventHandler[rx.event.no_args_event_spec]],
+)
+def test_memo_component_rejects_key_param(annotation: Any):
+    """A component memo cannot declare a parameter named ``key``.
+
+    React consumes ``key`` before props reach the component, so the compiled
+    body would always read ``undefined`` for it.
+    """
+
+    def item(key: Any) -> rx.Component:
+        return rx.text("x")
+
+    item.__annotations__["key"] = annotation
+
+    with pytest.raises(TypeError) as exc_info:
+        rx.memo(item)
+
+    assert str(exc_info.value) == (
+        "`item` cannot declare a parameter named `key`: React reserves `key` "
+        "and never passes it to the component as a prop, so the memo body "
+        "would always read it as undefined. Rename the parameter (for example "
+        "`item_id`). To key the memo under `rx.foreach`, declare an "
+        "`rx.RestProp` and pass `key=` at the call site."
+    )
+
+
+def test_memo_component_rejects_normalized_key_param():
+    """A trailing underscore disappears when Reflex builds the React prop name."""
+
+    def item(key_: rx.Var[str]) -> rx.Component:
+        return rx.text(key_)
+
+    with pytest.raises(TypeError) as exc_info:
+        rx.memo(item)
+
+    assert str(exc_info.value) == (
+        "`item` cannot declare a parameter named `key_`: React reserves `key` "
+        "and never passes it to the component as a prop, so the memo body "
+        "would always read it as undefined. Rename the parameter (for example "
+        "`item_id`). To key the memo under `rx.foreach`, declare an "
+        "`rx.RestProp` and pass `key=` at the call site."
+    )
+
+
+def test_var_memo_accepts_key_param():
+    """A var-returning memo compiles to a plain JS function, so ``key`` is fine."""
+
+    @rx.memo
+    def lookup(key: rx.Var[str]) -> rx.Var[str]:
+        return key
+
+    definition = MEMOS["lookup", __name__]
+    assert isinstance(definition, MemoFunctionDefinition)
+    assert str(definition.function) == "((key) => key)"
+
+
 def test_analyze_params_strict_mode_rejects_bare_type():
     """Strict callers (``defaulted_params=None``) must still reject bare types."""
 
