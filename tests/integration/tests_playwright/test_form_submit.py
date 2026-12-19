@@ -455,7 +455,7 @@ def test_button_typed_dialog_close(
 def test_dialog_close_child_calls_on_click_without_event(
     page: Page, form_submit: AppHarness, close_component: str
 ):
-    """A close control closes when its child calls the click handler without the event.
+    """A close control closes without submitting when its child calls onClick without the event.
 
     Radix merges the control's click handler into its child's onClick, and a
     memo calls the on_click prop it declares without the click event.
@@ -468,13 +468,21 @@ def test_dialog_close_child_calls_on_click_without_event(
     assert form_submit.frontend_url is not None
     page.goto(form_submit.frontend_url)
     expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    page.evaluate(
+        "document.addEventListener('submit', () => window.submitted = true, true)"
+    )
     dialog = page.get_by_role(
         "alertdialog" if close_component == "action" else "dialog"
     )
-    page.get_by_role("button", name=f"Open {close_component}").click()
-    dialog.get_by_role("button", name=f"Memo {close_component}").click()
-    expect(dialog).not_to_be_attached()
-    expect(page.locator("#clicked")).to_have_text('["memo"]')
+    for count, value in enumerate(("", "valid"), 1):
+        page.get_by_role("button", name=f"Open {close_component}").click()
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name=f"Memo {close_component}").click()
+        expect(dialog).not_to_be_attached()
+        expect(page.locator("#clicked")).to_have_text(
+            json.dumps(["memo"] * count, separators=(",", ":"))
+        )
+        assert not page.evaluate("window.submitted")
     expect(page.locator("#dialog-data")).to_have_text("{}")
 
 
