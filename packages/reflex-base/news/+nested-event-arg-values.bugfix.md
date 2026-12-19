@@ -1,0 +1,1 @@
+An event handler argument annotated with a dataclass or `rx.Model` now gets its field values converted by the field annotations, so a `date` or `datetime` field arrives as that type instead of a string. The items of a `list[...]` argument and the values of a `dict[..., ...]` argument are converted the same way.
