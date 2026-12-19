@@ -937,7 +937,9 @@ class StateManagerRedis(StateManager):
             self._update_loss_record(self._forget_stored_loss(token, resync.stored))
 
     def _changes_lost(self, token: StateToken[Any], loss_id: bytes) -> None:
-        """Have the next modification of a token, on any instance, send the client its whole stored state.
+        """Have the next modification of a token send the client its whole stored state.
+
+        On any instance once redis has the record, else only on this one.
 
         Args:
             token: The token whose changes could not be stored.
