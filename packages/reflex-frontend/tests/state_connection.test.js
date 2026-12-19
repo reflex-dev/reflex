@@ -392,6 +392,115 @@ test("an unmounted event loop is not reconnected by input after beforeunload", a
   );
 });
 
+/** Make the fake socket disconnect the way socket.io does: only a connected one reports it. */
+const disconnectLikeSocketIo = (socket) =>
+  socket.disconnect.mockImplementation(() => {
+    if (!socket.connected) return;
+    socket.connected = false;
+    socket.trigger("disconnect", "io client disconnect");
+  });
+
+test("a first connection still in progress at beforeunload is cancelled until the page shows it stayed", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+
+  window.dispatchEvent(new Event("beforeunload"));
+  // Connected, the attempt would hydrate the route being left.
+  expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    loop.addEvents([stateful]);
+  });
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+
+  window.dispatchEvent(new Event("pointerdown"));
+  expect(socket.connect).toHaveBeenCalledTimes(2);
+
+  // A socket that never connected reports no disconnect to remove them.
+  const removed = vi.spyOn(window, "removeEventListener");
+  await loop.unmount();
+  expect(removed.mock.calls.map(([type]) => type)).toEqual(
+    expect.arrayContaining(["beforeunload", "pagehide"]),
+  );
+});
+
+test("a retry waiting for its backoff at beforeunload waits for the hold, then connects without an event", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  vi.useFakeTimers();
+  try {
+    // The connection drops, and the attempt to reconnect fails.
+    socket.connected = false;
+    await act(async () => socket.trigger("disconnect", "transport close"));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    await act(async () => socket.trigger("connect_error", new Error("down")));
+
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.advanceTimersByTime(9999));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    // The page wanted a connection before the hold, so it connects at its end.
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
+test("a page left while its connection waits for the session lock does not connect when it gets the lock", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  localStorage.clear();
+  const grants = [];
+  const request = vi.fn(
+    (_name, callback) =>
+      new Promise((resolve) => {
+        // The lock is held until the promise the callback returns settles.
+        grants.push(() => {
+          const held = callback();
+          resolve(held);
+          return held;
+        });
+      }),
+  );
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    disconnectLikeSocketIo(socket);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("beforeunload"));
+    // Another tab lets go of the lock while the navigation is on its way.
+    let released = false;
+    await act(async () => {
+      grants[0]().then(() => {
+        released = true;
+      });
+    });
+    expect(socket.connect).not.toHaveBeenCalled();
+    // Kept, the lock would keep every other new tab from connecting.
+    expect(released).toBe(true);
+
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      grants[1]();
+    });
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    await loop?.unmount();
+    delete navigator.locks;
+  }
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(

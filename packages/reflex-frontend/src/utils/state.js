@@ -1862,9 +1862,18 @@ export const connect = async (
       !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
+      // A navigation away holds the attempt as it holds a connected socket.
+      window.addEventListener("pagehide", pagehideHandler);
+      window.addEventListener("beforeunload", disconnectTrigger);
       const current = socket.current;
       const start = () => {
-        if (socket.current !== current) {
+        // A request queued before beforeunload can be granted after an
+        // attempt made once the page stayed has already connected.
+        if (
+          socket.current !== current ||
+          current.leavingPage ||
+          current.connected
+        ) {
           releaseBootstrap();
           return;
         }
@@ -1936,31 +1945,50 @@ export const connect = async (
   }
 
   let unloadHoldTimer;
+  // Whether the page was connecting when the hold began.
+  let connectAfterHold = false;
   function endUnloadHold() {
     window.clearTimeout(unloadHoldTimer);
+    connectAfterHold = false;
     window.removeEventListener("pointerdown", pageKept, true);
     window.removeEventListener("keydown", pageKept, true);
   }
 
+  // Registered while the socket is connected or attempting to connect.
   const disconnectTrigger = (event) => {
-    if (socket.current?.connected) {
+    if (!socket.current) {
+      return;
+    }
+    // The page lives until the next one commits, and its intervals and
+    // effects still add events. Reconnecting for them would hydrate the
+    // route being left and run its on_load handlers again, as would an
+    // attempt in progress, waiting for the session lock or for its retry,
+    // so they wait until the page shows that the navigation kept it.
+    socket.current.leavingPage = true;
+    window.addEventListener("pointerdown", pageKept, true);
+    window.addEventListener("keydown", pageKept, true);
+    window.clearTimeout(unloadHoldTimer);
+    unloadHoldTimer = window.setTimeout(() => {
+      // As after any deliberate disconnect, only an event reconnects a page
+      // that was connected.
+      const reconnect = connectAfterHold || isStateful();
+      endUnloadHold();
+      socket.current.leavingPage = false;
+      if (reconnect && !socket.current.connected) {
+        socket.current.reconnect();
+      }
+    }, UNLOAD_HOLD_MS);
+    if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
-      // The page lives until the next one commits, and its intervals and
-      // effects still add events. Reconnecting for them would hydrate the
-      // route being left and run its on_load handlers again, so they wait
-      // until the page shows that the navigation kept it.
-      socket.current.leavingPage = true;
-      window.addEventListener("pointerdown", pageKept, true);
-      window.addEventListener("keydown", pageKept, true);
-      window.clearTimeout(unloadHoldTimer);
-      unloadHoldTimer = window.setTimeout(() => {
-        endUnloadHold();
-        socket.current.leavingPage = false;
-        // As after any deliberate disconnect, only an event reconnects.
-        if (!socket.current.connected && isStateful()) {
-          socket.current.reconnect();
-        }
-      }, UNLOAD_HOLD_MS);
+      socket.current.disconnect();
+      return;
+    }
+    connectAfterHold = true;
+    if (socket.current.wait_connect) {
+      // Disconnecting cancels the attempt, which then reports no disconnect,
+      // so release the session lock it holds here.
+      socket.current.wait_connect = false;
+      socket.current.releaseSessionBootstrap();
       socket.current.disconnect();
     }
   };
@@ -2006,8 +2034,6 @@ export const connect = async (
     retry_timer = undefined;
     setConnectErrors([]);
     window.__reflex_otel?.onSocketConnect?.();
-    window.addEventListener("pagehide", pagehideHandler);
-    window.addEventListener("beforeunload", disconnectTrigger);
     // The connection auth event already loads its route, and every queued
     // on_load loads the route current when it is sent. Keep the last queued
     // on_load, after every navigation's storage update, only if the route
@@ -2288,6 +2314,8 @@ export const connect = async (
   socket.current.stopWatchingVisibility = () => {
     endUnloadHold();
     document.removeEventListener("visibilitychange", checkVisibility);
+    window.removeEventListener("beforeunload", disconnectTrigger);
+    window.removeEventListener("pagehide", pagehideHandler);
   };
   await socket.current.reconnect();
 };
