@@ -54,7 +54,12 @@ from reflex.istate.storage import (
     LocalStorage,
     SessionStorage,
 )
-from reflex.state import BaseState, _frontend_schema_entries, cache_initial_snapshot
+from reflex.state import (
+    BaseState,
+    _frontend_schema_entries,
+    _initial_state_dict,
+    cache_initial_snapshot,
+)
 from reflex.utils import path_ops
 from reflex.utils.exec import is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -251,7 +256,7 @@ def compile_state(state: type[BaseState]) -> dict:
     Returns:
         A dictionary of the compiled state.
     """
-    initial_state = state(_reflex_internal_init=True).dict(initial=True)
+    initial_state = _initial_state_dict(state)
     try:
         _ = asyncio.get_running_loop()
     except RuntimeError:
