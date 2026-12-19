@@ -2827,6 +2827,58 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+/***
+ * Python-semantics round(): round half to even, on the exact value of the
+ * double, for any number of digits. JavaScript's Math.round rounds half up,
+ * and toFixed() throws for a negative digit count, which Python accepts
+ * (round(125, -1) is 120).
+ * @param {number} x The number to round.
+ * @param {number} [ndigits] Digits after the decimal point; negative rounds
+ * to tens, hundreds, ...
+ * @returns {number} The rounded number.
+ */
+export const pyRound = (x, ndigits = 0) => {
+  if (!Number.isFinite(x)) return x;
+  ndigits = Math.trunc(ndigits);
+  if (Number.isInteger(x) && ndigits >= 0) return x;
+  // The exact value of the double is mant / 2^scale, from its IEEE 754 bits.
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const hi = view.getUint32(0);
+  const exp = (hi >>> 20) & 0x7ff;
+  let mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(view.getUint32(4));
+  let scale;
+  if (exp === 0) {
+    scale = 1074; // Subnormal.
+  } else {
+    mant |= 1n << 52n;
+    scale = 1075 - exp;
+  }
+  // mant / 2^scale = (mant * 5^scale) / 10^scale, an exact decimal.
+  const digits =
+    scale > 0 ? mant * 5n ** BigInt(scale) : mant << BigInt(-scale);
+  scale = Math.max(scale, 0);
+  const shift = scale - ndigits;
+  if (shift <= 0) return x;
+  const divisor = 10n ** BigInt(shift);
+  let quotient = digits / divisor;
+  const remainder = digits % divisor;
+  const half = divisor / 2n;
+  if (remainder > half || (remainder === half && quotient % 2n === 1n)) {
+    quotient += 1n;
+  }
+  // Place the decimal point back; Number() rounds the decimal to a double.
+  let text = quotient.toString();
+  if (ndigits > 0) {
+    text = text.padStart(ndigits + 1, "0");
+    text = `${text.slice(0, -ndigits)}.${text.slice(-ndigits)}`;
+  } else if (ndigits < 0) {
+    text += "0".repeat(-ndigits);
+  }
+  const result = Number(text);
+  return x < 0 && result !== 0 ? -result : result;
+};
+
 // The characters Python's str.strip() removes when given no argument.
 // JavaScript's trim() differs in both directions: it keeps the file, group,
 // record and unit separators and NEL, and it removes the zero width no-break

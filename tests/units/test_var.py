@@ -1198,7 +1198,7 @@ def test_all_number_operations():
 
     assert (
         str(even_more_complicated_number)
-        == "!(isTrue(pyOr(Math.abs(Math.floor((pyMod(Math.floor(((-((-5.4 + 1)) * 2) / 3) / 2), 3) ** 2))), () => (pyAnd(2, () => (Math.round((pyMod(Math.floor(((-((-5.4 + 1)) * 2) / 3) / 2), 3) ** 2))))))))"
+        == "!(isTrue(pyOr(Math.abs(Math.floor((pyMod(Math.floor(((-((-5.4 + 1)) * 2) / 3) / 2), 3) ** 2))), () => (pyAnd(2, () => (pyRound((pyMod(Math.floor(((-((-5.4 + 1)) * 2) / 3) / 2), 3) ** 2), 0)))))))"
     )
 
     assert str(LiteralNumberVar.create(5) > False) == "(5 > 0)"

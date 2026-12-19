@@ -707,6 +707,11 @@ def number_exponent_operation(lhs: NumberVar, rhs: NumberVar):
     return f"({base} ** {rhs!s})"
 
 
+_PY_ROUND_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRound")],
+}
+
+
 @var_operation
 def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
     """Round the number.
@@ -718,14 +723,15 @@ def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
     Returns:
         The number round operation.
     """
-    if (isinstance(ndigits, LiteralNumberVar) and ndigits._var_value == 0) or (
-        isinstance(ndigits, int) and ndigits == 0
-    ):
-        return var_operation_return(
-            js_expression=f"Math.round({value!s})", var_type=int
-        )
+    ndigits_value = (
+        ndigits._var_value if isinstance(ndigits, LiteralNumberVar) else ndigits
+    )
     return var_operation_return(
-        js_expression=f"(+{value!s}.toFixed({ndigits!s}))", var_type=float
+        js_expression=f"pyRound({value!s}, {ndigits!s})",
+        var_type=int
+        if isinstance(ndigits_value, int) and ndigits_value == 0
+        else float,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 
