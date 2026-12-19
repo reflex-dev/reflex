@@ -207,9 +207,18 @@ class _PlainTextHandler(logging.Handler):
             False, since nothing is emitted here.
         """
         if getattr(record, "rich", False):
-            record.msg = strip_markup(record.getMessage())
-            record.args = ()
-            record.rich = False
+            try:
+                message = record.getMessage()
+            except Exception:
+                # The args do not fit the message. The handler that formats the
+                # record reports that through its own handleError, as it does
+                # for a record without markup, so reporting it here as well
+                # would print the error twice.
+                pass
+            else:
+                record.msg = strip_markup(message)
+                record.args = ()
+                record.rich = False
         self._fall_back_to_last_resort(record)
         return False
 

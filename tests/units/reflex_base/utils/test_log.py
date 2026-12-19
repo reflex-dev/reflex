@@ -1261,6 +1261,63 @@ def test_plain_text_handler_leaves_last_resort_output(
         assert other.messages == ([] if handler_type is _Silent else expected)
 
 
+class _Formatting(logging.Handler):
+    """Format each record as a stream handler does, counting the failures."""
+
+    def __init__(self, level: int = logging.NOTSET):
+        """Create the handler with nothing formatted.
+
+        Args:
+            level: The lowest level handled.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+        self.errors: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Format a record, reporting a failure through handleError.
+
+        Args:
+            record: The log record.
+        """
+        try:
+            self.messages.append(self.format(record))
+        except Exception:
+            self.handleError(record)
+
+    def handleError(self, record: logging.LogRecord):
+        """Keep a record that failed to format.
+
+        Args:
+            record: The log record.
+        """
+        self.errors.append(record)
+
+
+@pytest.mark.parametrize("on_root", [True, False])
+def test_plain_text_handler_leaves_a_format_error_to_the_printing_handler(
+    library_mode, monkeypatch: pytest.MonkeyPatch, on_root: bool
+):
+    """A markup record whose args do not fit its message never raises in the caller.
+
+    The handler that prints the record reports the failure, once, as it does
+    for a record without markup; the record reaches it unchanged.
+    """
+    printer = _Formatting(logging.WARNING)
+    unused = _Formatting(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", unused if on_root else printer)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [printer] if on_root else [])
+    args = ("only one",)
+    logging.getLogger("reflex.utils.somewhere").error(
+        "[bold]%s[/bold] and %s", *args, extra={"rich": True}
+    )
+    assert [
+        (record.msg, record.args, getattr(record, "rich", None))
+        for record in printer.errors
+    ] == [("[bold]%s[/bold] and %s", args, True)]
+    assert (printer.messages, unused.messages, unused.errors) == ([], [], [])
+
+
 def test_import_reflex_stays_light():
     """``import reflex`` must not drag in the log pipeline or rich.
 
