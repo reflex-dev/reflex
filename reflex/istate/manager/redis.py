@@ -1210,17 +1210,21 @@ class StateManagerRedis(StateManager):
             yield  # Waiting for redis/oplock to be acquired.
         finally:
             # Waiters that leave while this one awaits count it as staying, so
-            # deregister again once they are gone. A cancellation of this
-            # cleanup leaves the registration to expire with its pexpire.
-            while self._n_lock_waiters(lock_key) <= 1:
-                await cast(
-                    "Awaitable[int]",
-                    self.redis.srem(lock_key + b"_waiters", self._instance_id),
-                )
-                if self._n_lock_waiters(lock_key) <= 1:
-                    break
-                # A waiter that queued meanwhile may have registered before the SREM.
-                await self._register_lock_contender(lock_key)
+            # deregister again once they are gone. This is best effort: the
+            # registration expires with its pexpire, and a failure here must
+            # not turn an acquired lock into a failed acquisition (the lock
+            # would then be abandoned until it expires). Cancellation is not
+            # suppressed, so the caller still releases a lock it may hold.
+            with contextlib.suppress(Exception):
+                while self._n_lock_waiters(lock_key) <= 1:
+                    await cast(
+                        "Awaitable[int]",
+                        self.redis.srem(lock_key + b"_waiters", self._instance_id),
+                    )
+                    if self._n_lock_waiters(lock_key) <= 1:
+                        break
+                    # A waiter that queued meanwhile may have registered before the SREM.
+                    await self._register_lock_contender(lock_key)
 
     async def _register_lock_contender(self, lock_key: bytes) -> None:
         """Register this instance as a contender for a lock for one lock expiration.
