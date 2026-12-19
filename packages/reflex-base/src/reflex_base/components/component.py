@@ -2244,15 +2244,21 @@ class NoSSRComponent(Component):
             f"$/{constants.Dirs.UTILS}/context": [ImportVar(tag="ClientSide")],
         }
 
-        # The normal imports for this component.
-        imports_ = super()._get_imports()
+        # The normal imports for this component. Copy them: super() returns the
+        # component's cached import dict, and the static import below is dropped
+        # from this copy only.
+        imports_ = {
+            lib: list(fields) for lib, fields in super()._get_imports().items()
+        }
 
-        # Do NOT import the main library/tag statically.
-        import_name = self._get_import_name()
-        if import_name is not None:
+        # Do NOT import the main library/tag statically. The static import is
+        # keyed by the library as written, while `_get_import_name` adds the `$/`
+        # prefix that only the dynamic import below needs.
+        if self.library is not None:
+            fields = imports_.setdefault(self.library, [])
             with contextlib.suppress(ValueError):
-                imports_[import_name].remove(self.import_var)
-            imports_[import_name].append(ImportVar(tag=None, render=False))
+                fields.remove(self.import_var)
+            fields.append(ImportVar(tag=None, render=False))
 
         return imports.merge_imports(
             dynamic_import,

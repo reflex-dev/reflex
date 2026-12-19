@@ -8,7 +8,7 @@ from typing import Any, ClassVar, TypedDict
 
 import pytest
 from reflex_base.compiler.templates import _render_hooks
-from reflex_base.components.component import Component, field
+from reflex_base.components.component import Component, NoSSRComponent, field
 from reflex_base.components.tags import CommonTag, Tag
 from reflex_base.constants import EventTriggers
 from reflex_base.constants.state import FIELD_MARKER
@@ -555,6 +555,31 @@ def test_get_imports_includes_components_in_props():
         "parent-lib": ["ParentComponent"],
         "prop-lib": ["PropComponent"],
     })
+
+
+def test_no_ssr_component_imports_its_library_only_dynamically():
+    """A NoSSR component does not also declare its library's tag statically."""
+
+    class LocalComponent(NoSSRComponent):
+        tag = "LocalComponent"
+        library = "/public/local_component.jsx"
+
+    component = LocalComponent.create()
+    imports_ = component._get_imports()
+
+    assert imports_ == {
+        "$/utils/context": [ImportVar(tag="ClientSide")],
+        "$/public/local_component.jsx": [ImportVar(tag=None, render=False)],
+    }
+    # The dynamic import declares the tag; a static one of the same name would
+    # be a duplicate identifier in the generated module.
+    assert component._get_dynamic_imports() == (
+        "const LocalComponent = ClientSide(() => "
+        "import('$/public/local_component.jsx').then((mod) => mod.LocalComponent), "
+        '"LocalComponent")'
+    )
+    # Reading the imports again must not change them: they come from a cache.
+    assert component._get_imports() == imports_
 
 
 @pytest.mark.parametrize(
