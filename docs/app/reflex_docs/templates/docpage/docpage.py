@@ -18,7 +18,6 @@ from reflex_site_shared.components.docs_page_actions import docs_page_actions
 from reflex_site_shared.components.docs_shell import (
     docs_feedback_button_toc,
     docs_left_sidebar,
-    docs_page_footer,
     docs_right_sidebar,
 )
 from reflex_site_shared.components.icons import get_icon
@@ -26,8 +25,8 @@ from reflex_site_shared.route import Route, get_path
 from reflex_site_shared.templates.docs import docs_layout_shell
 from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
 
-from reflex_docs.cookie_consent import cookie_preferences
-from reflex_docs.sections import navbar_tab
+from reflex_docs.components.docpage.footer import docs_page_footer
+from reflex_docs.sections import FRAMEWORK, PLATFORM, docs_section, navbar_tab
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
 _REGISTERED_DOC_ROUTES: set[str] = set()
@@ -126,7 +125,6 @@ def docpage_footer(path: rx.Var[str], edit_href: rx.Var[str]) -> rx.Component:
         The footer component.
     """
     return docs_page_footer(
-        preferences=cookie_preferences(),
         issue_href=(
             f"{GITHUB_REPO_URL}/issues/new"
             "?template=documentation.md"
@@ -162,15 +160,13 @@ def breadcrumb_data(path: str, title: str) -> dict:
         }
     ]
     seen = {base + "/", canonical}
-    segments = path.strip("/").split("/")
-    for index, segment in enumerate(segments[:-1], 1):
-        href = _resolve_breadcrumb_href("/" + "/".join(segments[:index]))
+    for label, href in _breadcrumb_items(path)[:-1]:
         if href is None or base + href in seen:
             continue
         items.append({
             "@type": "ListItem",
             "position": len(items) + 1,
-            "name": _breadcrumb_label(segment),
+            "name": label,
             "item": base + href,
         })
         seen.add(base + href)
@@ -235,10 +231,16 @@ def _breadcrumb_items(
             is skipped and the segment is title-cased like its parents.
 
     Returns:
-        A ``(label, href)`` pair per path segment. ``href`` is None for category
+        A ``(label, href)`` pair per Platform navigation level or URL segment. ``href`` is None for category
         segments that have no page of their own.
     """
     segments = [segment for segment in path.split("/") if segment and segment != "docs"]
+    route = _normalize_doc_route("/".join(segments))
+    if navbar_tab(route) == PLATFORM:
+        from reflex_docs.templates.docpage.sidebar.sidebar import platform_breadcrumbs
+
+        if trail := platform_breadcrumbs(route):
+            return trail
     items = []
     current_path = ""
     for segment in segments:
@@ -429,6 +431,11 @@ def docpage(
         """
         path = get_path(contents, "reflex-docs/pages") if set_path is None else set_path
         _register_doc_route(path)
+        framework_onboarding = path in {
+            "/getting-started/introduction/",
+            "/getting-started/installation/",
+            "/getting-started/basics/",
+        }
         # Pages built in Python are edited in the module that defines them.
         edit_href = github_edit_url(
             source_path
@@ -457,9 +464,9 @@ def docpage(
             from reflex_docs.templates.docpage.sidebar import sidebar as sb
             from reflex_docs.views.docs_navbar import docs_navbar
 
-            sidebar = sb(url=path, width="300px")
+            sidebar = sb(url=path)
 
-            nav_sidebar = sb(url=path, width="100%")
+            nav_sidebar = sb(url=path, mobile=True)
 
             prev, next = get_prev_next(path)
             links = []
@@ -503,6 +510,17 @@ def docpage(
                 docs_navbar(active_tab=navbar_tab(path)),
                 rx.el.main(
                     docs_left_sidebar(sidebar),
+                    # Precedes the reading column in the DOM (docs-theme.css restores the
+                    # visual order) so a page painted mid-parse already reserves its width.
+                    docs_right_sidebar(
+                        toc,
+                        path=path,
+                        feedback=feedback_button_toc(),
+                    )
+                    if show_right_sidebar and not pseudo_right_bar
+                    else rx.box(
+                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
+                    ),
                     rx.box(
                         rx.box(
                             breadcrumb(
@@ -523,7 +541,10 @@ def docpage(
                         rx.box(
                             rx.el.article(
                                 comp,
+                                # A demo's own wrapper (data-docs-demo) takes
+                                # no part in layout.
                                 class_name="docs-article [&>div]:!p-0"
+                                " [&>[data-docs-demo]>div]:!p-0"
                                 + (
                                     " [&_.rt-TableRoot]:!border-0 [&_.rt-TableRoot]:!rounded-none"
                                     " [&_.rt-TableCell]:!shadow-none [&_.rt-TableCell]:!border-b [&_.rt-TableCell]:!border-border"
@@ -536,7 +557,7 @@ def docpage(
                             rx.el.nav(
                                 *links,
                                 aria_label="Adjacent documentation pages",
-                                class_name="docs-page-navigation grid grid-cols-2 gap-2 mt-8 lg:mt-10 mb-6 lg:mb-12",
+                                class_name="docs-page-navigation grid grid-cols-2 gap-2 mt-8 lg:mt-10 mb-6",
                             ),
                             docpage_footer(path=path.rstrip("/"), edit_href=edit_href),
                             class_name="lg:mt-0 h-auto"
@@ -549,20 +570,33 @@ def docpage(
                         class_name=ui.cn(
                             "docs-reading-column flex-1 min-w-0 h-auto mx-auto lg:max-w-[56rem] px-4 lg:px-8 xl:px-12 overflow-y-auto",
                             "lg:max-w-[68rem]" if not show_right_sidebar else "",
+                            "docs-guide"
+                            if docs_section(path) == FRAMEWORK
+                            or (
+                                path.startswith(("/platform/", "/ai/", "/hosting/"))
+                                and not path.startswith("/hosting/cli/")
+                                and path != "/ai/integrations/overview/"
+                            )
+                            else "",
+                            "docs-onboarding"
+                            if framework_onboarding
+                            or path
+                            in {
+                                "/platform/",
+                                "/platform/connect-data/",
+                                "/platform/first-thread/",
+                                "/platform/onboard-team/",
+                            }
+                            else "",
                         ),
                     ),
-                    docs_right_sidebar(
-                        toc,
-                        path=path,
-                        feedback=feedback_button_toc(),
-                    )
-                    if show_right_sidebar and not pseudo_right_bar
-                    else rx.box(
-                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
-                    ),
                     class_name="docs-reading-layout flex justify-center mx-auto mt-0 max-w-[108rem] h-full min-h-screen w-full",
+                    custom_attrs={
+                        "ref": rx.vars.FunctionStringVar.create(
+                            right_sidebar_item_highlight()
+                        )
+                    },
                 ),
-                on_mount=rx.call_script(right_sidebar_item_highlight()),
             )
 
         from reflex_docs.pages.docs.metadata import docs_metadata
