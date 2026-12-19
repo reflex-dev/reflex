@@ -1,6 +1,6 @@
 import dataclasses
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, Union, assert_type
+from typing import Annotated, Any, Literal, TypedDict, Union, assert_type
 
 import pytest
 from reflex_base.utils import serializers
@@ -11,6 +11,7 @@ from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.number import NumberVar
 from reflex_base.vars.object import LiteralObjectVar, ObjectVar, RestProp
 from reflex_base.vars.sequence import ArrayVar
+from typing_extensions import TypedDict as ExtTypedDict
 
 import reflex as rx
 
@@ -612,3 +613,17 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+@pytest.mark.parametrize("typed_dict_base", [TypedDict, ExtTypedDict])
+def test_typed_dict_key_access(typed_dict_base: Any) -> None:
+    """State vars typed with typing or typing_extensions TypedDict have typed keys."""
+    TypedDictClass = typed_dict_base("TypedDictClass", {"x": int, "name": str})
+
+    class TypedDictState(rx.State):
+        a: TypedDictClass = {"x": 1, "name": "test"}
+
+    assert TypedDictState.a["x"]._var_type is int
+    assert TypedDictState.a["name"]._var_type is str
+    with pytest.raises(VarAttributeError):
+        _ = TypedDictState.a["missing"]
