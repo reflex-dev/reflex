@@ -3,6 +3,7 @@ from typing import Any, Literal, TypedDict
 import pytest
 from reflex_base.utils import types
 from reflex_base.vars.base import Var
+from typing_extensions import TypedDict as ExtTypedDict
 
 
 @pytest.mark.parametrize(
@@ -100,6 +101,14 @@ class UserInfoTotal(TypedDict, total=True):
     email: str
 
 
+class ExtUserInfoTotal(ExtTypedDict, total=True):
+    """A sample typing_extensions typed dict."""
+
+    sub: str
+    name: str
+    email: str
+
+
 @pytest.mark.parametrize(
     ("value", "cls", "expected"),
     [
@@ -132,6 +141,12 @@ class UserInfoTotal(TypedDict, total=True):
         ({"sub": "123"}, UserInfoTotal, False),
         ({"sub": 123}, UserInfoTotal, False),
         ({"sub": "123", "age": 30}, UserInfoTotal, False),
+        (
+            {"sub": "123", "name": "John", "email": "j@example.com"},
+            ExtUserInfoTotal,
+            True,
+        ),
+        ({"sub": "123", "name": "John"}, ExtUserInfoTotal, False),
     ],
 )
 def test_isinstance(value, cls, expected: bool) -> None:
