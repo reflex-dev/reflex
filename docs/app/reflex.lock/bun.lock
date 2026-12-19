@@ -94,6 +94,7 @@
     },
   },
   "overrides": {
+    "radix-ui": "1.9.1",
     "ws": "8.23.0",
   },
   "packages": {
