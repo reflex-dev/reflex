@@ -2303,6 +2303,42 @@ async def test_cancelled_waiter_passes_its_wakeup_on(
 
 
 @pytest.mark.asyncio
+async def test_failed_lock_acquisition_skips_the_release(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A connection error while taking the lock is not retried by a release.
+
+    The release exists for a cancelled acquisition that may have set the lock
+    without receiving the reply. After a connection error, releasing would
+    spend another retry budget against the same unreachable server before the
+    original error surfaces, while the lock expires on its own.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    error = ConnectionError("redis is down")
+
+    async def wait_lock_fails(lock_key: bytes, lock_id: bytes) -> None:
+        raise error
+
+    release = AsyncMock()
+    monkeypatch.setattr(state_manager_redis, "_wait_lock", wait_lock_fails)
+    monkeypatch.setattr(state_manager_redis, "_release_lock", release)
+
+    with pytest.raises(ConnectionError) as raised:
+        async with state_manager_redis._lock(token):
+            pytest.fail("the lock should not have been taken")
+
+    assert raised.value is error
+    release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_waiter_rechecks_a_lock_released_without_notice(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],

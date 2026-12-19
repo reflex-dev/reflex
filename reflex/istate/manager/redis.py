@@ -1355,10 +1355,15 @@ class StateManagerRedis(StateManager):
             await self._wait_lock(lock_key, lock_id)
         except OplockFound:
             raise
-        except BaseException:
+        except BaseException as err:
             # A cancelled acquisition can have set the lock without receiving
             # the reply; release it rather than leave it until it expires.
-            await self._release_lock(lock_key, lock_id)
+            # Any other failure (a connection error, say) is not worth a
+            # release: it would spend another retry budget against the same
+            # unreachable server before the original error surfaces, and the
+            # lock expires on its own.
+            if isinstance(err, asyncio.CancelledError):
+                await self._release_lock(lock_key, lock_id)
             # It may also have taken the wakeup meant for the next waiter.
             self._notify_next_waiter(lock_key)
             raise
