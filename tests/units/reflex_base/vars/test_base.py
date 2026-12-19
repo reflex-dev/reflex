@@ -6,7 +6,6 @@ import decimal
 import enum
 import gc
 import logging
-import os
 import pickle
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import traceback
 import typing
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Generic, Literal, Self, TypedDict, TypeVar
 from unittest import mock
@@ -2759,51 +2758,34 @@ def test_cached_computed_var_checks_return_type_on_recompute_only(
     assert checked == [[2, 4, 6], [10]]
 
 
-@pytest.fixture
-def restore_env_mode() -> Iterator[None]:
-    """Restore REFLEX_ENV_MODE and the cached type check depth after a test.
-
-    Yields:
-        None.
-    """
-    original = os.environ.get(environment.REFLEX_ENV_MODE.name)
-    yield
-    if original is None:
-        os.environ.pop(environment.REFLEX_ENV_MODE.name, None)
-    else:
-        os.environ[environment.REFLEX_ENV_MODE.name] = original
-    _type_check_depth.cache_clear()
+def test_type_check_depth_follows_env_mode_override():
+    """Changing and restoring REFLEX_ENV_MODE re-resolve the cached depth."""
+    with environment.REFLEX_ENV_MODE.override(constants.Env.DEV):
+        assert _type_check_depth() == 1
+        with environment.REFLEX_ENV_MODE.override(constants.Env.PROD):
+            assert _type_check_depth() == 0
+            with environment.REFLEX_ENV_MODE.override(None):
+                assert _type_check_depth() == 1
+            assert _type_check_depth() == 0
+        assert _type_check_depth() == 1
 
 
-@pytest.mark.usefixtures("restore_env_mode")
-def test_type_check_depth_follows_env_mode_set():
-    """Setting REFLEX_ENV_MODE re-resolves the cached type check depth."""
-    environment.REFLEX_ENV_MODE.set(constants.Env.DEV)
-    assert _type_check_depth() == 1
-    environment.REFLEX_ENV_MODE.set(constants.Env.PROD)
-    assert _type_check_depth() == 0
-    environment.REFLEX_ENV_MODE.set(None)
-    assert _type_check_depth() == 1
-
-
-@pytest.mark.usefixtures("restore_env_mode")
 def test_type_check_depth_follows_env_mode_from_env_file(tmp_path: Path):
     """Loading an env file that sets REFLEX_ENV_MODE re-resolves the depth.
 
     Args:
         tmp_path: Pytest temporary directory.
     """
-    environment.REFLEX_ENV_MODE.set(constants.Env.DEV)
-    assert _type_check_depth() == 1
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        f"{environment.REFLEX_ENV_MODE.name}={constants.Env.PROD.value}\n"
-    )
-    _load_dotenv_from_files([env_file])
-    assert _type_check_depth() == 0
+    with environment.REFLEX_ENV_MODE.override(constants.Env.DEV):
+        assert _type_check_depth() == 1
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            f"{environment.REFLEX_ENV_MODE.name}={constants.Env.PROD.value}\n"
+        )
+        _load_dotenv_from_files([env_file])
+        assert _type_check_depth() == 0
 
 
-@pytest.mark.usefixtures("restore_env_mode")
 @pytest.mark.parametrize(
     ("env_mode", "element_error_logged"),
     [(constants.Env.DEV, True), (constants.Env.PROD, False)],
@@ -2829,22 +2811,22 @@ def test_state_var_type_check_depth_follows_env_mode(
         def as_ints(self) -> list[int]:
             return self.wrong_elements  # pyright: ignore[reportReturnType]
 
-    environment.REFLEX_ENV_MODE.set(env_mode)
-    state = DepthState()
+    with environment.REFLEX_ENV_MODE.override(env_mode):
+        state = DepthState()
 
-    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        state.items = ["a"]  # pyright: ignore[reportAttributeAccessIssue]
-        state.wrong_elements = ["b"]
-        _ = state.as_ints
-    name = type(state).__name__
-    messages = [r.getMessage() for r in caplog.records]
-    assert any(f"{name}.items" in m for m in messages) is element_error_logged
-    assert any(f"{name}.as_ints" in m for m in messages) is element_error_logged
+        with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+            state.items = ["a"]  # pyright: ignore[reportAttributeAccessIssue]
+            state.wrong_elements = ["b"]
+            _ = state.as_ints
+        name = type(state).__name__
+        messages = [r.getMessage() for r in caplog.records]
+        assert any(f"{name}.items" in m for m in messages) is element_error_logged
+        assert any(f"{name}.as_ints" in m for m in messages) is element_error_logged
 
-    caplog.clear()
-    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        state.items = "not a list"  # pyright: ignore[reportAttributeAccessIssue]
-    assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
+        caplog.clear()
+        with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+            state.items = "not a list"  # pyright: ignore[reportAttributeAccessIssue]
+        assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
 
 
 _ValueT = TypeVar("_ValueT")
@@ -2854,7 +2836,6 @@ class _GenericValue(TypedDict, Generic[_ValueT]):
     value: _ValueT
 
 
-@pytest.mark.usefixtures("restore_env_mode")
 @pytest.mark.parametrize("env_mode", [constants.Env.DEV, constants.Env.PROD])
 def test_assign_specialized_generic_typed_dict_var(
     caplog: pytest.LogCaptureFixture, env_mode: constants.Env
@@ -2870,23 +2851,23 @@ def test_assign_specialized_generic_typed_dict_var(
         text: _GenericValue[str] = {"value": "a"}
         number: _GenericValue[int] = {"value": 1}
 
-    environment.REFLEX_ENV_MODE.set(env_mode)
-    state = GenericTypedDictState()
+    with environment.REFLEX_ENV_MODE.override(env_mode):
+        state = GenericTypedDictState()
 
-    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        state.text = {"value": "b"}
-        state.number = {"value": 2}
-        assert state.text == {"value": "b"}
-        assert state.number == {"value": 2}
-        assert {"text", "number"} <= state.dirty_vars
-        assert caplog.messages == []
+        with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+            state.text = {"value": "b"}
+            state.number = {"value": 2}
+            assert state.text == {"value": "b"}
+            assert state.number == {"value": 2}
+            assert {"text", "number"} <= state.dirty_vars
+            assert caplog.messages == []
 
-        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
-    expected = (
-        f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
-        f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
-    )
-    assert caplog.messages == [expected]
+            state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+        expected = (
+            f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
+            f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
+        )
+        assert caplog.messages == [expected]
 
 
 @pytest.mark.asyncio

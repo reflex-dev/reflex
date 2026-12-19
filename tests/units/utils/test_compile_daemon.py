@@ -1314,21 +1314,45 @@ def test_child_compile_uses_a_private_bytecode_cache(tmp_path, monkeypatch):
     compile_daemon._forget_bytecode({source})  # already gone: no error
 
 
-def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
+@pytest.mark.parametrize("inherited_spool", [False, True])
+def test_compile_child_telemetry_is_sent_by_the_daemon(
+    tmp_path, monkeypatch, inherited_spool
+):
     """A compile child spools its events; the daemon sends them afterwards.
 
     A forked child must not start the telemetry thread, nor touch macOS's
     proxy lookup after a fork, and ``os._exit`` drops anything it queued.
+
+    Args:
+        tmp_path: Temporary directory for the spools.
+        monkeypatch: Pytest fixture for temporary environment and process changes.
+        inherited_spool: Whether the daemon already has a spool configured.
     """
     from reflex_base.environment import environment
 
     from reflex.utils import telemetry
 
+    name = environment.REFLEX_TELEMETRY_SPOOL.name
+    previous = str(tmp_path / "inherited.jsonl") if inherited_spool else None
+    if previous is None:
+        monkeypatch.delenv(name, raising=False)
+    else:
+        monkeypatch.setenv(name, previous)
+
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     sent: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        telemetry, "send", lambda event, **kwargs: sent.append((event, kwargs))
-    )
+
+    def send(event, **kwargs):
+        """Record delivery without re-spooling the compile event.
+
+        Args:
+            event: The telemetry event name.
+            **kwargs: The event data.
+        """
+        assert environment.REFLEX_TELEMETRY_SPOOL.get() is None
+        sent.append((event, kwargs))
+
+    monkeypatch.setattr(telemetry, "send", send)
     monkeypatch.setattr(compile_daemon, "_can_fork", lambda: False)
 
     def run(args, **kwargs):
@@ -1351,7 +1375,7 @@ def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
     )
     assert sent == [("compile", {"properties": {"pages_count": 1}})]
     assert not list(tmp_path.glob(".telemetry.*"))
-    assert environment.REFLEX_TELEMETRY_SPOOL.get() is None
+    assert os.environ.get(name) == previous
     assert compile_daemon.owns_compilation() is True
 
     with monkeypatch.context() as patch:
@@ -1365,6 +1389,7 @@ def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
                 == 0
             )
     assert sent == [("compile", {"properties": {"pages_count": 1}})] * 3
+    assert os.environ.get(name) == previous
 
 
 def test_daemon_startup_timeout_stops_unclaimed_child(monkeypatch):

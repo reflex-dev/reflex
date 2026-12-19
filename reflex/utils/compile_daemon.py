@@ -1679,45 +1679,48 @@ def _run_compile_child(
     # telemetry thread, nor touch macOS's proxy lookup after a fork, and
     # ``os._exit`` would drop what it queued.
     spool = prerequisites.get_backend_dir().resolve() / f".telemetry.{uuid.uuid4().hex}"
-    environment.REFLEX_TELEMETRY_SPOOL.set(spool)
     try:
-        if sys.platform != "win32" and _can_fork():
-            pid = os.fork()
-            if pid == 0:  # child
-                code = 0
-                try:
-                    _die_with_parent()
-                    _child_compile(roots, prerender_routes, changed, predict)
-                except state_cache.DynamicStatePredictionError as exc:
-                    _log_failed_prediction(exc)
-                    code = _RETRY_EXIT_CODE
-                except BaseException:  # report any failure, never crash the daemon
-                    logger.exception("Hot reload compile failed.")
-                    code = 1
-                finally:
-                    os._exit(code)
-            return _await_child(pid)
+        with environment.REFLEX_TELEMETRY_SPOOL.override(spool):
+            if sys.platform != "win32" and _can_fork():
+                pid = os.fork()
+                if pid == 0:  # child
+                    code = 0
+                    try:
+                        _die_with_parent()
+                        _child_compile(roots, prerender_routes, changed, predict)
+                    except state_cache.DynamicStatePredictionError as exc:
+                        _log_failed_prediction(exc)
+                        code = _RETRY_EXIT_CODE
+                    except BaseException:  # report any failure, never crash the daemon
+                        logger.exception("Hot reload compile failed.")
+                        code = 1
+                    finally:
+                        os._exit(code)
+                return _await_child(pid)
 
-        # No fork (Windows) or unsafe to fork: a fresh (cold) subprocess compiles.
-        env = {**os.environ}
-        if changed is not None:
-            env[_CHANGED_ENV] = "\n".join(sorted(str(p) for p in changed))
-        if predict:
-            env[_PREDICT_ENV] = "1"
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-m", "reflex.utils.compile_daemon", "--once"],
-                check=False,
-                timeout=_COMPILE_TIMEOUT,
-                env=env,
-            )
-        except subprocess.TimeoutExpired:
-            logger.error("Compile subprocess timed out; keeping the last good build.")
-            return 1
-        return proc.returncode
+            # No fork (Windows) or unsafe to fork: a fresh (cold) subprocess compiles.
+            env = {**os.environ}
+            if changed is not None:
+                env[_CHANGED_ENV] = "\n".join(sorted(str(p) for p in changed))
+            if predict:
+                env[_PREDICT_ENV] = "1"
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "reflex.utils.compile_daemon", "--once"],
+                    check=False,
+                    timeout=_COMPILE_TIMEOUT,
+                    env=env,
+                )
+            except subprocess.TimeoutExpired:
+                logger.error(
+                    "Compile subprocess timed out; keeping the last good build."
+                )
+                return 1
+            return proc.returncode
     finally:
-        environment.REFLEX_TELEMETRY_SPOOL.set(None)
-        telemetry.send_spooled(spool)
+        # Send the child's events directly, even inside an outer spool.
+        with environment.REFLEX_TELEMETRY_SPOOL.override(None):
+            telemetry.send_spooled(spool)
 
 
 def _warm_start(roots: list[Path], prerender_routes: bool) -> tuple[str, bool]:
