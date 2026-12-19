@@ -23,6 +23,7 @@ from reflex_base.utils.types import safe_issubclass, unionize
 
 from .base import (
     CustomVarOperationReturn,
+    LiteralNoneVar,
     LiteralVar,
     Var,
     VarData,
@@ -321,15 +322,17 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
         """
         return self
 
-    def __round__(self, ndigits: int | NumberVar = 0) -> NumberVar:
+    def __round__(self, ndigits: int | NumberVar | None = None) -> NumberVar:
         """Round the number.
 
         Args:
-            ndigits: The number of digits to round.
+            ndigits: The number of digits to round; omitted rounds to an int.
 
         Returns:
             The number round operation.
         """
+        if ndigits is None:
+            return number_round_operation(self, None)
         if not isinstance(ndigits, NUMBER_TYPES):
             raise_unsupported_operand_types("round", (type(self), type(ndigits)))
 
@@ -713,24 +716,23 @@ _PY_ROUND_IMPORT: ImportDict = {
 
 
 @var_operation
-def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
+def number_round_operation(value: NumberVar, ndigits: NumberVar | int | None = None):
     """Round the number.
 
     Args:
         value: The number.
-        ndigits: The number of digits.
+        ndigits: The number of digits; None rounds to an int.
 
     Returns:
         The number round operation.
     """
-    ndigits_value = (
-        ndigits._var_value if isinstance(ndigits, LiteralNumberVar) else ndigits
-    )
+    # @var_operation turns the None default into a LiteralNoneVar.
+    omitted = isinstance(ndigits, LiteralNoneVar)
+    ndigits_js = 0 if omitted else ndigits
     return var_operation_return(
-        js_expression=f"pyRound({value!s}, {ndigits!s})",
-        var_type=int
-        if isinstance(ndigits_value, int) and ndigits_value == 0
-        else float,
+        js_expression=f"pyRound({value!s}, {ndigits_js!s})",
+        # round(x) returns an int; round(x, n) keeps the type of x.
+        var_type=int if omitted else value._var_type,
         var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 

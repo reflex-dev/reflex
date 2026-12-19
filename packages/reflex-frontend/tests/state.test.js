@@ -183,6 +183,9 @@ describe("python number operations", () => {
     [1234, -2, 1200],
     [1234.5, -1, 1230],
     [1.45, 1, 1.4],
+    [-0.04, 1, -0],
+    [125, -1000000, 0],
+    [-125, -1000000, -0],
   ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
     expect(pyRound(x, ndigits)).toBe(expected);
   });

@@ -2860,6 +2860,10 @@ export const pyRound = (x, ndigits = 0) => {
   scale = Math.max(scale, 0);
   const shift = scale - ndigits;
   if (shift <= 0) return x;
+  // A shift past the decimal length of `digits` can only round to zero;
+  // short-circuit so a huge negative ndigits cannot freeze the browser in
+  // 10n ** BigInt(shift).
+  if (shift > digits.toString().length) return x < 0 ? -0 : 0;
   const divisor = 10n ** BigInt(shift);
   let quotient = digits / divisor;
   const remainder = digits % divisor;
@@ -2876,7 +2880,8 @@ export const pyRound = (x, ndigits = 0) => {
     text += "0".repeat(-ndigits);
   }
   const result = Number(text);
-  return x < 0 && result !== 0 ? -result : result;
+  // Keep Python's signed zero: round(-0.04, 1) is -0.0.
+  return x < 0 ? -result : result;
 };
 
 // The characters Python's str.strip() removes when given no argument.
