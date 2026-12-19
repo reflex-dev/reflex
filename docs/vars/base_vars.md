@@ -155,8 +155,8 @@ it.
 
 ## Defaults That Differ per Call
 
-The app compiles every var's default into the frontend as its initial value, and
-the backend compares a client's first hydrate against the same defaults. A
+The app compiles the default of each var the frontend receives into the frontend
+as its initial value, and the backend compares a client's first hydrate against the same defaults. A
 `default_factory` that returns a different value on each call, such as
 `time.time` above or a random id, changes the compiled frontend on every build,
 and a backend that builds the defaults itself sends that state in full on the
