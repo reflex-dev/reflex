@@ -63,17 +63,24 @@ def write_file(path: str | Path, code: str):
     path.write_text(code, encoding="utf-8")
 
 
-def chmod_rm(path: Path):
-    """Remove a file or directory with chmod.
+def _on_rm_error(func: Callable, path: str, _exc_info) -> None:
+    """Restore permissions on a failed removal and retry it.
 
     Args:
-        path: The path to the file or directory.
+        func: The removal operation that failed.
+        path: The entry it failed on.
+        _exc_info: The exception information (unused).
     """
-    path.chmod(stat.S_IWRITE)
-    if path.is_dir():
-        shutil.rmtree(path)
-    elif path.is_file():
-        path.unlink()
+    failed = Path(path)
+    # An entry is removed through its parent directory, so the parent needs
+    # write permission. A read-only entry also keeps its own read-only
+    # attribute on Windows, which blocks the retry; a symlink's mode belongs
+    # to its target, which is left alone.
+    failed.parent.chmod(failed.parent.stat().st_mode | stat.S_IRWXU)
+    if not failed.is_symlink():
+        with contextlib.suppress(OSError):
+            failed.chmod(failed.stat().st_mode | stat.S_IRWXU)
+    func(path)
 
 
 def rm(path: str | Path):
@@ -85,7 +92,7 @@ def rm(path: str | Path):
     path = Path(path)
     if path.is_dir():
         # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=lambda _func, _path, _info: chmod_rm(path))
+        shutil.rmtree(path, onerror=_on_rm_error)
     elif path.is_file():
         path.unlink()
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import multiprocessing
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1041,3 +1043,23 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+def test_rm_removes_a_read_only_tree(tmp_path: Path) -> None:
+    """A tree with a read-only directory is removed without leaving it behind.
+
+    Args:
+        tmp_path: The temporary directory holding the tree.
+    """
+    root = tmp_path / "tree"
+    package = root / "package"
+    package.mkdir(parents=True)
+    (package / "file.js").write_text("")
+    package.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        path_ops.rm(root)
+    finally:
+        with contextlib.suppress(OSError):
+            package.chmod(stat.S_IRWXU)
+
+    assert not root.exists()
