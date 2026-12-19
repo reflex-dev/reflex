@@ -9,7 +9,8 @@ from reflex_base.components.memoize_helpers import get_memoized_event_triggers
 from reflex_base.event import EventChain, EventHandler, no_args_event_spec
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.base import LiteralVar, Var, VarData, scoped_var_data
+from reflex_base.vars.function import FunctionVar
 
 
 def test_event_wrappers_are_reused_and_reset_with_context():
@@ -168,6 +169,12 @@ def _callback_dependencies(event: Var) -> list[str]:
 def test_event_wrapper_omits_module_level_dependencies():
     """Imported helpers never change, so they are not callback dependencies."""
     assert _callback_dependencies(Var("handler", EventChain)) == []
+
+
+def test_event_wrapper_follows_a_function_prop():
+    """A trigger bound to a prop, such as an `@rx.memo` event handler, follows it."""
+    prop = Var("onPressRxMemo", _var_data=scoped_var_data("onPressRxMemo"))
+    assert _callback_dependencies(prop.to(FunctionVar)) == ["onPressRxMemo"]
 
 
 def test_event_wrapper_keeps_hook_bindings_for_scope_analysis():

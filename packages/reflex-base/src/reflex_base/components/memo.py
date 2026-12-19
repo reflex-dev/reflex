@@ -46,7 +46,12 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    _EventHandlerProp,
+    no_args_event_spec,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1000,13 +1005,16 @@ def _var_placeholder(
     ).guess_type()
 
 
-def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callable:
+def _event_handler_placeholder(
+    placeholder_name: str, args_spec: Any
+) -> _EventHandlerProp:
     """Placeholder callable that compiles calls to the destructured JS prop.
 
     Returned as a plain callable (not an ``EventHandler``) so it flows through
     ``EventChain.create`` -> ``call_event_fn``, which actually invokes it.
     Wrapping in an ``EventHandler`` would skip the function body and bake the
-    Python function name into the rendered ``ReflexEvent(...)`` payload.
+    Python function name into the rendered ``ReflexEvent(...)`` payload. A bare
+    ``rx.EventHandler`` bound whole to an event trigger becomes the prop itself.
 
     Args:
         placeholder_name: The destructured JS prop identifier (e.g. ``eventRxMemo``).
@@ -1017,16 +1025,12 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     Returns:
         A plain callable suitable as a memo-function placeholder.
     """
-    prop_callback = Var(
-        _js_expr=placeholder_name, _var_data=scoped_var_data(placeholder_name)
-    ).to(FunctionVar)
-    primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
-
-    def _placeholder(*args: Any) -> Any:
-        return run_script(prop_callback.call(*args))
-
-    _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
-    return _placeholder
+    return _EventHandlerProp(
+        prop=Var(
+            _js_expr=placeholder_name, _var_data=scoped_var_data(placeholder_name)
+        ).to(FunctionVar),
+        args_spec=args_spec,
+    )
 
 
 def _classify_value(annotation: Any, name: str) -> tuple[bool, Any]:
