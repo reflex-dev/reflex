@@ -565,6 +565,11 @@ def test_no_ssr_component_imports_its_library_only_dynamically():
         library = "/public/local_component.jsx"
 
     component = LocalComponent.create()
+    # Snapshot the base cache before the NoSSR override runs: the override
+    # must work on a copy instead of mutating the cached imports in place.
+    base_imports = {
+        lib: list(fields) for lib, fields in Component._get_imports(component).items()
+    }
     imports_ = component._get_imports()
 
     assert imports_ == {
@@ -580,6 +585,8 @@ def test_no_ssr_component_imports_its_library_only_dynamically():
     )
     # Reading the imports again must not change them: they come from a cache.
     assert component._get_imports() == imports_
+    # The base cache still holds the static import.
+    assert Component._get_imports(component) == base_imports
 
 
 @pytest.mark.parametrize(
