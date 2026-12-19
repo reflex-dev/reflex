@@ -117,6 +117,11 @@ class Cond(Component):
         return {**imports, **_IS_TRUE_IMPORT}
 
 
+T = TypeVar("T")
+U = TypeVar("U")
+LITERAL_STRING_S = TypeVar("LITERAL_STRING_S", bound=LiteralString)
+
+
 @overload
 def cond(condition: Any, c1: Component, c2: Any, /) -> Component: ...  # pyright: ignore [reportOverlappingOverload]
 
@@ -127,11 +132,6 @@ def cond(condition: Any, c1: Component, /) -> Component: ...
 
 @overload
 def cond(condition: Any, c1: Any, c2: Component, /) -> Component: ...  # pyright: ignore [reportOverlappingOverload]
-
-
-T = TypeVar("T", covariant=True)
-U = TypeVar("U", covariant=True)
-LITERAL_STRING_S = TypeVar("LITERAL_STRING_S", bound=LiteralString)
 
 
 @overload
