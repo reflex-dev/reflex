@@ -210,6 +210,8 @@ def test_app_reuses_config_module_imported_by_app(
         config = get_config()
         assert config is not rxconfig.config
         assert config.app_name == "direct_config_app"
+        config.app_name = "changed_app"
+        assert rxconfig.config.app_name == "direct_config_app"
 
 
 @pytest.fixture

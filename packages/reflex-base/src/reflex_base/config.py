@@ -1165,7 +1165,12 @@ def _imported_config(project_root: Path) -> Config | None:
         return None
     # Read directly: a module still mid-import has no config yet, and loading
     # rxconfig.py again from inside its own import would never finish.
-    return copy.copy(module.config)
+    imported = module.config
+    config = copy.copy(imported)
+    # The shallow copy shares this set, and _set_persistent mutates it in
+    # place, so give the copy its own.
+    config._non_default_attributes = set(imported._non_default_attributes)
+    return config
 
 
 def _get_config(project_root: Path | None = None) -> Config:

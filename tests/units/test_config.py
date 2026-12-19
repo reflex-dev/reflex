@@ -1269,6 +1269,12 @@ def test_imported_rxconfig_config_is_copied_per_context(
     assert second is not rxconfig.config
     assert second.frontend_port != 1234
     assert rxconfig.config.frontend_port != 1234
+    # _set_persistent mutates this set in place, so it must not be shared.
+    assert (
+        first._non_default_attributes
+        is not rxconfig.config._non_default_attributes
+    )
+    assert second._non_default_attributes is not first._non_default_attributes
 
 
 def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
