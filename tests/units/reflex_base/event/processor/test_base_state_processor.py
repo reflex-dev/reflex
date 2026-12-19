@@ -2486,7 +2486,7 @@ class _Agenda:
 
 @dataclasses.dataclass
 class _UnresolvedHints:
-    day: _NotDefinedAnywhere  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
+    day: "_NotDefinedAnywhere"  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
 
 
 _DAY = datetime.date(2026, 12, 21)
