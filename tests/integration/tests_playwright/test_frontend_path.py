@@ -376,9 +376,14 @@ def test_link_to_a_page_whose_module_still_loads(
         }"""
     )
     held: list[Route] = []
+    released = False
 
     def _hold(route: Route) -> None:
-        held.append(route)
+        # The module can import more of the page's modules, which must not wait.
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
 
     page.route(_is_static_page_module, _hold)
 
@@ -388,6 +393,7 @@ def test_link_to_a_page_whose_module_still_loads(
     with page.expect_request(_loads_static_page_module):
         page.click("#link-static")
     expect(page.locator("#page-id")).to_have_text("index page")
+    released = True
     for route in held:
         route.continue_()
 
