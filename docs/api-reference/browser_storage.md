@@ -316,34 +316,11 @@ def app_settings_example():
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="Opening the dialog crashes the page: `FormLabel` must be used within"
-    " `FormField` or specify the `name` prop",
-)
 def test_settings_persist_in_local_storage(demo, page):
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on(
-        "console",
-        lambda message: (
-            errors.append(message.text) if message.type == "error" else None
-        ),
-    )
     demo.get_by_role("button", name="App Settings").click()
     dialog = page.get_by_role("dialog")
     theme = dialog.get_by_role("textbox", name="Theme")
-    try:
-        expect(theme).to_have_value("light")
-    except AssertionError:
-        known = "`FormLabel` must be used within `FormField` or specify the `name` prop"
-        if any(
-            error.partition("\n")[0].removeprefix("Error: ") == known
-            for error in errors
-        ):
-            raise KnownDemoError("FormLabel outside FormField") from None
-        raise
+    expect(theme).to_have_value("light")
     expect(dialog.get_by_role("switch", name="Sidebar Visible")).to_be_checked()
     expect(
         dialog.get_by_role("textbox", name="Update Frequency (seconds)")
@@ -353,7 +330,7 @@ def test_settings_persist_in_local_storage(demo, page):
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
     page.wait_for_function("""() => Object.keys(localStorage).some(key =>
-        key.endsWith('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
+        key.includes('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
     )""")
     page.reload(wait_until="domcontentloaded")
     page.wait_for_function("() => window.__docsDemoHydrated === true")
