@@ -281,3 +281,33 @@ def test_deps_override_is_respected_by_state_analysis():
     assert StateWithRedirectedDeps._var_dependencies["values"] == {
         (StateWithRedirectedDeps.get_full_name(), "chart")
     }
+
+
+def test_deps_override_delegating_to_super_does_not_recurse():
+    """An override delegating to super()._deps() must not recurse.
+
+    State analysis dispatches through the override when obj is None; the
+    base implementation analyzes directly instead of dispatching again.
+    """
+    from reflex_base.vars.base import ComputedVar
+
+    class DelegatingVar(ComputedVar):
+        """ComputedVar whose _deps delegates to the base implementation."""
+
+        def _deps(self, objclass, obj=None):
+            return super()._deps(objclass, obj)
+
+    def getter(state) -> int:
+        return state.values * 2
+
+    class StateWithDelegatingDeps(State):
+        values: int = 1
+        doubled = DelegatingVar(getter)
+
+    computed = StateWithDelegatingDeps.computed_vars["doubled"]
+    deps, rebindable = computed._dep_analysis(objclass=StateWithDelegatingDeps)
+    assert deps == {StateWithDelegatingDeps.get_full_name(): {"values"}}
+    assert rebindable is None
+    assert StateWithDelegatingDeps._var_dependencies["values"] == {
+        (StateWithDelegatingDeps.get_full_name(), "doubled")
+    }
