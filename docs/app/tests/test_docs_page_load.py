@@ -64,6 +64,16 @@ def test_scatter_data_is_lazy(monkeypatch):
         savefig = Figure.savefig
 
         def record_savefig(fig, *args, **kwargs):
+            """Record the figure and save it with the original method.
+
+            Args:
+                fig: The figure to record and save.
+                *args: Positional arguments passed to savefig.
+                **kwargs: Keyword arguments passed to savefig.
+
+            Returns:
+                The result of the original savefig method.
+            """
             saved.append(fig)
             return savefig(fig, *args, **kwargs)
 
