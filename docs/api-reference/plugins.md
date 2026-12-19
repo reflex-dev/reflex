@@ -499,7 +499,7 @@ class Plugin:
 
 A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
 
-`pre_serve` runs once when `reflex run` starts the backend, in the process that starts the server: not in the workers, and not again when the development server reloads. A production server that forks its workers (the default on Linux) runs it after importing the app and forks them afterwards. A plugin can wait there for the services the app needs, such as a database, without delaying the import, and the workers share what it loads. It must not leave a thread running, and an exception stops the start.
+`pre_serve` runs once when `reflex run` starts the backend, in the process that starts the server: not in the workers, not again when the development server reloads, and not in a frontend-only run. An exception stops the start. In production, Granian (the default server) forks its workers on Linux: it imports the app first, then runs the hooks, then forks the workers. A plugin can wait there for the services the app needs, such as a database, without delaying the import. The workers share what it loads, and it must not leave a thread running before they fork. Gunicorn and Uvicorn run in a subprocess, which imports the app after the hooks and shares nothing they load.
 
 ### Creating Custom Plugins
 

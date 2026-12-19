@@ -803,7 +803,11 @@ def test_run_granian_backend_prod_spawn_skips_preload(
 def test_run_granian_backend_prod_custom_target_only_freezes(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """A non-reflex target lives in an already-imported module."""
+    """A non-reflex target lives in an already-imported module.
+
+    It is the frontend server, which starts no backend and runs no pre_serve
+    hooks.
+    """
     monkeypatch.setenv(environment.REFLEX_BACKEND_START_METHOD.name, "fork")
     calls: list[str] = []
     _fake_granian_prod(mocker, calls)
@@ -818,7 +822,6 @@ def test_run_granian_backend_prod_custom_target_only_freezes(
     assert calls == [
         "start:fork",
         "serializers",
-        "pre_serve",
         "drain",
         "freeze",
         "serve",
@@ -866,6 +869,28 @@ def test_run_uvicorn_backend_prod_runs_pre_serve_before_the_server(
     exec_utils.run_uvicorn_backend_prod("0.0.0.0", 8000, exec_utils.LogLevel.INFO)
 
     assert calls == ["pre_serve", "serve"]
+
+
+@pytest.mark.parametrize(
+    "use_granian",
+    [pytest.param(True, id="granian"), pytest.param(False, id="uvicorn")],
+)
+def test_run_frontend_prod_runs_no_pre_serve(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, use_granian: bool
+):
+    """A frontend-only production run starts no backend, so no pre_serve hooks."""
+    monkeypatch.setenv(environment.REFLEX_BACKEND_START_METHOD.name, "fork")
+    calls: list[str] = []
+    _fake_granian_prod(mocker, calls)
+    mocker.patch.object(exec_utils, "should_use_granian", return_value=use_granian)
+    mocker.patch.object(
+        processes, "new_process", side_effect=lambda *_a, **_k: calls.append("serve")
+    )
+
+    exec_utils.run_frontend_prod("0.0.0.0", 8000)
+
+    assert "serve" in calls
+    assert "pre_serve" not in calls
 
 
 @pytest.mark.parametrize(

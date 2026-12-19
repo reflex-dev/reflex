@@ -1071,7 +1071,9 @@ def run_uvicorn_backend_prod(
 
     from reflex.utils import processes
 
-    _run_pre_serve_hooks()
+    # Any other target is the frontend server, which starts no backend.
+    if app_target is None:
+        _run_pre_serve_hooks()
     app_module = app_target or get_app_instance()
 
     if constants.IS_WINDOWS:
@@ -1232,7 +1234,9 @@ def run_granian_backend_prod(
         multiprocessing.set_start_method(start_method, force=True)
         if start_method == "fork":
             _preload_for_fork(app_target)
-    _run_pre_serve_hooks()
+    # Any other target is the frontend server, which starts no backend.
+    if app_target is None:
+        _run_pre_serve_hooks()
     # Nothing in the supervisor sends telemetry after this point, so no thread
     # exists at any later fork either (e.g. a worker respawn).
     if start_method == "fork" and not _freeze_for_fork():
