@@ -252,6 +252,20 @@ class Plugin:
             context: The context for the plugin.
         """
 
+    def pre_serve(self, **context: Unpack[CommonContext]) -> None:
+        """Called when ``reflex run`` starts the backend, before it accepts connections.
+
+        It runs once, in the process that starts the server: not in the
+        workers, and not again when the development server reloads. A
+        production server that forks its workers has imported the app by then
+        and forks them after the hooks return, so the workers share what a hook
+        loads, and a hook must not leave a thread running. An exception stops
+        the start.
+
+        Args:
+            context: The context for the plugin.
+        """
+
     def provides_entry_client(self) -> bool:
         """Return whether this plugin emits its own ``entry.client.js``.
 

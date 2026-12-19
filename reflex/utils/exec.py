@@ -662,8 +662,10 @@ def run_backend(
 
                 serializers._prepare_serializers_for_fork()
 
+        _run_pre_serve_hooks()
         run_granian_backend(host, port, loglevel)
     else:
+        _run_pre_serve_hooks()
         run_uvicorn_backend(host, port, loglevel)
 
 
@@ -1069,6 +1071,7 @@ def run_uvicorn_backend_prod(
 
     from reflex.utils import processes
 
+    _run_pre_serve_hooks()
     app_module = app_target or get_app_instance()
 
     if constants.IS_WINDOWS:
@@ -1173,15 +1176,12 @@ def _freeze_for_fork() -> bool:
     return True
 
 
-def _preload_for_fork(app_target: str | None) -> bool:
+def _preload_for_fork(app_target: str | None) -> None:
     """Import the app in the supervisor so forked workers share its pages.
 
     Args:
         app_target: The ASGI app target; None means the reflex app, which is
             imported here. Any other target lives in an already-loaded module.
-
-    Returns:
-        Whether forking is safe; False when a telemetry thread is still alive.
     """
     from reflex_base.utils import serializers
 
@@ -1190,9 +1190,12 @@ def _preload_for_fork(app_target: str | None) -> bool:
     if app_target is None:
         prerequisites.get_app()
     serializers._prepare_serializers_for_fork()
-    # Nothing in the supervisor sends telemetry after this point, so no thread
-    # exists at any later fork either (e.g. a worker respawn).
-    return _freeze_for_fork()
+
+
+def _run_pre_serve_hooks() -> None:
+    """Run the plugins' ``pre_serve`` hooks before the backend accepts connections."""
+    for plugin in get_config().plugins:
+        plugin.pre_serve()
 
 
 def run_granian_backend_prod(
@@ -1227,9 +1230,14 @@ def run_granian_backend_prod(
         # Set before the preload so the app's import-time multiprocessing
         # objects use the requested context.
         multiprocessing.set_start_method(start_method, force=True)
-        if start_method == "fork" and not _preload_for_fork(app_target):
-            logger.debug("A telemetry send is still running; spawning workers.")
-            multiprocessing.set_start_method("spawn", force=True)
+        if start_method == "fork":
+            _preload_for_fork(app_target)
+    _run_pre_serve_hooks()
+    # Nothing in the supervisor sends telemetry after this point, so no thread
+    # exists at any later fork either (e.g. a worker respawn).
+    if start_method == "fork" and not _freeze_for_fork():
+        logger.debug("A telemetry send is still running; spawning workers.")
+        multiprocessing.set_start_method("spawn", force=True)
 
     try:
         # Parse it as Granian's own CLI does, so every value Granian accepts works.
