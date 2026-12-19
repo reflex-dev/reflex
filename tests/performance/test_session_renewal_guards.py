@@ -1,7 +1,6 @@
-"""Local checks for the Reflex #8302 benchmark. Run from the checkout root.
+"""Check the safety and error handling of the session renewal benchmark.
 
-Keep this file alongside pyproject.toml for local validation. The write-back
-failure check requires an explicitly configured, disposable Redis server.
+The write-back failure case requires a dedicated, disposable Redis server.
 """
 
 import asyncio
@@ -18,7 +17,13 @@ from tests.performance import test_session_renewal as bench
 async def test_unsafe_redis_setup_skips_before_connecting(
     worker: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Reject a missing URL or a parallel worker without touching Redis."""
+    """Reject a missing URL or a parallel worker without touching Redis.
+
+    Args:
+        worker: Simulate a parallel worker with a configured URL.
+        tmp_path: Isolated output directory.
+        monkeypatch: Control the environment and intercept connection attempts.
+    """
     monkeypatch.delenv(bench.REDIS_URL_ENV, raising=False)
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     if worker:
@@ -40,7 +45,12 @@ async def test_unsafe_redis_setup_skips_before_connecting(
 async def test_unrelated_loop_error_is_forwarded(
     custom: bool, monkeypatch: pytest.MonkeyPatch
 ):
-    """Keep unrelated exceptions visible to the loop's normal handler."""
+    """Keep unrelated exceptions visible to the loop's normal handler.
+
+    Args:
+        custom: Install a custom handler before starting the flush.
+        monkeypatch: Observe calls to the loop's default handler.
+    """
     loop = asyncio.get_running_loop()
     original = loop.get_exception_handler()
     previous = Mock() if custom else None
@@ -75,10 +85,16 @@ async def test_unrelated_loop_error_is_forwarded(
         loop.set_exception_handler(original)
 
 
+@pytest.mark.performance
 async def test_failed_write_back_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Force a real lease flush to fail and verify the original diagnostic."""
+    """Force a real lease flush to fail and verify the original diagnostic.
+
+    Args:
+        tmp_path: Directory where a successful run would write a report.
+        monkeypatch: Inject the failure into the manager's write-back.
+    """
     if not os.getenv(bench.REDIS_URL_ENV) or os.getenv("PYTEST_XDIST_WORKER"):
         pytest.skip("Requires serial execution and disposable Redis")
     loop = asyncio.get_running_loop()
