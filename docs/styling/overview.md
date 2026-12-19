@@ -106,27 +106,21 @@ Children components inherit inline styles unless they are overridden by their ow
 ```python demo
 rx.box(
     rx.hstack(
-        rx.button("Default Button"),
-        rx.button("Red Button", color="red"),
+        rx.text("Default Text"),
+        rx.text("Red Text", color="red"),
     ),
     color="blue",
 )
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="rx.button sets its own text color, so Default Button stays white instead of inheriting the parent's blue as the docs claim.",
-)
 def test_children_inherit_inline_color(demo):
-    expect(demo.get_by_role("button", name="Red Button")).to_have_css(
+    expect(demo.get_by_text("Red Text", exact=True)).to_have_css(
         "color", "rgb(255, 0, 0)"
     )
-    default = demo.get_by_role("button", name="Default Button")
-    if default.evaluate("el => getComputedStyle(el).color") == "rgb(255, 255, 255)":
-        raise KnownDemoError("Default button stays white")
-    expect(default).to_have_css("color", "rgb(0, 0, 255)")
+    expect(demo.get_by_text("Default Text", exact=True)).to_have_css(
+        "color", "rgb(0, 0, 255)"
+    )
 ```
 
 ### Style Prop
