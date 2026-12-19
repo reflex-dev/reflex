@@ -6611,6 +6611,71 @@ async def test_storage_annotations_accept_browser_strings(
     assert declared.options() == options
 
 
+@pytest.mark.parametrize("stored", ["never_read", "browser_strings"])
+async def test_reset_client_storage_leaves_default_values_untouched(
+    stored: str, clean_registration_context: RegistrationContext
+):
+    """Resetting browser storage vars that hold their defaults touches no state.
+
+    Hydration resets them on every connect, and the state manager persists every
+    touched state, so each connect would otherwise write every substate with a
+    browser storage var, including those the client never used.
+
+    Args:
+        stored: Whether the vars were never read, or hold the plain strings the
+            browser sends, equal to their defaults.
+        clean_registration_context: An isolated state registry.
+    """
+
+    class DefaultStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: rx.Field[str] = rx.field(rx.LocalStorage(""))
+        session: str = rx.SessionStorage("light")
+
+    root = State()
+    state = await root.get_state(DefaultStorageState)
+    if stored == "browser_strings":
+        state.cookie = "light"
+        state.local = ""
+        state.session = "light"
+        root._clean()
+        state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert not state._was_touched
+    assert not state.dirty_vars
+    assert not root.dirty_substates
+
+
+async def test_reset_client_storage_resets_changed_values(
+    clean_registration_context: RegistrationContext,
+):
+    """A browser storage var that differs from its default is reset and sent.
+
+    Args:
+        clean_registration_context: An isolated state registry.
+    """
+
+    class ChangedStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: str = rx.LocalStorage("light")
+
+    root = State()
+    state = await root.get_state(ChangedStorageState)
+    state.cookie = "dark"
+    root._clean()
+    state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert state.cookie == "light"
+    assert state._was_touched
+    assert await root._get_resolved_delta() == {
+        ChangedStorageState.get_full_name(): {"cookie" + FIELD_MARKER: "light"}
+    }
+
+
 @pytest.mark.parametrize(
     "breakage",
     [

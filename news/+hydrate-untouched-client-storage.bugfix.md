@@ -1,0 +1,1 @@
+Hydrating no longer persists every substate that holds a cookie, `localStorage` or `sessionStorage` var. The reset of the browser storage vars skips the vars already at their default, so with Redis a new token no longer gets a key for each such substate, including those of pages the client never opened.
