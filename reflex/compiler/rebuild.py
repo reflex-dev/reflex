@@ -233,6 +233,8 @@ class _Rebuild:
     ctx: CompileContext | None = None
     analyses: dict[str, PageAnalysis] = field(default_factory=dict)
     memo_uses: dict[tuple[str, str | None], Any] = field(default_factory=dict)
+    # The frontend schema hash of the contexts file, set by ``stage_contexts``.
+    state_schema: str | None = None
 
     def evaluate(self, miss_pages: Sequence[PageDefinition], use_rich: bool) -> bool:
         """Compile changed routes and stage their independent projections.
@@ -374,7 +376,7 @@ class _Rebuild:
         return [path for path, _ in files]
 
     def register_pages(self) -> None:
-        """Restore the complete stateful route marker without evaluating hit pages."""
+        """Restore the complete stateful routes without evaluating hit pages."""
         if self.ctx is not None:
             compiler._register_compiled_pages(self.app, self.ctx.compiled_pages)
         stateful = {
@@ -389,7 +391,6 @@ class _Rebuild:
         # Retire the old generation before touching the first shared artifact.
         disk_cache._manifest_path().unlink(missing_ok=True)
         self.app._stateful_pages.update(stateful)
-        self.app._write_stateful_pages_marker()
         self.app._validate_var_dependencies()
 
     def stage_contexts(self, changed_states: list[str] | None) -> dict[str, list[str]]:
@@ -446,6 +447,10 @@ class _Rebuild:
                 logger.info(
                     "Compile cache: unchanged frontend state; reusing contexts file"
                 )
+            # The hit pages are not evaluated, so the live tree lacks their
+            # states: keep the schema the last marker recorded for this file.
+            if (previous := compiler._read_stateful_pages_marker()) is not None:
+                self.state_schema = previous.state_schema
             return recorded
         graph.combine("contexts", inputs)
         logger.info("Compile cache: frontend state changed; rebuilding contexts")
@@ -469,6 +474,7 @@ class _Rebuild:
             else state_cache.merge_page_states(snapshot, manifest, added)
         )
         imports: ParsedImportDict = {}
+        self.state_schema = compiler._state_schema(self.app._state, merged)
         path, code = compiler.compile_contexts(
             self.app._state,
             theme,
@@ -660,6 +666,7 @@ def try_incremental_rebuild(
                 )
     build.register_pages()
     recorded_states = build.stage_contexts(module_states)
+    app._write_stateful_pages_marker(build.state_schema)
     if new_libraries := _new_bundled_libraries(manifest):
         return _fall_back_after_evaluation(
             f"new bundled libraries: {invalidation.format_path_list(new_libraries)}",
