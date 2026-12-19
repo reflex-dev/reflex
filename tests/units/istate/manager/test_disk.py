@@ -243,6 +243,39 @@ async def test_debounced_set_state_flushes_latest_value(tmp_path, monkeypatch):
     await fresh_state_manager.close()
 
 
+def _pause_disk_write(
+    monkeypatch: pytest.MonkeyPatch, target: Path
+) -> tuple[asyncio.Event, Event]:
+    """Hold a real disk write until the test releases the worker thread.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        target: The state file to pause before writing.
+
+    Returns:
+        Events that signal the start of the write and release the worker.
+    """
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    atomic_write = disk._atomic_write_bytes
+
+    def write(path: Path, data: bytes) -> None:
+        """Pause the target write and pass all writes through to disk.
+
+        Args:
+            path: Destination path.
+            data: Serialized state.
+        """
+        if path == target:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=15)
+        atomic_write(path, data)
+
+    monkeypatch.setattr(disk, "_atomic_write_bytes", write)
+    return started, release
+
+
 @pytest.mark.parametrize("enqueue_update", [False, True])
 async def test_close_waits_for_an_in_flight_disk_write(
     tmp_path: Path,
@@ -260,25 +293,7 @@ async def test_close_waits_for_an_in_flight_disk_write(
     manager = StateManagerDisk(_write_debounce_seconds=0.001)
     token = BaseStateToken(ident="client", cls=DiskFailureRoot)
     pending_token = StateToken(ident="queued", cls=int)
-    started = asyncio.Event()
-    release_write = Event()
-    loop = asyncio.get_running_loop()
-    root_path = manager.token_path(token)
-    atomic_write_bytes = disk._atomic_write_bytes
-
-    def pause_root_write(path: Path, data: bytes) -> None:
-        """Pause the root write in the worker thread until shutdown is underway.
-
-        Args:
-            path: The file path being written.
-            data: The serialized state.
-        """
-        if path == root_path:
-            loop.call_soon_threadsafe(started.set)
-            assert release_write.wait(timeout=10)
-        atomic_write_bytes(path, data)
-
-    monkeypatch.setattr(disk, "_atomic_write_bytes", pause_root_write)
+    started, release_write = _pause_disk_write(monkeypatch, manager.token_path(token))
     async with manager.modify_state(token) as state:
         assert isinstance(state, DiskFailureRoot)
         state.num = 42.0
@@ -323,14 +338,19 @@ def test_close_drains_slow_writes_before_loop_teardown(
     tokens = [StateToken(ident=f"client{i}", cls=int) for i in range(8)]
 
     async def save_and_close():
-        """Advance the loop clock during the flush instead of sleeping for seconds."""
+        """Keep the first write blocked past the former shutdown deadline."""
+        started, release = _pause_disk_write(monkeypatch, manager.token_path(tokens[0]))
         for i, token in enumerate(tokens):
             await manager.set_state(token, i)
-        loop = asyncio.get_running_loop()
-        clock = loop.time
-        # Advance past the old deadline once close has signalled the writer.
-        loop.call_soon(monkeypatch.setattr, loop, "time", lambda: clock() + 10)
-        await manager.close()
+        close = asyncio.create_task(manager.close())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            # The old five-second timeout returned while the batch was still pending.
+            done, _ = await asyncio.wait({close}, timeout=6)
+            assert not done
+        finally:
+            release.set()
+            await asyncio.wait_for(close, timeout=5)
 
     asyncio.run(save_and_close())
     for i, token in enumerate(tokens):
