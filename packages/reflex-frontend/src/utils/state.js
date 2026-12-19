@@ -742,6 +742,18 @@ const BLOCKED_SCHEMES = {
   _download: new Set(SCRIPT_SCHEMES),
 };
 
+// The fetch schemes, which a browser loads as a document. It hands a url of
+// any other scheme (mailto:, tel:, ftp:, a custom handler) to another app and
+// keeps the page.
+const DOCUMENT_SCHEMES = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "http:",
+  "https:",
+]);
+
 // A relative url takes the scheme of the http(s) page it resolves against,
 // which no event refuses, and http and https bases parse a url alike, so this
 // base gives the verdict the page's own would without reading the document.
@@ -1170,8 +1182,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
     let pathname = event.payload.path;
     if (url) {
       if (url.host !== window.location.host) {
-        // External URL; mailto: and tel: open another app and keep the page.
-        if (url.protocol === "http:" || url.protocol === "https:") {
+        // External URL
+        if (DOCUMENT_SCHEMES.has(url.protocol)) {
           leavePageLoad();
         }
         window.location.assign(event.payload.path);

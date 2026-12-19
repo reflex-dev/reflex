@@ -708,7 +708,10 @@ test("a redirect clears the route before the next page shows, the next chain cou
 test.each([
   ["no path", null],
   ["a blocked url", "javascript:alert(1)"],
-  ["an app outside the browser", "mailto:someone@example.com"],
+  ["an email", "mailto:someone@example.com"],
+  ["a phone number", "tel:+4930123456"],
+  ["an ftp url, which browsers hand to another app", "ftp://files.example/a"],
+  ["a custom url handler", "zoommtg://zoom.us/join?confno=1"],
 ])("a redirect to %s keeps the route", async (_, path) => {
   const { loop, redirect } = await loadRoot();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -728,7 +731,11 @@ test.each([
   await loop.unmount();
 });
 
-test("a redirect off the app clears the route", async () => {
+test.each([
+  "https://idp.example/login",
+  "file:///srv/page.html",
+  "about:blank",
+])("a redirect off the app to %s clears the route", async (path) => {
   const { loop, redirect } = await loadRoot();
   const location = Object.getOwnPropertyDescriptor(window, "location");
   const { host, href, origin, pathname } = window.location;
@@ -738,14 +745,11 @@ test("a redirect off the app clears the route", async () => {
     value: { host, href, origin, pathname, assign },
   });
   try {
-    await act(async () => redirect("https://idp.example/login"));
+    await act(async () => redirect(path));
   } finally {
     Object.defineProperty(window, "location", location);
   }
-  expect([assign.mock.calls, loadedRoute()]).toEqual([
-    [["https://idp.example/login"]],
-    null,
-  ]);
+  expect([assign.mock.calls, loadedRoute()]).toEqual([[[path]], null]);
   await loop.unmount();
 });
 
