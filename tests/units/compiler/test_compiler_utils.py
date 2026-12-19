@@ -798,6 +798,34 @@ def test_compile_state_compiles_the_initial_values_of_fields(
     )
 
 
+def test_compile_state_resolves_async_computed_vars_while_building(
+    forked_registration_context: RegistrationContext,
+):
+    """An async computed var resolves while the initial state is still being built.
+
+    A field it reads first gets its initial value there, as does a default
+    factory checking the flag.
+
+    Args:
+        forked_registration_context: Keeps the test's state out of other tests.
+    """
+
+    def item_id() -> str:
+        return "placeholder" if is_building_initial_state() else "fresh"
+
+    class AsyncInitialState(State):
+        _hidden: str = rx.field(default="plain", initial_value="initial")
+        _item: str = rx.field(default_factory=item_id)
+
+        @computed_var
+        async def shown(self) -> str:
+            return f"{self._hidden} {self._item}"
+
+    assert _get_state_values(compile_state(AsyncInitialState), AsyncInitialState) == {
+        f"shown{FIELD_MARKER}": "initial placeholder",
+    }
+
+
 def test_compile_state_hashes_dict_with_mixed_key_types(
     forked_registration_context: RegistrationContext,
 ):

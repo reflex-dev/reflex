@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
-import contextvars
 import dataclasses
 import functools
 import hashlib
@@ -2293,21 +2293,27 @@ def is_building_initial_state() -> bool:
     return _building_initial_state.get()
 
 
-def _initial_state_dict(root_cls: type[BaseState]) -> dict[str, Any]:
+async def _initial_state(root_cls: type[BaseState]) -> dict[str, Any]:
     """Create the defaults of a new state tree, as the frontend is compiled with them.
+
+    Async computed vars resolve within the build, so the fields they read get
+    their initial values too.
 
     Args:
         root_cls: The root state class.
 
     Returns:
-        The tree's ``dict(initial=True)``, with async computed vars unresolved.
+        The tree's ``dict(initial=True)``, with async computed vars resolved.
     """
 
-    def build() -> dict[str, Any]:
+    async def build() -> dict[str, Any]:
         _building_initial_state.set(True)
-        return root_cls(_reflex_internal_init=True).dict(initial=True)
+        return await _resolve_delta(
+            root_cls(_reflex_internal_init=True).dict(initial=True)
+        )
 
-    return contextvars.copy_context().run(build)
+    # A task runs in a copy of the current context, which keeps the flag in it.
+    return await asyncio.create_task(build())
 
 
 def _short_digest(text: str) -> str:
@@ -2431,7 +2437,7 @@ async def _diff_against_initial_state(
         errors: list[Exception] = []
         errors_token = _snapshot_errors.set(errors)
         try:
-            defaults = await _resolve_delta(_initial_state_dict(root_cls))
+            defaults = await _initial_state(root_cls)
         finally:
             _snapshot_errors.reset(errors_token)
         if errors:
