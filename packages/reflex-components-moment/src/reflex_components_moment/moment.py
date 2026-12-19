@@ -66,7 +66,7 @@ def _locale_timezone_imports(
         imports[""] = module
         imports["moment@2.31.0"] = ImportVar(tag="moment", is_default=True)
     if timezone is not None:
-        imports["moment-timezone@0.6.5"] = ""
+        imports["moment-timezone@0.6.6"] = ""
     return imports
 
 

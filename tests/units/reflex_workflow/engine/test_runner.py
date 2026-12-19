@@ -3225,11 +3225,11 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
 ):
     key = uuid.uuid4().hex
     rt = runtime.current()
-    await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
+    await RaceReview(key=key).start(RaceReview.submit(hold=True))
     pk = await pk_of(RaceReview, key)
 
-    # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
+    HOLDING.clear()
     with (
         caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
         tracing() as (exporter, _),
@@ -3239,8 +3239,12 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
                 rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
             )
         )
-        await asyncio.sleep(0.2)
-        await claim_row(RaceReview, pk)
+        try:
+            await wait_until(lambda: f"holding:{key}" in EVENTS)
+            # The row is taken over while the step runs, so its commit is refused.
+            await claim_row(RaceReview, pk)
+        finally:
+            HOLDING.set()
         assert await running == "fenced"
     # Nothing of the attempt landed, so it writes no attempt record either.
     assert attempt_records(caplog, "wf_test_race_review") == []

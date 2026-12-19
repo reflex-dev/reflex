@@ -1,1 +1,0 @@
-`repr()` of a state, as when a state is logged or an error reporter captures it, and a `dict()` of a state that raises no longer leave the coroutines of async computed vars to warn "coroutine ... was never awaited".
