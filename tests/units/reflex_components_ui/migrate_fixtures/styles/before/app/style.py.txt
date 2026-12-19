@@ -1,0 +1,3 @@
+"""Styles shared by the pages."""
+
+card_style = {"pt": "2", "& > div": {"color": "red"}}

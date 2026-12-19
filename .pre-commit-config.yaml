@@ -34,12 +34,22 @@ repos:
     require_serial: true
 - repo: local
   hooks:
+  - id: update-rx-ui-agent-docs
+    name: update-rx-ui-agent-docs
+    description: Regenerate the agent docs of rx.ui from its components and the rx.ui library pages
+    entry: uv run --no-sync python scripts/ui_agent_docs.py
+    language: system
+    files: ^(packages/reflex-components-ui/src/reflex_components_ui/|docs/library/.*-ui\.md$|scripts/ui_agent_docs\.py$)
+    pass_filenames: false
+    require_serial: true
+- repo: local
+  hooks:
   - id: hash-examples
     name: hash-examples
-    description: Update the examples/playground content hash as needed
+    description: Update the content hashes of the benchmarked examples as needed
     entry: uv run --no-sync python scripts/hash_examples.py
     language: system
-    files: ^(examples/playground/|scripts/hash_examples\.py$)
+    files: ^(examples/(playground|pages)/|scripts/hash_examples\.py$)
     pass_filenames: false
     require_serial: true
 - repo: local

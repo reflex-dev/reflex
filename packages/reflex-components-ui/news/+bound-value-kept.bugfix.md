@@ -1,0 +1,1 @@
+An rx.ui component built on UI SDK and bound to state (a slider, select, tabs, accordion, menu checkbox item, or the `open` of a dialog, popover, menu, hover card or tooltip) shows the value it last reported until the state sends it back, so a key pressed twice before the server answers moves it twice.

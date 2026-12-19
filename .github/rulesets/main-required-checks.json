@@ -56,6 +56,10 @@
             "integration_id": 15368
           },
           {
+            "context": "size-budgets-gate",
+            "integration_id": 15368
+          },
+          {
             "context": "unit-tests-gate",
             "integration_id": 15368
           }

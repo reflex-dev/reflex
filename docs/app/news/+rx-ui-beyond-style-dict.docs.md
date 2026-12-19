@@ -1,0 +1,1 @@
+Document what an `rx.ui` style dict can express (pseudo-elements, the element's own pseudo-classes and states, queries, background layers) and how to write the rest in an app stylesheet with `class_name`, and how to style the unstyled popups of `look="none"` by their `data-slot` and state attributes.

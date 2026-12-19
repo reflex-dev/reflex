@@ -1,0 +1,1 @@
+`rx.ui.Theme(slots=...)` checks its slots where the theme is created, in `rxconfig.py`: a slot no element has, or a style that does not compile, raises a `StyleError` with the slot to use, as a component's `slots` does. The slot `theme` of the app's theme styles the element around every page.

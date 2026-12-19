@@ -39,3 +39,10 @@ uv run --directory examples/playground --project ../.. reflex run
 - [`feedback`](feedback/): collects recordings of the current tab, with comments
   pinned to the page, through the `reflex-feedback` add-on. Until it is released, run it
   against this checkout.
+- [`pages`](pages/): the apps whose page weight and load the Reflex benchmarks track and
+  budget: a blank app from the default template, a stateless and a stateful app of
+  `rx.el` elements, a page of one `rx.ui.button`, and a kitchen sink of every component
+  `rx` and `rx.ui` both have, once on each. `PAGES_APP` picks one
+  (`PAGES_APP=kitchen_sink_ui uv run reflex run`); `uv run reflex-bench run --suite
+  pages` measures them all (see `packages/reflex-bench/README.md`, "Page apps"). Its
+  `.content-hash` is kept like the playground's.

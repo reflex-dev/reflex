@@ -982,7 +982,7 @@ class Scheduler:
             warmup, target = 0, 1
         else:
             warmup = bench.warmup if policy.warmup is None else policy.warmup
-            target = policy.runs or (1 if bench.exact else None)
+            target = policy.runs or bench.default_runs
         timed = 0
         index = 0
         while target is None or timed < target:

@@ -15,6 +15,7 @@ examples/*
 !examples/ruff.toml
 !examples/playground/
 !examples/feedback/
+!examples/pages/
 .web
 .states
 .idea
@@ -35,6 +36,7 @@ node_modules
 package-lock.json
 # Keep lockfiles for packages CI installs with `npm ci`.
 !packages/reflex-frontend/package-lock.json
+!packages/reflex-components-ui/js/package-lock.json
 !.github/actions/setup_build_env/bun/package-lock.json
 *.pyi
 .pre-commit-config.yaml

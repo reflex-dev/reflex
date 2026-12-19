@@ -1,13 +1,13 @@
-"""Update or check the content hash of the examples/playground benchmark fixture.
+"""Update or check the content hashes of the examples the benchmarks drive.
 
-The macro benchmarks drive examples/playground and key their result series on its
-content hash, so a change to the playground resets the benchmark baselines. The
-hash covers every file under examples/playground that git tracks or would track
-(untracked but not ignored), minus build output, so running the app locally never
-changes it.
+The macro benchmarks drive examples/playground, and the page-weight benchmarks the
+apps of examples/pages; they key their result series on the example's content
+hash, so a change to an example resets its benchmark baselines. A hash covers
+every file under the example that git tracks or would track (untracked but not
+ignored), minus build output, so running an app locally never changes it.
 
-Run ``uv run python scripts/hash_examples.py`` to rewrite
-``examples/playground/.content-hash``, or pass ``--check`` to fail when it is stale.
+Run ``uv run python scripts/hash_examples.py`` to rewrite each example's
+``.content-hash``, or pass ``--check`` to fail when one is stale.
 """
 
 from __future__ import annotations
@@ -19,12 +19,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
-PLAYGROUND_DIR = Path(__file__).resolve().parent.parent / "examples" / "playground"
+EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
+# The examples benchmarks drive, each keyed on its content hash.
+FIXTURES = ("playground", "pages")
+PLAYGROUND_DIR = EXAMPLES_DIR / "playground"
 HASH_FILE_NAME = ".content-hash"
 EXCLUDED_DIRS = frozenset({".web", ".states", "__pycache__", "uploaded_files"})
 EXCLUDED_SUFFIXES = frozenset({".db", ".pyc"})
 STALE_MESSAGE = (
-    "examples/playground changed: benchmark baselines reset by this PR "
+    "examples/{name} changed: benchmark baselines reset by this PR "
     "(update with: uv run python scripts/hash_examples.py)"
 )
 
@@ -77,7 +80,7 @@ def content_hash(root: Path) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Rewrite the playground's content hash file, or check that it is current.
+    """Rewrite the examples' content hash files, or check that they are current.
 
     Args:
         argv: Command-line arguments, or None to read ``sys.argv``.
@@ -86,24 +89,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         The process exit code: 1 when ``--check`` finds a stale hash, else 0.
     """
     parser = argparse.ArgumentParser(
-        description="Update the examples/playground content hash."
+        description="Update the content hashes of the benchmarked examples."
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="fail instead of rewriting the hash file when it is stale",
+        help="fail instead of rewriting a hash file when it is stale",
     )
     args = parser.parse_args(argv)
 
-    hash_file = PLAYGROUND_DIR / HASH_FILE_NAME
-    current = content_hash(PLAYGROUND_DIR)
-    if hash_file.is_file() and hash_file.read_text().strip() == current:
-        return 0
-    if args.check:
-        print(STALE_MESSAGE, file=sys.stderr)
-        return 1
-    hash_file.write_text(f"{current}\n")
-    return 0
+    stale = False
+    for name in FIXTURES:
+        root = EXAMPLES_DIR / name
+        hash_file = root / HASH_FILE_NAME
+        current = content_hash(root)
+        if hash_file.is_file() and hash_file.read_text().strip() == current:
+            continue
+        if args.check:
+            print(STALE_MESSAGE.format(name=name), file=sys.stderr)
+            stale = True
+        else:
+            hash_file.write_text(f"{current}\n")
+    return int(stale)
 
 
 if __name__ == "__main__":

@@ -218,7 +218,9 @@ def _iter_form_controls(
     (``rx.form.control``) renders takes the form field control's ``name``
     instead, or else that of the enclosing form field (``rx.form.field``),
     which Radix passes to the control at runtime. Components set
-    ``_is_form_field`` and ``_is_form_field_control`` to take these roles.
+    ``_is_form_field`` and ``_is_form_field_control`` to take these roles. A
+    control that submits several fields, such as the two ends of a range,
+    names them with a ``_form_control_names()`` method.
 
     Args:
         component: The component tree to walk.
@@ -242,8 +244,14 @@ def _iter_form_controls(
             if not component.children:
                 yield component, child_control_name
         elif _is_form_control_component(component):
-            name = _get_control_prop(component, "name")
-            yield component, control_name if name is None else name
+            # A control that submits several fields names each of them.
+            names = getattr(component, "_form_control_names", None)
+            if names is not None:
+                for name in names():
+                    yield component, control_name if name is None else name
+            else:
+                name = _get_control_prop(component, "name")
+                yield component, control_name if name is None else name
     for child in component.children:
         if isinstance(child, BaseComponent):
             yield from _iter_form_controls(child, field_name, child_control_name)

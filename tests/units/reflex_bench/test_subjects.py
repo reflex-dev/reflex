@@ -41,20 +41,27 @@ def _worktrees(repo: Path) -> list[Path]:
     ]
 
 
-def _checkout(path: Path, *, lock: bool = True, git: bool = True) -> Path:
+def _checkout(
+    path: Path, *, lock: bool = True, git: bool = True, ui: bool = False
+) -> Path:
     """Create a minimal reflex checkout.
 
     Args:
         path: Where to create it.
         lock: Whether it has a uv.lock.
         git: Whether it is a git repository with one commit, tagged v0.0.1.
+        ui: Whether reflex declares the ``ui`` extra.
 
     Returns:
         The checkout.
     """
     path.mkdir(parents=True, exist_ok=True)
+    extras = (
+        '[project.optional-dependencies]\nui = ["reflex-components-ui"]\n' if ui else ""
+    )
     (path / "pyproject.toml").write_text(
-        '[project]\nname = "reflex"\nversion = "0.0.1"\n', encoding="utf-8"
+        f'[project]\nname = "reflex"\nversion = "0.0.1"\n{extras}',
+        encoding="utf-8",
     )
     if lock:
         (path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
@@ -437,6 +444,39 @@ def test_git_subject_is_installed_from_a_snapshot(
     assert _resolve("git:HEAD", home) == dataclasses.replace(subject, spec="git:HEAD")
     assert uv.count("uv", "venv") == 1
     assert _worktrees(repo) == [repo.resolve(), snapshot.resolve()]
+
+
+@pytest.mark.parametrize("lock", [True, False])
+def test_checkouts_that_declare_rx_ui_install_it(
+    lock: bool, tmp_path: Path, uv: FakeUv, monkeypatch: pytest.MonkeyPatch
+):
+    """The page apps import rx.ui, so a checkout with the ui extra installs it.
+
+    Args:
+        lock: Whether the checkout has a uv.lock.
+        tmp_path: A directory for the checkout and the venvs.
+        uv: The recorded uv commands.
+        monkeypatch: Changes the working directory.
+    """
+    repo = _checkout(tmp_path / "repo", lock=lock, ui=True)
+    monkeypatch.chdir(repo)
+    uv.reflex_version = "0.0.1"
+    subject = _resolve("git:v0.0.1", tmp_path / "home")
+    snapshot = tmp_path / "home" / "src" / str(subject.commit)
+    if lock:
+        assert uv.first("uv", "export")[0][2:] == [
+            "--frozen",
+            "--no-dev",
+            "--no-hashes",
+            "--package",
+            "reflex",
+            "--extra",
+            "ui",
+            "--directory",
+            str(snapshot),
+        ]
+    else:
+        assert uv.first("uv", "pip", "install")[0][-2:] == ["-e", f"{snapshot}[ui]"]
 
 
 def test_a_failed_checkout_leaves_nothing_behind(

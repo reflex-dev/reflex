@@ -1,0 +1,1 @@
+Components that import `refs` or `useRegisteredRef` from `$/utils/state`, as packages published before they moved to `$/utils/refs` do, compile next to code importing them from `$/utils/refs`: a module imports them once, from `$/utils/refs`.

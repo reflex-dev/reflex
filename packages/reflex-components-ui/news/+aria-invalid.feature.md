@@ -1,0 +1,1 @@
+An `rx.ui.input`, `rx.ui.text_area` or `rx.ui.select.trigger` given `aria_invalid=True` draws an error state: a red border, and a red focus ring, as a date out of range does. A disabled or read-only control keeps its own look.

@@ -52,7 +52,7 @@ from reflex_bench.stats import unit_family
 if TYPE_CHECKING:
     from reflex_bench.context import Context
 
-SUITES = ("smoke", "pr", "daily", "macro", "all", "selftest")
+SUITES = ("smoke", "pr", "daily", "macro", "pages", "all", "selftest")
 SELFTEST_SUITE = "selftest"
 # ``all`` is implicit: every benchmark except the self-tests.
 _DECLARABLE_SUITES = tuple(suite for suite in SUITES if suite != "all")
@@ -223,6 +223,8 @@ class Benchmark:
             that suite is selected, e.g. one quick point for ``smoke``.
         metrics: The declared metrics.
         warmup: Untimed runs before the timed ones.
+        runs: The timed runs when ``--runs`` names none; ``None`` takes one run
+            of an exact benchmark and the automatic rule for the others.
         timeout: Seconds allowed for each prepare, sample and conclude call.
         setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
         estimate: Rough seconds per sample, for ``list``.
@@ -241,6 +243,7 @@ class Benchmark:
     suite_params: dict[str, dict[str, tuple[Any, ...]]]
     metrics: dict[str, Metric]
     warmup: int
+    runs: int | None
     timeout: float
     setup_timeout: float
     estimate: float
@@ -261,6 +264,7 @@ class Benchmark:
         hidden_params: Mapping[str, Any] | None = None,
         suite_params: Mapping[str, Mapping[str, Sequence[Any]]] | None = None,
         warmup: int = 0,
+        runs: int | None = None,
         timeout: float = 60.0,
         setup_timeout: float = 600.0,
         estimate: float = 1.0,
@@ -279,6 +283,7 @@ class Benchmark:
             suite_params: Suite name to parameter values that replace the
                 declared ones when that suite is selected.
             warmup: Untimed runs before the timed ones.
+            runs: The timed runs when the policy names none.
             timeout: Seconds allowed for each prepare, sample and conclude call.
             setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
             estimate: Rough seconds per sample.
@@ -347,6 +352,8 @@ class Benchmark:
             )
         if warmup < 0 or timeout <= 0 or setup_timeout <= 0 or estimate < 0:
             problems.append("warmup and estimate must be >= 0, timeouts > 0")
+        if runs is not None and runs < 1:
+            problems.append("runs must be >= 1")
         if min_version is not None:
             try:
                 Version(min_version)
@@ -368,6 +375,7 @@ class Benchmark:
             suite_params=narrowed,
             metrics=dict(metrics),
             warmup=warmup,
+            runs=runs,
             timeout=float(timeout),
             setup_timeout=float(setup_timeout),
             estimate=float(estimate),
@@ -386,6 +394,16 @@ class Benchmark:
         return all(metric.assume == "exact" for metric in self.metrics.values())
 
     @property
+    def default_runs(self) -> int | None:
+        """The timed runs when the policy names none.
+
+        Returns:
+            The declared ``runs``, else one for an exact benchmark, else
+            ``None``: the automatic rule.
+        """
+        return self.runs or (1 if self.exact else None)
+
+    @property
     def param_names(self) -> set[str]:
         """Every parameter ``--param`` may set.
 
@@ -401,8 +419,9 @@ class Benchmark:
 
         Args:
             overrides: Parameter values that replace a parameter's declared values
-                (restricting the grid to one value) or a hidden parameter's default.
-                Keys this benchmark does not declare are ignored.
+                (restricting the grid to the values given: one, or a tuple of
+                them) or a hidden parameter's default. Keys this benchmark does
+                not declare are ignored.
             suite: The selected suite, whose ``suite_params`` replace the
                 declared values; overrides still win.
 
@@ -410,20 +429,29 @@ class Benchmark:
             One parameter set per point of the cartesian product, in declaration
             order.
         """
-        overrides = overrides or {}
+        given = {
+            name: value if isinstance(value, tuple) else (value,)
+            for name, value in (overrides or {}).items()
+        }
         narrowed = self.suite_params.get(suite, {}) if suite is not None else {}
         axes = [
-            (coerce_param(overrides[name], values),)
-            if name in overrides
+            tuple(coerce_param(value, values) for value in given[name])
+            if name in given
             else narrowed.get(name, values)
             for name, values in self.params.items()
         ]
-        hidden = {
-            name: coerce_param(overrides[name], (default,))
-            if name in overrides
-            else default
-            for name, default in self.hidden_params.items()
-        }
+        hidden = {}
+        for name, default in self.hidden_params.items():
+            if name not in given:
+                hidden[name] = default
+                continue
+            if len(given[name]) != 1:
+                msg = (
+                    f"{self.id}: --param {name} is a setting, which takes one "
+                    f"value, not {', '.join(map(str, given[name]))}"
+                )
+                raise ValueError(msg)
+            hidden[name] = coerce_param(given[name][0], (default,))
         return [
             ParamSet(dict(zip(self.params, point, strict=True)), dict(hidden))
             for point in itertools.product(*axes)
@@ -610,6 +638,7 @@ def benchmark(
     hidden_params: Mapping[str, Any] | None = None,
     suite_params: Mapping[str, Mapping[str, Sequence[Any]]] | None = None,
     warmup: int = 0,
+    runs: int | None = None,
     timeout: float = 60.0,
     setup_timeout: float = 600.0,
     estimate: float = 1.0,
@@ -630,6 +659,8 @@ def benchmark(
         suite_params: Suite name to parameter values that replace the declared
             ones when that suite is selected, e.g. ``{"smoke": {"sessions": [10]}}``.
         warmup: Untimed runs before the timed ones.
+        runs: The timed runs when ``--runs`` names none, e.g. a fixed five for
+            a noisy measurement whose median is what counts.
         timeout: Seconds allowed for each prepare, sample and conclude call.
         setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
         estimate: Rough seconds per sample, shown by ``list``.
@@ -652,6 +683,7 @@ def benchmark(
                 hidden_params=hidden_params,
                 suite_params=suite_params,
                 warmup=warmup,
+                runs=runs,
                 timeout=timeout,
                 setup_timeout=setup_timeout,
                 estimate=estimate,
@@ -713,23 +745,24 @@ def select(
     return chosen
 
 
-def parse_overrides(pairs: Sequence[str]) -> dict[str, str]:
+def parse_overrides(pairs: Sequence[str]) -> dict[str, tuple[str, ...]]:
     """Parse ``--param KEY=VALUE`` options.
 
     Args:
         pairs: The raw options.
 
     Returns:
-        Parameter name to raw value; later options win.
+        Parameter name to its raw values, each once, in the order given: a
+        repeated key runs each of its values.
 
     Raises:
         ValueError: On an option without ``=`` or a key.
     """
-    overrides: dict[str, str] = {}
+    overrides: dict[str, dict[str, None]] = {}
     for pair in pairs:
         key, sep, value = pair.partition("=")
         if not sep or not key.strip():
             msg = f"--param expects KEY=VALUE, got {pair!r}"
             raise ValueError(msg)
-        overrides[key.strip()] = value
-    return overrides
+        overrides.setdefault(key.strip(), {})[value] = None
+    return {key: tuple(values) for key, values in overrides.items()}

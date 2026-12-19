@@ -1,0 +1,1 @@
+An app's `rx.ui.SDKComponent` wrapper keeps its style table under every look, `"ui-sdk"` and `"none"` too, and installs `@ui-sdk/react` at the version rx.ui pins, which a React component of the app's own built on UI SDK imports. See [A Component of Your Own in JavaScript](/docs/rx-ui/wrapping-ui-sdk/#a-component-of-your-own-in-javascript).

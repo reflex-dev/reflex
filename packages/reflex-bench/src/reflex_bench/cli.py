@@ -40,6 +40,7 @@ from reflex_bench.registry import SUITES, Benchmark, discover, parse_overrides, 
 from reflex_bench.report.bmf import to_bmf
 from reflex_bench.report.format import DOT, WARN, format_value
 from reflex_bench.report.markdown import render_comparison as markdown_comparison
+from reflex_bench.report.pages import render as pages_table
 from reflex_bench.report.table import (
     make_console,
     print_lines,
@@ -48,7 +49,7 @@ from reflex_bench.report.table import (
     render_run,
     render_samples,
 )
-from reflex_bench.scheduler import Event, Policy, Scheduler, plan, utc_now
+from reflex_bench.scheduler import Event, Planned, Policy, Scheduler, plan, utc_now
 from reflex_bench.schema import (
     FAIL_ON,
     RUN_KINDS,
@@ -207,7 +208,7 @@ def _estimate(bench: Benchmark, policy: Policy) -> float:
     Returns:
         Seconds, from the benchmark's ``estimate`` per sample.
     """
-    runs = policy.runs or (1 if bench.exact else policy.auto_runs(bench.estimate))
+    runs = policy.runs or bench.default_runs or policy.auto_runs(bench.estimate)
     return (bench.warmup + runs) * bench.estimate
 
 
@@ -556,7 +557,7 @@ def _instance_options(command: Any) -> Any:
         "params",
         multiple=True,
         metavar="KEY=VALUE",
-        help="Restrict or override a parameter.",
+        help="Restrict or override a parameter; repeat a key to run several of its values.",
     )(command)
 
 
@@ -588,10 +589,10 @@ def _output_options(command: Any) -> Any:
     )(command)
 
 
-def _select(
-    filters: Sequence[str], suite: str | None, overrides: Mapping[str, str]
-) -> list[Benchmark]:
-    """Select the benchmarks to run and check the ``--param`` overrides against them.
+def _plan(
+    filters: Sequence[str], suite: str | None, overrides: Mapping[str, object]
+) -> list[Planned]:
+    """Select the benchmarks to run and plan their instances with the overrides.
 
     Args:
         filters: Globs on the benchmark id.
@@ -599,11 +600,11 @@ def _select(
         overrides: The ``--param`` overrides.
 
     Returns:
-        The selected benchmarks.
+        The instances to run.
 
     Raises:
-        UsageError: When nothing matches or no selected benchmark takes a
-            ``--param``.
+        UsageError: When nothing matches, no selected benchmark takes a
+            ``--param``, or a setting is given more than one value.
     """
     benchmarks = select(discover().values(), filters, suite)
     if not benchmarks:
@@ -617,7 +618,10 @@ def _select(
     if unknown := sorted(overrides.keys() - known):
         msg = f"unknown --param {', '.join(unknown)}; the selected benchmarks take: {', '.join(sorted(known)) or 'none'}"
         raise click.UsageError(msg)
-    return benchmarks
+    try:
+        return plan(benchmarks, overrides, suite)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 def _resolve(spec: str, python: str, home: Path, console: Console) -> Subject:
@@ -845,7 +849,7 @@ def run(
             check_baseline_name(save_as)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
-    benchmarks = _select(filters, suite, overrides)
+    planned = _plan(filters, suite, overrides)
 
     home = bench_home()
     subject = _resolve(reflex, python, home, console)
@@ -869,7 +873,7 @@ def run(
             subject, policy, home=home, seed=seed, keep=keep, on_event=progress.emit
         )
         try:
-            scheduler.run(plan(benchmarks, overrides, suite))
+            scheduler.run(planned)
         except KeyboardInterrupt:
             # The instance in progress has no complete entry, so it is left out.
             doc["interrupted"] = True
@@ -1034,7 +1038,7 @@ def ab_command(
             check_baseline_name(save_as)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
-    benchmarks = _select(filters, suite, overrides)
+    planned = _plan(filters, suite, overrides)
 
     home = bench_home()
     # Both environments are built before anything is timed.
@@ -1073,7 +1077,7 @@ def ab_command(
     ]
     with _Progress(console, live=live, ndjson=ndjson) as progress:
         doc["benchmarks"] = ab.run(
-            plan(benchmarks, overrides, suite),
+            planned,
             schedulers[0],
             schedulers[-1],
             order=order,
@@ -1260,7 +1264,9 @@ def doctor() -> int:
 
 @cli.command()
 @click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-@click.option("--to", "target", type=click.Choice(["md", "bmf"]), required=True)
+@click.option(
+    "--to", "target", type=click.Choice(["md", "bmf", "pages"]), required=True
+)
 @click.option(
     "-o",
     "--output",
@@ -1268,22 +1274,26 @@ def doctor() -> int:
     help="Write here instead of stdout.",
 )
 def export(path: Path, target: str, output: Path | None) -> int:
-    """Export a result as pull request markdown or Bencher Metric Format.
+    """Export a result as pull request markdown, Bencher Metric Format or the page table.
+
+    ``pages`` is the markdown table of a ``--suite pages`` run: a row per app,
+    with its page weight, build time and Lighthouse numbers.
 
     Args:
         path: The result JSON file.
-        target: ``md`` or ``bmf``.
+        target: ``md``, ``bmf`` or ``pages``.
         output: A file to write instead of standard output.
 
     Returns:
         The exit code.
     """
     doc = _load(path)
-    text = (
-        markdown_comparison(doc)
-        if target == "md"
-        else json.dumps(to_bmf(doc), indent=2, allow_nan=False) + "\n"
-    )
+    if target == "md":
+        text = markdown_comparison(doc)
+    elif target == "pages":
+        text = pages_table(doc)
+    else:
+        text = json.dumps(to_bmf(doc), indent=2, allow_nan=False) + "\n"
     if output is None:
         click.echo(text, nl=False)
     else:

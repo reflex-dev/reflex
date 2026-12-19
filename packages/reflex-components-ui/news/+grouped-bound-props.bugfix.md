@@ -1,0 +1,1 @@
+Props bound to state that a compound style combines no longer lose their styles when one of them has a value the table does not list: `rx.ui.badge(variant=State.variant, high_contrast=State.high_contrast)` keeps its variant while `high_contrast` is `False`.

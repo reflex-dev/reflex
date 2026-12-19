@@ -1,0 +1,20 @@
+import reflex as rx
+
+
+class State(rx.State):
+    count: int = 0
+
+    @rx.var
+    def label(self) -> rx.Component:
+        return rx.text("Count", color="gray")
+
+
+def index() -> rx.Component:
+    return rx.theme(
+        rx.card(rx.heading("Clock"), rx.button("Start", on_click=State.set_count(1))),
+        accent_color="ruby",
+    )
+
+
+app = rx.App()
+app.add_page(index)

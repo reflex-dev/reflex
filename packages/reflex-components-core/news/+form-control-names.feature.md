@@ -1,0 +1,1 @@
+A custom form control that submits several fields, such as the two ends of a range, can name each of them with a `_form_control_names()` method, so a typed `on_submit` handler's required fields are checked against all of them.

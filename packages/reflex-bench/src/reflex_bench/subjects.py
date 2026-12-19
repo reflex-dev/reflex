@@ -18,7 +18,8 @@ half-built venv is never reused and concurrent runs build it once. A path
 subject with uncommitted changes, or outside git, is rebuilt every time.
 
 A checkout with a ``uv.lock`` is installed with the dependency set of
-``uv export --package reflex``, which lists every workspace package
+``uv export --package reflex`` (with the :data:`SUBJECT_EXTRAS` it declares),
+which lists every workspace package
 (``reflex-base``, ``reflex-components-*``, ...) as an editable path in the
 checkout: the development versions reflex pins never come from PyPI, and the
 other dependencies are the locked ones. A checkout without a lock is installed
@@ -38,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -74,6 +76,9 @@ SUBJECT_REQUIREMENTS: tuple[str, ...] = (
     "alembic>=1.15.2,<2.0",
     "plotly>=6.0,<7.0",
 )
+# The extras of reflex a checkout subject is installed with where it declares
+# them: the page apps import rx.ui.
+SUBJECT_EXTRAS: tuple[str, ...] = ("ui",)
 MANIFEST = "reflex-bench-subject.json"
 REQUIREMENTS = "reflex-bench-requirements.txt"
 KEY_LENGTH = 16
@@ -167,12 +172,13 @@ def cache_key(identity: Mapping[str, Any], python: str) -> str:
 
     Returns:
         The first 16 hex digits of the SHA-256 of the identity, the Python
-        request and :data:`SUBJECT_REQUIREMENTS`.
+        request, :data:`SUBJECT_REQUIREMENTS` and :data:`SUBJECT_EXTRAS`.
     """
     payload = canonical({
         "identity": dict(identity),
         "python": python,
         "requirements": list(SUBJECT_REQUIREMENTS),
+        "extras": list(SUBJECT_EXTRAS),
     })
     return hashlib.sha256(payload.encode()).hexdigest()[:KEY_LENGTH]
 
@@ -547,6 +553,23 @@ def _probe_reflex(python: Path, label: str) -> Probe:
     return found
 
 
+def _extras(checkout: Path) -> list[str]:
+    """List the extras of :data:`SUBJECT_EXTRAS` a checkout's reflex declares.
+
+    Older commits predate some of them, which uv would refuse.
+
+    Args:
+        checkout: The checkout.
+
+    Returns:
+        The declared extras, in the order of :data:`SUBJECT_EXTRAS`.
+    """
+    with (checkout / "pyproject.toml").open("rb") as file:
+        project = tomllib.load(file).get("project", {})
+    declared = project.get("optional-dependencies", {})
+    return [extra for extra in SUBJECT_EXTRAS if extra in declared]
+
+
 def _build(build: _Build, venv: Path, python: str, cwd: Path) -> Probe:
     """Build a subject venv in a temporary directory and rename it into place.
 
@@ -574,9 +597,12 @@ def _build(build: _Build, venv: Path, python: str, cwd: Path) -> Probe:
         if build.checkout is None:
             run([*install, f"reflex=={build.version}"], cwd=cwd)
         elif (build.checkout / "uv.lock").is_file():
+            extras = [
+                arg for extra in _extras(build.checkout) for arg in ("--extra", extra)
+            ]
             exported = run(
                 [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--package",
-                 "reflex", "--directory", build.checkout],
+                 "reflex", *extras, "--directory", build.checkout],
                 cwd=build.checkout,
             )  # fmt: skip
             requirements = tmp / REQUIREMENTS
@@ -584,7 +610,9 @@ def _build(build: _Build, venv: Path, python: str, cwd: Path) -> Probe:
             # The workspace packages are paths relative to the checkout.
             run([*install, "-r", requirements], cwd=build.checkout)
         else:
-            run([*install, "-e", build.checkout], cwd=build.checkout)
+            extras = ",".join(_extras(build.checkout))
+            editable = f"{build.checkout}[{extras}]" if extras else build.checkout
+            run([*install, "-e", editable], cwd=build.checkout)
         found = _probe_reflex(venv_python(tmp), build.label)
         manifest = {
             "spec": build.spec,

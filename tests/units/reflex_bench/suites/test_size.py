@@ -33,8 +33,40 @@ INDEX = (
     '<script type="module" src="/assets/entry.client-BspSxdqQ.js"></script>'
     "</body></html>"
 )
+# The React Router manifest: what the browser loads for `/` besides the tags.
+MANIFEST = (
+    "window.__reactRouterManifest="
+    + json.dumps({
+        "entry": {
+            "module": "/assets/entry.client-BspSxdqQ.js",
+            "imports": ["/assets/chunk-5KNZJZUH-q9CrfzJj.js"],
+        },
+        "routes": {
+            "root": {
+                "id": "root",
+                "module": "/assets/root-Dn4kQ1aZ.js",
+                "imports": ["/assets/chunk-5KNZJZUH-q9CrfzJj.js"],
+            },
+            "routes/_index": {
+                "id": "routes/_index",
+                "parentId": "root",
+                "index": True,
+                "module": "/assets/_index-B_quYKgB.js",
+                "imports": [],
+            },
+            "routes/[counter]._index": {
+                "id": "routes/[counter]._index",
+                "parentId": "root",
+                "path": "counter",
+                "module": "/assets/_counter_._index-C9rBuGsa.js",
+                "imports": [],
+            },
+        },
+    })
+    + ";"
+).encode()
 INITIAL = {
-    "assets/manifest-7ec94961.js": b"window.__manifest={};" * 20,
+    "assets/manifest-7ec94961.js": MANIFEST,
     "assets/entry.client-BspSxdqQ.js": b"import{a}from'./chunk.js';a();" * 200,
     "assets/chunk-5KNZJZUH-q9CrfzJj.js": b"export const a=()=>1;" * 500,
     "assets/__reflex_global_styles-NccINl-w.css": b".rt-Button{color:red}" * 300,
@@ -44,6 +76,8 @@ OTHER = {
     "__spa-fallback.html": b"<!DOCTYPE html><html></html>",
     "logo.svg": b"<svg></svg>",
     "assets/_counter_._index-C9rBuGsa.js": b"export default 1;" * 40,
+    "assets/root-Dn4kQ1aZ.js": b"export const Layout=()=>null;" * 30,
+    "assets/_index-B_quYKgB.js": b"export default ()=>null;" * 25,
 }
 SIDECARS = {
     "index.html.gz": b"\x1f\x8b" * 30,
@@ -123,6 +157,40 @@ def test_initial_files_follow_the_page_order_once_each(tmp_path: Path):
     assert initial == set(extra["initial_files"])
 
 
+def test_the_first_page_scripts_are_the_manifest_and_its_modules_for_slash(
+    tmp_path: Path,
+):
+    values, extra = _measure(tmp_path)
+    # The entry, the root and the index route, each with its imports, once each;
+    # the route of /counter is not loaded for /.
+    assert extra["first_page_files"] == [
+        "assets/manifest-HASH.js",
+        "assets/entry.client-HASH.js",
+        "assets/chunk-5KNZJZUH-HASH.js",
+        "assets/root-HASH.js",
+        "assets/_index-HASH.js",
+    ]
+    loaded = (
+        "assets/manifest-7ec94961.js",
+        "assets/entry.client-BspSxdqQ.js",
+        "assets/chunk-5KNZJZUH-q9CrfzJj.js",
+        "assets/root-Dn4kQ1aZ.js",
+        "assets/_index-B_quYKgB.js",
+    )
+    assert values["first_page_js_gzip"] == sum(
+        _gzip_size({**INITIAL, **OTHER}[name]) for name in loaded
+    )
+
+
+def test_a_manifest_without_an_index_route_fails_clearly(tmp_path: Path):
+    app = _export(tmp_path)
+    manifest = app / ".web" / "build" / "client" / "assets" / "manifest-7ec94961.js"
+    manifest.write_bytes(MANIFEST.replace(b'"index": true, ', b""))
+    with pytest.raises(FileNotFoundError) as error:
+        size.measure_export(app, reflex_version="0.9.12")
+    assert str(error.value) == f"{manifest} lists no index route of the root"
+
+
 def test_sidecars_are_excluded_and_summed(tmp_path: Path):
     values, extra = _measure(tmp_path)
     assert extra["sidecar_bytes"] == sum(map(len, SIDECARS.values()))
@@ -132,7 +200,36 @@ def test_sidecars_are_excluded_and_summed(tmp_path: Path):
 
 def test_chunks_count_the_javascript_assets(tmp_path: Path):
     values, _ = _measure(tmp_path)
-    assert values["chunks"] == 4
+    assert values["chunks"] == 6
+
+
+def test_page_weight_sums_every_script_and_stylesheet(tmp_path: Path):
+    app = _export(tmp_path)
+    client = app / ".web" / "build" / "client"
+    extra_files = {
+        # Outside assets: a script, but not a chunk.
+        "public/widget.js": b"console.log('widget');" * 10,
+        "assets/emotion-react.browser.esm-Ab12Cd34.js": b"export const jsx=1;" * 30,
+        "assets/styled-Xy12Zw34.js": b"/* @EMOTION/cache */ export {};" * 5,
+    }
+    _write(client, extra_files)
+    values = size.measure_export(app, reflex_version="0.9.12").values
+    files = {**INITIAL, **OTHER, **extra_files}
+    scripts = [data for name, data in files.items() if name.endswith(".js")]
+    sheets = [data for name, data in files.items() if name.endswith(".css")]
+    assert (
+        values["js_gzip"],
+        values["css_gzip"],
+        values["js_files"],
+        values["chunks"],
+        values["emotion_files"],
+    ) == (
+        sum(map(_gzip_size, scripts)),
+        sum(map(_gzip_size, sheets)),
+        9,
+        8,
+        2,
+    )
 
 
 def test_web_dir_and_node_modules_are_disjoint(tmp_path: Path):
@@ -154,6 +251,8 @@ def test_the_breakdown_strips_hashes(tmp_path: Path):
         "assets/chunk-5KNZJZUH-HASH.js",
         "assets/__reflex_global_styles-HASH.css",
         "assets/_counter_._index-HASH.js",
+        "assets/root-HASH.js",
+        "assets/_index-HASH.js",
     }
     chunk = INITIAL["assets/chunk-5KNZJZUH-q9CrfzJj.js"]
     assert extra["files"]["assets/chunk-5KNZJZUH-HASH.js"] == {
@@ -266,15 +365,25 @@ def test_real_first_pages(fixture: str, count: int, first: str, last: str):
 
 def test_the_benchmark_declares_what_sample_returns(tmp_path: Path):
     bench = registry.discover()["size.export"]
-    assert bench.exact
+    # Every metric but the build time is exact, and one run measures them all.
+    assert [
+        name for name, metric in bench.metrics.items() if metric.assume != "exact"
+    ] == ["build_time"]
+    assert bench.default_runs == 1
     assert bench.kind == "track"
-    assert bench.suites == ("pr", "daily")
-    assert bench.params == {"app": ("playground",)}
+    assert bench.suites == ("pr", "daily", "pages")
+    assert bench.params == {"app": ("playground", *size.PAGE_APPS)}
+    assert bench.suite_params == {
+        "pr": {"app": ("playground",)},
+        "daily": {"app": ("playground",)},
+    }
     assert {metric.direction for metric in bench.metrics.values()} == {"lower"}
     _export(tmp_path)
     ctx = make_context(tmp_path, {"app": "playground"})
-    result = bench.normalize(size.ExportSize().sample(ctx))
-    assert result.values["chunks"] == 4
+    export = size.ExportSize()
+    export.build_time = 12.5
+    result = bench.normalize(export.sample(ctx))
+    assert (result.values["chunks"], result.values["build_time"]) == (6, 12.5)
     assert result.extra is not None
     assert result.extra["reflex_version"] == ctx.subject.reflex_version
 
@@ -320,7 +429,8 @@ def _fake_export(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, Any, Any]]
     def fake_run_cli(python: Path, args: Any, **kwargs: Any) -> SimpleNamespace:
         calls.append((python, args, kwargs))
         _write(kwargs["cwd"] / ".web" / "build" / "client", {"index.html": b""})
-        return SimpleNamespace(check=lambda: None)
+        done = SimpleNamespace(wall_s=7.25)
+        return SimpleNamespace(check=lambda: done)
 
     monkeypatch.setattr(size, "run_cli", fake_run_cli)
     return calls
@@ -332,12 +442,15 @@ def test_setup_exports_into_the_work_directory(
     calls = _fake_export(monkeypatch)
     work, cache = tmp_path / "work", tmp_path / "cache"
     ctx = make_context(work, {"app": "demo"}, cache_dir=cache)
-    size.ExportSize().setup(ctx)
+    export = size.ExportSize()
+    export.setup(ctx)
+    assert export.build_time == pytest.approx(7.25)
     ((python, args, kwargs),) = calls
     assert python == ctx.subject.python
     assert list(args) == ["export", "--frontend-only", "--no-zip", "--env", "prod"]
     assert kwargs["cwd"] == work / "app"
     assert kwargs["env"]["REFLEX_DIR"] == str(cache / "reflex")
+    assert "PAGES_APP" not in kwargs["env"]
     assert (work / "app" / "rxconfig.py").read_text() == "config = 1\n"
     assert not (cache / "app").exists()
     assert ctx.fixture == {
@@ -362,3 +475,22 @@ def test_each_session_exports_its_own_copy(
         tmp_path / "B" / "app",
     ]
     assert all((ctx.workdir / "app" / ".web" / "build").is_dir() for ctx in arms)
+
+
+def test_a_page_app_is_the_pages_example_with_its_name(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pages = repo / "examples" / "pages"
+    _write(pages, {"rxconfig.py": b"config = 2\n", ".content-hash": b"sha256:def456\n"})
+    _git(repo, "add", ".")
+    calls = _fake_export(monkeypatch)
+    ctx = make_context(tmp_path / "work", {"app": "kitchen_sink_ui"})
+    size.ExportSize().setup(ctx)
+    ((_, _, kwargs),) = calls
+    assert kwargs["env"]["PAGES_APP"] == "kitchen_sink_ui"
+    assert (tmp_path / "work" / "app" / "rxconfig.py").read_text() == "config = 2\n"
+    assert ctx.fixture == {
+        "name": "kitchen_sink_ui",
+        "content_hash": "sha256:def456",
+        "params": {},
+    }

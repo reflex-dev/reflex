@@ -3,29 +3,31 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = await readFile(
-  new URL(
-    "../../../packages/reflex-frontend/src/utils/state.js",
-    import.meta.url,
-  ),
-  "utf8",
-);
-// Dependency-free, so evaluated for real rather than stubbed.
-const readSource = (relative) =>
-  readFile(
+// The modules under test: an app with state loads the connection in
+// utils/socket.js, which reaches the event queue in utils/state.js, and that
+// the registry of refs in utils/refs.js. The result streams of
+// utils/event_results.js, the web storage of utils/helpers/storage.js and the
+// message sizes and error display of utils/helpers are dependency-free, so
+// evaluated for real too.
+const sources = {};
+for (const name of [
+  "state",
+  "event_loop",
+  "socket",
+  "refs",
+  "event_results",
+  "helpers/storage",
+  "helpers/message_size",
+  "helpers/show_error",
+]) {
+  sources[`$/utils/${name}`] = await readFile(
     new URL(
-      `../../../packages/reflex-frontend/src/${relative}`,
+      `../../../packages/reflex-frontend/src/utils/${name}.js`,
       import.meta.url,
     ),
     "utf8",
   );
-const realModules = {
-  "$/utils/event_results": await readSource("utils/event_results.js"),
-  "$/utils/helpers/message_size": await readSource(
-    "utils/helpers/message_size.js",
-  ),
-  "$/utils/helpers/show_error": await readSource("utils/helpers/show_error.js"),
-};
+}
 const tokenKey = "reflex:ws://localhost:8000/_event:token";
 
 /** Evaluate the actual frontend module with controlled transport and browser APIs. */
@@ -257,22 +259,26 @@ async function setup({
     "$/utils/helpers/throttle": { default() {} },
     "$/utils/helpers/upload": { uploadFiles() {} },
   };
-  const module = new vm.SourceTextModule(source, {
-    context,
-    initializeImportMeta(meta) {
-      meta.hot = {
-        dispose(fn) {
-          dispose = fn;
+  const modules = Object.fromEntries(
+    Object.entries(sources).map(([name, source]) => [
+      name,
+      new vm.SourceTextModule(source, {
+        context,
+        initializeImportMeta(meta) {
+          meta.hot = {
+            dispose(fn) {
+              dispose = fn;
+            },
+          };
         },
-      };
-    },
-  });
-  await module.link((name) => {
-    // state.js imports itself to hand its exports to server-provided scripts.
-    if (name === "$/utils/state") return module;
-    if (realModules[name] !== undefined) {
-      return new vm.SourceTextModule(realModules[name], { context });
-    }
+      }),
+    ]),
+  );
+  // What compiled code imports; its calls reach the connection once loaded.
+  const module = modules["$/utils/state"];
+  const connection = modules["$/utils/socket"];
+  await connection.link((name) => {
+    if (modules[name]) return modules[name];
     assert.ok(imports[name], `unexpected import: ${name}`);
     return new vm.SyntheticModule(
       Object.keys(imports[name]),
@@ -283,7 +289,7 @@ async function setup({
       { context },
     );
   });
-  await module.evaluate();
+  await connection.evaluate();
   const socket = { current: null };
   return {
     sockets,

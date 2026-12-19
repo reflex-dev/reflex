@@ -1,0 +1,12 @@
+import reflex as rx
+
+
+def index() -> rx.Component:
+    return rx.box(
+        rx.text("Kwargs", pt="2", mx='-3', m="0"),
+        rx.text("Style keys", style={"pb": "4", 'ml': "auto"}),
+        rx.text("Already set", pt="2", padding_top="1em"),
+        rx.text("Not a literal", pl=rx.breakpoints(initial="1", md="2")),
+        rx.text("A number", pr=2),
+        rx.inset(rx.text("Inset"), pt="2"),
+    )
