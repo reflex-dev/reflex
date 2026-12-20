@@ -7745,6 +7745,19 @@ async def test_event_namespace_trigger_event_drops_mismatched_arity(
         await task
     ns._token_manager.disconnect_token.assert_awaited_once_with("tok1", "sid1")
 
+    # A 2-arg on_disconnect(sid, reason) must still drop a 3-arg frame.
+    seen_args: list[tuple[Any, ...]] = []
+
+    async def two_arg_disconnect(self: EventNamespace, sid: str, reason: Any) -> None:
+        await asyncio.sleep(0)
+        seen_args.append((sid, reason))
+
+    mocker.patch.object(
+        ns, "on_disconnect", two_arg_disconnect.__get__(ns, EventNamespace)
+    )
+    assert await ns.trigger_event("disconnect", "sid1", "reason", "extra") is None
+    assert seen_args == []
+
 
 @pytest.mark.asyncio
 async def test_event_namespace_trigger_event_propagates_internal_type_error(
@@ -7760,7 +7773,7 @@ async def test_event_namespace_trigger_event_propagates_internal_type_error(
         raise TypeError(msg)
 
     monkeypatch.setattr(ns, "on_ping", failing_ping.__get__(ns, EventNamespace))
-    with pytest.raises(TypeError, match="internal handler failure"):
+    with pytest.raises(TypeError, match=r"^internal handler failure$"):
         await ns.trigger_event("ping", "sid1")
 
 

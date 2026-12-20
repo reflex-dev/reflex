@@ -2793,9 +2793,7 @@ class EventNamespace(AsyncNamespace):
                 min_args, max_args = _positional_arity_bounds(handler)
             arg_count = len(args)
             if not (
-                event == "disconnect"
-                and arg_count == min_args + 1
-                and (max_args is None or arg_count == max_args + 1)
+                event == "disconnect" and min_args == max_args == 1 and arg_count == 2
             ) and (
                 arg_count < min_args or (max_args is not None and arg_count > max_args)
             ):
