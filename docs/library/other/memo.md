@@ -83,11 +83,16 @@ and nothing else, however much the rest of the state churns.
 ## Using with `rx.foreach`
 
 To render a memoized component for each item of a list Var, wrap the call in a
-lambda and pass the props by keyword. Also pass a `key` prop that uniquely
-identifies each item — React uses it to track items across re-renders. For the
-`key` to reach the rendered element, declare an `rx.RestProp` parameter and
-spread it onto the returned component; `key` flows through the `...rest` spread
-and React consumes it. Do **not** declare `key` itself in the memo's signature.
+lambda and pass the props by keyword. Give each item a unique, stable `key` so
+React can track it across renders. Passing `key=` without declaring an
+`rx.RestProp` parameter still works, but emits a deprecation warning.
+
+React uses `key` on the memo element and removes it from the props the component
+receives. If the body needs the identifier, pass it separately or read it from
+the item, as in `task["id"]` below. For component-returning functions,
+`@rx.memo` raises a `TypeError` if a parameter maps to the React prop `key`.
+This includes both `key` and `key_`. Var-returning memos can use `key` as an
+ordinary parameter.
 
 ```python
 from typing import TypedDict
