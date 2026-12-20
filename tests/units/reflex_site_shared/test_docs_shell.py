@@ -45,8 +45,8 @@ def test_sidebar_active_marker_aligns_with_section_guide() -> None:
     assert "-bottom-1 -top-1 left-0" in rendered
 
 
-def test_sidebar_active_pill_stays_inside_indented_row() -> None:
-    """The active highlight aligns with the indented label (#7956).
+def test_sidebar_active_focus_ring_matches_indented_pill() -> None:
+    """Keep the active highlight and focus ring aligned with the label (#7999).
 
     The pill must not carry classes matched by the Reference/Changelog
     guide-hiding selector.
@@ -92,8 +92,22 @@ def test_sidebar_active_pill_stays_inside_indented_row() -> None:
     assert parents is not None, "active highlight pill not found"
     flex = next(n for n in reversed(parents) if n.get("name") == "RadixThemesFlex")
     assert (flex.get("props") or []) == [
-        'className:(isTrue(activeRxMemo) ? ("relative "+guideMarginClassRxMemo+" flex h-8 max-w-[14rem] items-center") : "relative flex h-8 items-center pl-4")'
+        'className:(isTrue(activeRxMemo) ? "relative flex h-8 w-full items-center" : "relative flex h-8 items-center pl-4")'
     ]
+
+    link = next(n for n in parents if n.get("name") == "RadixThemesLink")
+    link_class = next(
+        prop for prop in link.get("props", []) if prop.startswith("className:")
+    )
+    assert link_class == (
+        "className:(isTrue(activeRxMemo) ? "
+        '("relative block w-auto max-w-[14rem] "+guideMarginClassRxMemo+" rounded-lg '
+        "focus-visible:outline-2 focus-visible:outline-offset-2 "
+        'focus-visible:outline-ring") : '
+        '("block w-full "+guideMarginClassRxMemo+" rounded-lg '
+        "focus-visible:outline-2 focus-visible:outline-offset-2 "
+        'focus-visible:outline-ring"))'
+    )
 
     label = next(
         n for n in flex.get("children", []) if n.get("name") == "RadixThemesText"
@@ -188,7 +202,8 @@ def test_docs_layout_rejects_conflicting_footer_factories() -> None:
 def test_bannerless_sidebars_use_static_navbar_offsets() -> None:
     """Do not consult banner state when a site has no banner."""
     left = str(docs_left_sidebar(rx.text("Navigation"), show_banner=False))
-    right = str(docs_right_sidebar([(2, "Overview")], show_banner=False))
+    toc = docs_right_sidebar([(2, "Overview")], show_banner=False)
+    right = str(toc)
 
     assert "hosting_banner_state" not in left
     assert "hosting_banner_state" not in right
@@ -196,7 +211,18 @@ def test_bannerless_sidebars_use_static_navbar_offsets() -> None:
         "top-[var(--docs-header-height)] h-[calc(100vh-var(--docs-header-height))]"
         in left
     )
-    assert "mt-[calc(var(--docs-header-height)+2rem)]" in right
+    nav = toc.children[0]
+    assert isinstance(nav, rx.Component)
+    scroll_area = nav.children[0]
+    assert isinstance(scroll_area, rx.Component)
+    assert (
+        nav.class_name
+        == "box-border h-full w-full pt-[calc(var(--docs-header-height)+2rem)]"
+    )
+    assert (
+        scroll_area.class_name
+        == "flex max-h-full flex-col justify-start gap-y-4 overflow-y-auto"
+    )
 
 
 def test_bannerless_layout_uses_navbar_only_content_offset() -> None:

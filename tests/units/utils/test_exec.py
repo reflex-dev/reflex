@@ -14,7 +14,7 @@ from http.client import HTTPConnection
 from multiprocessing.queues import Queue
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -23,7 +23,7 @@ from reflex_base.utils import serializers
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import exec as exec_utils
-from reflex.utils import prerequisites, telemetry
+from reflex.utils import prerequisites, processes, telemetry
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
 
 DEV_BACKEND_RELOAD_ENV_NAME = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
@@ -620,6 +620,25 @@ def test_arbitrate_ssr_env_var_wins(monkeypatch: pytest.MonkeyPatch):
     assert exec_utils.arbitrate_ssr(True) is False
 
 
+@pytest.mark.parametrize("cache_enabled", [False, True])
+def test_uvicorn_markdown_reload_requires_compile_cache(
+    cache_enabled, tmp_path, monkeypatch, mocker
+):
+    """The default backend reloader keeps its Python-only behavior."""
+    uvicorn = pytest.importorskip("uvicorn")
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", str(cache_enabled))
+    mocker.patch.object(
+        exec_utils, "get_dev_backend_reload_marker", return_value=tmp_path / "marker"
+    )
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "get_reload_paths", return_value=[])
+    run = mocker.patch.object(uvicorn, "run")
+    exec_utils.run_uvicorn_backend("localhost", 8000, exec_utils.LogLevel.INFO)
+    assert run.call_args.kwargs["reload_includes"] == (
+        ["*.py", "*.md", "*.mdx"] if cache_enabled else ["*.py"]
+    )
+
+
 def _fake_granian_prod(
     mocker: MockerFixture, calls: list[str], telemetry_stopped: bool = True
 ):
@@ -1030,6 +1049,174 @@ def test_run_granian_backend_prod_respawns_failed_workers(
     options = _granian_prod_options(mocker)
 
     assert options["respawn_failed_workers"] is expected
+
+
+def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
+    mocker: MockerFixture,
+):
+    """``on_shutdown`` runs when the server begins to stop, ahead of the workers."""
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    mocker.patch.object(exec_utils, "_backend_start_method", return_value=None)
+    granian_server = pytest.importorskip("granian.server")
+    calls: list[tuple[str, int]] = []
+
+    class FakeGranian:
+        """Granian server that shuts down as soon as it serves."""
+
+        def __init__(self, *_args, **_kwargs):
+            """Accept and ignore granian's options.
+
+            Args:
+                _args: The positional options, unused.
+                _kwargs: The keyword options, unused.
+            """
+            self.wrks = []
+
+        def serve(self):
+            """Shut down right away, with a distinct exit code."""
+            self.shutdown(3)
+
+        def shutdown(self, exit_code: int = 0):
+            """Record that the workers are stopped.
+
+            Args:
+                exit_code: The exit code to terminate with.
+            """
+            calls.append(("stop workers", exit_code))
+
+    mocker.patch.object(granian_server, "Server", FakeGranian)
+
+    exec_utils.run_granian_backend_prod(
+        host="127.0.0.1",
+        port=8000,
+        loglevel=exec_utils.LogLevel.DEBUG,
+        on_shutdown=lambda: calls.append(("on_shutdown", 0)),
+    )
+
+    assert calls == [("on_shutdown", 0), ("stop workers", 3)]
+
+
+def test_run_granian_backend_prod_worker_exit_during_on_shutdown_is_expected(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A worker that stops on its own while ``on_shutdown`` runs is no crash.
+
+    A signal sent to the process group, as a terminal Ctrl-C is, reaches the
+    workers as well as the supervisor. A worker can then finish before granian
+    has marked it as stopped by its parent, which granian reports as an
+    unexpected exit and turns into exit code 1.
+    """
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    mocker.patch.object(exec_utils, "_backend_start_method", return_value=None)
+    granian_server = pytest.importorskip("granian.server")
+    from granian.server.common import AbstractServer, AbstractWorker
+
+    signalled = threading.Event()
+    servers: list[Any] = []
+
+    class SignalledWorker(AbstractWorker):
+        """Worker that runs until it is signalled, under granian's own watcher."""
+
+        def _spawn(self, target: Any, args: Any):
+            """Run the worker as a thread that waits for the signal.
+
+            Args:
+                target: The worker entrypoint, unused.
+                args: The entrypoint arguments, unused.
+            """
+            self.inner = threading.Thread(target=signalled.wait)
+
+        def _id(self) -> int | None:
+            """Identify the worker.
+
+            Returns:
+                The id of the worker thread.
+            """
+            return self.inner.native_id
+
+        def _watch(self):
+            """Start granian's watcher, keeping the thread so it can be joined."""
+            self.watcher = threading.Thread(target=self._watcher)
+            self.watcher.start()
+
+        def terminate(self):
+            """Stop the worker the way granian's own workers do."""
+            self.interrupt_by_parent = True
+            signalled.set()
+
+    class OneWorkerGranian(AbstractServer):
+        """Granian's supervisor logic, shutting down as soon as its worker runs."""
+
+        def serve(self):
+            """Start one worker, then shut down as after a stop signal."""
+            servers.append(self)
+            wrk = SignalledWorker(self, 0, None, None)
+            wrk.start()
+            self.wrks.append(wrk)
+            self.shutdown()
+
+    mocker.patch.object(granian_server, "Server", OneWorkerGranian)
+
+    def worker_exits_first():
+        """Let the worker act on the group signal before granian stops it."""
+        (wrk,) = servers[0].wrks
+        signalled.set()
+        wrk.watcher.join()
+
+    with caplog.at_level(logging.INFO, logger="_granian"):
+        exec_utils.run_granian_backend_prod(
+            host="127.0.0.1",
+            port=8000,
+            loglevel=exec_utils.LogLevel.DEBUG,
+            on_shutdown=worker_exits_first,
+        )
+
+    assert signalled.is_set()
+    assert servers[0].interrupt_children == []
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "_granian" and record.levelno >= logging.WARNING
+    ] == []
+
+
+@pytest.mark.parametrize("use_granian", [True, False])
+def test_run_backend_prod_passes_on_shutdown_to_granian_only(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, use_granian: bool
+):
+    """Only granian shuts down in this process, so only it gets ``on_shutdown``."""
+    monkeypatch.delenv(
+        environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.name, raising=False
+    )
+    mocker.patch.object(exec_utils, "should_use_granian", return_value=use_granian)
+    granian = mocker.patch.object(exec_utils, "run_granian_backend_prod")
+    uvicorn = mocker.patch.object(exec_utils, "run_uvicorn_backend_prod")
+
+    def on_shutdown():
+        """Stand in for the run's shutdown callback; only its identity is checked."""
+
+    exec_utils.run_backend_prod(
+        "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown
+    )
+
+    if use_granian:
+        assert granian.mock_calls == [
+            mocker.call(
+                "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown
+            )
+        ]
+        assert uvicorn.mock_calls == []
+    else:
+        assert granian.mock_calls == []
+        assert uvicorn.mock_calls == [
+            mocker.call("127.0.0.1", 8000, exec_utils.LogLevel.DEBUG)
+        ]
 
 
 def test_run_granian_backend_prod_rejects_invalid_respawn_setting(
@@ -1526,3 +1713,61 @@ def test_get_package_json_and_hash_reads_utf8(tmp_path: Path):
     )
     content, _ = exec_utils.get_package_json_and_hash(package_json_path)
     assert content == {"description": "\u0101", "dependencies": {}}
+
+
+@pytest.mark.parametrize(
+    "initial_content",
+    [
+        None,
+        "null",
+        "[]",
+        '{"dependencies": null}',
+        '{"devDependencies": []}',
+        '{"dependencies": {"react": "19"}}',
+    ],
+)
+def test_run_process_and_launch_url_survives_package_json_rewrite(
+    initial_content: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The frontend keeps running while ``reflex init`` rebuilds ``.web``.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so the
+    running frontend can find it missing or partly written between two lines
+    of output. Only the finished file is compared against the last one.
+
+    Args:
+        initial_content: Initial package.json contents, or None for a missing file.
+        tmp_path: Temporary directory standing in for ``.web``.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+    """
+    package_json_path = tmp_path / "package.json"
+    if initial_content is not None:
+        package_json_path.write_text(initial_content)
+
+    def stream_logs(*args, **kwargs):
+        package_json_path.write_text('{"dependencies": {"react": "19"}}')
+        yield "first readable version"
+        package_json_path.unlink()
+        yield "missing"
+        package_json_path.write_text('{"dependencies": {"rea')
+        yield "partly written"
+        package_json_path.write_text('{"dependencies": {"react": "19", "vite": "7"}}')
+        yield "rewritten"
+
+    monkeypatch.setattr(exec_utils, "get_web_dir", lambda: tmp_path)
+    monkeypatch.setattr(exec_utils, "frontend_process", None)
+    monkeypatch.setattr(
+        processes, "new_process", lambda *args, **kwargs: Mock(stdout=True)
+    )
+    monkeypatch.setattr(processes, "stream_logs", stream_logs)
+    caplog.set_level(logging.INFO, logger=exec_utils.logger.name)
+
+    exec_utils.run_process_and_launch_url(["vite"], backend_present=False)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Detected changes in package.json.\nDependencies:\n  Added: vite"
+    ]

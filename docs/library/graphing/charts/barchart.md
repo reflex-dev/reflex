@@ -48,6 +48,43 @@ def bar_simple():
     )
 ```
 
+```python test
+def test_bar_chart_draws_a_bar_per_page(demo):
+    """Compare bar heights with the page values and verify both axes."""
+    bars = demo.locator(".recharts-bar-rectangle path")
+    expect(bars).to_have_count(7)
+    # Read the target height because the animated path starts at zero.
+    expect(bars.first).to_have_attribute("height", re.compile(r"^[1-9]\d+"))
+    # The bars share a zero baseline. Compare their proportions across viewport sizes.
+    heights = bars.evaluate_all(
+        "bars => bars.map(bar => Number(bar.getAttribute('height')))"
+    )
+    assert heights[0] > 0
+    assert heights == pytest.approx(
+        [
+            heights[0] * value / 4000
+            for value in [4000, 3000, 2000, 2780, 1890, 2390, 3490]
+        ],
+        abs=1,
+    )
+    expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
+        "Page A",
+        "Page B",
+        "Page C",
+        "Page D",
+        "Page E",
+        "Page F",
+        "Page G",
+    ])
+    expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
+        "0",
+        "1000",
+        "2000",
+        "3000",
+        "4000",
+    ])
+```
+
 ## Multiple Bars
 
 Multiple bars can be placed on the same `bar_chart`, using multiple `rx.recharts.bar()` components. Drawn side by side like this, they form a grouped (or clustered) bar chart.
@@ -82,6 +119,20 @@ def bar_double():
         width="100%",
         height=250,
     )
+```
+
+```python test
+def test_grouped_bars_draw_two_series(demo):
+    """Verify the two series share one scale and each draws seven bars."""
+    expect(demo.locator(".recharts-bar")).to_have_count(2)
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(14)
+    expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
+        "0",
+        "2500",
+        "5000",
+        "7500",
+        "10000",
+    ])
 ```
 
 ## Stacked Bar Chart
@@ -121,6 +172,20 @@ def bar_stacked():
     )
 ```
 
+```python test
+def test_stacked_bars_sum_both_series(demo):
+    """Check the legend and combined scale of the stacked series."""
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(14)
+    expect(demo.locator(".recharts-legend-item-text")).to_have_text(["pv", "uv"])
+    expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
+        "0",
+        "3000",
+        "6000",
+        "9000",
+        "12000",
+    ])
+```
+
 ## Ranged Charts
 
 You can also assign a range in the bar by assigning the data_key in the `rx.recharts.bar` to a list with two elements, i.e. here a range of two temperatures for each date.
@@ -152,6 +217,30 @@ def bar_range():
         width="100%",
         height=250,
     )
+```
+
+```python test
+def test_ranged_bars_span_negative_temperatures(demo):
+    """Verify the dates and temperature scale of the nine ranges."""
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(9)
+    expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
+        "05-01",
+        "05-02",
+        "05-03",
+        "05-04",
+        "05-05",
+        "05-06",
+        "05-07",
+        "05-08",
+        "05-09",
+    ])
+    expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
+        "-6",
+        "0",
+        "6",
+        "12",
+        "18",
+    ])
 ```
 
 ## Stateful Charts
@@ -193,6 +282,17 @@ def bar_with_state():
         width="100%",
         height=300,
     )
+```
+
+```python test
+def test_clicking_chart_randomizes_bars(demo):
+    """Check that clicking the chart updates the rendered data."""
+    expect(demo.locator(".recharts-legend-item-text")).to_have_text(["pv", "uv"])
+    bar = demo.locator(".recharts-bar-rectangle path").first
+    expect(bar).to_have_attribute("d", re.compile(r"\S"))
+    original = bar.get_attribute("d")
+    demo.locator(".recharts-wrapper > .recharts-surface").click()
+    expect(bar).not_to_have_attribute("d", original)
 ```
 
 ## Click Events and Drill-Down
@@ -261,6 +361,21 @@ def bar_drilldown():
     )
 ```
 
+```python test
+def test_clicking_a_bar_drills_down_and_back(demo):
+    """Drill into Science and return to the full genre list."""
+    bars = demo.locator(".recharts-bar-rectangle")
+    ticks = demo.locator(".recharts-xAxis-tick-labels text")
+    genres = ["Fiction", "History", "Science", "Biography", "Fantasy"]
+    expect(ticks).to_have_text(genres)
+    # Target the SVG path even while Recharts animates its hit area.
+    bars.nth(2).locator("path").dispatch_event("click")
+    expect(ticks).to_have_text(["Science"])
+    expect(bars.locator("path")).to_have_attribute("fill", "#1D4ED8")
+    bars.first.locator("path").dispatch_event("click")
+    expect(ticks).to_have_text(genres)
+```
+
 The key points of the pattern:
 
 1. Define a helper function that takes `(item, index)` from `rx.foreach` and returns an `rx.recharts.cell`.
@@ -303,6 +418,22 @@ def bar_features():
     )
 ```
 
+```python test
+@pytest.mark.xfail(
+    raises=KnownDemoError,
+    strict=True,
+    reason="bar_size and max_bar_size on bar_chart are ignored: bars fill the band",
+)
+def test_bar_props_limit_bar_width(demo):
+    """Check that the maximum bar width overrides the larger requested size."""
+    bars = demo.locator(".recharts-bar-rectangle path")
+    expect(bars).to_have_count(6)
+    if float(bars.first.get_attribute("width")) > 40:
+        raise KnownDemoError("Bar exceeds max_bar_size")
+    # max_bar_size=40 caps the requested bar_size of 100.
+    expect(bars.first).to_have_attribute("width", "40")
+```
+
 ## Rounded Bars
 
 The `radius` prop on `rx.recharts.bar` rounds the corners of each bar. Pass a single number to round all four corners, or a list of four values in the order `[top-left, top-right, bottom-right, bottom-left]` — for example `[8, 8, 0, 0]` rounds only the top corners.
@@ -332,6 +463,34 @@ def bar_rounded():
         width="100%",
         height=250,
     )
+```
+
+```python test
+def test_bars_have_rounded_tops(demo):
+    """Check both rounded top corners and both square bottom corners on every bar."""
+    bars = demo.locator(".recharts-bar-rectangle path")
+    expect(bars).to_have_count(7)
+    # Wait for the animated bars to stabilize before sampling their geometry.
+    bars.first.hover(trial=True)
+    shapes = bars.evaluate_all("""bars => bars.map(bar =>
+        ['x', 'y', 'width', 'height', 'd'].map(key => bar.getAttribute(key))
+    )""")
+    number = re.compile(r"-?\d+(?:\.\d+)?(?:e-?\d+)?")
+    for x, y, width, height, path in shapes:
+        left, top = float(x), float(y)
+        right, bottom = left + float(width), top + float(height)
+        path = "".join(path.split())
+        # The commands must match exactly; the coordinates Recharts derives
+        # from the same sums may differ from these in the last float digit.
+        assert number.sub("#", path) == "M#,#A#,#,#,#,#,#,#L#,#A#,#,#,#,#,#,#L#,#L#,#Z"
+        assert [float(value) for value in number.findall(path)] == pytest.approx([
+            *(left, top + 8),
+            *(8, 8, 0, 0, 1, left + 8, top),
+            *(right - 8, top),
+            *(8, 8, 0, 0, 1, right, top + 8),
+            *(right, bottom),
+            *(left, bottom),
+        ])
 ```
 
 ## Gradient Fill
@@ -388,6 +547,21 @@ def bar_gradient():
     )
 ```
 
+```python test
+def test_bars_use_gradient_fills(demo):
+    """Verify the gradient definitions and each series' fill reference."""
+    expect(demo.locator("linearGradient#bar_gradient_uv stop")).to_have_count(2)
+    expect(demo.locator("linearGradient#bar_gradient_pv stop")).to_have_count(2)
+    bars = demo.locator(".recharts-bar")
+    expect(bars.first.locator("path").first).to_have_attribute(
+        "fill", "url(#bar_gradient_uv)"
+    )
+    expect(bars.last.locator("path").first).to_have_attribute(
+        "fill", "url(#bar_gradient_pv)"
+    )
+    expect(demo.locator(".recharts-legend-item-text")).to_have_text(["pv", "uv"])
+```
+
 ## Vertical Example
 
 The `layout` prop allows you to set the orientation of the graph to be vertical or horizontal, it is set horizontally by default. Setting `layout="vertical"` makes the bars run left-to-right, which is how you create a horizontal bar chart in Reflex.
@@ -423,6 +597,21 @@ def bar_vertical():
         width="100%",
         height=300,
     )
+```
+
+```python test
+def test_vertical_bars_list_pages_on_y_axis(demo):
+    """Check that all seven categories appear on the vertical axis."""
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
+    expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
+        "Page A",
+        "Page B",
+        "Page C",
+        "Page D",
+        "Page E",
+        "Page F",
+        "Page G",
+    ])
 ```
 
 To learn how to use the `sync_id`, `stack_id`,`x_axis_id` and `y_axis_id` props check out the of the area chart [documentation](/docs/library/graphing/charts/areachart/), where these props are all described with examples.

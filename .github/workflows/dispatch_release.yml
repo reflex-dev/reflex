@@ -143,6 +143,10 @@ on:
         description: "reflex-docgen"
         type: boolean
         default: false
+      reflex_feedback:
+        description: "reflex-feedback"
+        type: boolean
+        default: false
       reflex_hosting_cli:
         description: "reflex-hosting-cli"
         type: boolean
@@ -175,12 +179,12 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           python-version: "3.14.10"
@@ -208,6 +212,7 @@ jobs:
             ${{ inputs.reflex_components_recharts && 'reflex-components-recharts' || '' }}
             ${{ inputs.reflex_components_sonner && 'reflex-components-sonner' || '' }}
             ${{ inputs.reflex_docgen && 'reflex-docgen' || '' }}
+            ${{ inputs.reflex_feedback && 'reflex-feedback' || '' }}
             ${{ inputs.reflex_hosting_cli && 'reflex-hosting-cli' || '' }}
             ${{ inputs.reflex_otel && 'reflex-otel' || '' }}
             ${{ inputs.reflex_release && 'reflex-release' || '' }}

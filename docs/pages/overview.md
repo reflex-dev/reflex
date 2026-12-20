@@ -65,6 +65,40 @@ This is necessary for the pages to be registered with the app.
 You can directly import the module or import another module that imports the decorated pages.
 ```
 
+## Declaring compile-time dependencies
+
+With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. During page evaluation, Reflex records ordinary Python file reads, `Path.exists()` checks, environment lookups through `os.getenv` and `os.environ`, and directory listings (including common glob operations). It checks file presence, environment values and directory fingerprints on each compile, even when the file watcher reports no changes. If only individual pages read a config field or a `REFLEX_*` environment variable, changing its value invalidates those pages. A change to `rxconfig.py` or a setting used by shared output triggers a full compile.
+
+App-wide styles, the theme, document head and app wrappers can affect any page. Changing one invalidates the whole app, even if the value comes from a module that also defines a page. Reflex also checks installed package records, so replacing a wheel can invalidate the cache even if its version stays the same. For direct edits to source code outside the app, add the source directory to `REFLEX_HOT_RELOAD_INCLUDE_PATHS`.
+
+`os.listdir` tracks the names in the order returned. `os.scandir` also tracks entry types. If a page stops a scan early, Reflex evaluates it again on the next compile. Declare a file glob when changes to the contents of unread files should also invalidate the page.
+
+Use `@rx._x.compile_dependencies` on the page function when inputs may be hidden behind a cache, a worker thread or a native extension. Avoid mutating shared globals during page evaluation. An incremental build can skip the page that normally sets a value.
+
+```python
+import os
+from pathlib import Path
+
+import reflex as rx
+
+
+@rx.page(route="/posts")
+@rx._x.compile_dependencies(files=["posts/**/*.md"], env=["BLOG_LOCALE"])
+def posts():
+    titles = sorted(path.stem for path in Path("posts").glob("**/*.md"))
+    return rx.vstack(
+        rx.heading(os.getenv("BLOG_LOCALE", "en")),
+        *[rx.text(title) for title in titles],
+    )
+```
+
+- `files` accepts individual paths and glob patterns. Relative paths start at the project root. A new matching file, a removal, or a content change invalidates the page. Use a glob to track files in a directory.
+- `env` lists environment variable names. Reflex compares a digest on each compile. Restart a running development server to pick up changes in its parent shell. Keep secrets out of rendered output.
+- Use `@rx._x.compile_dependencies(volatile=True)` on a page function to re-evaluate only that page on every compile.
+- Call `rx._x.mark_volatile()` in a shared helper when its output depends on the clock or an external service. Once the call runs, Reflex can recompile every page that imports the helper’s module, even pages that never call the helper. This covers helpers that cache a result and return it to later pages without running the call again.
+
+Use these options for inputs read while building the frontend. Volatile pages still need a compile to update. These declarations do not trigger a compile on a timer or update the page on each visit.
+
 ## Navigating Between Pages
 
 ### Links
@@ -75,16 +109,36 @@ You can directly import the module or import another module that imports the dec
 rx.link("Reflex Home Page.", href="https://reflex.dev/")
 ```
 
+```python test
+def test_external_link_href(demo):
+    expect(demo.get_by_role("link", name="Reflex Home Page.")).to_have_attribute(
+        "href", "https://reflex.dev/"
+    )
+```
+
 You can also provide local links to other pages in your project without writing the full url.
 
 ```python demo
 rx.link("Example", href="/library/")
 ```
 
+```python test
+def test_internal_link_navigates(demo, page):
+    demo.get_by_role("link", name="Example").click()
+    expect(page).to_have_url(re.compile(r"/library/$"))
+```
+
 To open the link in a new tab, set the `is_external` prop to `True`.
 
 ```python demo
 rx.link("Open in new tab", href="https://reflex.dev/", is_external=True)
+```
+
+```python test
+def test_is_external_link_opens_new_tab(demo):
+    link = demo.get_by_role("link", name="Open in new tab")
+    expect(link).to_have_attribute("href", "https://reflex.dev/")
+    expect(link).to_have_attribute("target", "_blank")
 ```
 
 Check out the [link docs](/docs/library/typography/link/) to learn more.
@@ -108,6 +162,16 @@ rx.vstack(
         on_click=rx.redirect("https://github.com/reflex-dev/reflex/", is_external=True),
     ),
 )
+```
+
+```python test
+def test_redirect_buttons(demo, page):
+    page.context.route("https://github.com/**", lambda route: route.fulfill(body=""))
+    with page.expect_popup() as popup_info:
+        demo.get_by_role("button", name="open in new tab").click()
+    expect(popup_info.value).to_have_url("https://github.com/reflex-dev/reflex/")
+    demo.get_by_role("button", name="open in tab").click()
+    expect(page).to_have_url(re.compile(r"/api-reference/special-events/?$"))
 ```
 
 Redirect can also be run from an event handler in State, meaning logic can be added behind it. It is necessary to `return` the `rx.redirect()`.
@@ -143,6 +207,19 @@ def redirect_example():
             "Redirect to new page in State", on_click=Redirect2ExampleState.change_page
         ),
     )
+```
+
+```python test
+def test_redirect_from_state(demo, page):
+    page.context.route("https://github.com/**", lambda route: route.fulfill(body=""))
+    expect(demo.get_by_text("https://github.com/reflex-dev/reflex/")).to_be_visible()
+    demo.get_by_role("button", name="Change redirect location").click()
+    expect(
+        demo.get_by_text("https://github.com/reflex-dev/", exact=True)
+    ).to_be_visible()
+    with page.expect_popup() as popup_info:
+        demo.get_by_role("button", name="Redirect to new page in State").click()
+    expect(popup_info.value).to_have_url("https://github.com/reflex-dev/")
 ```
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=4423&end=4903

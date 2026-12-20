@@ -413,7 +413,7 @@ class TestEnvVar:
     def test_set_string_value(self):
         """Test setting a string value."""
         env_var_instance = EnvVar("TEST_VAR", "default", str)
-        env_var_instance.set("new_value")  # type: ignore[arg-type]
+        env_var_instance.set("new_value")
         assert os.environ.get("TEST_VAR") == "new_value"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -432,7 +432,7 @@ class TestEnvVar:
     def test_set_enum_value(self):
         """Test setting an enum value."""
         env_var_instance = EnvVar("TEST_VAR", _TestEnum.VALUE1, _TestEnum)
-        env_var_instance.set(_TestEnum.VALUE2)  # type: ignore[arg-type]
+        env_var_instance.set(_TestEnum.VALUE2)
         assert os.environ.get("TEST_VAR") == "value2"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -440,7 +440,7 @@ class TestEnvVar:
     def test_set_list_value(self):
         """Test setting a list value."""
         env_var_instance = EnvVar("TEST_VAR", [], list[int])
-        env_var_instance.set([1, 2, 3])  # type: ignore[arg-type]
+        env_var_instance.set([1, 2, 3])
         assert os.environ.get("TEST_VAR") == "1:2:3"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -795,9 +795,7 @@ def test_timedelta_env_var_round_trips_through_set(
         timedelta.max,
         timedelta.min,
     ):
-        # `EnvVar` binds its type var to the class object, so a value argument
-        # never matches - the same quirk the other `set` tests here work around.
-        env_var_instance.set(value)  # type: ignore[arg-type]
+        env_var_instance.set(value)
         assert env_var_instance.get() == value
 
 
@@ -1004,9 +1002,131 @@ def test_env_var_set_runs_callbacks_for_its_name(monkeypatch: pytest.MonkeyPatch
     assert calls == []
 
     env_var_instance = EnvVar(name, None, str)
-    env_var_instance.set("value")  # type: ignore[arg-type]
+    env_var_instance.set("value")
     env_var_instance.set(None)
     assert calls == ["value", None]
+
+
+class _OverrideEnv:
+    """Environment variables declared the way an app declares its own."""
+
+    TEST_OVERRIDE_FLAG: EnvVar[bool] = env_var(False)
+    TEST_OVERRIDE_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=30))
+    TEST_OVERRIDE_MODE: EnvVar[PerformanceMode] = env_var(PerformanceMode.WARN)
+    TEST_OVERRIDE_PATHS: EnvVar[list[Path]] = env_var([])
+
+
+def test_env_var_override_restores_the_previous_raw_value(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """``override`` puts back the value as it was written, not re-serialized.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_TIMEOUT
+    monkeypatch.setenv(var.name, "90")
+
+    with var.override(timedelta(minutes=5)):
+        assert os.environ[var.name] == "300s"
+        assert var.get() == timedelta(minutes=5)
+
+    assert os.environ[var.name] == "90"
+
+
+def test_env_var_override_leaves_an_unset_variable_unset(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A variable that was unset before the block is unset after it.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_FLAG
+    monkeypatch.delenv(var.name, raising=False)
+
+    with var.override(True):
+        assert os.environ[var.name] == "True"
+        assert var.get() is True
+
+    assert var.name not in os.environ
+
+
+def test_env_var_override_with_none_unsets_for_the_block(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Overriding with None hides a set variable until the block ends.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_FLAG
+    monkeypatch.setenv(var.name, "yes")
+
+    with var.override(None):
+        assert var.name not in os.environ
+        assert var.get() is False
+
+    assert os.environ[var.name] == "yes"
+
+
+@pytest.mark.parametrize(
+    ("var", "value", "expected_raw"),
+    [
+        (
+            _OverrideEnv.TEST_OVERRIDE_TIMEOUT,
+            timedelta(milliseconds=1500),
+            "1500000us",
+        ),
+        (_OverrideEnv.TEST_OVERRIDE_TIMEOUT, timedelta(days=-1), "-86400s"),
+        (_OverrideEnv.TEST_OVERRIDE_MODE, PerformanceMode.RAISE, "raise"),
+        (
+            _OverrideEnv.TEST_OVERRIDE_PATHS,
+            [Path("a"), Path("b")],
+            f"a{os.pathsep}b",
+        ),
+    ],
+)
+def test_env_var_override_writes_what_get_reads_back(
+    monkeypatch: pytest.MonkeyPatch, var: EnvVar[Any], value: Any, expected_raw: str
+):
+    """``override`` serializes a typed value the way ``set`` does.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+        var: The environment variable to override.
+        value: The typed value to set.
+        expected_raw: The value written to the environment.
+    """
+    monkeypatch.delenv(var.name, raising=False)
+
+    with var.override(value):
+        assert os.environ[var.name] == expected_raw
+        assert var.get() == value
+
+
+def test_env_var_override_unwinds_nested_blocks_on_error(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Each block restores what it saw, an exception included, and notifies callbacks.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_TIMEOUT
+    monkeypatch.setattr("reflex_base.environment._SET_CALLBACKS", {})
+    monkeypatch.setenv(var.name, "1m")
+    calls = []
+    _on_env_var_set(var.name, lambda: calls.append(os.environ.get(var.name)))
+    msg = "inner block failed"
+
+    with var.override(timedelta(seconds=2)):
+        with pytest.raises(RuntimeError, match=f"^{msg}$"), var.override(None):
+            raise RuntimeError(msg)
+        assert os.environ[var.name] == "2s"
+
+    assert os.environ[var.name] == "1m"
+    assert calls == ["2s", None, "2s", "1m"]
 
 
 def test_enum_list_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch):
@@ -1019,7 +1139,7 @@ def test_enum_list_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPat
     env_var_instance = EnvVar("TEST_ENUMS_ROUNDTRIP", [], list[_TestEnum])
     value = [_TestEnum.VALUE2, _TestEnum.VALUE1]
 
-    env_var_instance.set(value)  # type: ignore[arg-type]
+    env_var_instance.set(value)
 
     assert os.environ["TEST_ENUMS_ROUNDTRIP"] == "value2:value1"
     assert env_var_instance.get() == value
@@ -1128,7 +1248,7 @@ def test_path_list_env_var_round_trips_through_set(
     env_var_instance = EnvVar("TEST_PATHS_ROUNDTRIP", [], field_type)
     value = [Path(r"C:\app"), Path(r"D:\lib")]
 
-    env_var_instance.set(value)  # type: ignore[arg-type]
+    env_var_instance.set(value)
 
     assert os.environ["TEST_PATHS_ROUNDTRIP"] == expected_raw
     assert env_var_instance.get() == value
@@ -1350,6 +1470,31 @@ def test_grouped_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch
 
     assert _test_clients_environ() == {}
     assert calls == [written, {}]
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize(
+    "value", [{"my_app": _Client(secret="y", role=_Role.ADMIN)}, None]
+)
+def test_grouped_env_var_override_restores_every_variable_of_the_group(
+    value: dict[str, _Client] | None,
+):
+    """``override`` replaces the whole group for the block and puts back its raw variables.
+
+    Args:
+        value: The value to override the group with.
+    """
+    previous = {
+        "TEST_CLIENTS__POS__SECRET": "x",
+        "TEST_CLIENTS__POS__ENABLED": "no",
+        "TEST_CLIENTS__POS__ROLE": " ",
+    }
+    os.environ.update(previous)
+
+    with _ClientEnvironment.TEST_CLIENTS.override(value):
+        assert _ClientEnvironment.TEST_CLIENTS.getenv() == value
+
+    assert _test_clients_environ() == previous
 
 
 @pytest.mark.usefixtures("grouped_environ")

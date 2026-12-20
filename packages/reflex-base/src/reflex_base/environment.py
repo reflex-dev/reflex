@@ -8,7 +8,8 @@ import importlib
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,8 @@ from typing import (
     get_origin,
     get_type_hints,
 )
+
+from typing_extensions import TypeForm
 
 from reflex_base import constants
 from reflex_base.constants.base import LogLevel
@@ -744,9 +747,9 @@ class EnvVar(Generic[T]):
 
     name: str
     default: Any
-    type_: T
+    type_: TypeForm[T]
 
-    def __init__(self, name: str, default: Any, type_: T) -> None:
+    def __init__(self, name: str, default: Any, type_: TypeForm[T]) -> None:
         """Initialize the environment variable.
 
         Args:
@@ -821,35 +824,80 @@ class EnvVar(Generic[T]):
         Raises:
             TypeError: If a grouped variable is set to something other than a mapping.
         """
-        if (group_type := _get_env_var_group_type(self.type_)) is not None:
-            if value is not None and not isinstance(value, Mapping):
-                msg = f"{self.name} must be set to a mapping of {group_type.__name__} by key, not {type(value).__name__}."
-                raise TypeError(msg)
-            rendered = (
+        if (group_type := _get_env_var_group_type(self.type_)) is None:
+            self._set_raw(
                 {}
                 if value is None
-                else _serialize_env_var_groups(self.name, value, group_type)
+                else {self.name: _serialize_env_var_value(value, self.type_)}
             )
-            prefix = f"{self.name}__"
-            previous = {
-                env_name: env_value
-                for env_name, env_value in os.environ.items()
-                if env_name.startswith(prefix)
-            }
-            for env_name in previous:
-                del os.environ[env_name]
-            try:
-                os.environ.update(rendered)
-            except ValueError:
-                # A "=" in a name or a NUL anywhere is refused: keep the group as it was.
-                for env_name in rendered:
-                    _ = os.environ.pop(env_name, None)
-                os.environ.update(previous)
-                raise
-        elif value is None:
-            _ = os.environ.pop(self.name, None)
-        else:
-            os.environ[self.name] = _serialize_env_var_value(value, self.type_)
+            return
+        if value is not None and not isinstance(value, Mapping):
+            msg = f"{self.name} must be set to a mapping of {group_type.__name__} by key, not {type(value).__name__}."
+            raise TypeError(msg)
+        self._set_raw(
+            {}
+            if value is None
+            else _serialize_env_var_groups(self.name, value, group_type)
+        )
+
+    @contextmanager
+    def override(self, value: T | None) -> Iterator[None]:
+        """Set the environment variable for the duration of a ``with`` block.
+
+        The value is written like ``set`` writes it, so None unsets the variable.
+        On exit the variable gets back its previous raw value, or is unset again,
+        even when the block raises. A grouped variable gets back all its variables.
+
+        Args:
+            value: The value to set.
+
+        Yields:
+            None.
+        """
+        previous = self._get_raw()
+        try:
+            self.set(value)
+            yield
+        finally:
+            self._set_raw(previous)
+
+    def _get_raw(self) -> dict[str, str]:
+        """Read the raw values of the variables this environment variable reads.
+
+        Returns:
+            The raw values by name: the variable itself if it is set, or every
+            variable of a grouped variable.
+        """
+        if _get_env_var_group_type(self.type_) is None:
+            value = os.environ.get(self.name)
+            return {} if value is None else {self.name: value}
+        prefix = f"{self.name}__"
+        return {
+            env_name: env_value
+            for env_name, env_value in os.environ.items()
+            if env_name.startswith(prefix)
+        }
+
+    def _set_raw(self, values: Mapping[str, str]) -> None:
+        """Replace the raw values this environment variable reads and run its set callbacks.
+
+        Args:
+            values: The raw values to write by name. A variable left out is unset.
+
+        Raises:
+            ValueError: If the OS refuses a name or value. The previous values are kept.
+        """
+        previous = self._get_raw()
+        for env_name in previous:
+            del os.environ[env_name]
+        try:
+            os.environ.update(values)
+        except ValueError:
+            # A "=" in a name or a NUL anywhere is refused: keep the variables as they were.
+            for env_name in values:
+                _ = os.environ.pop(env_name, None)
+            os.environ.update(previous)
+            raise
         for callback in _SET_CALLBACKS.get(self.name, ()):
             callback()
 
@@ -962,6 +1010,12 @@ class EnvironmentVariables:
     # Whether to use the system installed bun. If set to false, bun will be bundled with the app.
     REFLEX_USE_SYSTEM_BUN: EnvVar[bool] = env_var(False)
 
+    # Whether to write the lockfiles of a frontend install back to the app's
+    # reflex.lock/ directory. They are always read from it. Disable when the app
+    # runs from a checkout that must stay unchanged, e.g. under a test harness.
+    # Generated lockfiles stay in .web and can be reused across compiles.
+    REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
+
     # The working directory for the frontend directory.
     REFLEX_WEB_WORKDIR: EnvVar[Path] = env_var(Path(constants.Dirs.WEB))
 
@@ -1052,6 +1106,23 @@ class EnvironmentVariables:
 
     # If this env var is set to "yes", App.compile will be a no-op
     REFLEX_SKIP_COMPILE: EnvVar[bool] = env_var(False, internal=True)
+
+    # Experimental: incremental compile cache. A fresh compile process (e.g. a
+    # reflex-run hot-reload worker) reuses each page's compiled output from an
+    # on-disk manifest and recompiles only the pages whose source changed.
+    # See reflex/compiler/disk_cache.py and reflex/compiler/page_cache.py.
+    REFLEX_COMPILE_CACHE: EnvVar[bool] = env_var(False)
+
+    # Set only in the compile daemon's own process (and its forked children):
+    # marks the process that owns .web while a daemon runs, so backend reload
+    # workers of the same `reflex run` skip frontend compilation.
+    REFLEX_COMPILE_DAEMON: EnvVar[bool] = env_var(False, internal=True)
+
+    # Set by the compile daemon for its compile children: a file the child
+    # appends its telemetry events to instead of sending them, which the
+    # daemon sends once the child exited (a forked child must not start the
+    # telemetry thread, nor touch macOS's proxy lookup after fork).
+    REFLEX_TELEMETRY_SPOOL: EnvVar[Path | None] = env_var(None, internal=True)
 
     # Inherited by uvicorn/granian reload workers so the backend can distinguish
     # dev reload-capable worker boots from other backend starts. Never set in prod.
