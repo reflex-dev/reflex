@@ -195,6 +195,19 @@ class Plugin:
         """
         return []
 
+    def get_head_components(
+        self, **context: Unpack[CommonContext]
+    ) -> Sequence["Component"]:
+        """Get the components the plugin adds to the head of every page.
+
+        Args:
+            context: The context for the plugin.
+
+        Returns:
+            The components, rendered after the app's ``head_components``.
+        """
+        return []
+
     def get_html_lang(self, **context: Unpack[CommonContext]) -> str | None:
         """Get the language of the document when the app sets no ``html_lang``.
 
