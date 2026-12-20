@@ -1063,6 +1063,23 @@ def test_rm_removes_a_read_only_tree(tmp_path: Path, mode: int) -> None:
     assert not root.exists()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_rm_restores_permissions_on_read_only_parent(tmp_path: Path) -> None:
+    """Removing a top-level directory must not leave its parent writable."""
+    parent = tmp_path / "parent"
+    root = parent / "tree"
+    root.mkdir(parents=True)
+    (root / "file.js").write_text("")
+    read_only = stat.S_IRUSR | stat.S_IXUSR
+    parent.chmod(read_only)
+    try:
+        path_ops.rm(root)
+        assert not root.exists()
+        assert stat.S_IMODE(parent.stat().st_mode) == read_only
+    finally:
+        parent.chmod(stat.S_IRWXU)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows read-only attribute")
 def test_rm_removes_a_read_only_file_in_a_tree(tmp_path: Path) -> None:
     """Clear the file's read-only attribute before retrying unlink on Windows."""

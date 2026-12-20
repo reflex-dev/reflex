@@ -64,7 +64,7 @@ def write_file(path: str | Path, code: str):
 
 
 class _RetryRmtreeError(Exception):
-    """Restart a directory walk after restoring traversal permissions."""
+    """Restart a directory walk after restoring permissions."""
 
 
 def rm(path: str | Path):
@@ -86,6 +86,19 @@ def rm(path: str | Path):
         removing = func in (os.unlink, os.remove, os.rmdir)
         if not removing and func not in (os.open, os.scandir, os.lstat):
             raise error
+        if entry == path and func is os.rmdir and os.name == "posix":
+            with contextlib.ExitStack() as restore:
+                parent = os.open(
+                    path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                )
+                restore.callback(os.close, parent)
+                mode = stat.S_IMODE(os.fstat(parent).st_mode)
+                if mode & stat.S_IWUSR:
+                    raise error
+                os.fchmod(parent, mode | stat.S_IWUSR)
+                restore.callback(os.fchmod, parent, mode)
+                os.rmdir(path.name, dir_fd=parent)
+            return
         target = entry
         if func is os.lstat or (removing and os.name != "nt"):
             if entry == path:
@@ -96,10 +109,10 @@ def rm(path: str | Path):
         if stat.S_ISLNK(mode) or mode & required == required:
             raise error
         target.chmod(mode | required)
-        if removing:
+        if removing and os.name == "nt":
             func(name)
-        else:
-            raise _RetryRmtreeError from error
+            return
+        raise _RetryRmtreeError from error
 
     while True:
         try:
