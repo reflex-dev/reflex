@@ -923,10 +923,13 @@ def test_shutdown_executor_without_executor_is_a_noop():
     assert telemetry._executor is None
 
 
-def test_send_event_posts_json_without_http_clients(mocker: MockerFixture):
+def test_send_event_posts_json_without_http_clients(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
     """Delivery goes through urllib, so backend workers never import httpx2."""
     urlopen = mocker.patch("reflex.utils.telemetry.urllib.request.urlopen")
-    mocker.patch.dict(sys.modules, {"httpx": None, "httpx2": None})
+    monkeypatch.setitem(sys.modules, "httpx", None)
+    monkeypatch.setitem(sys.modules, "httpx2", None)
 
     assert telemetry._send_event({"api_key": "k", "event": "e"})  # pyright: ignore[reportArgumentType]
 

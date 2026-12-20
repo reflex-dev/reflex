@@ -10,13 +10,16 @@ from pytest_mock import MockerFixture, MockFixture
 from reflex_cli.v2.deployments import check_version
 
 
-def test_check_version_without_httpx(mocker: MockerFixture):
+def test_check_version_without_httpx(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
     """Version checks work when the legacy HTTP client is not installed.
 
     Args:
         mocker: The pytest-mock fixture.
+        monkeypatch: The pytest monkeypatch fixture.
     """
-    mocker.patch.dict(sys.modules, {"httpx": None})
+    monkeypatch.setitem(sys.modules, "httpx", None)
     mocker.patch("importlib.metadata.version", return_value="1.0.0")
     request = httpx2.Request("GET", "https://pypi.org/pypi/reflex-hosting-cli/json")
     response = httpx2.Response(
