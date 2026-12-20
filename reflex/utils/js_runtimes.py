@@ -685,7 +685,7 @@ def _frontend_packages_cache_payload(
     )
     if environment.REFLEX_PERSIST_LOCKFILES.get():
         return payload
-    root = Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR
+    root = frontend_skeleton.get_root_lockfile_dir()
     return f"{payload},read-only:{_lockfile_fingerprint(root)!r}"
 
 

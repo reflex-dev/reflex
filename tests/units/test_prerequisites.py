@@ -2556,6 +2556,55 @@ def test_read_only_install_reuses_generated_lockfiles(
     assert not root.exists()
 
 
+def test_read_only_install_follows_the_configured_lockfile_dir(
+    install_packages_env: InstallPackagesEnv, monkeypatch
+):
+    """Read-only installs take their pins from the configured lockfile directory."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    config = Config(app_name="site", lockfile_dir=Path("site/reflex.lock"))
+    monkeypatch.setattr(frontend_skeleton, "get_config", lambda: config)
+    site = env.tmp_path / "site" / "reflex.lock"
+    site.mkdir(parents=True)
+    root = site / constants.Bun.LOCKFILE_PATH
+    root.write_text("committed")
+    (site / constants.PackageJson.PATH).write_text('{"dependencies": {}}')
+    env.root_lock.write_text("another app's lock")
+    inputs = []
+
+    def run_bun(args, **kwargs):
+        """Record the lock used for resolution and simulate an updated lock."""
+        inputs.append((args[1], env.web_lock.read_text()))
+        env.web_lock.write_text("generated")
+        manifest = json.loads(env.web_package_json.read_text())
+        manifest["dependencies"] = {"pkg": "1.0.0"}
+        env.web_package_json.write_text(json.dumps(manifest))
+        package = env.web_dir / "node_modules" / "pkg"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").touch()
+
+    env.patch_pm(["bun"], run_bun)
+    packages = {"pkg@1.0.0"}
+    env.install(packages)
+    assert inputs == [("install", "committed"), ("add", "generated")]
+    inputs.clear()
+    env.install(packages)
+    assert inputs == []
+
+    env.root_lock.write_text("another app's update")
+    env.install(packages)
+    assert inputs == []
+
+    root.write_text("updated")
+    env.install(packages)
+    assert inputs == [("install", "updated"), ("add", "generated")]
+    assert {path.name: path.read_text() for path in site.iterdir()} == {
+        constants.Bun.LOCKFILE_PATH: "updated",
+        constants.PackageJson.PATH: '{"dependencies": {}}',
+    }
+    assert env.root_lock.read_text() == "another app's update"
+
+
 def test_read_only_install_invalidates_on_manifest_and_dependency_changes(
     install_packages_env: InstallPackagesEnv, monkeypatch
 ):
