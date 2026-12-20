@@ -1188,8 +1188,13 @@ def get_attribute_access_type(
                     prop = descriptor.property
                     if isinstance(prop, Relationship):
                         type_ = prop.mapper.class_
-                        # TODO: check for nullable?
-                        return list[type_] if prop.uselist else type_ | None
+                        if prop.uselist:
+                            return list[type_]
+                        if prop.direction.name == "MANYTOONE" and all(
+                            not column.nullable for column in prop.local_columns
+                        ):
+                            return type_
+                        return type_ | None
                 if isinstance(attr, AssociationProxyInstance):
                     return list[
                         get_attribute_access_type(

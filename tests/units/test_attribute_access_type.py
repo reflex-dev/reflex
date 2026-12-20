@@ -95,7 +95,7 @@ class SQLAClass(SQLABase):
         sqlalchemy.types.ARRAY(item_type=sqlalchemy.String)
     )
     optional_int: Mapped[int | None] = mapped_column(nullable=True)
-    sqla_tag_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(SQLATag.id))
+    sqla_tag_id: Mapped[int | None] = mapped_column(sqlalchemy.ForeignKey(SQLATag.id))
     sqla_tag: Mapped[SQLATag | None] = relationship()
     labels: Mapped[list[SQLALabel]] = relationship(back_populates="test")
     # do not use lower case dict here!
@@ -144,7 +144,7 @@ class SQLAClassDataclass(MappedAsDataclass, SQLABase):
         sqlalchemy.types.ARRAY(item_type=sqlalchemy.String)
     )
     optional_int: Mapped[int | None] = mapped_column(nullable=True)
-    sqla_tag_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(SQLATag.id))
+    sqla_tag_id: Mapped[int | None] = mapped_column(sqlalchemy.ForeignKey(SQLATag.id))
     sqla_tag: Mapped[SQLATag | None] = relationship()
     labels: Mapped[list[SQLALabel]] = relationship(back_populates="test_dataclass")
     # do not use lower case dict here!
@@ -465,9 +465,16 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
     assert get_attribute_access_type(SynonymMember, "nick") is str
     assert get_attribute_access_type(SynonymMember, "remark") == str | None
     assert get_attribute_access_type(SynonymMember, "alias") is str
-    assert get_attribute_access_type(SynonymMember, "author") == SynonymWriter | None
+    assert get_attribute_access_type(SynonymMember, "author") is SynonymWriter
     assert get_attribute_access_type(SynonymMember, "status_size") is int
     assert get_attribute_access_type(SynonymMember, "shout") is str
+
+
+def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None:
+    """A many-to-one relationship is only optional when a foreign key is nullable."""
+    assert get_attribute_access_type(SQLALabel, "test") is SQLAClass
+    assert get_attribute_access_type(SQLAClass, "sqla_tag") == SQLATag | None
+    assert get_attribute_access_type(SQLAClass, "labels") == list[SQLALabel]
 
 
 class UnresolvableRefClass:
