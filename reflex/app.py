@@ -82,7 +82,7 @@ from reflex_base.utils.types import (
     Send,
     is_non_string_sequence,
 )
-from reflex_base.vars.base import Field
+from reflex_base.vars.base import Field, seeded_unique_variable_names
 from reflex_base.vars.dep_tracking import is_dependency
 from reflex_components_core.base.error_boundary import ErrorBoundary
 from reflex_components_core.base.fragment import Fragment
@@ -106,8 +106,10 @@ from typing_extensions import Unpack, evaluate_forward_ref
 
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
+from reflex.app_mixins.lifespan import _transformer_lifespans
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
+from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
 from reflex.route import (
@@ -940,6 +942,8 @@ class App(MiddlewareMixin, LifespanMixin):
     # A map from a page route to the component to render. Users should use `add_page`.
     _pages: dict[str, Component] = dataclasses.field(default_factory=dict)
 
+    _cached_component_counts: dict[str, int] | None = dataclasses.field(default=None)
+
     # A mapping of pages which created states as they were being evaluated.
     _stateful_pages: dict[str, None] = dataclasses.field(default_factory=dict)
 
@@ -1280,6 +1284,7 @@ class App(MiddlewareMixin, LifespanMixin):
         self._compile(
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
+            serving=True,
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
@@ -1328,7 +1333,10 @@ class App(MiddlewareMixin, LifespanMixin):
             wrapped_transformer: Starlette | None = None
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
-                    if api_transformer.router.lifespan_context in self._lifespan_tasks:
+                    if any(
+                        self._is_lifespan_task_registered(lifespan)
+                        for lifespan in _transformer_lifespans(api_transformer)
+                    ):
                         logger.warning(
                             f"The lifespan of api_transformer {api_transformer!r} is "
                             "also registered with register_lifespan_task, so it runs "
@@ -1592,6 +1600,7 @@ class App(MiddlewareMixin, LifespanMixin):
             msg = "Route must be set if component is not a callable."
             raise exceptions.RouteValueError(msg)
 
+        default_404 = route == constants.Page404.SLUG and component is None
         if route == constants.Page404.SLUG:
             if component is None:
                 from reflex_components_core.el.elements import span
@@ -1612,7 +1621,10 @@ class App(MiddlewareMixin, LifespanMixin):
         for load_event in event_sequence(on_load):
             _check_not_undecorated_state_method(load_event, "on_load")
 
-        if isinstance(component, Callable):
+        if default_404:
+            # The framework's page, so no user module to mirror.
+            source_module = None
+        elif isinstance(component, Callable):
             source_module = memo_paths.capture_source_module(component)
         else:
             # The user passed a pre-built Component instance — fall back to
@@ -1888,12 +1900,15 @@ class App(MiddlewareMixin, LifespanMixin):
             return None
 
         n_states_before = len(all_base_state_classes)
-        component = compiler.compile_unevaluated_page(
-            route,
-            self._unevaluated_pages[route],
-            self.style,
-            self.theme,
-        )
+        # The same names the compiling process drew for this page (a
+        # ``ClientStateVar`` created inside the page function is used by both).
+        with seeded_unique_variable_names(route):
+            component = compiler.compile_unevaluated_page(
+                route,
+                self._unevaluated_pages[route],
+                self.style,
+                self.theme,
+            )
 
         # Indicate that evaluating this page creates one or more state classes.
         if len(all_base_state_classes) > n_states_before:
@@ -2020,25 +2035,24 @@ class App(MiddlewareMixin, LifespanMixin):
 
     def _get_frontend_packages(
         self,
-        imports: Mapping[str, Collection[ImportVar]],
+        imports: Mapping[str, Collection[ImportVar]] | set[str],
     ) -> None:
         """Gets the frontend packages to be installed and filters out the unnecessary ones.
 
         Args:
-            imports: A dictionary containing the imports used in the current page.
-
-        Example:
-            >>> _get_frontend_packages({"react": "16.14.0", "react-dom": "16.14.0"})
+            imports: Live import metadata or the cached set of installable libraries.
         """
+        libraries = (
+            imports if isinstance(imports, set) else installable_libraries(imports)
+        )
         dependencies = constants.PackageJson.DEPENDENCIES
         dev_dependencies = constants.PackageJson.DEV_DEPENDENCIES
         page_imports = {
             package_name
-            for import_name, tags in imports.items()
+            for import_name in libraries
             if (package_name := self._get_frontend_package_name(import_name))
             and package_name not in dependencies
             and package_name not in dev_dependencies
-            and any(tag.install for tag in tags)
         }
         pinned = {i.rpartition("@")[0] for i in page_imports if "@" in i}
         page_imports = {i for i in page_imports if i not in pinned}
@@ -2140,24 +2154,23 @@ class App(MiddlewareMixin, LifespanMixin):
         return None
 
     def _should_compile(self) -> bool:
-        """Check if the app should be compiled.
+        """Check explicit compile settings before deciding daemon ownership.
 
         Returns:
-            Whether the app should be compiled.
+            Whether this invocation may compile the frontend.
         """
         # Check the environment variable.
         if environment.REFLEX_SKIP_COMPILE.get():
             return False
 
-        nocompile = prerequisites.get_web_dir() / constants.NOCOMPILE_FILE
+        # The nocompile marker is the backend's: its first worker consumes it
+        # and stands down. The compile daemon and its children never read it.
+        if not environment.REFLEX_COMPILE_DAEMON.get():
+            nocompile = prerequisites.get_web_dir() / constants.NOCOMPILE_FILE
+            if nocompile.exists():
+                nocompile.unlink(missing_ok=True)
+                return False
 
-        # Check the nocompile file.
-        if nocompile.exists():
-            # Delete the nocompile file
-            nocompile.unlink(missing_ok=True)
-            return False
-
-        # By default, compile the app.
         return True
 
     def _setup_sticky_badge(self):
@@ -2221,6 +2234,7 @@ class App(MiddlewareMixin, LifespanMixin):
         use_rich: bool = True,
         trigger: CompileTrigger | None = None,
         compile_initial_state: bool = True,
+        serving: bool = False,
     ):
         """Compile the app and output it to the pages folder.
 
@@ -2232,6 +2246,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 on the ``compile`` telemetry event.
             compile_initial_state: Whether a skipped compile still serializes
                 the initial state.
+            serving: Whether this process serves the app after compiling.
 
         Raises:
             ReflexRuntimeError: When any page uses state, but no rx.State subclass is defined.
@@ -2255,6 +2270,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         dry_run=dry_run,
                         use_rich=use_rich,
                         compile_initial_state=compile_initial_state,
+                        serving=serving,
                     )
                     return
 
@@ -2267,6 +2283,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             dry_run=dry_run,
                             use_rich=use_rich,
                             compile_initial_state=compile_initial_state,
+                            serving=serving,
                         )
                     except Exception as exc:
                         ctx.set_exception(exc)
@@ -2294,6 +2311,13 @@ class App(MiddlewareMixin, LifespanMixin):
         stateful_pages_marker = (
             prerequisites.get_backend_dir() / constants.Dirs.STATEFUL_PAGES
         )
+        content = json.dumps(list(self._stateful_pages))
+        # Skip an identical rewrite so file watchers see no spurious change.
+        if (
+            stateful_pages_marker.exists()
+            and stateful_pages_marker.read_text(encoding="utf-8") == content
+        ):
+            return
         stateful_pages_marker.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(
             dir=stateful_pages_marker.parent,
@@ -2303,8 +2327,7 @@ class App(MiddlewareMixin, LifespanMixin):
         os.close(fd)
         tmp_marker = Path(tmp_path)
         try:
-            with tmp_marker.open("w", encoding="utf-8") as f:
-                json.dump(list(self._stateful_pages), f)
+            tmp_marker.write_text(content, encoding="utf-8")
             tmp_marker.chmod(0o644)
             for attempt in range(100):
                 try:
@@ -2745,7 +2768,7 @@ class EventNamespace(AsyncNamespace):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
-        token = ""
+        token = backend_url = ""
         page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
@@ -2755,6 +2778,9 @@ class EventNamespace(AsyncNamespace):
             ):
                 token = client_token
             page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
+            backend_url = format.reported_backend_url(
+                auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
+            )
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2831,9 +2857,12 @@ class EventNamespace(AsyncNamespace):
             if otel.enabled:
                 otel.record_connection(1)
 
-            # Headers, client IP, and session id cannot change for the lifetime of
-            # the connection; compute them once instead of on every event.
-            self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            # Headers, client IP, session id and backend url cannot change for the
+            # lifetime of the connection; compute them once instead of on every
+            # event.
+            self._static_router_data[sid] = self._build_static_router_data(
+                sid, environ, backend_url
+            )
             self._sid_pages[sid] = page
 
             if boot_event is not None:
@@ -2902,12 +2931,16 @@ class EventNamespace(AsyncNamespace):
         socket_session.refresh_at = renewed.issued_at + manager.refresh_interval
         await self.emit("session_token", manager.encode(renewed, exchange=True), to=sid)
 
-    def _build_static_router_data(self, sid: str, environ: dict) -> dict[str, Any]:
+    def _build_static_router_data(
+        self, sid: str, environ: dict, backend_url: str = ""
+    ) -> dict[str, Any]:
         """Build the connection-scoped router_data entries for a socket.
 
         Args:
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
+            backend_url: The validated backend url the browser reported at
+                connect, or "" for none.
 
         Returns:
             The router_data entries that are constant for the connection.
@@ -2941,6 +2974,7 @@ class EventNamespace(AsyncNamespace):
             constants.RouteVar.SESSION_ID: sid,
             constants.RouteVar.HEADERS: headers,
             constants.RouteVar.CLIENT_IP: client_ip,
+            constants.RouteVar.BACKEND_URL: backend_url,
         }
 
     def on_disconnect(self, sid: str) -> asyncio.Task | None:
