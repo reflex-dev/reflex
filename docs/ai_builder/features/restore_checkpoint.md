@@ -2,42 +2,28 @@
 
 Restore a checkpoint to return the app source to the state produced by an earlier agent message.
 
-```python exec
-import reflex as rx
-```
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/restore_checkpoint.webp",
-        alt="The Revert to this version action on an agent checkpoint",
-        class_name="rounded-md h-auto mb-4",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
-
 ## Restore an earlier state
 
-Agent messages that change the app create checkpoints:
+A checkpoint belongs to a set of file changes in the thread. You need permission to edit the files.
 
-1. Find the message that produced the state you want.
-2. Select its restore icon.
-3. Confirm the restore.
-4. Check the result in **Preview** before continuing.
+````md guide-callout warning
+### Save work you want to keep
 
-The conversation remains visible, but the app source returns to the selected checkpoint. Later code changes are removed from the current app state.
+Selecting **Revert to this version** immediately replaces the working files. [Download the thread's source](/docs/ai/app-lifecycle/download-app/) first if you might need the later edits.
+````
 
-```md alert warning
-# Check the restore point before confirming
-A checkpoint restore cannot be undone from the restore dialog. Copy the app or save important work to Git before restoring when you may need the current state later.
-```
+1. Wait for the agent to finish and complete any pending plan review.
+2. Find the file changes you want to return to in the conversation. Hover over the changes or expand them. The curved arrow labeled **Revert to this version** appears on changes with a checkpoint.
+3. Select the arrow. Wait for **Reverted to checkpoint** and check the result in **Preview**.
+
+The conversation stays visible. For example, if a new search filter broke the chart, open the dashboard after reverting and compare the chart totals with the table.
+
+If restoring the checkpoint would undo changes the thread received from main, Reflex blocks the restore. Ask the agent to undo just your changes instead.
 
 ## When to use a checkpoint
 
-- Return to the last working version after a generation breaks a workflow.
+- Return to the last working version after a generation breaks an app feature.
 - Try a different implementation from a known state.
 - Remove a group of recent changes without reverting files one by one.
 
-For version history shared outside the Builder conversation, connect the app to [GitHub](/docs/ai/features/connect-to-github/).
+To restore a published version, use [deployment history](/docs/hosting/app-management/#history-and-rollback). For source history outside the thread, connect the app to [GitHub](/docs/ai/features/connect-to-github/).

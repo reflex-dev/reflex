@@ -1,120 +1,69 @@
-"""Docpage utilities: sidebar highlight."""
+"""Docpage utilities for the right-hand table of contents."""
 
 
-def right_sidebar_item_highlight():
-    """Right sidebar item highlight.
+def right_sidebar_item_highlight() -> str:
+    """Bind table-of-contents highlighting to the mounted documentation page.
 
     Returns:
-        The component.
+        A React ref callback that disconnects observers and events on unmount.
     """
-    return r"""
-   function setupTableOfContentsHighlight() {
-    // Delay to ensure DOM is fully loaded
-    setTimeout(() => {
-        const tocLinks = document.querySelectorAll('#toc-navigation a');
+    return r"""(main) => {
+        const toc = main?.querySelector('#toc-navigation');
+        if (!toc) return;
+
         const activeClasses = [
             'text-primary',
             'dark:text-primary-hover',
             'shadow-[1.5px_0_0_0_var(--foreground)_inset]',
             'dark:shadow-[1.5px_0_0_0_var(--primary)_inset]',
         ];
-        const defaultClasses = ['text-muted-foreground'];
+        const links = new Map();
+        let current = toc.querySelector('a[aria-current="location"]');
 
-        function normalizeId(id) {
-            return id.toLowerCase().replace(/\s+/g, '-');
+        // URL.hash is percent-encoded, while the corresponding DOM ID is raw text.
+        function fragment(hash) {
+            try { return decodeURIComponent(hash.slice(1)); }
+            catch { return hash.slice(1); }
         }
 
-        function setDefaultState(link) {
-            activeClasses.forEach(cls => link.classList.remove(cls));
-            defaultClasses.forEach(cls => link.classList.add(cls));
-        }
-
-        function setActiveState(link) {
-            defaultClasses.forEach(cls => link.classList.remove(cls));
-            activeClasses.forEach(cls => link.classList.add(cls));
-        }
-
-        function highlightTocLink() {
-            // Get the current hash from the URL
-            const currentHash = window.location.hash.substring(1);
-
-            // Reset all links
-            tocLinks.forEach(link => setDefaultState(link));
-
-            // If there's a hash, find and highlight the corresponding link
-            if (currentHash) {
-                const correspondingLink = Array.from(tocLinks).find(link => {
-                    // Extract the ID from the link's href
-                    const linkHash = new URL(link.href).hash.substring(1);
-                    return normalizeId(linkHash) === normalizeId(currentHash);
-                });
-
-                if (correspondingLink) {
-                    setActiveState(correspondingLink);
-                }
+        function select(link) {
+            if (link === current) return;
+            if (current) {
+                current.classList.remove(...activeClasses);
+                current.classList.add('text-muted-foreground');
+                current.removeAttribute('aria-current');
+            }
+            current = link;
+            if (current) {
+                current.classList.remove('text-muted-foreground');
+                current.classList.add(...activeClasses);
+                current.setAttribute('aria-current', 'location');
             }
         }
 
-        // Add click event listeners to TOC links to force highlight
-        tocLinks.forEach(link => {
-            link.addEventListener('click', (e) => {
-                // Remove active class from all links
-                tocLinks.forEach(otherLink => setDefaultState(otherLink));
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) select(links.get(entry.target.id));
+            }
+        }, {rootMargin: '-20% 0px -70% 0px'});
 
-                // Add active class to clicked link
-                setActiveState(e.target);
-            });
-        });
-
-        // Intersection Observer for scroll-based highlighting
-        const observerOptions = {
-            root: null,
-            rootMargin: '-20% 0px -70% 0px',
-            threshold: 0
+        for (const link of toc.querySelectorAll('a')) {
+            const id = fragment(link.hash);
+            links.set(id, link);
+            const heading = document.getElementById(id);
+            if (heading && main.contains(heading)) observer.observe(heading);
+        }
+        const onHashChange = () => select(links.get(fragment(window.location.hash)));
+        const onClick = event => {
+            const link = event.target.closest('a');
+            if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) select(link);
         };
-
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    const headerId = entry.target.id;
-
-                    // Find corresponding TOC link
-                    const correspondingLink = Array.from(tocLinks).find(link => {
-                        const linkHash = new URL(link.href).hash.substring(1);
-                        return normalizeId(linkHash) === normalizeId(headerId);
-                    });
-
-                    if (correspondingLink) {
-                        // Reset all links
-                        tocLinks.forEach(link => setDefaultState(link));
-
-                        // Highlight current link
-                        setActiveState(correspondingLink);
-                    }
-                }
-            });
-        }, observerOptions);
-
-        // Observe headers
-        const headerSelectors = Array.from(tocLinks).map(link =>
-            new URL(link.href).hash.substring(1)
-        );
-
-        headerSelectors.forEach(selector => {
-            const header = document.getElementById(selector);
-            if (header) {
-                observer.observe(header);
-            }
-        });
-
-        // Initial highlighting
-        highlightTocLink();
-
-        // Handle hash changes
-        window.addEventListener('hashchange', highlightTocLink);
-    }, 100);
-}
-
-// Run the function when the page loads
-setupTableOfContentsHighlight();
-    """
+        onHashChange();
+        toc.addEventListener('click', onClick);
+        window.addEventListener('hashchange', onHashChange);
+        return () => {
+            observer.disconnect();
+            toc.removeEventListener('click', onClick);
+            window.removeEventListener('hashchange', onHashChange);
+        };
+    }"""
