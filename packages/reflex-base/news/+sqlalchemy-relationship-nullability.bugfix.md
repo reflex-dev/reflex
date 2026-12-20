@@ -1,1 +1,1 @@
-Type a many-to-one SQLAlchemy relationship as non-optional when all of its foreign key columns are non-nullable, instead of always allowing None.
+Infer a non-optional SQLAlchemy relationship for a direct many-to-one join through non-nullable foreign keys. Filtered relationships still allow `None`.

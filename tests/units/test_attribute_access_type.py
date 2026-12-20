@@ -29,6 +29,7 @@ from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
     MappedAsDataclass,
+    foreign,
     mapped_column,
     relationship,
     synonym,
@@ -471,10 +472,43 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
 
 
 def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None:
-    """A many-to-one relationship is only optional when a foreign key is nullable."""
+    """Direct many-to-one joins follow the nullability of their foreign keys."""
     assert get_attribute_access_type(SQLALabel, "test") is SQLAClass
     assert get_attribute_access_type(SQLAClass, "sqla_tag") == SQLATag | None
     assert get_attribute_access_type(SQLAClass, "labels") == list[SQLALabel]
+
+
+def test_filtered_and_unconstrained_relationships_are_optional() -> None:
+    """A non-null column alone cannot guarantee a related row."""
+
+    class Base(DeclarativeBase):
+        pass
+
+    class Writer(Base):
+        __tablename__ = "writer"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        active: Mapped[bool]
+
+    class Article(Base):
+        __tablename__ = "article"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        writer_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(Writer.id))
+        editor_id: Mapped[int] = mapped_column()
+        active_writer: Mapped[Writer | None] = relationship(
+            primaryjoin=lambda: sqlalchemy.and_(
+                Article.writer_id == Writer.id, Writer.active.is_(True)
+            ),
+            viewonly=True,
+            backref="articles",
+        )
+        editor: Mapped[Writer | None] = relationship(
+            primaryjoin=lambda: foreign(Article.editor_id) == Writer.id,
+            viewonly=True,
+        )
+
+    assert get_attribute_access_type(Article, "active_writer") == Writer | None
+    assert get_attribute_access_type(Article, "editor") == Writer | None
+    assert get_attribute_access_type(Writer, "articles") == list[Article]
 
 
 class UnresolvableRefClass:
