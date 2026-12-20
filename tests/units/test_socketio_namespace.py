@@ -1228,6 +1228,7 @@ async def test_on_event_builds_router_data_without_connect(
             "user-agent": "test-agent",
             "asgi-scope-client": "127.0.0.1",
         },
+        constants.RouteVar.BACKEND_URL: "",
     }
     events = _enqueued(namespace_app)
     assert len(events) == 2

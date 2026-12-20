@@ -1180,8 +1180,9 @@ async function sendStorageSync(app, key, state_keys) {
 }
 
 /** Set up a connected app with one synced var stored under "shared". */
-async function connectSyncedStorage(defaultValue) {
+async function connectSyncedStorage(defaultValue, socketio = false) {
   const app = await setup({
+    socketio,
     clientStorage: {
       local_storage: { "child.value": { name: "shared", sync: true } },
     },
@@ -1208,8 +1209,8 @@ for (const defaultValue of ["", "light"]) {
   });
 }
 
-test("a synced value too large to send is not taken for the echo of a send", async () => {
-  const app = await connectSyncedStorage("light");
+test("a synced value too large to send over socket.io is not taken for the echo of a send", async () => {
+  const app = await connectSyncedStorage("light", true);
   const socket = app.socket.current;
   // Like Manager._packet: the encoder, which drops an event over the limit,
   // runs inside emit.
