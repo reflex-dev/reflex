@@ -1,21 +1,34 @@
 ---
-meta_description: Check Figma integration availability in Reflex Build and learn how to use design references and the existing design-system workflow today.
+meta_description: Use exported Figma frames as visual references in a thread or save shared styles as a project design system.
 ---
 
-# Figma Integration
+# Figma References
 
-A direct Figma integration is coming soon. In the meantime, use the design-system workflow below to establish your app's visual direction.
+Use a frame exported from Figma as a visual reference in a thread. Exporting a frame as an image captures its appearance. Describe the interactions, responsive layout, and data separately.
 
-## Work with design references today
+## Use a frame in a thread
 
-Use [design systems](/docs/ai/features/design-systems/) to guide the visual style of your Reflex Build app. Describe the layout, spacing, typography, and interactions you want, then review the generated result in the app preview.
+1. **Export each state**
+   Save each frame as a PNG or JPEG. Include a separate image for any empty, loading, or error state you want to show.
+2. **Describe what should change**
+   [Attach the images](/docs/ai/images/) in a thread and explain how the app should behave.
 
-For a consistent result, identify the page you are building, describe its main sections, and make focused changes one at a time. The [best practices guide](/docs/ai/overview/best-practices/) explains how to plan work and iterate with the agent.
+```text prompt
+Use the attached orders frame as a reference. Keep its table spacing and
+status labels. On phones, stack the rows as cards. When I select an order,
+open its details and show the promised and actual delivery dates.
+```
+
+Compare **Preview** with the original frame at the same width. Narrow the preview and check that you can open order details from a card.
+
+````md guide-callout tip
+### Reuse the styles across apps
+
+Open **Design systems** in the project sidebar, select **Create design system**, then **Upload a brand file**. Upload a reference image and review the palette, typography, and written guidelines before saving.
+````
 
 ## Choose your next step
 
-- [Reflex Build overview](/docs/ai/overview/what-is-reflex-build/): understand the integrated app-building workflow.
-- [Design systems](/docs/ai/features/design-systems/): configure the visual direction of an app.
-- [Build with AI](/docs/ai/): compare Reflex Build with using your own coding agent.
-
-This page will document setup and supported import behavior when the integration is available.
+- [How Threads Work](/docs/ai/overview/what-is-reflex-build/) — start a thread and work with the agent.
+- [Design systems](/docs/ai/features/design-systems/) — configure the visual direction of an app.
+- [Platform overview](/docs/platform/) — connect data, invite your team and publish an app.

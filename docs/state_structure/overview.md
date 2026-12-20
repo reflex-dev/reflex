@@ -9,6 +9,17 @@ Substates allow you to break up your state into multiple classes to make it more
 grows, as it allows you to think about each page as a separate entity. Substates also allow you to share common state
 resources, such as variables or event handlers.
 
+This guide uses **substate** for any application State class below `rx.State` in the runtime State tree. There are two
+important shapes:
+
+- A class that directly inherits from `rx.State` creates a flat, independently loaded branch and is the default for a
+  page or feature.
+- A class that inherits from another application State creates a parent-child loading relationship. Use this only when
+  the child needs the parent for most of its events.
+
+See [Scaling State](/docs/state-structure/scaling-state/) for the decision guide covering independent States,
+inherited children, `ComponentState`, mixins, and `SharedState`.
+
 When a particular state class becomes too large, breaking it up into several substates can bring performance
 benefits by only loading parts of the state that are used to handle a certain event.
 
@@ -17,7 +28,7 @@ benefits by only loading parts of the state that are used to handle a certain ev
 One common pattern is to create a substate for each page in your app.
 This allows you to think about each page as a separate entity, and makes it easier to manage your code as your app grows.
 
-To create a substate, simply inherit from `rx.State` multiple times:
+To create independent State branches, define multiple classes that directly inherit from `rx.State`:
 
 ```python
 # index.py
@@ -176,6 +187,19 @@ def index():
     )
 ```
 
+```python test
+def test_greeter_reads_settings_state(demo, page):
+    demo.get_by_placeholder("Name").fill("Ada")
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text("Hello Ada", exact=True)).to_be_visible()
+    demo.get_by_role("button").first.click()
+    page.get_by_role("dialog").get_by_role("textbox").fill("Hi")
+    page.keyboard.press("Escape")
+    demo.get_by_placeholder("Name").fill("Bob")
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text("Hi Bob", exact=True)).to_be_visible()
+```
+
 ### Accessing Individual Var Values
 
 In addition to accessing entire state instances with `get_state`, you can retrieve individual variable values using the `get_var_value` method:
@@ -233,6 +257,17 @@ def var_value_example():
         align="center",
         spacing="4",
     )
+```
+
+```python test
+def test_get_var_value_reads_other_state(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Get Var Value Example")
+    demo.get_by_role("button", name="Get Count Value").click()
+    expect(demo.get_by_text("Current count: 0")).to_be_visible()
+    demo.get_by_role("button", name="Increment").click()
+    demo.get_by_role("button", name="Increment").click()
+    demo.get_by_role("button", name="Get Count Value").click()
+    expect(demo.get_by_text("Current count: 2")).to_be_visible()
 ```
 
 In this example:

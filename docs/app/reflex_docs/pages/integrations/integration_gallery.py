@@ -2,7 +2,7 @@ import reflex as rx
 import reflex_components_internal as ui
 from reflex_site_shared.integrations import get_integration_logo_url
 
-from .integration_list import get_integration_path
+from .integration_list import get_integration_path, integration_logo_name
 from .integration_request import request_integration_dialog
 
 selected_filter = rx.client_state("All", name="selected_filter")
@@ -53,8 +53,12 @@ def integration_gallery_cards(data):
                 ui.avatar.root(
                     ui.avatar.image(
                         src=rx.color_mode_cond(
-                            get_integration_logo_url(integration_name, "light"),
-                            get_integration_logo_url(integration_name, "dark"),
+                            get_integration_logo_url(
+                                integration_logo_name(integration_name), "light"
+                            ),
+                            get_integration_logo_url(
+                                integration_logo_name(integration_name), "dark"
+                            ),
                         ),
                         alt=f"{integration_name} logo",
                         unstyled=True,
