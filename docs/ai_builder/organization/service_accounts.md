@@ -9,48 +9,65 @@ A **service account** is a machine identity owned by the organization. Use one f
 
 Because the organization owns the identity, its credentials can keep working when the person who created it leaves. An organization admin can disable the service account without changing anyone's personal account.
 
-```md alert info
-# Plan availability
-Service accounts are available on supported plans and only to organization admins. If you are not an admin, ask one to create or manage the account. If an admin cannot see the creation control, [contact sales](https://reflex.dev/pricing/) to confirm plan availability.
-```
+````md guide-callout note
+### Plan availability
+
+An organization admin with a work email can create a service account on supported plans. If the control is unavailable, check your account and [plan](/docs/hosting/billing/).
+````
 
 ## Create a service account
 
-Open **Service Accounts** in the organization sidebar and select **New service account**. Provide:
+Open **Organization settings → Service accounts** and select **New service account**.
+
+````md guide-frame 512
+![Create a service account for releases with the Member organization role.](/docs/platform-guides/new-service.png)
+
+Start with the Member role and grant access to the projects the release job needs.
+````
 
 - **Name**: a clear identity such as `CI deploy`.
 - **What it's used for**: an optional explanation of the workload or owner.
 - **Organization role**: Member or Manager. Service accounts cannot be organization admins.
 
-Select **Create**, then select **Manage** on the new account to issue credentials and grant project access.
+Select **Create**, then select **Manage** on the new account to issue credentials and grant project access. For API setup, see [Create the service account](/docs/ai/organization/automated-provisioning/#create-the-service-account).
 
 ## Grant project access
 
-In **Manage service account**, choose a project and assign Viewer, Editor, or Admin. Grant access only to the projects and actions the automation needs.
+On the service account page, open **Project access**. Choose a project and a role (Viewer, Editor, or Admin), then select **Grant**. Grant access only to the projects and actions the automation needs.
 
-You can review and revoke the account's project roles from the same dialog.
+For example, a release job that publishes an existing app can use **Member** in the organization and **Editor** on the target project. Verify that the project and role appear under **Project access** before issuing a credential.
 
-```md alert warning
-# A credential carries the account's access, not yours
-A token bound to a service account acts as that account, and nothing about the person who issued it is carried along. Automation that worked while you tested it with your own credential will return 403 once it switches to the service account's, unless the account itself holds a role on the projects involved.
-```
+````md guide-callout warning
+### Check the service account's own permissions
+
+If a job succeeds with your personal token but returns `403` with a service account credential, check that the service account has access to the target project. If the token is scoped, check its project selection and resource permissions too.
+````
 
 ## Issue a credential
 
-Under **Credentials**:
+On the service account page, open **API tokens** and select **Issue credential**.
 
 1. Enter a name, such as `github-actions`.
-2. Set the credential lifetime in days.
+2. Choose an expiration date under **Expires**. **Never expires** is available only if your organization allows it.
 3. Select **Issue**.
 4. Copy the credential immediately. Reflex will not show it again.
 5. Send it in the `X-API-Token` header from your CI job, script, or integration.
 
+To limit a token to specific projects and resources, use [Organization settings → Tokens → Create token](/docs/hosting/tokens/#create-a-token) and set **Owned by** to the service account.
+
 The credential list shows names, creation dates, and expiration dates. Revoke a credential when it is no longer used or may have been exposed.
 
-```md alert warning
-# Service-account credentials are secrets
-Store credentials in the workload's secret manager. Do not paste them into source code, Builder prompts or knowledge, logs, screenshots, or documentation.
-```
+````md guide-callout warning
+### Service-account credentials are secrets
+
+Store credentials in the workload's secret manager. Do not paste them into source code, threads or knowledge, logs, screenshots, or documentation.
+````
+
+### Short-lived access tokens
+
+For a client that can exchange a client ID and secret for a short-lived token, open **Machine credentials → Issue credentials**. Name the credential, select **Issue**, and store both values securely. The client exchanges them at `/api/v1/oauth/token`.
+
+Deleting the machine credential prevents new exchanges. Previously issued tokens work until they expire. To end the account's access immediately, disable the service account.
 
 ## Disable or delete an account
 
