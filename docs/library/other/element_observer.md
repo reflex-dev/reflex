@@ -34,6 +34,17 @@ def element_size_example():
     )
 ```
 
+```python test
+def test_element_size_reports_the_width(demo):
+    text_area = demo.get_by_placeholder("Drag the corner to resize me")
+    width = demo.get_by_text(re.compile(r"^Width: "))
+    initial = text_area.evaluate("el => Math.round(el.getBoundingClientRect().width)")
+    expect(width).to_have_text(f"Width: {initial}px")
+    # Dragging the corner sets the text area's width.
+    text_area.evaluate("el => { el.style.width = '300px' }")
+    expect(width).to_have_text("Width: 300px")
+```
+
 The observer wraps the element to measure and fires `on_resize` with its width
 and height. The lambda passes the width to a
 [client state](/docs/wrapping-react/overview/#naming-and-scoping-client-state)
@@ -133,6 +144,22 @@ def responsive_card_example():
     )
 ```
 
+```python test
+def test_card_stacks_its_parts_once_narrow(demo):
+    description = demo.get_by_text("Up to 30 hours of playback.")
+    card = demo.get_by_text("Wireless headphones").locator("../..")
+    dashed_box = card.locator("..")
+    expect(description).to_be_visible()
+    expect(card).to_have_css("flex-direction", "row")
+    # Dragging the corner sets the width of the dashed box.
+    dashed_box.evaluate("el => { el.style.width = '300px' }")
+    expect(description).to_have_count(0)
+    expect(card).to_have_css("flex-direction", "column")
+    dashed_box.evaluate("el => { el.style.width = '520px' }")
+    expect(description).to_be_visible()
+    expect(card).to_have_css("flex-direction", "row")
+```
+
 ## Lazy Reveals
 
 `on_intersect` reports whether the element is in the viewport and which
@@ -170,6 +197,23 @@ def reveal_example():
         height="12em",
         overflow_y="auto",
     )
+```
+
+```python test
+def test_cards_reveal_once_half_in_view(page, demo):
+    cards = [demo.get_by_text(f"Card {number}", exact=True) for number in range(1, 6)]
+    for card in cards:
+        expect(card).to_have_css("opacity", "0")
+    cards[0].scroll_into_view_if_needed()
+    expect(cards[0]).to_have_css("opacity", "1")
+    expect(cards[4]).to_have_css("opacity", "0")
+    # Once seen, a card stays revealed when it scrolls out of view again.
+    cards[0].locator("../..").evaluate("el => { el.scrollTop = 0 }")
+    expect(cards[0]).not_to_be_in_viewport()
+    page.evaluate(
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(cards[0]).to_have_css("opacity", "1")
 ```
 
 `reveal` is a plain function, so every call creates its own client state var
@@ -228,6 +272,19 @@ def scroll_spy_example():
     )
 ```
 
+```python test
+def test_scroll_spy_marks_the_first_section_in_view(demo):
+    nav = demo.get_by_text("Introduction", exact=True).first.locator("..")
+    current = nav.locator(".rt-r-weight-bold")
+    sections = demo.get_by_text("The introduction section.").locator("../..")
+    expect(current).to_have_text(["Introduction"])
+    # Ten pixels past the end of the first section, the second one is the first in view.
+    sections.evaluate("el => { el.scrollTop = el.clientHeight + 10 }")
+    expect(current).to_have_text(["Installation"])
+    sections.evaluate("el => { el.scrollTop = el.scrollHeight }")
+    expect(current).to_have_text(["Options"])
+```
+
 ## Back-To-Top Buttons
 
 A back-to-top button appears once the reader has scrolled down. Rather than
@@ -266,6 +323,17 @@ def back_to_top_example():
         position="relative",
         width="100%",
     )
+```
+
+```python test
+def test_back_to_top_button_shows_while_the_heading_is_scrolled_out(demo):
+    button = demo.get_by_role("button", name="Back to top")
+    expect(button).to_have_count(0)
+    demo.get_by_text("Order #1030").scroll_into_view_if_needed()
+    expect(button).to_be_visible()
+    button.click()
+    expect(demo.get_by_text("Latest orders")).to_be_in_viewport()
+    expect(button).to_have_count(0)
 ```
 
 For the page itself, observe an empty box at the very top of the page.
@@ -325,6 +393,20 @@ def element_position_example():
     )
 ```
 
+```python test
+def test_position_follows_scrolling(demo):
+    box = demo.get_by_text("Box", exact=True)
+    distance = demo.get_by_text(re.compile(r"^Distance of the box"))
+    top = box.evaluate("el => Math.round(el.getBoundingClientRect().top)")
+    expect(distance).to_have_text(
+        f"Distance of the box from the top of the viewport: {top}px"
+    )
+    box.locator("..").evaluate("el => { el.scrollTop = 40 }")
+    expect(distance).to_have_text(
+        f"Distance of the box from the top of the viewport: {top - 40}px"
+    )
+```
+
 Use it when a line matters rather than the edges of the viewport, such as a
 table of contents that marks a section as reached once its heading passes a
 line 80 pixels below the top of the window:
@@ -362,6 +444,27 @@ def element_transition_example():
         ),
         rx.text(rx.cond(moving.value, "Moving", "Settled")),
     )
+```
+
+```python test
+def test_panel_transitions_to_the_height_of_its_content(demo):
+    button = demo.get_by_role("button")
+    status = demo.get_by_text(re.compile(r"^(Moving|Settled)$"))
+    content = demo.get_by_text("The content of the panel.").locator("..")
+    panel = content.locator("..")
+    height = "el => el.getBoundingClientRect().height"
+    expect(status).to_have_text("Settled")
+    expect(panel).to_have_css("height", "0px")
+    button.click()
+    expect(button).to_have_text("Collapse")
+    expect(status).to_have_text("Moving")
+    expect(status).to_have_text("Settled")
+    assert panel.evaluate(height) == content.evaluate(height)
+    button.click()
+    expect(button).to_have_text("Expand")
+    expect(status).to_have_text("Moving")
+    expect(status).to_have_text("Settled")
+    expect(panel).to_have_css("height", "0px")
 ```
 
 ## Observing Another Element
