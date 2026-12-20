@@ -1344,17 +1344,24 @@ async def test_a_tab_reconnecting_from_its_page_load_takes_its_token_over(
 
     The connect comes from the page load the old socket did, so it is the same
     tab, not a duplicate. The old socket's late disconnect leaves the token
-    with the new one.
+    with the new one. The old socket's watchers wake at the takeover, the
+    token's stay waiting on the new socket.
     """
     manager = token_manager
     await manager.link_token_to_sid("token1", "sid1", page="page1")
+    old_session = manager.when_session_disconnects("sid1")
+    token_watch = manager.when_token_disconnects("token1")
 
     assert await manager.link_token_to_sid("token1", "sid2", page="page1") is None
+    assert (old_session.is_set(), token_watch.is_set()) == (True, False)
     await manager.disconnect_token("token1", "sid1")
 
+    assert not token_watch.is_set()
+    assert manager.when_token_disconnects("token1") is token_watch
     record = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
     assert manager.token_to_socket == {"token1": record}
     assert manager.sid_to_token == {"sid2": "token1"}
+    assert manager._sid_disconnect_events == {}
     if isinstance(manager, RedisTokenManager):
         assert await _stored_record(manager, "token1") == record
 
