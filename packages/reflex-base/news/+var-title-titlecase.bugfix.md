@@ -1,1 +1,0 @@
-`StringVar.title()` now starts each word in its titlecase form, as Python's `str.title()` does, so `"ǆemal"` renders as `ǅemal` and `"ßa"` as `Ssa` instead of `Ǆemal` and `SSa`, a ligature such as `ﬁ` becomes `Fi`, and Georgian letters keep their form.
