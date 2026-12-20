@@ -657,6 +657,20 @@ def compile_page_stylesheets(
     ])
 
 
+def compile_stylesheet_assets(stylesheets: Iterable[str]) -> None:
+    """Compile the asset files that stylesheets name, each file once.
+
+    Args:
+        stylesheets: Stylesheets as ``App.stylesheets`` takes them; a URL names
+            no file.
+    """
+    files: dict[Path, Path] = {}
+    for stylesheet in dict.fromkeys(stylesheets):
+        if not utils.is_valid_url(stylesheet):
+            files.update(_resolve_stylesheet_files(stylesheet))
+    _compile_stylesheet_files(files.items())
+
+
 def _compile_component(component: Component) -> str:
     """Compile a single component.
 
