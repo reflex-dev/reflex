@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
@@ -625,7 +625,7 @@ _registration_owner: ContextVar[str | None] = ContextVar(
 
 
 @contextmanager
-def registration_owner(route: str) -> Iterator[None]:
+def registration_owner(route: str) -> Generator[None, None, None]:
     """Attribute memo registrations to the page route that triggers them.
 
     Salsa-style entity ownership: a memo registered while a page evaluates

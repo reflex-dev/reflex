@@ -6062,7 +6062,7 @@ async def test_tasks_of_a_regular_handler_share_its_lock(
         {"a" + FIELD_MARKER: 1},
         {"b" + FIELD_MARKER: 2, "c" + FIELD_MARKER: 3},
     ]
-    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # ty:ignore[missing-union-attribute]
         BaseStateToken(ident=token, cls=SharingState)
     )
     state = await state.get_state(SharingState)
@@ -6399,7 +6399,7 @@ async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(
             token, Event.from_event_type(BgSiblingState.run())[0]
         )
         await asyncio.wait_for(future.wait_all(), timeout=5)
-    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # ty:ignore[missing-union-attribute]
         BaseStateToken(ident=token, cls=BgSiblingState)
     )
     assert (await state.get_state(BgSiblingState)).n == 3

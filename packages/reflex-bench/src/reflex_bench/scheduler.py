@@ -37,7 +37,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from packaging.version import InvalidVersion, Version
 
@@ -66,7 +66,11 @@ Event = dict[str, Any]
 _T = TypeVar("_T")
 
 
-def utc_now(timespec: str = "milliseconds") -> str:
+def utc_now(
+    timespec: Literal[
+        "auto", "hours", "minutes", "seconds", "milliseconds", "microseconds"
+    ] = "milliseconds",
+) -> str:
     """Return the current UTC time in ISO 8601 with a ``Z`` suffix.
 
     Args:

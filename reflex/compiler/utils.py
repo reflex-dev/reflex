@@ -263,8 +263,8 @@ def compile_state(state: type[BaseState]) -> dict:
                 asyncio.run, _resolve_delta(initial_state)
             ).result()
     # A backend in this process diffs first hydrates against these exact values.
-    cache_initial_snapshot(state, resolved_initial_state)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/3186
-    return _sorted_keys(resolved_initial_state)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/3186
+    cache_initial_snapshot(state, resolved_initial_state)
+    return _sorted_keys(resolved_initial_state)
 
 
 def _serialize_initial_state(

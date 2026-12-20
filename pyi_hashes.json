@@ -120,5 +120,5 @@
   "packages/reflex-components-sonner/src/reflex_components_sonner/toast.pyi": "818d01d1ca87ed01253888082be96065",
   "reflex/__init__.pyi": "439216e7fb2be6c1e24dcc8750f32615",
   "reflex/components/__init__.pyi": "9facd05a776d0641432696bbf8e34388",
-  "reflex/experimental/memo.pyi": "37ed6900792dcc5aab46e2b4dd4116a3"
+  "reflex/experimental/memo.pyi": "4f34c7ff599ad9ecd5878687bda7c810"
 }

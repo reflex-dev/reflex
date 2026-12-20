@@ -1026,7 +1026,7 @@ def is_unserialized_property(
     if serializer is serializers.serialize_sqlalchemy_base:
         import sqlalchemy
 
-        return name not in sqlalchemy.inspect(cls).attrs  # ty:ignore[missing-union-attribute]
+        return name not in sqlalchemy.inspect(cls).attrs
 
     if dataclasses.is_dataclass(cls):
         return serializer is None and name not in {

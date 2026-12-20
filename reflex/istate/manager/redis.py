@@ -1066,7 +1066,7 @@ class StateManagerRedis(StateManager):
             lock_waiter_key_pattern: self._handle_lock_contention,
         }
         async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(**handlers)
+            await pubsub.psubscribe(**handlers)  # ty:ignore[invalid-argument-type]
             try:
                 # Notifications are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():

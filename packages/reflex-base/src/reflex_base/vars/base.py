@@ -21,7 +21,15 @@ import string
 import sys
 import warnings
 from abc import ABCMeta
-from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Coroutine,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import MISSING
 from decimal import Decimal
 from itertools import islice
@@ -4307,7 +4315,7 @@ def seed_unique_variable_names(seed: str, *, reserved: Iterable[str] = ()) -> No
 
 
 @contextlib.contextmanager
-def seeded_unique_variable_names(seed: str) -> Iterator[None]:
+def seeded_unique_variable_names(seed: str) -> Generator[None, None, None]:
     """Draw names from a seed-determined sequence within the block.
 
     The names drawn in the block are a function of ``seed`` alone, so two

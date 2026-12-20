@@ -569,7 +569,7 @@ class EventContext(BaseContext):
                     # Retrieving the exception keeps asyncio from reporting
                     # it as unretrieved; keep it visible.
                     logger.error(
-                        f"Inline event handler task {pending[done].get_name()} failed:",
+                        f"Inline event handler task {pending[done].get_name()} failed:",  # ty:ignore[missing-union-attribute]
                         exc_info=error,
                     )
         if cancelled is not None:

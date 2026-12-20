@@ -1788,7 +1788,9 @@ def watch_deployment_status(
                     logger.warning(
                         "lost contact with the deployment service; still trying."
                     )
-                if now - unreachable_since >= _WATCH_UNREACHABLE_GRACE.total_seconds():
+                elif (
+                    now - unreachable_since >= _WATCH_UNREACHABLE_GRACE.total_seconds()
+                ):
                     return stopped_following(error_message(ex))
                 time.sleep(_WATCH_RETRY_SLEEP.total_seconds())
                 continue

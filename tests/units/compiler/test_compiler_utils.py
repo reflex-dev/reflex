@@ -1015,7 +1015,7 @@ def test_compile_state_default_component_names_do_not_depend_on_state_order(
 
         def serialized(substates: list[type[rx.State]]) -> str:
             reset_unique_variable_names()
-            _OrderRoot.get_substates = classmethod(  # type: ignore[method-assign]
+            _OrderRoot.get_substates = classmethod(  # ty:ignore[invalid-assignment]
                 lambda cls: substates if cls is _OrderRoot else set()
             )
             try:

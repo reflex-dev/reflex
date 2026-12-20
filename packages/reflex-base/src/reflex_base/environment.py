@@ -8,7 +8,7 @@ import importlib
 import logging
 import os
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
@@ -634,7 +634,7 @@ class EnvVar(Generic[T]):
         self._set_raw(str_value)
 
     @contextmanager
-    def override(self, value: T | None) -> Iterator[None]:
+    def override(self, value: T | None) -> Generator[None, None, None]:
         """Set the environment variable for the duration of a ``with`` block.
 
         The value is written like ``set`` writes it, so None unsets the variable.

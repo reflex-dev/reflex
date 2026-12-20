@@ -268,7 +268,7 @@ def _convert_block(token: BlockToken, offset: int) -> Block | None:
         content = content.rstrip("\n")
 
         # Mistletoe assigns line_number dynamically during tokenization.
-        line = offset + token.line_number  # pyright: ignore[reportAttributeAccessIssue]
+        line = offset + token.line_number  # ty:ignore[missing-attribute]
         if isinstance(token, MistletoeCodeFence):
             line += 1
         # ```md <directive> [args...]``` blocks become DirectiveBlocks.

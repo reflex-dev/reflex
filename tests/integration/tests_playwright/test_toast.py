@@ -473,8 +473,8 @@ def InlineToastInDialogApp():
         return rx.fragment(
             rx.box(id="accent-swatch", background=rx.color("accent", 3)),
             rx.toast.provider(
-                toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
-                    style={"background": rx.color("accent", 3)}
+                toast_options=rx.toast.options(
+                    style={"background": rx.color("accent", 3)}  # ty:ignore[invalid-argument-type]
                 ),
                 **props,
             ),

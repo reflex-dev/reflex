@@ -467,7 +467,7 @@ class Second(SecondBase):
     )
 
     try:
-        with pytest.raises(sa.exc.InvalidRequestError) as exc_info:
+        with pytest.raises(sa.exc.InvalidRequestError) as exc_info:  # ty:ignore[possibly-missing-submodule]
             registry.get_metadata()
 
         assert str(exc_info.value) == (

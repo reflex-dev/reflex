@@ -787,8 +787,6 @@ class LiteralArrayVar(
         Returns:
             The var.
         """
-        if _var_type is None:
-            _var_type = figure_out_type(value)
         # Compiled output embeds the literal; a set's order varies with the
         # hash seed, so it is sorted once here, not on the delta path.
         elements: Any = (
@@ -796,7 +794,7 @@ class LiteralArrayVar(
         )
         return LiteralArrayVar(
             _js_expr="",
-            _var_type=_var_type,
+            _var_type=figure_out_type(value) if _var_type is None else _var_type,
             _var_data=_var_data,
             _var_value=elements,
         )
@@ -1909,7 +1907,7 @@ class BackendUrlVar(ToOperation, StringVar[str]):
     absolute url; any other url decodes as the var it wraps.
     """
 
-    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))
+    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))  # ty:ignore[incompatible-attribute-override]
 
     _default_var_type: ClassVar[GenericType] = str
 

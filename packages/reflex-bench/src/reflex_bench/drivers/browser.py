@@ -510,7 +510,7 @@ class Browser:
         # Playwright 1.65 moved the pipe transport from Connection to PlaywrightClient.
         owner = getattr(manager, "_client", None) or playwright._impl_obj._connection
         driver = psutil.Process(
-            owner._transport._proc.pid  # ty:ignore[missing-attribute]
+            owner._transport._proc.pid  # ty:ignore[missing-union-attribute]
         )
         self._processes = (*driver.children(), driver)
         self.anchor = Anchor.take()

@@ -66,7 +66,7 @@ def _accepts_failure_count(retry_class: type) -> bool:
     """
     return (
         "with_failure_count"
-        in inspect.signature(retry_class.call_with_retry).parameters
+        in inspect.signature(retry_class.call_with_retry).parameters  # ty:ignore[missing-attribute]
     )
 
 

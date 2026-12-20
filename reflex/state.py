@@ -1357,7 +1357,7 @@ class BaseState(StateNode, state_root=True):
             pending.extend(state.get_substates())
 
     @classmethod
-    def _inherit_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+    def _inherit_substate_vars(cls, vars_to_add: Mapping[str, Var]):
         """Add new vars to the inherited vars of substates recursively.
 
         Args:

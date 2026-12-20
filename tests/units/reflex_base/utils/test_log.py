@@ -604,7 +604,7 @@ def test_component_package_in_zip_on_sys_path_is_framework_code(
     assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
 
     # Simulate an unreadable archive without deleting it on disk (avoids Windows WinError 32).
-    original_read_directory = zipimport._read_directory  # pyright: ignore[reportAttributeAccessIssue]
+    original_read_directory = zipimport._read_directory  # ty:ignore[missing-attribute]
 
     def fail_for_archive(path: str) -> object:
         """Raise `ZipImportError` when reloading the temporary test archive.

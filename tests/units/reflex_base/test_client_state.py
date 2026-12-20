@@ -45,7 +45,7 @@ def _setter_hook(cs: ClientStateVar) -> str:
     Returns:
         The hook source line.
     """
-    hooks = list(cs.set._var_data.hooks)  # pyright: ignore [reportOptionalMemberAccess]
+    hooks = list(cs.set._var_data.hooks)  # ty:ignore[missing-union-attribute]
     assert len(hooks) == 1, f"expected exactly one hook, got {hooks}"
     return hooks[0]
 
@@ -212,7 +212,7 @@ def test_set_carries_hook_import_and_app_wrap(name: str | None) -> None:
         (lambda cs: rx.el.button(on_click=cs.set_value(1)), ("set",)),
         (lambda cs: rx.el.button(on_click=cs.set(cs.value + 1)), ("set", "value")),
         (
-            lambda cs: rx.el.button(on_click=rx.cond(cs.value, cs.set(0), cs.set(1))),
+            lambda cs: rx.el.button(on_click=rx.cond(cs.value, cs.set(0), cs.set(1))),  # ty:ignore[invalid-argument-type]
             ("value", "set"),
         ),
     ],

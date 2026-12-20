@@ -3907,7 +3907,7 @@ def test_mutable_dict(mutable_state: MutableTestState):
     mutable_value_third_ref = mutable_state.hashmap.pop("setdefault_mutable_key")
     assert not isinstance(mutable_value_third_ref, MutableProxy)
     assert_hashmap_dirty()
-    mutable_value_third_ref.append("baz")  # ty:ignore[missing-union-attribute]
+    mutable_value_third_ref.append("baz")
     assert not mutable_state.dirty_vars
     # Unfortunately previous refs still will mark the state dirty... nothing doing about that
     assert mutable_value.pop()
@@ -9024,7 +9024,7 @@ def test_dynamic_route_arg_dependencies_ignore_substate_order(
 
     class ArgOwner(ArgRoot):
         def _route_item(self) -> str:
-            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self.item_id  # ty:ignore[missing-attribute]
 
     class ArgReader(ArgRoot):
         @rx.var
@@ -9033,15 +9033,15 @@ def test_dynamic_route_arg_dependencies_ignore_substate_order(
 
         @rx.var
         def both(self) -> str:
-            return self.item_id + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self.item_id + self.page_id  # ty:ignore[missing-attribute]
 
     class ArgReaderChild(ArgReader):
         @rx.var
         def nested(self) -> str:
-            return self.both + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self.both + self.page_id  # ty:ignore[missing-attribute]
 
     order = [ArgReader, ArgOwner] if reader_first else [ArgOwner, ArgReader]
-    get_substates = ArgRoot.get_substates.__func__  # pyright: ignore[reportFunctionMemberAccess]
+    get_substates = ArgRoot.get_substates.__func__
     monkeypatch.setattr(
         ArgRoot,
         "get_substates",
@@ -9156,17 +9156,17 @@ def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments
     class HookOwner(HookRoot):
         _token = _OwnerRoutedValue()
 
-    HookOwner._init_var_dependency_dicts = classmethod(  # pyright: ignore[reportAttributeAccessIssue]
+    HookOwner._init_var_dependency_dicts = classmethod(  # ty:ignore[invalid-assignment]
         functools.partial(
             routed_init,
-            original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+            original=BaseState._init_var_dependency_dicts.__func__,
         )
     )
 
     class HookReader(HookOwner):
         @rx.var
         def label(self) -> str:
-            return self._token + self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self._token + self.item_id  # ty:ignore[missing-attribute]
 
     class PlainReader(HookRoot):
         value: str = ""
@@ -9177,7 +9177,7 @@ def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments
 
         @rx.var
         def item(self) -> str:
-            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self.item_id  # ty:ignore[missing-attribute]
 
     reader = HookReader.get_full_name()
     plain = PlainReader.get_full_name()
@@ -9237,7 +9237,7 @@ def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
     class BaseHookChild(BaseHookRoot):
         @rx.var
         def item(self) -> str:
-            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            return self.item_id  # ty:ignore[missing-attribute]
 
     hooked = []
 
@@ -9253,7 +9253,7 @@ def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
         classmethod(
             functools.partial(
                 recording_init,
-                original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+                original=BaseState._init_var_dependency_dicts.__func__,
             )
         ),
     )
