@@ -1203,6 +1203,14 @@ def test_compile_contexts_encodes_the_initial_state_for_the_decoders(
     assert code.split("\n\n") == [
         encoded_blocks.get(block, block) for block in plain_blocks
     ]
+    # An incremental rebuild compiles the module from a snapshot of the state
+    # tree, and encodes it the same way.
+    _, rebuilt = compiler.compile_contexts(
+        CodecContextRoot,
+        None,
+        contexts_snapshot=utils.compile_contexts_snapshot(CodecContextRoot),
+    )
+    assert rebuilt == code
 
     # Without state no update arrives, and the empty initial state is not encoded.
     assert stateless == plain_stateless
