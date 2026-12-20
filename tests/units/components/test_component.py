@@ -564,9 +564,10 @@ def test_no_ssr_component_imports_its_library_only_dynamically():
         tag = "LocalComponent"
         library = "/public/local_component.jsx"
 
+        def add_imports(self):
+            return {self.library: [ImportVar(tag="helper")]}
+
     component = LocalComponent.create()
-    # Snapshot the base cache before the NoSSR override runs: the override
-    # must work on a copy instead of mutating the cached imports in place.
     base_imports = {
         lib: list(fields) for lib, fields in Component._get_imports(component).items()
     }
@@ -574,18 +575,17 @@ def test_no_ssr_component_imports_its_library_only_dynamically():
 
     assert imports_ == {
         "$/utils/context": [ImportVar(tag="ClientSide")],
-        "$/public/local_component.jsx": [ImportVar(tag=None, render=False)],
+        "$/public/local_component.jsx": [
+            ImportVar(tag="helper"),
+            ImportVar(tag=None, render=False),
+        ],
     }
-    # The dynamic import declares the tag; a static one of the same name would
-    # be a duplicate identifier in the generated module.
     assert component._get_dynamic_imports() == (
         "const LocalComponent = ClientSide(() => "
         "import('$/public/local_component.jsx').then((mod) => mod.LocalComponent), "
         '"LocalComponent")'
     )
-    # Reading the imports again must not change them: they come from a cache.
     assert component._get_imports() == imports_
-    # The base cache still holds the static import.
     assert Component._get_imports(component) == base_imports
 
 
