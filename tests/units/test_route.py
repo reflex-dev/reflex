@@ -144,6 +144,20 @@ def test_get_router_splat_catchall(path: str, expected: str | None):
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
+        ("/posts/42", "posts/[id]"),
+        ("/posts/42/", "posts/[id]"),
+        ("/posts", None),
+        ("/posts/", None),
+    ],
+)
+def test_get_router_single_segment_requires_a_value(path: str, expected: str | None):
+    router = get_router(["posts/[id]"])
+    assert router(path) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
         ("/About", "about"),
         ("/ABOUT/", "about"),
         ("/Posts/42", "posts/[id]"),

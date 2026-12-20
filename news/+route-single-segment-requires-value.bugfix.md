@@ -1,0 +1,1 @@
+Match dynamic route segments like `[id]` only when they have a value, as React Router does. A request such as `/posts` for a `/posts/[id]` page no longer runs that page's `on_load` events, and the SPA fallback serves it as a 404 instead of a 200.
