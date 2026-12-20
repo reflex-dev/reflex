@@ -225,11 +225,17 @@ Reflex warns at compile time when an item keyed by its index has lifecycle event
 
 Items in a dictionary are passed to the render function as key-value pairs.
 When iterating over a dict, keys are coerced to strings in the `foreach` callback, even when the Python dictionary uses another key type.
-Using the color example, we can slightly modify the code to use dicts as shown below.
+
+The browser lists keys that are JavaScript array indices first, in ascending order, followed by other string keys in insertion order.
+For example, `{"2026": 5, "2024": 8}` displays 2024 before 2026.
+To keep the newest year first, build a list of pairs in Python with `list(sales.items())` and store that list in state.
+Calling `.items()` on the state Var during rendering already uses the browser's order.
+
+In this example, the colors appear in key order even though the dictionary starts with key 3.
 
 ```python demo exec
 class SimpleDictForeachState(rx.State):
-    color_chart: dict[int, str] = {1: "#3E63DD", 2: "#CE2C31", 3: "#008573"}
+    color_chart: dict[int, str] = {3: "#008573", 1: "#3E63DD", 2: "#CE2C31"}
 
 
 def display_color(color: rx.Var[tuple[str, str]]):
