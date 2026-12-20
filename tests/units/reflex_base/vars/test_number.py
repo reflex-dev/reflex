@@ -39,3 +39,14 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(LiteralNumberVar.create(Decimal(-7)) % 3) == "(-7 % 3)"
     assert str(d % Var(_js_expr="x").to(int)) == "(d % x)"
     assert str(7 % d) == "(7 % d)"
+
+
+def test_thousands_separator_format_keeps_every_fraction_digit():
+    """`f"{x:,}"` must not round: `toLocaleString` defaults to 3 fraction digits at most."""
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{x:,}")) == (
+        "(x.toLocaleString('en-US', {maximumFractionDigits: 20}).replaceAll(',', \",\"))"
+    )
+    assert str(Var.create(f"{x:_}")) == (
+        "(x.toLocaleString('en-US', {maximumFractionDigits: 20}).replaceAll(',', \"_\"))"
+    )

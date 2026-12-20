@@ -1588,7 +1588,7 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
         The decimal string separator.
     """
     return var_operation_return(
-        js_expression=f"({value!s}.toLocaleString('en-US').replaceAll(',', {separator!s}))",
+        js_expression=f"({value!s}.toLocaleString('en-US', {{maximumFractionDigits: 20}}).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 
