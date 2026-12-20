@@ -4,13 +4,13 @@ import reflex as rx
 
 # Deploy Reflex to Databricks
 
-This guide walks you through deploying a Reflex web application on Databricks using the Apps platform.
+Run a Reflex app on Databricks Apps. Databricks assigns a port and an application identity. Configure Reflex to serve the frontend and backend on that port and grant the identity access to the data the app uses.
 
 ## Prerequisites
 
 - Databricks workspace with Unity Catalog enabled
 - GitHub repository containing your Reflex application
-- Reflex Enterprise license (for single-port deployment)
+- A Reflex app that runs in production mode. If your app uses Reflex Enterprise features, configure its license and access token.
 
 ## Step 1: Connect Your Repository
 
@@ -32,6 +32,7 @@ command: [
   "run",
   "--env",
   "prod",
+  "--single-port",
   "--backend-port",
   "$DATABRICKS_APP_PORT"
 ]
@@ -40,7 +41,7 @@ env:
   - name: "HOME"
     value: "/tmp/reflex"
   - name: "REFLEX_ACCESS_TOKEN"
-    value: "your-token-here"
+    valueFrom: "reflex-access-token"
   - name: "REFLEX_SECRET_KEY"
     valueFrom: "reflex-secret-key"
   - name: "DATABRICKS_WAREHOUSE_ID"
@@ -55,11 +56,9 @@ env:
 
 ### Obtain Required Tokens
 
-1. **Reflex Access Token**
-   - Visit the [Reflex Cloud Tokens docs](/docs/hosting/tokens/)
-   - Navigate to Account Settings → Tokens
-   - Create a new token and copy the value
-   - Replace `your-token-here` in the configuration
+1. **Reflex access token**
+   - If your app needs a token, open **Organization settings → Tokens** in Reflex and [create a token](/docs/hosting/tokens/#create-a-token) with the permissions the app needs.
+   - Store the value in a Databricks secret and attach it to the app as a secret resource named `reflex-access-token`. If your app does not use a token, omit the `REFLEX_ACCESS_TOKEN` entry.
 2. **Session Signing Key**
    - Generate a random value of at least 32 bytes, for example with
      `python -c "import secrets; print(secrets.token_hex(32))"`
@@ -78,31 +77,12 @@ env:
 
 ## Step 3: Enable Single-Port Deployment
 
-Update your Reflex application for Databricks compatibility:
+The command in `app.yaml` uses `reflex run --env prod --single-port` to serve the frontend and backend together. Pass the port assigned by Databricks through `--backend-port`. Keep your existing `rx.App` and `rx.Config` for a standard Reflex app.
 
-### Update rxconfig.py
+Test locally before deploying. Open the URL printed by Reflex and trigger an interaction that updates state to check both the page and its backend connection.
 
-```python
-import reflex as rx
-import reflex_enterprise as rxe
-
-rxe.Config(app_name="app", use_single_port=True)
-```
-
-### Update Application Entry Point
-
-Modify your main application file where you define `rx.App`:
-
-```python
-import reflex_enterprise as rxe
-
-app = rxe.App(
-    # your app configuration
-)
-```
-
-```md alert info
-# Also add  `reflex-enterprise` and `asgiproxy`  to your `requirements.txt` file.
+```bash
+reflex run --env prod --single-port --backend-port 8000
 ```
 
 ## Step 4: Create Databricks App
@@ -159,7 +139,7 @@ To deploy updates from your GitHub repository:
 
 ## Configuration Reference
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(
@@ -176,8 +156,8 @@ rx.table.root(
         ),
         rx.table.row(
             rx.table.cell(rx.code("REFLEX_ACCESS_TOKEN")),
-            rx.table.cell("Authentication for Reflex Cloud"),
-            rx.table.cell(rx.code("rx_token_...")),
+            rx.table.cell("Reflex access token, if required"),
+            rx.table.cell(rx.code("valueFrom: reflex-access-token")),
         ),
         rx.table.row(
             rx.table.cell(rx.code("REFLEX_SECRET_KEY")),
@@ -221,6 +201,5 @@ rx.table.root(
 
 ## Notes
 
-- Single-port deployment requires Reflex Enterprise
 - Configuration must be created directly in Databricks, not pushed from GitHub
 - Updates require manual pulling from the deployment interface

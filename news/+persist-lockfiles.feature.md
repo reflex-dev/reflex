@@ -1,0 +1,1 @@
+Set `REFLEX_PERSIST_LOCKFILES=false` to read lockfiles from `reflex.lock/` without writing or pruning them. Reflex reuses the local install across compiles even when the generated lockfiles differ from the checkout.

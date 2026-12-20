@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.9 (2026-12-16)
+
+### Features
+
+- Add `apps.feedback.send`, which sends a recording an app's user made with `reflex-feedback` to the app's owner on Reflex Build, using the app's own access token. ([#8324](https://github.com/reflex-dev/reflex/issues/8324))
+
+
+## v0.1.8 (2026-12-15)
+
+### Features
+
+- `auth.begin_login` returns a `code` to show beside the approval link: Reflex Build's approval page asks for it, so the person approving can check that it is the login they started. ([#8297](https://github.com/reflex-dev/reflex/issues/8297))
+
+
 ## v0.1.7 (2026-12-08)
 
 ### Features

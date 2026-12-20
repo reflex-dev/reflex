@@ -1,19 +1,16 @@
 ---
 tags: Authentication
-description: Add Google account sign-in to your Reflex Build apps with OpenID Connect.
+description: Add Google account sign-in to your Reflex apps with OpenID Connect.
 ---
 # Google Integration
 
-The **Google Integration** adds user sign-in with Google accounts to your app over OpenID Connect (OIDC). Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user, and the login button reads "Continue with Google".
+Let people sign in to a Reflex app with their Google account using OpenID Connect (OIDC). For an existing [Google Auth connection](/docs/ai/integrations/google-auth/), follow the instructions for JavaScript origins instead.
 
-This card replaces the legacy Google Auth integration. Projects that already have a Google Auth connection keep it.
+## Step 1: Find the redirect URI
 
-## Step 1: Copy Your Redirect URIs
+In your project, open **Data & integrations → Explore** and choose **Google**. Keep the form open while you register your app.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Google** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with Google: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
-
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Create a Google OAuth Client
 
@@ -23,27 +20,26 @@ Keep the form open; you will fill it in after the next step.
    ![The Clients page of Google Auth Platform](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/google_1.webp)
 
 3. Choose **Web application** as the application type and give it a name.
-4. Under **Authorized redirect URIs**, add each redirect URI from Step 1.
-
-   ![Adding a redirect URI to a Google OAuth client](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/google_2.webp)
-
-5. Click **Create**, then copy the **Client ID** and **Client secret**. Store the secret somewhere safe: Google only shows it in full when the client is created.
+4. Under **Authorized redirect URIs**, add any redirect URIs from Step 1.
+5. Click **Create**, then copy the **Client ID** and **Client secret**. Save the secret securely now. Google shows it in full only at creation.
 
    ![Google's dialog with the new client ID and secret](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/google_3.webp)
 
-## Step 3: Connect in Reflex Build
+## Step 3: Connect in Reflex
 
-Fill in the form you opened in Step 1:
+Return to **Google**. Enter credentials in the connection form only. Keep them out of the thread.
 
-- **OIDC_ISSUER_URI**: prefilled with `https://accounts.google.com`. Google's issuer is fixed, so leave it as it is.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. Google has no `offline_access` or `groups` scope, so leave this blank unless you need other Google OAuth scopes.
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — leave the fixed value `https://accounts.google.com` in place.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. Leave this blank for sign-in. Google does not offer `offline_access` or `groups` as scopes.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-## Notes
+## Test sign-in
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+1. Open your app's thread and ask the agent to use the saved **Google** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.
