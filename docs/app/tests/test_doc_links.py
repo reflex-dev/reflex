@@ -4,7 +4,7 @@ For every .md file under the docs tree, parse it with reflex-docgen's
 markdown parser and verify every ``[text](/docs/...)`` link:
 
 1. The URL path contains no underscores (URLs use hyphens).
-2. After stripping the ``/docs`` prefix, the path exists in sitemap.xml.
+2. After stripping the ``/docs`` prefix, the path exists in sitemap.xml or is a packaged guide asset.
 
 Using the real markdown AST means links inside fenced code blocks are
 correctly ignored, reference-style and multi-line links are caught, and
@@ -152,6 +152,12 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
         return [f"No .md files found under {md_root}."]
     print(f"Scanning {len(md_files)} markdown file(s) under {md_root}")
 
+    # Static downloads are served alongside the site but have no sitemap entry.
+    guide_assets = {
+        f"/platform-guides/{asset.name}"
+        for asset in (md_root / "app/assets/platform-guides").glob("*")
+        if asset.is_file()
+    }
     errors: list[str] = []
     links_checked = 0
     for md_file in md_files:
@@ -179,16 +185,18 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
 
             path_only = _normalize(target)
             sitemap_key = _strip_docs_prefix(path_only)
-            has_underscore = "_" in path_only
-            in_sitemap = sitemap_key in valid_paths
-            status = "OK" if (in_sitemap and not has_underscore) else "FAIL"
+            has_underscore = "_" in path_only and not sitemap_key.startswith(
+                "/platform-guides/"
+            )
+            has_target = sitemap_key in valid_paths or sitemap_key in guide_assets
+            status = "OK" if (has_target and not has_underscore) else "FAIL"
             print(f"  [{status:<4}] {location} -> {target}")
 
             if has_underscore:
                 errors.append(
                     f"{location}: link contains an underscore (use hyphens): {target!r}"
                 )
-            if not in_sitemap:
+            if not has_target:
                 errors.append(
                     f"{location}: {target!r} -> {sitemap_key!r} not found in sitemap"
                 )
@@ -405,3 +413,18 @@ def test_check_works_when_sitemap_has_docs_prefix(tmp_path: Path):
     errors = check(md_root, sitemap)
     assert len(errors) == 1
     assert "no-such-page" in errors[0]
+
+
+def test_platform_download_links_require_a_packaged_file(docs_tree):
+    """Missing downloads must fail even when they use the right asset prefix."""
+    md_root, sitemap = docs_tree
+    assets = md_root / "app/assets/platform-guides"
+    assets.mkdir(parents=True)
+    sample = assets / "sample_orders.csv"
+    sample.write_text("order_id")
+    (md_root / "page.md").write_text(
+        "[Download](/docs/platform-guides/sample_orders.csv)"
+    )
+    assert check(md_root, sitemap) == []
+    sample.unlink()
+    assert len(check(md_root, sitemap)) == 1
