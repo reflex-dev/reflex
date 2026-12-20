@@ -1897,8 +1897,12 @@ def _unsupported_literal_error(value: Any) -> TypeError:
     Returns:
         The backend var error for a field with no frontend var, else a TypeError.
     """
+    from .object import get_object_var_field_error
+
     if isinstance(value, Field):
         return value._no_frontend_var_error()
+    if field_error := get_object_var_field_error(value):
+        return field_error
     msg = f"Unsupported type {type(value)} for LiteralVar. Tried to create a LiteralVar from {value!r}."
     return TypeError(msg)
 

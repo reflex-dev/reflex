@@ -52,7 +52,7 @@ from reflex_base.vars.base import (
 )
 from reflex_base.vars.function import ArgsFunctionOperation, FunctionStringVar
 from reflex_base.vars.number import ternary_operation
-from reflex_base.vars.object import ObjectVar
+from reflex_base.vars.object import ObjectVar, get_object_var_field_error
 from reflex_base.vars.sequence import LiteralArrayVar, LiteralStringVar, StringVar
 
 logger = logging.getLogger(__name__)
@@ -1292,6 +1292,8 @@ class Component(BaseComponent, ABC):
             if isinstance(child, dict) or not isinstance(child, ComponentChildTypes):
                 if isinstance(child, Field):
                     raise child._no_frontend_var_error()
+                if field_error := get_object_var_field_error(child):
+                    raise field_error
                 error = ChildrenTypeError(component=cls.__name__, child=child)
                 if isinstance(child, (EventSpec, EventHandler, EventChain)):
                     error.add_note(

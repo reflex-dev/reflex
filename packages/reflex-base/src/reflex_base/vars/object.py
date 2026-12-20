@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections.abc
 import dataclasses
+import inspect
 import typing
 from collections.abc import Mapping
 from importlib.util import find_spec
@@ -18,7 +19,7 @@ from typing import (
 )
 
 from reflex_base.utils import types
-from reflex_base.utils.exceptions import VarAttributeError
+from reflex_base.utils.exceptions import VarAttributeError, VarTypeError
 from reflex_base.utils.types import (
     GenericType,
     get_attribute_access_type,
@@ -40,6 +41,35 @@ from .base import (
 from .hybrid_property import HybridProperty
 from .number import BooleanVar, NumberVar, raise_unsupported_operand_types
 from .sequence import ArrayVar, LiteralArrayVar, StringVar
+
+
+def get_object_var_field_error(value: Any) -> VarTypeError | None:
+    """Identify a model field hidden by a bound ObjectVar method.
+
+    Args:
+        value: The invalid literal or component child.
+
+    Returns:
+        An error with the bracket lookup, or None for an unrelated value.
+    """
+    if not inspect.ismethod(value) or not isinstance(value.__self__, ObjectVar):
+        return None
+
+    obj = value.__self__
+    model = types.value_inside_optional(obj._var_type)
+    # Aliases such as items = entries share the same function and __name__.
+    for name, method in vars(ObjectVar).items():
+        if (
+            method is value.__func__
+            and get_attribute_access_type(model, name) is not None
+        ):
+            msg = (
+                f'The field "{name}" conflicts with an ObjectVar method. '
+                f'Use {obj!s}["{name}"] to access the field.'
+            )
+            return VarTypeError(msg)
+    return None
+
 
 OBJECT_TYPE = TypeVar("OBJECT_TYPE", covariant=True)
 
