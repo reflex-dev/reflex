@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 
 from pytest_mock import MockerFixture
 from reflex_base.compiler.templates import app_root_template, context_template
@@ -12,6 +14,7 @@ from reflex.utils.frontend_skeleton import (
     _compile_package_json,
     _update_react_router_config,
 )
+from tests.compiler_project import compiler_project, write_input
 
 
 def test_prod_command_ssr(mocker: MockerFixture):
@@ -294,3 +297,63 @@ def test_context_template_ssr_off_is_default():
         is_dev_mode=False,
         default_color_mode='"system"',
     )
+
+
+_SSR_PAGE = """\
+import reflex as rx
+
+calls = []
+
+class PageState(rx.State):
+    counter: int = 7
+
+def index():
+    calls.append("index")
+    return rx.el.p(PageState.counter)
+"""
+
+
+def test_incremental_rebuild_keeps_the_ssr_contexts(tmp_path, monkeypatch):
+    """A rebuild without a full compile still compiles the contexts file for SSR."""
+    build = compiler_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "reflex_base.config._get_config",
+        lambda *a, **kw: rx.Config(
+            app_name="differential", plugins=[], runtime_ssr=True
+        ),
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    page = tmp_path / "ssr_page.py"
+    write_input(page, _SSR_PAGE)
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+from ssr_page import calls, index
+
+app = rx.App()
+app.add_page(index, route="/")
+""",
+    )
+
+    def compile_app(web: Path) -> list[str]:
+        """Import the page module afresh, as a new process does.
+
+        Args:
+            web: The output directory.
+
+        Returns:
+            The pages evaluated.
+        """
+        try:
+            return build(web, cache=True)
+        finally:
+            sys.modules.pop("ssr_page", None)
+
+    cached = tmp_path / ".web"
+    assert compile_app(cached) == ["index"]
+    write_input(page, _SSR_PAGE.replace("counter: int = 7", "counter: int = 8"))
+    assert compile_app(cached) == ["index"]
+    assert compile_app(tmp_path / "fresh") == ["index"]
+    assert (cached / "utils/context.jsx").read_text() == (
+        tmp_path / "fresh/utils/context.jsx"
+    ).read_text()

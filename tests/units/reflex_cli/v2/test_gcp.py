@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from unittest import mock
@@ -719,7 +720,10 @@ def test_gcp_deploy_propagates_script_failure(mocker: MockFixture, tmp_path: Pat
     assert result.exit_code == 7
 
 
-def test_gcp_deploy_dry_run(mocker: MockFixture, tmp_path: Path):
+def test_gcp_deploy_dry_run(
+    mocker: MockFixture, tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO, logger="reflex_cli.v2.gcp")
     run_mock = _patch_environment(mocker)
     _mock_manifest_response()
 
@@ -739,7 +743,11 @@ def test_gcp_deploy_dry_run(mocker: MockFixture, tmp_path: Path):
     assert result.exit_code == 0, result.output
     assert run_mock.call_count == 0
     assert not (tmp_path / "Dockerfile").exists()
-    assert "Dry run" in result.output
+    assert (
+        "reflex_cli.v2.gcp",
+        logging.INFO,
+        "Dry run — nothing staged or executed.",
+    ) in caplog.record_tuples
 
 
 def test_gcp_deploy_existing_dockerfile_in_source_is_preserved(
