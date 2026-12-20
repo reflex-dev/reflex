@@ -45,8 +45,8 @@ def test_thousands_separator_format_keeps_every_fraction_digit():
     """`f"{x:,}"` must not round: `toLocaleString` defaults to 3 fraction digits at most."""
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{x:,}")) == (
-        "(x.toLocaleString('en-US', {maximumFractionDigits: 20}).replaceAll(',', \",\"))"
+        "(x.toLocaleString('en-US', {maximumSignificantDigits: 21}).replaceAll(',', \",\"))"
     )
     assert str(Var.create(f"{x:_}")) == (
-        "(x.toLocaleString('en-US', {maximumFractionDigits: 20}).replaceAll(',', \"_\"))"
+        "(x.toLocaleString('en-US', {maximumSignificantDigits: 21}).replaceAll(',', \"_\"))"
     )
