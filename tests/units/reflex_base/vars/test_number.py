@@ -47,9 +47,11 @@ def test_round_uses_python_semantics():
     assert str(round(x)) == "pyRound(x, 0)"
     assert str(round(x, 2)) == "pyRound(x, 2)"
     assert str(round(x, -1)) == "pyRound(x, -1)"
-    # round(x) is an int; an explicit ndigits keeps the type of x.
     assert round(x)._var_type is int
     assert round(x, 0)._var_type is float
+    flag = Var(_js_expr="flag").to(bool)
+    assert str(round(flag, 0)) == "pyRound(Number(flag), 0)"
+    assert round(flag, 0)._var_type is int
     rounded = round(x)
     var_data = rounded._get_all_var_data()
     assert var_data is not None

@@ -184,6 +184,12 @@ describe("python number operations", () => {
     [1234.5, -1, 1230],
     [1.45, 1, 1.4],
     [-0.04, 1, -0],
+    [-0, -1, -0],
+    [-0.5, 0, -0],
+    [Number.MIN_VALUE, 323, 0],
+    [Number.MIN_VALUE, 324, Number.MIN_VALUE],
+    [1e308, -308, 1e308],
+    [1e308, -309, 0],
     [125, -1000000, 0],
     [-125, -1000000, -0],
   ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {

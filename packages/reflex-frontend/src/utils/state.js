@@ -2827,61 +2827,44 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
-/***
- * Python-semantics round(): round half to even, on the exact value of the
- * double, for any number of digits. JavaScript's Math.round rounds half up,
- * and toFixed() throws for a negative digit count, which Python accepts
- * (round(125, -1) is 120).
- * @param {number} x The number to round.
- * @param {number} [ndigits] Digits after the decimal point; negative rounds
- * to tens, hundreds, ...
- * @returns {number} The rounded number.
+/**
+ * Round a binary64 value to the nearest decimal multiple, breaking ties to even.
+ * @param {number} x
+ * @param {number} [ndigits]
+ * @returns {number}
  */
 export const pyRound = (x, ndigits = 0) => {
-  if (!Number.isFinite(x)) return x;
+  if (!Number.isFinite(x) || x === 0) return x;
   ndigits = Math.trunc(ndigits);
-  if (Number.isInteger(x) && ndigits >= 0) return x;
-  // The exact value of the double is mant / 2^scale, from its IEEE 754 bits.
+  if (ndigits > 323 || (Number.isInteger(x) && ndigits >= 0)) return x;
+  if (ndigits < -308) return Math.sign(x) * 0;
+  if (ndigits === 0) {
+    const nearest = Math.round(x);
+    return nearest - x === 0.5 && nearest % 2 !== 0 ? nearest - 1 : nearest;
+  }
+
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, x);
-  const hi = view.getUint32(0);
-  const exp = (hi >>> 20) & 0x7ff;
-  let mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(view.getUint32(4));
-  let scale;
-  if (exp === 0) {
-    scale = 1074; // Subnormal.
-  } else {
-    mant |= 1n << 52n;
-    scale = 1075 - exp;
-  }
-  // mant / 2^scale = (mant * 5^scale) / 10^scale, an exact decimal.
-  const digits =
-    scale > 0 ? mant * 5n ** BigInt(scale) : mant << BigInt(-scale);
-  scale = Math.max(scale, 0);
-  const shift = scale - ndigits;
-  if (shift <= 0) return x;
-  // A shift past the decimal length of `digits` can only round to zero;
-  // short-circuit so a huge negative ndigits cannot freeze the browser in
-  // 10n ** BigInt(shift).
-  if (shift > digits.toString().length) return x < 0 ? -0 : 0;
-  const divisor = 10n ** BigInt(shift);
-  let quotient = digits / divisor;
-  const remainder = digits % divisor;
-  const half = divisor / 2n;
-  if (remainder > half || (remainder === half && quotient % 2n === 1n)) {
+  const bits = view.getBigUint64(0);
+  const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+  const shift = (biasedExponent || 1) - 1023 - 52;
+  let numerator = bits & ((1n << 52n) - 1n);
+  if (biasedExponent !== 0) numerator |= 1n << 52n;
+  let denominator = 1n;
+  if (shift < 0) denominator <<= BigInt(-shift);
+  else numerator <<= BigInt(shift);
+  if (ndigits < 0) denominator *= 10n ** BigInt(-ndigits);
+  else numerator *= 10n ** BigInt(ndigits);
+
+  let quotient = numerator / denominator;
+  const twiceRemainder = 2n * (numerator % denominator);
+  if (
+    twiceRemainder > denominator ||
+    (twiceRemainder === denominator && quotient % 2n !== 0n)
+  ) {
     quotient += 1n;
   }
-  // Place the decimal point back; Number() rounds the decimal to a double.
-  let text = quotient.toString();
-  if (ndigits > 0) {
-    text = text.padStart(ndigits + 1, "0");
-    text = `${text.slice(0, -ndigits)}.${text.slice(-ndigits)}`;
-  } else if (ndigits < 0) {
-    text += "0".repeat(-ndigits);
-  }
-  const result = Number(text);
-  // Keep Python's signed zero: round(-0.04, 1) is -0.0.
-  return x < 0 ? -result : result;
+  return Math.sign(x) * Number(`${quotient}e${-ndigits}`);
 };
 
 // The characters Python's str.strip() removes when given no argument.

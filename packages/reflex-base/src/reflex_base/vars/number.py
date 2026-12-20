@@ -326,17 +326,17 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
         """Round the number.
 
         Args:
-            ndigits: The number of digits to round; omitted rounds to an int.
+            ndigits: Decimal places to retain. Omit to round to an integer.
 
         Returns:
             The number round operation.
         """
         if ndigits is None:
-            return number_round_operation(self, None)
+            return number_round_operation(+self)
         if not isinstance(ndigits, NUMBER_TYPES):
             raise_unsupported_operand_types("round", (type(self), type(ndigits)))
 
-        return number_round_operation(self, +ndigits)
+        return number_round_operation(+self, +ndigits)
 
     def __ceil__(self):
         """Ceil the number.
@@ -721,17 +721,15 @@ def number_round_operation(value: NumberVar, ndigits: NumberVar | int | None = N
 
     Args:
         value: The number.
-        ndigits: The number of digits; None rounds to an int.
+        ndigits: Decimal places to retain. None rounds to an integer.
 
     Returns:
         The number round operation.
     """
-    # @var_operation turns the None default into a LiteralNoneVar.
-    omitted = isinstance(ndigits, LiteralNoneVar)
+    omitted = ndigits is None or isinstance(ndigits, LiteralNoneVar)
     ndigits_js = 0 if omitted else ndigits
     return var_operation_return(
         js_expression=f"pyRound({value!s}, {ndigits_js!s})",
-        # round(x) returns an int; round(x, n) keeps the type of x.
         var_type=int if omitted else value._var_type,
         var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
