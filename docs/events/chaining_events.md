@@ -47,6 +47,15 @@ def call_handler_example():
     )
 ```
 
+```python test
+def test_run_yields_progress_updates(demo):
+    count = demo.get_by_text(re.compile(r"^\d+$"))
+    expect(count).to_have_text("0")
+    demo.get_by_role("button", name="Run").click()
+    expect(count).to_have_text("1")
+    expect(count).to_have_text("10", timeout=10000)
+```
+
 ## Awaiting Event Handlers
 
 An event handler accessed through its state class is awaitable. `await` runs it
@@ -82,6 +91,13 @@ def await_handler_example():
     )
 ```
 
+```python test
+def test_add_twice_awaits_handler_results(demo, page):
+    demo.get_by_role("button", name="Add 5 twice").click()
+    expect(demo.get_by_text("Total: 10")).to_be_visible()
+    expect(page.get_by_text("5 then 10", exact=True)).to_be_visible()
+```
+
 Compared to calling the handler as a method of `self`, awaiting it converts
 the arguments like an event from the frontend, sends an update when it yields,
 and works for a handler of any state in the app, not only the caller's own
@@ -99,6 +115,7 @@ state.
 - An awaited handler passes through the app's middleware like any other event. If a middleware blocks it, the handler does not run and the `await` returns `None`.
 - Awaiting several handlers at once with `asyncio.gather` works, but they run concurrently on the same state and interleave at every `await` inside them. Await them one at a time when order matters.
 - A task started from a handler, like `asyncio.ensure_future(State.add(1))`, keeps the state lock held until it finishes when it starts before the handler returns. If the handler returns first, the task's handler is queued like a yielded event and runs under its own lock.
+- A task started from a regular handler can enter `async with self`: it shares the handler's lock, and the event, with the client's next event, waits until the task leaves the block. A task that enters `async with self` again right after leaving it, with nothing awaited in between, keeps the event open for its whole loop, and Reflex logs a warning after ten such blocks. Wait between the blocks, for example with `await asyncio.sleep(0.01)` (a single `await asyncio.sleep(0)` is not enough), or run long-running work in a [background event](/docs/events/background-events/).
 ```
 
 ## Returning Events From Event Handlers
@@ -146,6 +163,17 @@ def collatz_example():
         rx.badge(CollatzState.count, font_size="1.5em", color_scheme="green"),
         rx.input(on_blur=CollatzState.start_collatz),
     )
+```
+
+```python test
+def test_collatz_steps_down_to_one(demo):
+    count = demo.get_by_text(re.compile(r"^\d+$"))
+    expect(count).to_have_text("1")
+    demo.get_by_role("textbox").fill("8")
+    demo.get_by_role("textbox").blur()
+    expect(count).to_have_text("8")
+    expect(count).to_have_text("4")
+    expect(count).to_have_text("1")
 ```
 
 In this example, we run the [Collatz Conjecture](https://en.wikipedia.org/wiki/Collatz_conjecture) on a number entered by the user.
