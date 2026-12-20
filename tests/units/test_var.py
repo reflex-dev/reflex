@@ -2699,6 +2699,37 @@ def test_object_var_field_shadowed_by_method():
     assert str(order.items()) == "Object.entries(order ?? {})"
 
 
+def test_object_var_inherited_method_field():
+    """Suggest bracket access for methods inherited from Var."""
+
+    @dataclasses.dataclass
+    class Message:
+        to: str
+
+    message = Var(_js_expr="message").to(ObjectVar, Message)
+    with pytest.raises(VarTypeError) as exc:
+        LiteralVar.create(message.to)
+    assert 'Use message["to"] to access the field.' in str(exc.value)
+
+
+def test_object_var_ambiguous_method_fields():
+    """A bound method cannot tell us which alias was used."""
+
+    @dataclasses.dataclass
+    class Order:
+        entries: list[str]
+        items: list[str]
+
+    order = Var(_js_expr="order").to(ObjectVar, Order)
+    for method in (order.entries, order.items):
+        with pytest.raises(VarTypeError) as exc:
+            LiteralVar.create(method)
+        assert str(exc.value) == (
+            "Multiple fields conflict with the same ObjectVar method. "
+            'Use bracket access for the intended field: order["entries"], order["items"].'
+        )
+
+
 def test_unrelated_object_method_keeps_literal_error():
     """Do not suggest a field that the object does not declare."""
     mapping = Var(_js_expr="mapping").to(ObjectVar, dict[str, int])

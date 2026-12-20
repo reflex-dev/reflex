@@ -58,17 +58,26 @@ def get_object_var_field_error(value: Any) -> VarTypeError | None:
     obj = value.__self__
     model = types.value_inside_optional(obj._var_type)
     # Aliases such as items = entries share the same function and __name__.
-    for name, method in vars(ObjectVar).items():
-        if (
-            method is value.__func__
-            and get_attribute_access_type(model, name) is not None
-        ):
-            msg = (
-                f'The field "{name}" conflicts with an ObjectVar method. '
-                f'Use {obj!s}["{name}"] to access the field.'
-            )
-            return VarTypeError(msg)
-    return None
+    fields = [
+        name
+        for name in dir(ObjectVar)
+        if inspect.getattr_static(ObjectVar, name) is value.__func__
+        and get_attribute_access_type(model, name) is not None
+    ]
+    if not fields:
+        return None
+    if len(fields) == 1:
+        msg = (
+            f'The field "{fields[0]}" conflicts with an ObjectVar method. '
+            f'Use {obj!s}["{fields[0]}"] to access the field.'
+        )
+    else:
+        lookups = ", ".join(f'{obj!s}["{name}"]' for name in fields)
+        msg = (
+            "Multiple fields conflict with the same ObjectVar method. "
+            f"Use bracket access for the intended field: {lookups}."
+        )
+    return VarTypeError(msg)
 
 
 OBJECT_TYPE = TypeVar("OBJECT_TYPE", covariant=True)
