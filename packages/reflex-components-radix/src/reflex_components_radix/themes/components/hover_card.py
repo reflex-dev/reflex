@@ -1,5 +1,7 @@
 """Interactive components provided by @radix-ui/themes."""
 
+from __future__ import annotations
+
 from typing import Literal
 
 from reflex_base.components.component import ComponentNamespace, field

@@ -19,13 +19,13 @@ import uuid
 from collections import Counter
 
 import pytest
-from redis.asyncio.retry import Retry
 from redis.asyncio.sentinel import SentinelConnectionPool
 from redis.exceptions import RedisError
 
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
 from reflex.utils import prerequisites
+from reflex.utils._redis_retry import FailFastRetry
 from reflex.utils.redis_client import MASTER_CHECK_INTERVAL, create_sentinel_client
 from tests.redis_ha.harness import (
     DATA_PASSWORD,
@@ -149,7 +149,7 @@ class FailoverTimeline:
         # Observe the same early promotion signal as the application clients.
         async with create_sentinel_client(
             URL,
-            prerequisites._redis_client_kwargs(Retry),
+            prerequisites._redis_client_kwargs(FailFastRetry),
             prerequisites._redis_pool_limits(),
         ) as client:
             pool = client.connection_pool
@@ -244,7 +244,7 @@ async def _failover_under_load(
     valkey = await asyncio.to_thread(_is_valkey, master)
     if scenario == "coordinated" and not valkey:
         pytest.skip("Only Valkey coordinates a Sentinel failover.")
-    kwargs = prerequisites._redis_client_kwargs(Retry)
+    kwargs = prerequisites._redis_client_kwargs(FailFastRetry)
     if retry_window:
         kwargs["retry"] = RETRY_WINDOW
     restart = None
@@ -304,7 +304,7 @@ async def _failover_under_load(
         verifier = StateManagerRedis(
             redis=create_sentinel_client(
                 URL,
-                prerequisites._redis_client_kwargs(Retry),
+                prerequisites._redis_client_kwargs(FailFastRetry),
                 prerequisites._redis_pool_limits(),
             )
         )

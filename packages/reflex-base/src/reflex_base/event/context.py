@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# How many rounds in a row the release may find blocks sharing the lock before
+# it warns that a task keeps the event open.
+SHARER_ROUNDS_WARNING = 10
+
 # The task taking or releasing a state lock through `modify_state`. A task it
 # starts meanwhile, like one resolving a computed var of the delta, inherits it.
 _locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
@@ -522,10 +526,33 @@ class EventContext(BaseContext):
         notified: set[asyncio.Task | None] = set()
         # Drain until nothing is left: a run or a block may start another
         # of either while the earlier ones are awaited.
+        sharer_rounds = 0
         while pending := {
             **{t: t for t in self.inline_tasks if t is not current and not t.done()},
             **(self.state_locks.sharers or {}),
         }:
+            if self.state_locks.sharers:
+                sharer_rounds += 1
+                if sharer_rounds == SHARER_ROUNDS_WARNING:
+                    names = ", ".join(
+                        sorted(
+                            task.get_name()
+                            for task in self.state_locks.sharers.values()
+                            if task is not None
+                        )
+                    )
+                    logger.warning(
+                        f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
+                        f"`async with self` blocks of task(s) {names}, and the "
+                        "client's next event waits for it. A task that enters "
+                        "the state again right after leaving it keeps the event "
+                        "open: wait between the blocks, for example with "
+                        "`await asyncio.sleep(0.01)` (a single "
+                        "`await asyncio.sleep(0)` is not enough), or run "
+                        "long-running work in a background event."
+                    )
+            else:
+                sharer_rounds = 0
             if cancelling or cancelled:
                 for task in {*pending.values()} - notified:
                     notified.add(task)
