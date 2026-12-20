@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from reflex_base.components.memo import MEMOS
 
 from reflex.compiler import disk_cache, rebuild
 from tests.compiler_project import compiler_project, write_input
@@ -1185,12 +1186,16 @@ app.add_page(index, route="/")
     assert build(web, cache=True) == []
 
 
+@pytest.mark.usefixtures("preserve_memo_registries")
 def test_a_new_wire_name_scheme_recompiles_every_page(tmp_path, monkeypatch):
     """Pages and the contexts file compile the names the resolver gives.
 
     Switching minification on, or editing its ids, changes no project file the
     pages read, so the scheme is an input of every output.
     """
+    # A memo another test's module registered at import keeps the names it was
+    # built with, which the minified builds would rightly reject as stale.
+    MEMOS.clear()
     build = compiler_project(tmp_path, monkeypatch)
     write_input(
         tmp_path / "differential.py",
