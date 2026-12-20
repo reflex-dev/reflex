@@ -6,9 +6,11 @@ import gettext
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from reflex_base.environment import environment
 
 from .config import (
     LOCALE_COOKIE_NAME,
@@ -171,6 +173,61 @@ def is_left_untranslated(message: Message) -> bool:
     return READ_ONLY_FLAG in message.flags and not message.fuzzy and not any(strings)
 
 
+def translated_messages(catalog: Catalog | None) -> list[MessageKey]:
+    """List the messages a catalog translates.
+
+    Args:
+        catalog: The catalog, or None.
+
+    Returns:
+        The key of each entry with a usable translation, in catalog order.
+    """
+    if catalog is None:
+        return []
+    return [
+        MessageKey(message.id, context=message.context)
+        if isinstance(message.id, str)
+        else MessageKey(message.id[0], message.id[1], message.context)
+        for message in catalog
+        if message.id and is_translated(message)
+    ]
+
+
+def catalog_files(locale: str) -> list[Path]:
+    """Find a locale's catalog files, in the order :func:`load_catalog` reads them.
+
+    Args:
+        locale: The locale whose catalog files to find.
+
+    Returns:
+        The app's catalog file, then each catalog package's, where they exist.
+    """
+    return [
+        path
+        for catalog_dir in get_active_catalog_dirs()
+        if (path := catalog_dir / f"{locale}.po").exists()
+    ]
+
+
+def open_catalog_files(locales: Iterable[str]) -> None:
+    """Open the locales' catalog files for the compile cache to record.
+
+    The translators are cached per process, so only the first translation into
+    a locale reads its catalogs. The compile cache records the files a page
+    opens as its inputs: each page or memo built in a locale opens them itself.
+
+    Args:
+        locales: The locales whose catalog files to open.
+    """
+    if not environment.REFLEX_COMPILE_CACHE.get():
+        return
+    for path in dict.fromkeys(
+        path for locale in locales for path in catalog_files(locale)
+    ):
+        with path.open("rb"):
+            pass
+
+
 def load_catalog(locale: str) -> Catalog | None:
     """Read a locale's catalogs: the app's, completed by its catalog packages'.
 
@@ -185,10 +242,7 @@ def load_catalog(locale: str) -> Catalog | None:
         The merged catalog, or None if no catalog directory has the locale.
     """
     merged: Catalog | None = None
-    for catalog_dir in get_active_catalog_dirs():
-        path = catalog_dir / f"{locale}.po"
-        if not path.exists():
-            continue
+    for path in catalog_files(locale):
         catalog = read_po_catalog(path, locale)
         if merged is None:
             merged = catalog

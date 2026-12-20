@@ -1,15 +1,22 @@
 """Tests for the I18nPlugin: config activation and catalog emission."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import types
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from babel.messages.catalog import Catalog
+from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config
+from reflex_base.registry import RegistrationContext
+from reflex_components_core.core.upload import Upload
 from reflex_i18n import I18nPlugin, PathPrefixRouting, t
 from reflex_i18n.config import (
     I18nConfig,
@@ -18,8 +25,10 @@ from reflex_i18n.config import (
 )
 from reflex_i18n.format import _SOURCE_FMT_DATE, _SOURCE_FMT_NUMBER
 from reflex_i18n.plugin import _RTL_LANGUAGES, _RUNTIME_SOURCE, _set_document_locale
+from reflex_i18n.registry import clear_messages
 from reflex_i18n.runtime import (
     WeekdayLength,
+    clear_translations_cache,
     fallback_chain,
     format_language,
     format_weekday,
@@ -29,6 +38,10 @@ from reflex_i18n.runtime import (
 from reflex_i18n.state import _resolve_locale
 from reflex_i18n.vars import _SOURCE_PICK_LOCALE
 
+import reflex as rx
+from reflex.compiler import compiler, disk_cache, page_cache
+from reflex.utils import compile_daemon
+from tests.compiler_project import write_input
 from tests.units.reflex_i18n.helpers import logged_warnings, write_po
 
 requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="node missing")
@@ -1259,3 +1272,241 @@ def test_server_and_client_agree_on_right_to_left_languages():
     )
     assert match is not None
     assert set(re.findall(r'"([a-z]+)"', match[1])) == _RTL_LANGUAGES
+
+
+_CACHED_APP = """import reflex as rx
+from reflex_i18n import gettext, t
+
+calls = []
+
+
+def index():
+    calls.append("index")
+    return rx.el.div(rx.el.p(t("Hello")), rx.el.p(gettext("World")))
+
+
+def about():
+    calls.append("about")
+    return rx.el.p(t("Bye"))
+
+
+app = rx.App()
+app.add_page(index, route="/", title="Home")
+app.add_page(about, route="/about", title="About")
+"""
+
+_CACHED_CATALOG = """msgid "Hello"
+msgstr "Hallo"
+
+msgid "Bye"
+msgstr "Tschuess"
+
+msgid "World"
+msgstr "Welt"
+
+msgid "Home"
+msgstr "Start"
+
+msgid "About"
+msgstr "Ueber"
+"""
+
+
+def _cached_app_builder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, routing: PathPrefixRouting | None
+) -> Callable[[Path], list[str]]:
+    """Build the app in tmp_path as a fresh process would, compile cache on.
+
+    Args:
+        tmp_path: The project directory, with the app module and catalogs.
+        monkeypatch: Isolates the config, environment and app module.
+        routing: The plugin's routing.
+
+    Returns:
+        A function building into a frontend directory and returning the pages
+        it evaluated.
+    """
+    monkeypatch.chdir(tmp_path)
+    configs: list[rx.Config] = []
+    monkeypatch.setattr("reflex_base.config._get_config", lambda *a, **kw: configs[-1])
+    monkeypatch.setattr(rx.App, "_should_compile", lambda *a, **kw: True)
+    monkeypatch.setattr(rx.App, "_get_frontend_packages", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        compile_daemon, "compiled_in_predicting_child", lambda *a, **kw: False
+    )
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    source = tmp_path / "cached.py"
+
+    def build(web: Path) -> list[str]:
+        web.mkdir(exist_ok=True)
+        clear_messages()
+        clear_translations_cache()
+        monkeypatch.setattr(Upload, "is_used", False)
+        monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web))
+        page_cache.clear_import_graph()
+        page_cache.forget_module_reads()
+        with RegistrationContext(), pytest.MonkeyPatch.context() as modules:
+            # Each build loads its config before importing the app, as a fresh
+            # process loads rxconfig.py. A compile changes the config it uses.
+            configs.append(
+                rx.Config(
+                    app_name="cached",
+                    plugins=[
+                        I18nPlugin(
+                            locales=["en", "de"], default_locale="en", routing=routing
+                        )
+                    ],
+                )
+            )
+            name = configs[-1].module
+            for key in tuple(MEMOS):
+                if key[1] == name:
+                    del MEMOS[key]
+            module = types.ModuleType(name)
+            module.__file__ = str(source)
+            modules.setitem(sys.modules, name, module)
+            page_cache.enable_read_tracking()
+            with page_cache.record_app_import():
+                exec(compile(source.read_bytes(), str(source), "exec"), vars(module))
+            assert compiler.compile_app(module.app, use_rich=False)
+            return module.calls
+
+    return build
+
+
+def _outputs(web: Path) -> dict[Path, bytes]:
+    """Read every file a build wrote, but the compile cache's manifest.
+
+    Args:
+        web: The frontend directory.
+
+    Returns:
+        Each file's contents, by its path in the directory.
+    """
+    return {
+        path.relative_to(web): path.read_bytes()
+        for path in web.rglob("*")
+        if path.is_file() and path.name != disk_cache._MANIFEST_FILE
+    }
+
+
+_GERMAN = PathPrefixRouting()
+_MORE_MESSAGES = {"cached.py": {'rx.el.p(t("Bye"))': 'rx.el.p(t("Bye"), t("Hello"))'}}
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.parametrize(
+    ("routing", "edits", "evaluated"),
+    [
+        # Every page is evaluated for its own route and its German copy's.
+        (
+            _GERMAN,
+            {"cached.py": {'gettext("World"))': 'gettext("World"), "!")'}},
+            ["index", "index"],
+        ),
+        # Built with the catalog: the German home page translates a text, the
+        # German about page its title.
+        (
+            _GERMAN,
+            {"locales/de.po": {'"Welt"': '"Erde"', '"Ueber"': '"Info"'}},
+            ["index", "about"],
+        ),
+        (_GERMAN, _MORE_MESSAGES, ["about", "about"]),
+        (None, _MORE_MESSAGES, ["about"]),
+        # Without routing no page is translated while it is built.
+        (None, {"locales/de.po": {'"Welt"': '"Erde"'}}, []),
+    ],
+    ids=["page", "catalog", "message", "cookie-message", "cookie-catalog"],
+)
+def test_compile_cache_reuses_no_page_or_catalog_a_change_affects(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    routing: PathPrefixRouting | None,
+    edits: dict[str, dict[str, str]],
+    evaluated: list[str],
+):
+    """An incremental build writes what a full build of the changed app does.
+
+    A page's copy in a locale is rebuilt with the page, a page built with a
+    catalog when it changes, and the catalog modules keep the translations of
+    the pages reused without being evaluated.
+    """
+    write_input(tmp_path / "cached.py", _CACHED_APP)
+    catalog = write_po(tmp_path / "locales", "de", _CACHED_CATALOG)
+    # Written before the first build, like the app.
+    os.utime(catalog, (1_600_000_000, 1_600_000_000))
+    build = _cached_app_builder(tmp_path, monkeypatch, routing)
+    cached = tmp_path / ".web"
+    pages = ["index", "about"]
+    assert build(cached) == (pages if routing is None else pages * 2)
+    assert build(cached) == []
+
+    for name, replacements in edits.items():
+        text = (tmp_path / name).read_text()
+        for old, new in replacements.items():
+            assert text.count(old) == 1
+            text = text.replace(old, new)
+        write_input(tmp_path / name, text)
+    assert build(cached) == evaluated
+    clean = tmp_path / "clean"
+    build(clean)
+    assert _outputs(cached) == _outputs(clean)
+
+
+_FOOTER_APP = """import reflex as rx
+from reflex_i18n import gettext, memo_per_locale
+
+calls = []
+
+
+@memo_per_locale
+def footer():
+    return rx.el.footer(gettext("Bye"))
+
+
+def index():
+    calls.append("index")
+    return rx.el.div(rx.el.p("Hello"), footer())
+
+
+def about():
+    calls.append("about")
+    return rx.el.div(rx.el.p("About"), footer())
+
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+"""
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.parametrize(
+    ("routing", "evaluated"),
+    [(_GERMAN, ["index", "about"] * 2), (None, ["index", "about"])],
+    ids=["routing", "cookie"],
+)
+def test_compile_cache_rebuilds_the_app_when_a_memo_per_locale_catalog_changes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    routing: PathPrefixRouting | None,
+    evaluated: list[str],
+):
+    """A change to a catalog a memo is built with recompiles the whole app.
+
+    The compile cache rewrites a memo only with the modules defining it.
+    """
+    write_input(tmp_path / "cached.py", _FOOTER_APP)
+    catalog = write_po(tmp_path / "locales", "de", _CACHED_CATALOG)
+    os.utime(catalog, (1_600_000_000, 1_600_000_000))
+    build = _cached_app_builder(tmp_path, monkeypatch, routing)
+    cached = tmp_path / ".web"
+    assert build(cached) == evaluated
+    assert build(cached) == []
+
+    text = catalog.read_text()
+    write_input(catalog, text.replace('"Tschuess"', '"Ciao"'))
+    assert build(cached) == evaluated
+    clean = tmp_path / "clean"
+    build(clean)
+    assert _outputs(cached) == _outputs(clean)

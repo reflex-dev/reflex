@@ -179,13 +179,17 @@ def _fake_context(pages):
 
 
 def test_expand_routes_fans_out_non_default_locales():
+    from reflex.app import UnevaluatedPage
+
     plugin = I18nPlugin(
         locales=LOCALES, default_locale="en", routing=PathPrefixRouting()
     )
-    ctx = _fake_context([
-        _page("index", lambda: rx.text("Home")),
-        _page("pricing", lambda: rx.text("Pricing")),
-    ])
+    pages = [
+        UnevaluatedPage(component=lambda: rx.text("Home"), route="index"),
+        UnevaluatedPage(component=lambda: rx.text("Pricing"), route="pricing"),
+    ]
+    components = {page.route: page.component for page in pages}
+    ctx = _fake_context(pages)
     plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
 
     routes = sorted(route for route, _ in ctx["calls"])
@@ -195,10 +199,13 @@ def test_expand_routes_fans_out_non_default_locales():
     locales = {route: kw["context"]["i18n_locale"] for route, kw in ctx["calls"]}
     assert locales["/de/pricing"] == "de"
     assert locales["/fr"] == "fr"
-    # ...and renders the original page in that locale, from its static catalog.
+    # ...and registers the app page's own component, which its scope renders
+    # in that locale, from its static catalog.
     for route, kw in ctx["calls"]:
-        rendered = kw["component"]()
         locale = kw["context"]["i18n_locale"]
+        app_route = route.removeprefix(f"/{locale}").strip("/") or "index"
+        assert kw["component"] is components[app_route]
+        rendered = _scoped_page(plugin, _fanned_page((route, kw))).component()
         assert isinstance(rendered, LocaleRoute)
         assert str(rendered.locale) == f'"{locale}"'
         assert str(rendered.catalog) == str(_catalog_var(locale))
@@ -230,19 +237,26 @@ def test_localized_pages_compile_their_memos_next_to_their_own_page():
     plugin = I18nPlugin(
         locales=["de", "en", "fr"], default_locale="de", routing=PathPrefixRouting()
     )
-    ctx = _fake_context([
-        UnevaluatedPage(
-            component=lambda: rx.text("A"), route="a", _source_module="myapp.pages.a"
-        ),
-        UnevaluatedPage(
-            component=lambda: rx.text("B"), route="b", _source_module="myapp.pages.b"
-        ),
-    ])
+    pages = []
+    for name in ("a", "b"):
+
+        def component(text: str = name) -> rx.Component:
+            return rx.text(text)
+
+        component.__module__ = f"myapp.pages.{name}"
+        pages.append(
+            UnevaluatedPage(
+                component=component,
+                route=name,
+                _source_module=memo_paths.capture_source_module(component),
+            )
+        )
+    ctx = _fake_context(pages)
     plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
 
     modules = {
-        route: memo_paths.capture_source_module(kwargs["component"])
-        for route, kwargs in ctx["calls"]
+        call[0]: _scoped_page(plugin, _fanned_page(call))._source_module
+        for call in ctx["calls"]
     }
     assert modules == {
         "/en/a": "myapp.pages.a.en",
@@ -414,11 +428,7 @@ def test_backend_evaluates_url_routed_pages_in_their_locale(
     compile_unevaluated_page("index", UnevaluatedPage(component=index, route="index"))
     compile_unevaluated_page(
         "de",
-        UnevaluatedPage(
-            component=_localized_page(index, "de"),
-            route="de",
-            context={"i18n_locale": "de"},
-        ),
+        UnevaluatedPage(component=index, route="de", context={"i18n_locale": "de"}),
     )
     assert evaluated == [("en", "Hello"), ("de", "Hallo")]
 
@@ -448,6 +458,8 @@ def _fanned_page(call: tuple[str, dict[str, Any]]) -> Any:
     Returns:
         The page.
     """
+    from reflex_base.utils import memo_paths
+
     from reflex.app import UnevaluatedPage
 
     route, kwargs = call
@@ -458,6 +470,8 @@ def _fanned_page(call: tuple[str, dict[str, Any]]) -> Any:
         description=kwargs["description"],
         meta=kwargs["meta"],
         context=kwargs["context"],
+        # As App.add_page captures it for a page function.
+        _source_module=memo_paths.capture_source_module(kwargs["component"]),
     )
 
 

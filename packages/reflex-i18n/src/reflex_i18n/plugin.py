@@ -7,13 +7,14 @@ import dataclasses
 import logging
 import os
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, get_args
 from urllib.parse import unquote, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 from reflex_base.config import get_config
+from reflex_base.environment import environment
 from reflex_base.plugins.base import (
     CommonContext,
     ExpandRoutesContext,
@@ -35,6 +36,8 @@ from .catalog import (
     compile_index_module,
     default_plural_expr_js,
     load_catalog,
+    open_catalog_files,
+    translated_messages,
 )
 from .component import HreflangLinks, LocalePage, LocaleRoute, _provider, hook_var_data
 from .config import (
@@ -43,6 +46,7 @@ from .config import (
     I18nConfig,
     get_active_catalog_dirs,
     set_active_i18n_config,
+    source_locale,
 )
 from .machine_translation import MachineTranslationProvider
 from .registry import collected_messages, format_message_list, untranslated_messages
@@ -149,15 +153,12 @@ def _reset_provider() -> None:
     hook_var_data.cache_clear()
 
 
-def _localized_page(
-    component: Any, locale: str, source_module: str | None = None
-) -> Any:
+def _localized_page(component: Any, locale: str) -> Callable[[], Component]:
     """Wrap a page component so it renders in a fixed locale (static catalog).
 
     Args:
         component: The original page component or component callable.
         locale: The locale to render this route in.
-        source_module: The module the page is defined in, if known.
 
     Returns:
         A component callable producing the locale-wrapped tree.
@@ -181,11 +182,6 @@ def _localized_page(
             page = LocalePage.create(page)
         return LocaleRoute.create(page, locale=locale, catalog=_catalog_var(locale))
 
-    if source_module is not None:
-        # The page's memos are compiled into a module named after the page
-        # callable's: one per page and locale, next to the page's own, instead
-        # of one for every localized page that each of them would load.
-        render.__module__ = f"{source_module}.{locale}"
     return render
 
 
@@ -284,28 +280,45 @@ def _translate_meta(meta: Any) -> Any:
 
 
 @contextlib.contextmanager
-def _page_in_locale(page: PageDefinition, locale: str) -> Iterator[Any]:
+def _page_in_locale(
+    page: PageDefinition, locale: str, *, fanned: bool
+) -> Iterator[Any]:
     """Evaluate a page in a locale, with its plain string head texts in it.
 
     Args:
         page: The page about to be evaluated.
         locale: The locale its route serves.
+        fanned: Whether the page is an app page's copy in a locale, which
+            renders it from the locale's static catalog.
 
     Yields:
         A copy of the page with its title, description and meta tag content
-        translated, or None for a page that is not an app page.
+        translated, and a copy's component rendering it in its locale, or None
+        for a page that is not an app page.
     """
     from reflex.app import UnevaluatedPage
 
+    open_catalog_files((locale, source_locale()))
     with active_locale(locale):
         if not isinstance(page, UnevaluatedPage):
             yield None
             return
+        localized: dict[str, Any] = {}
+        if fanned:
+            # The copy registers the app page's own component, so the compile
+            # cache tracks the page's source for every locale.
+            localized["component"] = _localized_page(page.component, locale)
+            if (source_module := getattr(page, "_source_module", None)) is not None:
+                # The page's memos are compiled into a module named after the
+                # page's own: one per page and locale, instead of one that
+                # every localized copy of the page would load.
+                localized["_source_module"] = f"{source_module}.{locale}"
         yield dataclasses.replace(
             page,
             title=_translate_text(page.title),
             description=_translate_text(page.description),
             meta=[_translate_meta(meta) for meta in page.meta],
+            **localized,
         )
 
 
@@ -541,11 +554,7 @@ class I18nPlugin(Plugin):
                 if localized_sitemap is not sitemap:
                     page_context["sitemap"] = localized_sitemap
                 add_page(
-                    _localized_page(
-                        page.component,
-                        locale,
-                        getattr(page, "_source_module", None),
-                    ),
+                    page.component,
                     route=localized,
                     # Untitled, the page would be titled after its localized
                     # route, e.g. "De" for the German home page.
@@ -800,7 +809,8 @@ class I18nPlugin(Plugin):
         The page function, and so ``get_locale()``, ``gettext`` and
         :func:`~reflex_i18n.nav.localized_url`, run in that locale, and a plain
         string ``title``, ``description`` or meta tag ``content`` is a message
-        translated into it.
+        translated into it. A page :meth:`expand_routes` fanned out into a
+        locale renders from the locale's static catalog.
 
         Args:
             page: The page about to be evaluated.
@@ -812,7 +822,10 @@ class I18nPlugin(Plugin):
         if self.routing is None:
             return None
         context = getattr(page, "context", None) or {}
-        return _page_in_locale(page, context.get(_PAGE_LOCALE_KEY, self.default_locale))
+        locale = context.get(_PAGE_LOCALE_KEY)
+        return _page_in_locale(
+            page, locale or self.default_locale, fanned=locale is not None
+        )
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:
         """Inject the hreflang app-wrap on every page when URL routing is on.
@@ -926,6 +939,10 @@ class I18nPlugin(Plugin):
         """
         config = self._i18n_config
         used_messages = collected_messages()
+        # The compile cache reuses pages without evaluating them, so the
+        # messages only they use are not collected: keep every translated one,
+        # in catalog order, which is the same whichever pages were evaluated.
+        keep_translated = environment.REFLEX_COMPILE_CACHE.get()
         default_at_root = self.routing is None or self.routing.default_at_root
         deploy_url = get_config().deploy_url or ""
 
@@ -960,7 +977,11 @@ class I18nPlugin(Plugin):
                 f"{_I18N_WEB_DIR}/{locale}.js",
                 compile_catalog_module(
                     catalog,
-                    used_messages,
+                    tuple(
+                        dict.fromkeys([*translated_messages(catalog), *used_messages])
+                    )
+                    if keep_translated
+                    else used_messages,
                     locale,
                     is_default_locale=locale == config.default_locale,
                 ),

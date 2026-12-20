@@ -19,7 +19,8 @@ from reflex_base.vars.function import FunctionStringVar, FunctionVar
 from reflex_base.vars.number import ternary_operation
 from reflex_components_core.base.fragment import Fragment
 
-from .config import configured_locales, get_active_i18n_config
+from .catalog import open_catalog_files
+from .config import configured_locales, get_active_i18n_config, source_locale
 from .runtime import current_locale, use_locale
 
 # Outside the ErrorBoundary (55) so error fallback UI can translate too.
@@ -268,6 +269,9 @@ def memo_per_locale(
             f"{name} is imported."
         )
         raise RuntimeError(msg)
+    # The compile cache rewrites a memo only with the modules defining it. Read
+    # while the app is imported, the catalogs are inputs of the whole app.
+    open_catalog_files((*configured_locales(), source_locale()))
     memos = {
         locale: _memo_in_locale(component_fn, locale) for locale in configured_locales()
     }
