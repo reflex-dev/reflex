@@ -189,11 +189,17 @@ describe("python number operations", () => {
     [Number.MIN_VALUE, 323, 0],
     [Number.MIN_VALUE, 324, Number.MIN_VALUE],
     [1e308, -308, 1e308],
+    [1.49e308, -308, 1e308],
     [1e308, -309, 0],
     [125, -1000000, 0],
     [-125, -1000000, -0],
   ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
     expect(pyRound(x, ndigits)).toBe(expected);
+  });
+
+  test("pyRound reports overflow when the rounded value is out of range", () => {
+    expect(() => pyRound(1.5e308, -308)).toThrow(RangeError);
+    expect(() => pyRound(-1.5e308, -308)).toThrow(RangeError);
   });
 });
 

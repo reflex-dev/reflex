@@ -2864,7 +2864,11 @@ export const pyRound = (x, ndigits = 0) => {
   ) {
     quotient += 1n;
   }
-  return Math.sign(x) * Number(`${quotient}e${-ndigits}`);
+  const result = Number(`${quotient}e${-ndigits}`);
+  if (!Number.isFinite(result)) {
+    throw new RangeError("rounded value too large to represent");
+  }
+  return Math.sign(x) * result;
 };
 
 // The characters Python's str.strip() removes when given no argument.
