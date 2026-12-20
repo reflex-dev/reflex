@@ -19,6 +19,7 @@ def BackgroundTask():
 
     class State(rx.State):
         counter: int = 0
+        cancelled: bool = False
         _task_id: int = 0
         iterations: rx.Field[int] = rx.field(10)
 
@@ -156,6 +157,20 @@ def BackgroundTask():
             async with self:
                 self.counter += 1
 
+        @rx.event(background=True, cancel_on_disconnect=True)
+        async def disconnect_cancels_background(self):
+            async with self:
+                self.counter += 1
+            yield rx.call_script("socket.disconnect()")
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                async with self:
+                    self.cancelled = True
+                raise
+            async with self:
+                self.counter += 1
+
     class OtherState(rx.State):
         @rx.event(background=True)
         async def get_other_state(self):
@@ -240,6 +255,12 @@ def BackgroundTask():
                 on_click=State.disconnect_reconnect_background,
                 id="disconnect-reconnect-background",
             ),
+            rx.button(
+                "Disconnect Cancels Background",
+                on_click=State.disconnect_cancels_background,
+                id="disconnect-cancels-background",
+            ),
+            rx.text(rx.cond(State.cancelled, "cancelled", "running"), id="cancelled"),
             rx.button(
                 "Fast Yielding",
                 on_click=State.fast_yielding,
@@ -537,6 +558,34 @@ def test_disconnect_reconnect(
     expect(sid_input).not_to_have_value(sid, timeout=5_000)
     # Final update should come through on the new websocket connection
     expect(counter).to_have_text("3")
+
+
+def test_disconnect_cancels_background_task(
+    background_task: AppHarness,
+    background_page: Page,
+    token: str,
+):
+    """A cancel_on_disconnect background task stops when its socket disconnects.
+
+    Args:
+        background_task: harness for BackgroundTask app.
+        background_page: Playwright page.
+        token: The token for the connected client.
+    """
+    counter = background_page.locator("#counter")
+    sid_input = background_page.locator("#sid")
+    expect(sid_input).not_to_have_value("")
+    sid = sid_input.input_value()
+
+    expect(counter).to_have_text("0")
+    background_page.locator("#disconnect-cancels-background").click()
+    expect(counter).to_have_text("1")
+    background_page.locator("#increment").click()
+    # should get a new sid after the reconnect
+    expect(sid_input).not_to_have_value(sid, timeout=5_000)
+    # The reconnect hydrates the flag the cancelled task set.
+    expect(background_page.locator("#cancelled")).to_have_text("cancelled")
+    expect(counter).to_have_text("2")
 
 
 def test_fast_yielding(

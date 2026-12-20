@@ -2003,18 +2003,39 @@ def test_repeated_rx_event_outer_false_and_zero_override():
     assert OverrideState.throttled.event_actions == {"throttle": 0}
 
 
-def test_repeated_rx_event_outer_false_overrides_background_and_supersedes():
-    """An outer background=False or supersedes=False turns off the inner True."""
+def test_repeated_rx_event_outer_false_overrides_flags():
+    """An outer background, supersedes or cancel_on_disconnect False turns off the inner True.
+
+    An outer decorator that leaves a flag out keeps the inner one's value.
+    """
 
     class OverrideFlagsState(BaseState):
-        @event(background=False, supersedes=False)
-        @event(background=True, supersedes=True)
+        @event(background=False, supersedes=False, cancel_on_disconnect=False)
+        @event(background=True, supersedes=True, cancel_on_disconnect=True)
         async def handle(self):
             pass
 
-    handler = OverrideFlagsState.__dict__["handle"]
-    assert handler.is_background is False
-    assert handler.supersedes is False
+        @event
+        @event(background=True, supersedes=True, cancel_on_disconnect=True)
+        async def kept(self):
+            pass
+
+        @event(background=True)
+        async def unmarked(self):
+            pass
+
+    handlers = {
+        name: OverrideFlagsState.__dict__[name]
+        for name in ("handle", "kept", "unmarked")
+    }
+    assert {
+        name: (handler.is_background, handler.supersedes, handler.cancel_on_disconnect)
+        for name, handler in handlers.items()
+    } == {
+        "handle": (False, False, False),
+        "kept": (True, True, True),
+        "unmarked": (True, False, False),
+    }
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,9 @@ Unfinished `on_load` event chains are cancelled when the client disconnects,
 navigates to another page or reconnects. This includes events returned or yielded
 by the page-load handler. A reconnect starts the new page's load events again.
 Independent background events started outside the page-load chain continue
-running after a disconnect.
+running after a disconnect, unless their handler is marked
+`cancel_on_disconnect=True` (see
+[Stopping background tasks on disconnect](/docs/events/background-events/#stopping-background-tasks-on-disconnect)).
 
 Use `try`/`finally` to release resources when an async handler is cancelled. Avoid
 suppressing `asyncio.CancelledError`, which prevents the handler from stopping.
