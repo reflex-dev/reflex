@@ -70,6 +70,18 @@ def test_format_var_key_marks_names_the_resolver_keeps(clean_registration_contex
     )
 
 
+def test_var_key_order_breaks_ties_by_key():
+    """A renamed var's key can be another var's name; the keys then decide.
+
+    So a state's values come out in one order, whatever order they go in.
+    """
+    marker = constants.state.FIELD_MARKER
+    expected = ["a", "b", "b" + marker, "ba" + marker]
+    swapped = ["a", "b" + marker, "b", "ba" + marker]
+    assert sorted(expected, key=format.var_key_order) == expected
+    assert sorted(swapped, key=format.var_key_order) == expected
+
+
 def test_format_data_editor_column_deprecated(mocker: MockerFixture):
     """The column formatter still works, but warns that rx.data_editor owns it.
 

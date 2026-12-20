@@ -530,11 +530,26 @@ def test_members_added_to_imported_states_survive_reuse(
 
 
 @pytest.mark.usefixtures("forked_registration_context")
-def test_members_added_under_renamed_vars_survive_reuse(tmp_path, monkeypatch):
-    """A var a page adds keeps the key the resolver gave it when the page is reused.
+@pytest.mark.parametrize(
+    "var_names",
+    [
+        # ``extra`` goes by a key that sorts after ``label`` and ``more``,
+        # though its name sorts before them.
+        {"extra": "z"},
+        # ``label`` goes by the name of the var the page adds, which keeps it.
+        {"label": "extra"},
+    ],
+    ids=["renamed_added_var", "key_named_like_added_var"],
+)
+def test_members_added_under_renamed_vars_survive_reuse(
+    tmp_path, monkeypatch, var_names
+):
+    """A reused page's vars keep their keys and order in a state with renamed vars.
 
-    The renamed ``extra`` goes by a key that sorts after ``label`` and
-    ``more``, though its name sorts before them.
+    Args:
+        tmp_path: Isolated app project.
+        monkeypatch: Fixture controlling module imports and build options.
+        var_names: The keys the resolver gives the vars of these names.
     """
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
@@ -544,7 +559,7 @@ def test_members_added_under_renamed_vars_survive_reuse(tmp_path, monkeypatch):
         "SharedState._create_setter('extra', SharedState.extra)",
     ).replace("SECOND", "pass")
     write_input(source, text)
-    renamed = stub_resolver(var_names={"extra": "z"}, digest="z")
+    renamed = stub_resolver(var_names=var_names, digest="z")
     cached = tmp_path / ".web"
     assert build(cached, cache=True, name_resolver=renamed) == ["first", "second"]
     # The contexts file is rebuilt with the reused first page's slice.
