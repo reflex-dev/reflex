@@ -1239,3 +1239,47 @@ app.add_page(index, route="/")
     assert build(web, cache=True) == []
     assert build(tmp_path / "clean", cache=True) == ["index"]
     assert _outputs(web) == _outputs(tmp_path / "clean")
+
+
+def test_reused_pages_compile_a_shared_stylesheet_once(tmp_path, monkeypatch):
+    """Reused pages that share a sass file compile it once per rebuild."""
+    import sass
+
+    build = compiler_project(tmp_path, monkeypatch)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    write_input(assets / "_colors.scss", "$accent: red;")
+    write_input(assets / "theme.scss", '@import "colors";\nh1 { color: $accent; }')
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+
+def about():
+    calls.append("about")
+    return rx.el.p("about")
+
+app = rx.App()
+app.add_page(index, route="/", stylesheets=["/theme.scss"])
+app.add_page(about, route="/about", stylesheets=["/theme.scss"])
+""",
+    )
+    web = tmp_path / ".web"
+    assert build(web, cache=True) == ["index", "about"]
+
+    compiled = []
+    sass_compile = sass.compile
+
+    def counting_compile(**kwargs):
+        compiled.append(Path(kwargs["filename"]).name)
+        return sass_compile(**kwargs)
+
+    monkeypatch.setattr(sass, "compile", counting_compile)
+    write_input(assets / "_colors.scss", "$accent: blue;")
+    assert build(web, cache=True) == []
+    assert compiled == ["theme.scss"]
+    assert (web / "styles" / "theme.css").read_text() == "h1{color:blue}\n"
