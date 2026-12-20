@@ -342,6 +342,7 @@ def test_a_page_load_id_that_is_no_short_string_counts_as_none(
         None,
         "tok1",
         expected,
+        "",
     )
 
 
@@ -744,6 +745,53 @@ async def test_event_is_enqueued(
     assert event.name == "state.on_click"
     assert event.router_data["headers"]["host"] == "localhost"
     assert event.router_data["ip"] == "127.0.0.1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "recorded"),
+    [
+        ("https://app.example.com/api/", "https://app.example.com/api/"),
+        ("https://app.example.com/api", ""),
+        (None, ""),
+    ],
+)
+async def test_connect_frame_backend_url_reaches_every_event(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    reported: str | None,
+    recorded: str,
+):
+    """The backend url the connect frame reports, never the event's own, reaches its events.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        reported: The backend url in the connect frame, None for none.
+        recorded: The backend url the event's router data carries.
+    """
+    auth: dict[str, Any] = {"token": "tok1"}
+    if reported is not None:
+        auth[constants.CompileVars.CONNECT_AUTH_BACKEND_URL] = reported
+    websocket = FakeWebSocket()
+    websocket.connect_frame = [CONNECT_MESSAGE, auth]
+    forged = {constants.RouteVar.BACKEND_URL: "https://forged.example/"}
+    await serve(
+        namespace,
+        [
+            "event",
+            {
+                "token": "tok1",
+                "name": "state.on_click",
+                "payload": {},
+                "router_data": forged,
+            },
+        ],
+        websocket=websocket,
+    )
+
+    _, event = namespace_app.event_processor.enqueue.await_args.args
+    assert event.router_data[constants.RouteVar.BACKEND_URL] == recorded
 
 
 @pytest.mark.asyncio

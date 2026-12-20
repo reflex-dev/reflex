@@ -79,7 +79,7 @@ def event_processing_harness():
             name=handler_name,
             router_data={
                 "query": {},
-                "path": "/",
+                "pathname": "/",
             },
             payload={},
         )
@@ -266,7 +266,7 @@ def _events(handler_name: str, payloads: list[dict[str, Any]]) -> list[Event]:
     return [
         Event(
             name=handler_name,
-            router_data={"query": {}, "path": "/"},
+            router_data={"query": {}, "pathname": "/"},
             payload=payload,
         )
         for payload in payloads

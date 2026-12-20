@@ -40,7 +40,7 @@ from reflex.socketio_namespace import (
     _sio_loads,
 )
 from reflex.state import State, StateUpdate
-from reflex.utils.token_manager import LocalTokenManager, SocketRecord
+from reflex.utils.token_manager import LocalTokenManager, SocketRecord, TokenManager
 
 from .conftest import logged_records, metric_points
 from .reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
@@ -803,6 +803,72 @@ def _connect_environ() -> dict[str, Any]:
     }
 
 
+_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2023 + "/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "recorded"),
+    [
+        ("https://app.example.com/", "https://app.example.com/"),
+        ("http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/"),
+        ("http://[::1]:8000/", "http://[::1]:8000/"),
+        (_LONGEST_BACKEND_URL, _LONGEST_BACKEND_URL),
+        (_LONGEST_BACKEND_URL + "a/", ""),
+        ("https://app.example.com", ""),
+        ("https://app.example.com/api", ""),
+        ("https://app.example.com/?next=1", ""),
+        ("https://app.example.com/#top", ""),
+        ("https://app.example.com/?", ""),
+        (None, ""),
+        (8000, ""),
+        ("", ""),
+        ("/api/", ""),
+        ("javascript:alert(1)//", ""),
+        ("ws://app.example.com/", ""),
+        ("https://user:pw@app.example.com/", ""),
+        ("https:///api/", ""),
+        ("http://[::1/", ""),
+        ("http://app.example.com:65536/", ""),
+        ("https://@app.example.com/", ""),
+        ("https://app.example.com/\nforged log line", ""),
+        ("https://app.example.com/a b", ""),
+        ("https://app.ex\u00e4mple.com/", ""),
+    ],
+)
+async def test_on_connect_records_reported_backend_url(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+    reported: Any,
+    recorded: str,
+):
+    """The backend url the browser reports at connect reaches every event.
+
+    Only an absolute http(s) url without credentials, as `URL.href` gives it,
+    is kept; anything else records no url. An event's own router data cannot
+    replace the url its connection reported.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+        reported: The backend url in the CONNECT auth packet, None for none.
+        recorded: The backend url the events' router data carries.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    auth: dict[str, Any] = {"token": token}
+    if reported is not None:
+        auth[constants.CompileVars.CONNECT_AUTH_BACKEND_URL] = reported
+    await event_namespace.on_connect("sid1", _connect_environ(), auth)
+
+    payload = _client_event()
+    payload["router_data"][constants.RouteVar.BACKEND_URL] = "https://forged.example/"
+    await event_namespace.on_event("sid1", payload)
+
+    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
+    _, event = enqueue_mock.call_args[0]
+    assert event.router_data[constants.RouteVar.BACKEND_URL] == recorded
+
+
 def _client_event() -> dict[str, Any]:
     """An event as the frontend sends it.
 
@@ -1172,6 +1238,22 @@ async def test_on_event_builds_router_data_without_connect(
         )
 
 
+@contextlib.asynccontextmanager
+async def _managed_tokens(manager: TokenManager) -> AsyncGenerator[None, None]:
+    """Remove shared tokens and stop Redis subscriptions on the test's loop.
+
+    Args:
+        manager: The original manager, even if the test replaces it.
+
+    Yields:
+        Control to the namespace test.
+    """
+    async with contextlib.AsyncExitStack() as stack:
+        stack.push_async_callback(manager.close)
+        stack.push_async_callback(manager.disconnect_all)
+        yield
+
+
 @pytest_asyncio.fixture
 async def app_namespace() -> AsyncGenerator[EventNamespace, None]:
     """A namespace serving a real app whose event processor is mocked.
@@ -1182,11 +1264,8 @@ async def app_namespace() -> AsyncGenerator[EventNamespace, None]:
     app = App()
     app._event_processor = Mock(enqueue=AsyncMock())
     namespace = EventNamespace("/event", app)
-    yield namespace
-    # The token manager is backed by redis when one is configured; drop the
-    # tokens these tests link so they do not show up in another test's
-    # enumeration of the shared instance.
-    await namespace._token_manager.disconnect_all()
+    async with _managed_tokens(namespace._token_manager):
+        yield namespace
 
 
 def _dropped_result_warning(label: str) -> str:
@@ -1302,12 +1381,10 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
     future = Mock()
     app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
     namespace = EventNamespace("/event", app)
-    try:
+    async with _managed_tokens(namespace._token_manager):
         await namespace._token_manager.link_token_to_sid(token, "sid1")
         namespace.app.sio = Mock(get_environ=Mock(return_value=_connect_environ()))
         await namespace.on_event("sid1", _client_event())
-    finally:
-        await namespace._token_manager.disconnect_all()
     cast(AsyncMock, app.event_processor.enqueue).assert_awaited_once()
     future.add_done_callback.assert_not_called()
 
@@ -1752,7 +1829,9 @@ async def event_namespace_with_processor_mock(
     # state manager, as it does when the event processor creates the context.
     app._state_manager = attached_mock_event_context.state_manager
     app._event_processor = Mock(
-        enqueue=AsyncMock(),
+        # Resolves to the event's future, whose methods `on_event` calls without
+        # awaiting: an AsyncMock's would return coroutines nothing awaits.
+        enqueue=AsyncMock(return_value=Mock(spec=asyncio.Future)),
         _root_context=EventContext(
             token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
         ),
@@ -1760,13 +1839,8 @@ async def event_namespace_with_processor_mock(
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
-    token_manager = event_namespace._token_manager
-    yield event_namespace
-    # The token manager is backed by redis when one is configured; drop the
-    # tokens these tests link so they do not show up in another test's
-    # enumeration of the shared instance. Awaited rather than run in a fresh
-    # loop via asyncio.run: the redis client is bound to the test's loop.
-    await token_manager.disconnect_all()
+    async with _managed_tokens(event_namespace._token_manager):
+        yield event_namespace
 
 
 @pytest.mark.asyncio

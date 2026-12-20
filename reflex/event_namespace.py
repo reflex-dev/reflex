@@ -96,6 +96,9 @@ _PING_FRAME = json.dumps([PING_MESSAGE], separators=_COMPACT)
 # ASGI scope key holding the connection-scoped router_data.
 _STATIC_ROUTER_DATA = "_reflex_static_router_data"
 
+# ASGI scope key holding the backend url the browser reported at connect.
+_BACKEND_URL = "_reflex_backend_url"
+
 
 def _decode_header_octets(octets: bytes) -> str:
     """Decode a header name or value, as UTF-8 where it is valid.
@@ -223,11 +226,12 @@ def build_static_router_data(sid: str, asgi_scope: Mapping[str, Any]) -> dict[st
         constants.RouteVar.SESSION_ID: sid,
         constants.RouteVar.HEADERS: headers,
         constants.RouteVar.CLIENT_IP: client_ip,
+        constants.RouteVar.BACKEND_URL: asgi_scope.get(_BACKEND_URL, ""),
     }
 
 
-def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
-    """Get the boot event, frontend state schema, client token and page load a session's connect carries.
+def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId, str]:
+    """Get the boot event, frontend state schema, client token, page load and backend url a session's connect carries.
 
     The frontend sends its client token and hydrate event with the connect, so
     the token stays out of the socket URL and the event is processed without
@@ -241,10 +245,11 @@ def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
         client token, empty if not carried, and the id of the page load the tab
         connects from, empty from a frontend that cannot return the results of
         the scripts the backend awaits, and in place of an id that is no string
-        of at most _MAX_PAGE_ID_LENGTH characters.
+        of at most _MAX_PAGE_ID_LENGTH characters. Last the backend url the
+        browser reports, empty unless it is shaped like one.
     """
     if not isinstance(auth, dict):
-        return None, None, "", _NO_PAGE
+        return None, None, "", _NO_PAGE, ""
     token = auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN)
     page = auth.get(constants.CompileVars.CONNECT_AUTH_PAGE)
     return (
@@ -254,6 +259,9 @@ def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
         PageId(page)
         if isinstance(page, str) and len(page) <= _MAX_PAGE_ID_LENGTH
         else _NO_PAGE,
+        format.reported_backend_url(
+            auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
+        ),
     )
 
 
@@ -995,7 +1003,7 @@ class BaseEventNamespace(ABC):
         sid: str,
         auth: Any,
         subprotocol: str | None,
-        session: SessionToken | None,
+        asgi_scope: MutableMapping[str, Any] | None,
     ) -> tuple[bool, Any]:
         """Link a connecting session, reading the token and boot event its connect carries.
 
@@ -1003,13 +1011,19 @@ class BaseEventNamespace(ABC):
             sid: The session id.
             auth: The connect payload.
             subprotocol: The websocket subprotocol offered by the client.
-            session: The browser session its cookie authenticated, if any.
+            asgi_scope: The ASGI scope of the client connection, if known. It
+                holds the browser session its cookie authenticated, and keeps
+                the backend url the connect reports for the session's events.
 
         Returns:
             Whether the session still holds the token it linked, and its boot
             event if any.
         """
-        boot_event, frontend_schema, token, page = connect_auth(auth)
+        boot_event, frontend_schema, token, page, backend_url = connect_auth(auth)
+        session = None
+        if asgi_scope is not None:
+            session = asgi_scope.get("reflex.session")
+            asgi_scope[_BACKEND_URL] = backend_url
         await self.handle_connect(
             sid,
             token,
@@ -1234,9 +1248,9 @@ class BaseEventNamespace(ABC):
             await self._drop_unknown_event(sid, event.name, request_id)
             return
 
-        # Headers, client IP, and session id cannot change for the lifetime of
-        # the connection; derive them once and cache them on its ASGI scope,
-        # which is per-connection state, instead of on every event.
+        # Headers, client IP, session id and backend url cannot change for the
+        # lifetime of the connection; derive them once and cache them on its
+        # ASGI scope, which is per-connection state, instead of on every event.
         static_router_data = asgi_scope.get(_STATIC_ROUTER_DATA)
         if static_router_data is None:
             static_router_data = asgi_scope[_STATIC_ROUTER_DATA] = (
@@ -2191,10 +2205,7 @@ class WebsocketEventNamespace(BaseEventNamespace):
         """
         websocket = connection.websocket
         linked, boot_event = await self._open_session(
-            sid,
-            auth,
-            subprotocol,
-            websocket.scope.get("reflex.session"),
+            sid, auth, subprotocol, websocket.scope
         )
         if not linked:
             # The token moved to another socket while the connect was handled.

@@ -133,18 +133,17 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             while its connect was handled, or whose boot event failed, else
             None.
         """
-        subprotocols = session = None
+        subprotocols = None
         if (scope := environ.get("asgi.scope")) is not None:
             self._scopes[sid] = scope
             subprotocols = scope.get("subprotocols")
-            session = scope.get("reflex.session")
         try:
             linked, boot_event = await self._open_session(
                 sid,
                 auth,
                 # The first offered, as the plain transport compares.
                 subprotocols[0] if subprotocols else None,
-                session,
+                scope,
             )
         except Exception:
             # Undone at once rather than when the socket closes, which may take

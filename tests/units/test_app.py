@@ -303,6 +303,12 @@ def test_default_app(app: App):
     assert app.admin_dash is None
 
 
+def test_scroll_restoration_is_keyword_only():
+    """scroll_restoration keeps the positions of App's older positional fields."""
+    field = next(f for f in dataclasses.fields(App) if f.name == "scroll_restoration")
+    assert field.kw_only is True
+
+
 def test_multiple_states_error(
     monkeypatch: pytest.MonkeyPatch,
     test_state: BaseState,
@@ -382,6 +388,16 @@ def test_prepare_404_page_empty_string_metadata_uses_defaults():
 
     assert prepared.page.title == constants.Page404.TITLE
     assert prepared.page.description == constants.Page404.DESCRIPTION
+
+
+def test_default_404_page_has_no_source_module():
+    """The framework's default 404 page belongs to no user module.
+
+    Otherwise its module comes from the call stack of whatever process
+    compiles the app, which differs between processes.
+    """
+    prepared = App()._prepare_page(route=constants.Page404.SLUG)
+    assert prepared.page._source_module is None
 
 
 class BackendMetaState(BaseState):
@@ -489,6 +505,48 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
     assert app._unevaluated_pages == {}
     app.add_page(index_page, route=route)
     assert app._unevaluated_pages.keys() == {route}
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "reason"),
+    [
+        ("Foo", "foo", "routes are matched case-insensitively"),
+        ("Docs/start", "docs/Start", "routes are matched case-insensitively"),
+        ("users/[id]/Edit", "users/[id]/edit", "routes are matched case-insensitively"),
+        (
+            "Item/[id]",
+            "item/[slug]",
+            "dynamic segment names must match (`[id]` != `[slug]`)",
+        ),
+        (
+            "item/[id]",
+            "item/[[slug]]",
+            "dynamic segment names must match (`[id]` != `[[slug]]`)",
+        ),
+        (
+            "posts/__SINGLE_SEGMENT__",
+            "posts/[id]",
+            "dynamic segment names must match (`__SINGLE_SEGMENT__` != `[id]`)",
+        ),
+    ],
+)
+def test_compile_rejects_route_conflicts(index_page, about_page, first, second, reason):
+    """Reject conflicting routes before evaluating either page.
+
+    Args:
+        index_page: The first page.
+        about_page: The second page.
+        first: Initial route.
+        second: Conflicting route.
+        reason: Expected conflict explanation.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route=first)
+    app.add_page(about_page, route=second)
+    expected = f"Route `{second}` conflicts with route `{first}`; {reason}."
+    with pytest.raises(exceptions.RouteValueError, match=f"^{re.escape(expected)}$"):
+        app._compile(dry_run=True)
+    assert app._evaluated_pages == set()
 
 
 def test_add_page_on_load_tuple(app: App, index_page: ComponentCallable):
@@ -669,6 +727,33 @@ def test_api_transformer_named_routes_resolve(mocker: MockerFixture):
 
     with TestClient(app()) as client:
         assert client.get("/admin/").text == "http://testserver/admin/"
+
+
+def test_api_transformer_unhashable_router_lifespan(mocker: MockerFixture):
+    """An unhashable router hook must still run on startup and shutdown.
+
+    Args:
+        mocker: The mock fixture for skipping frontend compilation.
+    """
+    fastapi = pytest.importorskip("fastapi")
+    events = []
+
+    @dataclasses.dataclass
+    class Hook:
+        @contextlib.asynccontextmanager
+        async def __call__(self, app):
+            events.append("startup")
+            yield
+            events.append("shutdown")
+
+    api = fastapi.FastAPI()
+    api.include_router(fastapi.APIRouter(lifespan=Hook()))
+    app = App(api_transformer=api)
+    mocker.patch.object(app, "_compile")
+
+    with TestClient(app()):
+        assert events == ["startup"]
+    assert events == ["startup", "shutdown"]
 
 
 @pytest.mark.parametrize("also_registered", [False, True])
@@ -2359,6 +2444,83 @@ async def test_upload_empty_chunk_request_dispatches_alias_handler(
     assert isinstance(substate, ChunkUploadState)
     assert substate.chunk_records == []
     assert substate.completed_files == ["chunks:0"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        f"{FileUploadState.get_full_name()}.upload_alias_handler",
+        f"{ChunkUploadState.get_full_name()}.chunk_handle_upload_alias",
+    ],
+)
+@pytest.mark.parametrize(
+    ("reported", "router_data"),
+    [
+        (
+            "https://app.example.com/api/",
+            {constants.RouteVar.BACKEND_URL: "https://app.example.com/api/"},
+        ),
+        (None, {}),
+        ("javascript:alert(1)//", {}),
+        ("https://user:pw@app.example.com/", {}),
+    ],
+)
+async def test_upload_records_reported_backend_url(
+    token: str,
+    mocker: MockerFixture,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    mock_root_event_context: EventContext,
+    handler: str,
+    reported: str | None,
+    router_data: dict[str, str],
+):
+    """An upload handler sees the backend url its request was sent to.
+
+    Uploads bypass the websocket, so the browser reports the url in a header,
+    kept only when it is shaped like the one a connect reports.
+
+    Args:
+        token: A token.
+        mocker: pytest mocker object.
+        attached_mock_base_state_event_processor: The event processor.
+        mock_root_event_context: The root event context, for the state manager.
+        handler: The buffered or streaming upload handler.
+        reported: The reflex-backend-url header, None for none.
+        router_data: The router data the upload event carries.
+    """
+    app = Mock(event_processor=attached_mock_base_state_event_processor)
+    enqueue = mocker.spy(attached_mock_base_state_event_processor, "enqueue")
+    boundary = "upload-backend-url-boundary"
+    request = _make_chunk_upload_request(
+        token,
+        handler,
+        _build_chunk_upload_multipart_body(boundary, []),
+        content_type=f"multipart/form-data; boundary={boundary}",
+    )
+    if reported is not None:
+        request.headers = Headers({**request.headers, "reflex-backend-url": reported})
+
+    async def form():  # noqa: RUF029
+        return FormData()
+
+    request.form = form
+
+    response = await upload(app)(request)
+    assert isinstance(response, StreamingResponse)
+    async for _ in response.body_iterator:
+        pass
+    await attached_mock_base_state_event_processor.join()
+
+    _, event = enqueue.call_args[0]
+    assert event.router_data == router_data
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await mock_root_event_context.state_manager.close()
+    state = await mock_root_event_context.state_manager.get_state(
+        BaseStateToken(ident=token, cls=State)
+    )
+    assert state.router.session.backend_url == (reported if router_data else "")
 
 
 @pytest.mark.asyncio
@@ -6136,6 +6298,100 @@ def test_compile_emits_stage_spans(
         assert parent.span_id == root.get_span_context().span_id
 
 
+def test_should_compile_consumes_the_nocompile_marker_under_a_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    """A backend worker consumes its ``nocompile`` marker even while a daemon owns .web.
+
+    Otherwise the marker outlives the worker and the daemon's next compile
+    child finds it, consumes it and skips the compile, so the first edit never
+    reaches the browser. Daemon processes never touch the marker at all.
+    """
+    from reflex.utils import compile_daemon, path_ops
+
+    web_dir = tmp_path / ".web"
+    web_dir.mkdir()
+    monkeypatch.setattr("reflex.utils.prerequisites.get_web_dir", lambda: web_dir)
+    daemon_lock = tmp_path / "daemon.lock"
+    monkeypatch.setattr(compile_daemon, "_daemon_lock_path", lambda: daemon_lock)
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    monkeypatch.delenv(environment.REFLEX_COMPILE_DAEMON.name, raising=False)
+    descriptor = path_ops.try_lock(daemon_lock)
+    assert descriptor is not None
+    request.addfinalizer(lambda: os.close(descriptor))
+    marker = web_dir / constants.NOCOMPILE_FILE
+    marker.touch()
+    app = App()
+
+    # The worker stands down and takes its marker with it.
+    assert app._should_compile() is False
+    assert not marker.exists()
+
+    # The daemon (and its compile children) compile regardless of the marker.
+    marker.touch()
+    monkeypatch.setenv(environment.REFLEX_COMPILE_DAEMON.name, "1")
+    assert app._should_compile() is True
+    assert marker.exists()
+
+
+def test_compile_reuses_pages_the_incremental_attempt_already_evaluated(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A post-evaluation cache fallback must not evaluate a page twice.
+
+    Evaluating a page registers the states it defines; a second evaluation in
+    the same process renames a locally defined state (``LocalState_0``) while
+    the backend, which evaluates the page once, knows it as ``LocalState``. The
+    full compile therefore adopts the pages the incremental attempt compiled.
+    """
+    from reflex.compiler import rebuild as incremental
+    from reflex.compiler.plugins import default_page_plugins
+
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    evaluations: list[str] = []
+
+    def local_state_page():
+        evaluations.append("local")
+
+        class AdoptedLocalState(rx.State):
+            value: int = 0
+
+        return rx.el.div(AdoptedLocalState.value)
+
+    def other_page():
+        evaluations.append("other")
+        return rx.el.div("other")
+
+    app.add_page(local_state_page, route="local")
+    app.add_page(other_page, route="other")
+
+    # What the incremental attempt did before deciding it must fall back.
+    evaluated = CompileContext(
+        app=app,
+        pages=[app._unevaluated_pages["local"]],
+        hooks=CompilerHooks(plugins=default_page_plugins(style=app.style)),
+    )
+    with evaluated:
+        evaluated.compile()
+    registered = evaluated.stateful_routes["local"]
+    mocker.patch.object(incremental, "try_incremental_rebuild", return_value=evaluated)
+
+    app._compile()
+
+    assert evaluations == ["local", "other"]
+    assert app._stateful_pages.keys() >= {"local"}
+    assert set(app._pages) >= {"local", "other"}
+    routes_dir = web_dir / constants.Dirs.PAGES / constants.Dirs.ROUTES
+    assert (routes_dir / "[local]._index.jsx").exists()
+    assert (routes_dir / "[other]._index.jsx").exists()
+    assert registered[0].endswith("adopted_local_state")
+    assert all(not name.endswith("_0") for name in registered)
+
+
 def test_write_stateful_pages_marker_never_truncates_final_path(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
@@ -6294,8 +6550,8 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         readers = [pool.submit(reader) for _ in range(4)]
+        writers = [pool.submit(writer) for _ in range(4)]
         try:
-            writers = [pool.submit(writer) for _ in range(4)]
             for future in writers:
                 future.result()
         except BaseException:
@@ -6407,6 +6663,14 @@ def test_register_channel_skips_without_the_websocket_transport(
             'transport="websocket".'
         )
     ]
+
+
+def test_backend_compile_is_marked_serving(mocker):
+    """The backend's own compile tells the compiler that it serves the app."""
+    app = App()
+    compile_ = mocker.patch.object(app, "_compile")
+    app()
+    assert compile_.call_args.kwargs["serving"] is True
 
 
 async def test_await_inside_app_modify_state_runs_inline(app_with_processor: App):
