@@ -88,7 +88,7 @@ def _named_items(value: object) -> bool:
         True for an array of pairs, each starting with a string.
     """
     return isinstance(value, list) and all(
-        isinstance(item, list) and len(item) == 2 and isinstance(item[0], str)
+        isinstance(item, list) and len(item) == 2 and _strings(item[:1])
         for item in value
     )
 
