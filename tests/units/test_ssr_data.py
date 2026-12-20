@@ -599,6 +599,7 @@ async def test_ssr_data_request_is_anonymous():
         "client_token": "__ssr__",
         "client_ip": "0.0.0.0",
         "session_id": "__ssr__",
+        "backend_url": "",
     }
 
 

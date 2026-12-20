@@ -67,9 +67,9 @@ from reflex_cli.utils.output import interactive_option
     "--provider",
     help="The hosting provider to deploy to: 'reflex-cloud' (default) or 'gcp' "
     "(a GCP account connected to your org, Enterprise tier). When omitted and "
-    "GCP is connected, you'll be prompted in interactive mode. Deploys through "
-    "Reflex Cloud either way; for an unmanaged deploy run under your own "
-    "gcloud credentials, see `reflex cloud gcp-standalone`.",
+    "GCP is connected, you'll be prompted in interactive mode. Reflex manages "
+    "both options. To deploy independently with your own gcloud credentials, "
+    "see `reflex cloud gcp-standalone`.",
 )
 @click.option(
     "--gcp-connection",
