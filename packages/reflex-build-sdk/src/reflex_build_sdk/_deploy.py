@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import IO, TYPE_CHECKING, Literal
 
 from reflex_build_sdk._base import connection_error, user_agent
 from reflex_build_sdk._errors import status_error_from_response
@@ -127,12 +128,77 @@ class _Progress:
             self.callback(self.sent, self.total)
 
 
-def _upload_request(
+def file_size(file: IO[bytes]) -> int:
+    """Measure a file and rewind it.
+
+    Args:
+        file: The file.
+
+    Returns:
+        Its size in bytes.
+    """
+    size = file.seek(0, os.SEEK_END)
+    file.seek(0)
+    return size
+
+
+async def async_file_size(file: IO[bytes]) -> int:
+    """Measure a file and rewind it, in a thread.
+
+    Args:
+        file: The file.
+
+    Returns:
+        Its size in bytes.
+    """
+    # On a network file system, any operation on a file can block for long.
+    return await asyncio.to_thread(file_size, file)
+
+
+def read_chunk(file: IO[bytes]) -> bytes:
+    """Read the next chunk of a file being uploaded.
+
+    The counterpart of ``async_read_chunk`` in the generated synchronous client.
+
+    Args:
+        file: The file.
+
+    Returns:
+        The chunk, empty at the end of the file.
+    """
+    return file.read(UPLOAD_CHUNK_SIZE)
+
+
+async def async_read_chunk(file: IO[bytes]) -> bytes:
+    """Read the next chunk of a file being uploaded, in a thread.
+
+    Args:
+        file: The file.
+
+    Returns:
+        The chunk, empty at the end of the file.
+    """
+    return await asyncio.to_thread(read_chunk, file)
+
+
+def upload_request(
     target: UploadTarget,
     size: int,
     content: Iterator[bytes] | AsyncIterator[bytes],
     timeout: float | None,
 ) -> Request:
+    """Build the request that uploads a file to a signed URL.
+
+    Args:
+        target: The signed URL and the headers its signature covers.
+        size: The file's size in bytes.
+        content: The file's chunks.
+        timeout: The timeout of each network operation in seconds, or None for the
+            transport's defaults.
+
+    Returns:
+        The request.
+    """
     return Request(
         method="PUT",
         url=target.url,
@@ -148,7 +214,15 @@ def _upload_request(
     )
 
 
-def _check_upload(response: Response) -> None:
+def check_upload(response: Response) -> None:
+    """Raise the error a failed upload answered with.
+
+    Args:
+        response: Storage's response to an upload.
+
+    Raises:
+        APIStatusError: If the upload failed.
+    """
     if not response.is_success:
         # A 403 from storage usually means the signed URL expired.
         raise status_error_from_response(response)
@@ -203,21 +277,24 @@ class AsyncArchiveUploader:
     ) -> None:
         try:
             response = await self._transport.send(
-                _upload_request(
+                upload_request(
                     target, size, self._chunks(path, progress), self._timeout
                 )
             )
         except TransportError as ex:
             raise connection_error(ex) from ex
-        _check_upload(response)
+        check_upload(response)
 
     @staticmethod
     async def _chunks(path: Path, progress: _Progress) -> AsyncIterator[bytes]:
-        # Local reads of this size return quickly enough not to hold up the loop.
-        with path.open("rb") as archive:
-            while chunk := archive.read(UPLOAD_CHUNK_SIZE):
+        archive = await asyncio.to_thread(path.open, "rb")
+        try:
+            while chunk := await async_read_chunk(archive):
                 yield chunk
                 progress.advance(len(chunk))
+        finally:
+            # Closing waits for a read a cancelled upload left running.
+            await asyncio.to_thread(archive.close)
 
 
 class ArchiveUploader:
@@ -283,7 +360,7 @@ class ArchiveUploader:
     ) -> None:
         try:
             response = self._transport.send(
-                _upload_request(
+                upload_request(
                     target,
                     size,
                     self._chunks(path, progress, abandoned),
@@ -294,7 +371,7 @@ class ArchiveUploader:
             if abandoned.is_set():
                 raise _UploadAbandonedError from ex
             raise connection_error(ex) from ex
-        _check_upload(response)
+        check_upload(response)
 
     @staticmethod
     def _chunks(

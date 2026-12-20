@@ -12,7 +12,10 @@ Each unique subtree shape contributes:
 - One generated experimental memo component definition. Pages import it from
   their own route module; after every page compiled, the compiler defines it
   there when one route uses it, in the app root's module when the app root
-  uses it, or else in a module shared by the routes using it.
+  uses it, or else in a module shared by the routes using it. Incremental
+  builds use ``$/utils/components/<name>`` instead, and compile wrappers
+  inside an explicit ``@rx.memo`` alongside their owner when its module can
+  be mirrored.
 - ``useCallback`` hook lines for each non-lifecycle event trigger, emitted into
   the generated memo body so handler hooks stay inside that rendering domain.
 
@@ -401,6 +404,12 @@ def _scope_branch_hooks(
     return owned
 
 
+class _MemoBodyContext(PageContext):
+    """Temporary page context for wrappers owned by a user memo module."""
+
+    __slots__ = ()
+
+
 def scope_memo_body_hooks(
     definition: MemoComponentDefinition, compile_context: Any
 ) -> MemoComponentDefinition:
@@ -425,10 +434,11 @@ def scope_memo_body_hooks(
         The definition, or a copy whose body has wrapped descendants.
     """
     component = definition.component
-    page_context = PageContext(
+    page_context = _MemoBodyContext(
         name=definition.export_name,
         route=definition.python_name,
         root_component=component,
+        source_module=definition.source_module,
     )
     scoped = _scope_branch_hooks(
         component,
@@ -658,13 +668,25 @@ class MemoizeStatefulPlugin(Plugin):
         # tag is derived from the rendered memo body inside
         # ``create_passthrough_component_memo`` after the ``{children}`` hole
         # is substituted, so passthrough wrappers that differ only in their
-        # children collapse to a single definition.
+        # children collapse to a single definition. The compiler places it by
+        # the pages using it once they all compiled. Incremental builds reuse
+        # pages instead, so page wrappers live in content-addressed files a
+        # rewrite cannot clobber, and a wrapper in a user memo belongs to that
+        # memo's module, which is always rewritten as a unit.
+        separate = compile_context.separate_page_memos
         wrapper_factory, definition = create_passthrough_component_memo(
-            comp, scope_vars=scope_vars
+            comp,
+            scope_vars=scope_vars,
+            placed_by_routes=not separate,
+            source_module=page_context.source_module
+            if separate and isinstance(page_context, _MemoBodyContext)
+            else None,
         )
         tag = definition.export_name
         compile_context.memoize_wrappers[tag] = None
-        compile_context.auto_memo_components[tag, None] = definition
+        key = (tag, definition.source_module)
+        compile_context.auto_memo_components[key] = definition
+        page_context.memo_uses[key] = definition
         # The body's hooks leave the page module, but the page still has to own
         # the local client state they use.
         page_context.client_state_names.update(

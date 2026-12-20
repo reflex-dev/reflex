@@ -1,1 +1,1 @@
-`create_passthrough_component_memo` no longer takes a `source_module`, since the compiler places auto memos by the pages using them, and its `scope_vars` is keyword-only, so a call passing a source module fails instead of binding it to `scope_vars`.
+`create_passthrough_component_memo` now lets the compiler place the memo by the pages using it; pass `placed_by_routes=False` to compile it into `source_module`'s module, or a module of its own, as before. Its `scope_vars` and `source_module` are keyword-only, so a positional call fails instead of binding the wrong parameter.

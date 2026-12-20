@@ -1,32 +1,25 @@
 ---
 tags: AI
-description: Connect to OpenAI's powerful language models for text generation, analysis, and more.
----
-# OpenAI Integration
-
-The **OpenAI Integration** allows your app to use OpenAI APIs for features such as text generation, embeddings, and other AI-powered functionality.
-
-## Step 1: Obtain an OpenAI API Key
-
-1. Go to the [OpenAI Platform](https://platform.openai.com/).
-2. Open the [API keys](https://platform.openai.com/settings/organization/api-keys) page in your organization settings.
-3. Click **Create new secret key**.
-4. Copy the generated key.
-   - Example: `sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
-
-
-## Step 2: Configure the Integration in Your App
-
-1. In Reflex Build, open the **Integrations** tab and select the **OpenAI** card.
-2. Click **Add connection** and paste your API key into **OPENAI_API_KEY**.
-3. Click **Connect** to save the connection.
-
-Leave **OPENAI_BASE_URL** at its default (`https://api.openai.com/v1`) unless you send requests through a proxy or gateway.
-
+description: Use an OpenAI model in your app to classify messages or draft replies.
 ---
 
-## Step 3: Notes
+# OpenAI
 
-- Keep your OpenAI key secure; do **not** hardcode it in public code repositories.
-- Use environment-specific secrets if you have separate development, staging, and production environments.
-- The key allows your app to interact with OpenAI endpoints securely and efficiently.
+Use an OpenAI model in your app to classify messages or draft replies. The app makes requests using the OpenAI project that owns the key.
+
+## Connect OpenAI
+
+1. In [OpenAI API keys](https://platform.openai.com/api-keys), select the project and create a secret key. Copy it before closing the dialog.
+2. In your project, open **Data & integrations → Explore → OpenAI**. If the form offers two methods, choose **Paste an API key**.
+3. Enter the credential in **API key**. Leave **Base URL** unchanged unless your organization routes requests through a gateway. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
+
+## Check the connection
+
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
+
+```text prompt copy-only
+Add a text box and a Classify button. Use OpenAI on the server to return exactly one label per message, either billing, delivery, or other.
+```
+
+In **Preview**, try “My invoice has the wrong tax rate.” Look for **billing**. If the request fails, check the project’s model access and usage limits.

@@ -14,7 +14,8 @@ that:
   the corresponding ``$/...`` library specifier consumed by the import system.
 
 Auto-memo wrappers are not mirrored: they are placed by the pages that use
-them (see :data:`AUTO_MEMO_LIBRARY`).
+them (see :data:`AUTO_MEMO_LIBRARY`), except under the incremental compile
+cache, which keeps them where a page's change can't move them.
 """
 
 from __future__ import annotations
