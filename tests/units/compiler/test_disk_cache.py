@@ -1133,7 +1133,9 @@ def test_contexts_rebuild_installs_the_packages_state_defaults_import(
     """A component-valued state default can bring a package no page imports."""
     from reflex.compiler import utils as compiler_utils
 
-    def compile_contexts(state, theme, *, contexts_snapshot, component_imports):
+    def compile_contexts(
+        state, theme, *, contexts_snapshot, component_imports, **kwargs
+    ):
         component_imports.setdefault("state-only-package", []).append(
             ImportVar(tag="Widget")
         )

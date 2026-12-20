@@ -474,6 +474,7 @@ class _Rebuild:
             theme,
             contexts_snapshot=merged,
             component_imports=imports,
+            runtime_ssr=get_config().runtime_ssr,
         )
         self.outputs[compiler_utils.resolve_path_of_web_dir(path)] = code
         self.libraries.update(installable_libraries(imports))
@@ -489,6 +490,8 @@ class _Rebuild:
         with log.timing(logger, "Install Frontend Packages"):
             self.app._get_frontend_packages(self.libraries)
         frontend_skeleton.update_react_router_config(prerender_routes=prerender_routes)
+        if get_config().runtime_ssr:
+            frontend_skeleton.copy_ssr_scripts()
         frontend_skeleton.update_entry_client()
         self.outputs[
             compiler_utils.resolve_path_of_web_dir(

@@ -170,7 +170,9 @@ def _get_window_libraries() -> list[tuple[str, str]]:
 
 
 def _compile_app(
-    app_root: Component, hydrate_fallback_export: str | None = None
+    app_root: Component,
+    hydrate_fallback_export: str | None = None,
+    runtime_ssr: bool = False,
 ) -> str:
     """Compile the app template component.
 
@@ -178,6 +180,7 @@ def _compile_app(
         app_root: The app root to compile.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
+        runtime_ssr: Whether runtime SSR is enabled.
 
     Returns:
         The compiled app.
@@ -205,6 +208,7 @@ def _compile_app(
         render=app_root.render(),
         dynamic_imports=sorted(app_root._get_all_dynamic_imports()),
         hydrate_fallback_export=hydrate_fallback_export,
+        runtime_ssr=runtime_ssr,
     )
 
 
@@ -272,6 +276,7 @@ def _compile_contexts(
     *,
     component_imports: ParsedImportDict | None = None,
     contexts_snapshot: utils.ContextsSnapshot | None = None,
+    runtime_ssr: bool = False,
 ) -> str:
     """Compile the initial state and contexts.
 
@@ -283,6 +288,7 @@ def _compile_contexts(
             output, when already available. They may include states that are
             not in this process's state tree (states only registered while a
             page evaluates, restored from the compile cache manifest).
+        runtime_ssr: Whether runtime SSR is enabled.
 
     Returns:
         The compiled context file.
@@ -296,6 +302,7 @@ def _compile_contexts(
             is_dev_mode=not is_prod_mode(),
             default_color_mode=default_color_mode,
             disable_react_owner_stacks=disable_react_owner_stacks,
+            runtime_ssr=runtime_ssr,
         )
     if contexts_snapshot is None:
         initial_state, initial_state_json = utils._compile_initial_state(
@@ -319,6 +326,7 @@ def _compile_contexts(
         is_dev_mode=not is_prod_mode(),
         default_color_mode=default_color_mode,
         disable_react_owner_stacks=disable_react_owner_stacks,
+        runtime_ssr=runtime_ssr,
     )
 
 
@@ -771,7 +779,9 @@ def compile_document_root(
 
 
 def compile_app_root(
-    app_root: Component, hydrate_fallback_export: str | None = None
+    app_root: Component,
+    hydrate_fallback_export: str | None = None,
+    runtime_ssr: bool = False,
 ) -> tuple[str, str]:
     """Compile the app root.
 
@@ -779,6 +789,7 @@ def compile_app_root(
         app_root: The app root component to compile.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
+        runtime_ssr: Whether runtime SSR is enabled.
 
     Returns:
         The path and code of the compiled app wrapper.
@@ -789,7 +800,7 @@ def compile_app_root(
     )
 
     # Compile the document root.
-    code = _compile_app(app_root, hydrate_fallback_export)
+    code = _compile_app(app_root, hydrate_fallback_export, runtime_ssr=runtime_ssr)
     return output_path, code
 
 
@@ -818,6 +829,7 @@ def compile_contexts(
     *,
     component_imports: ParsedImportDict | None = None,
     contexts_snapshot: utils.ContextsSnapshot | None = None,
+    runtime_ssr: bool = False,
 ) -> tuple[str, str]:
     """Compile the initial state / context.
 
@@ -826,6 +838,7 @@ def compile_contexts(
         theme: The top-level app theme.
         component_imports: Optional accumulator for initial component dependencies.
         contexts_snapshot: See :func:`_compile_contexts`.
+        runtime_ssr: Whether runtime SSR is enabled.
 
     Returns:
         The path and code of the compiled context.
@@ -838,6 +851,7 @@ def compile_contexts(
         theme,
         component_imports=component_imports,
         contexts_snapshot=contexts_snapshot,
+        runtime_ssr=runtime_ssr,
     )
 
 
@@ -2140,12 +2154,17 @@ def _compile_frontend(
             radix_themes_plugin.get_theme(),
             component_imports=all_imports,
             contexts_snapshot=contexts_snapshot,
+            runtime_ssr=config.runtime_ssr,
         ),
         utils._compile_bundled_libraries(),
     ])
     progress.advance(task)
 
-    compile_results.append(compile_app_root(app_root, hydrate_fallback_export))
+    compile_results.append(
+        compile_app_root(
+            app_root, hydrate_fallback_export, runtime_ssr=config.runtime_ssr
+        )
+    )
     progress.advance(task)
     # The rest regenerates its outputs on every compile.
     app_settings = dict(settings or {})
@@ -2171,6 +2190,10 @@ def _compile_frontend(
     frontend_skeleton.update_react_router_config(
         prerender_routes=prerender_routes,
     )
+
+    # Copy SSR scripts when runtime SSR is enabled.
+    if config.runtime_ssr:
+        frontend_skeleton.copy_ssr_scripts()
 
     # Persist the route table so the standalone prod static server can serve
     # routable SPA paths with 200 and reserve 404 for unknown ones.
