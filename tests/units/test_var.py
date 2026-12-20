@@ -2709,7 +2709,10 @@ def test_object_var_inherited_method_field():
     message = Var(_js_expr="message").to(ObjectVar, Message)
     with pytest.raises(VarTypeError) as exc:
         LiteralVar.create(message.to)
-    assert 'Use message["to"] to access the field.' in str(exc.value)
+    assert str(exc.value) == (
+        'The field "to" conflicts with an ObjectVar method. '
+        'Use message["to"] to access the field.'
+    )
 
 
 def test_object_var_ambiguous_method_fields():
