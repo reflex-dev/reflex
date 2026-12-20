@@ -6,7 +6,7 @@ import io
 import json
 import re
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image
@@ -39,6 +39,7 @@ SAVED = """() => new Promise((resolve) => {
         transaction.oncomplete = () => resolve({
             chunks: chunks.result,
             frames: frames.result,
+            paused: recordings.result.some(({state}) => state.pausedAt != null),
             notes: recordings.result.flatMap(
                 (recording) => recording.state.comments.map((c) => c.text),
             ),
@@ -74,6 +75,7 @@ def FeedbackApp():
     from datetime import datetime
 
     import reflex_feedback
+    from reflex_feedback.plugin import _Refused
 
     import reflex as rx
     from reflex.utils.exceptions import ImmutableStateError
@@ -82,6 +84,9 @@ def FeedbackApp():
     # (times in ISO 8601), each file's name, bytes and type, the tab's client
     # token, the user's name, and whether the state was read-only.
     received: list[tuple] = []
+    # The refusals the handler returns for the next submissions instead of
+    # taking them, as reflex_feedback.reflex_build does.
+    refusals: list[str] = []
 
     class UserState(rx.State):
         name: str = ""
@@ -97,6 +102,8 @@ def FeedbackApp():
             metadata: reflex_feedback.FeedbackMetadata,
             artifacts: Sequence[reflex_feedback.FeedbackArtifact],
         ):
+            if refusals:
+                return _Refused(refusals.pop(0))  # pyright: ignore[reportArgumentType]
             try:
                 self.submissions = -1
             except ImmutableStateError:
@@ -115,6 +122,7 @@ def FeedbackApp():
             ))
             async with self:
                 self.submissions += 1
+            return None
 
     def index():
         return rx.el.main(
@@ -128,6 +136,9 @@ def FeedbackApp():
                 "A card to comment on",
                 id="card",
                 style={"width": "300px", "height": "120px"},
+            ),
+            rx.el.button(
+                "Custom pause", on_click=reflex_feedback.recorder.toggle_pause
             ),
         )
 
@@ -260,6 +271,7 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.get_by_role("textbox", name="Comment 1").fill("The card is too plain")
     # Leaving the note captures its frame.
     page.mouse.click(1100, 600)
+    page.keyboard.press("Escape")
 
     # Signing in shows the name above the card, moving it down: the comment's
     # box follows it.
@@ -285,7 +297,14 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.mouse.down()
     page.mouse.move(1000, 550, steps=5)
     page.mouse.up()
-    page.get_by_role("textbox", name="Comment 2").fill("Empty space")
+    # Leave selection mode and reopen the pin so the link can take focus.
+    page.get_by_role("button", name="Add comment").click()
+    page.get_by_role("button", name="Edit comment 2").click()
+    # Give the captured stream a chance to show the completed box before
+    # following the link. A single fill can race the last frame of the drag.
+    page.get_by_role("textbox", name="Comment 2").press_sequentially(
+        "Empty space", delay=35
+    )
 
     # The recording carries on across client-side navigation, which leaving the
     # second note starts, while the comments stay on the page they were made on.
@@ -344,10 +363,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     assert duplicate.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
     duplicate.close()
 
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
     expect(launcher).to_be_visible(timeout=10_000)
     page.go_back()
     expect(page.locator("#submissions")).to_have_text("1")
@@ -390,12 +407,12 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         b"WEBP",
     )
     # Its frame shows the page the note was left on: the top edge of its box,
-    # orange, where the next page is blank. The image is lossy, so the colour is
+    # blue, where the next page is blank. The image is lossy, so the colour is
     # checked by its channels rather than exactly.
     image = Image.open(io.BytesIO(second_frame)).convert("RGB")
     row = image.crop((920, 500, 981, 501)).tobytes()
     edge = [tuple(row[x * 3 : x * 3 + 3]) for x in (0, 30, 60)]
-    assert [red - blue > 100 for red, _, blue in edge] == [True, True, True], edge
+    assert [blue - red > 60 for red, _, blue in edge] == [True, True, True], edge
     # Ids, times and sizes vary between runs: they are taken from what was
     # received, and checked for their form or against each other.
     assert re.fullmatch(r"[0-9a-f]{32}", metadata["id"])
@@ -523,6 +540,679 @@ devices.getUserMedia = () =>
 """
 
 
+def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
+    """Drawing across the toolbar keeps it in place and Escape restores the page.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    # The button can hold pointer capture before the toolbar takes over the drag.
+    launcher.evaluate(
+        """button => button.addEventListener("pointerdown", event => {
+            button.setPointerCapture(event.pointerId);
+        }, {once: true})"""
+    )
+    launcher.hover(position={"x": 20, "y": 20})
+    page.mouse.down()
+    page.mouse.move(670, 420, steps=4)
+    page.mouse.up()
+    position = launcher.bounding_box()
+    assert position is not None
+    assert (position["x"], position["y"]) == (650, 400)
+    page.mouse.down()
+    page.mouse.move(350, 240, steps=4)
+    assert launcher.bounding_box() == {**position, "x": 330, "y": 220}
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert launcher.bounding_box() == position
+    page.evaluate("localStorage.setItem('reflex-feedback:color', '#ff8d28')")
+    page.reload()
+    expect(launcher).to_be_visible()
+    assert launcher.bounding_box() == position
+    launcher.click()
+    toolbar = page.get_by_role("toolbar", name="Feedback recording")
+    draw = page.get_by_role("button", name="Add comment")
+    buttons = toolbar.get_by_role("button")
+    pause = buttons.first
+    expect(pause).to_have_accessible_name("Pause recording")
+    expect(pause).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(pause).to_have_css("border-radius", "999px")
+    expect(pause).to_have_css("width", "34px")
+    expect(pause).to_have_css("height", "34px")
+    expect(buttons.last).to_have_accessible_name("Stop & send")
+    expect(buttons.last).to_have_css("background-color", "rgb(0, 136, 255)")
+    pause.click()
+    expect(draw).to_be_disabled()
+    resume = toolbar.get_by_role("button", name="Resume recording")
+    expect(resume).to_have_css("color", "rgb(255, 194, 105)")
+    expect(resume).to_have_css("border-radius", "999px")
+    resume.click()
+    expect(page.get_by_role("button", name="Annotation color")).to_have_count(0)
+    mic = toolbar.get_by_role("button", name="Mute microphone", exact=True)
+    expect(mic).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    mic.locator(".rxfb-meter").click()
+    unmute = toolbar.get_by_role("button", name="Unmute microphone", exact=True)
+    expect(unmute.locator(".rxfb-meter")).to_have_count(0)
+    page.mouse.move(0, 0)
+    expect(unmute).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(unmute).to_have_css("color", "rgb(237, 85, 93)")
+    unmute.click()
+    expect(mic.locator(".rxfb-meter")).to_be_visible()
+    draw.click()
+    page.mouse.move(0, 0)
+    expect(draw).to_have_css("background-color", "rgba(0, 136, 255, 0.2)")
+    expect(draw).to_have_css("color", "rgb(128, 196, 255)")
+    expect(buttons.last).to_have_css("background-color", "rgb(0, 136, 255)")
+    hint = page.locator(".tool-draw-hint")
+    expect(hint).to_have_text("Drag to mark an areaEsc")
+    expect(hint).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+    draw.click()
+    bounds = toolbar.bounding_box()
+    assert bounds is not None
+    page.mouse.move(120, 110)
+    page.mouse.down()
+    page.mouse.move(bounds["x"] + 50, bounds["y"] + 12, steps=5)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    expect(note).to_be_focused()
+    expect(hint).to_be_hidden()
+    note.fill("Move this")
+    note.press("Enter")
+    assert toolbar.bounding_box() == bounds
+    pin = page.get_by_role("button", name="Edit comment 1")
+    expect(pin).to_be_visible()
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    expect(hint).to_have_count(0)
+    page.mouse.move(0, 0)
+    draw.hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Exit comment mode")
+
+    draw.click()
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    expect(pin).to_have_css("background-color", "rgb(0, 136, 255)")
+    pin.click()
+    expect(note).to_have_value("Move this")
+    note.fill("   ")
+    page.mouse.click(50, 400)
+    pin.click()
+    expect(note).to_have_value("Move this")
+    note.fill("Revert this edit")
+    editor = page.locator(".rxfb-comment[data-open]")
+    editor.get_by_role("button", name="Cancel", exact=True).click()
+    expect(note).to_have_value("Move this")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+
+    draw.click()
+    box = page.locator(".rxfb-comment")
+    expect(page.locator(".rxfb-draw")).to_be_visible()
+    expect(hint).to_have_count(0)
+    before = box.bounding_box()
+    assert before is not None
+    pin.hover()
+    page.mouse.down()
+    page.mouse.move(840, 220, steps=4)
+    page.mouse.up()
+    after = box.bounding_box()
+    assert after is not None
+    assert after["x"] > before["x"]
+    assert after["y"] < before["y"]
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    note.fill("Ignore this")
+    note.press("Escape")
+    expect(box.locator(".rxfb-editor")).to_have_css("opacity", "0")
+    expect(box.locator(".rxfb-card")).to_have_css("width", "200px")
+    expect(note).to_have_value("Move this")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+    draw.click()
+    expect(
+        toolbar.get_by_role("button", name="Minimize recording toolbar")
+    ).to_have_count(0)
+    expect(toolbar.get_by_role("img", name="Recording", exact=True)).to_have_count(0)
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(toolbar).to_be_hidden()
+    launcher.click()
+    expect(toolbar).to_be_visible()
+    pin.click()
+    expect(note).to_have_value("Move this")
+
+
+def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
+    """Save, cancel and draw again without reactivating the tool.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    draw = page.get_by_role("button", name="Add comment")
+    draw.click()
+    editor = page.locator(".rxfb-comment[data-open]")
+    comments = page.locator(".rxfb-comment")
+    for number, action in enumerate(("Enter", "Cancel", "Save"), start=1):
+        x = number * 250
+        page.mouse.move(x, 100)
+        page.mouse.down()
+        page.mouse.move(x + 120, 180, steps=4)
+        page.mouse.up()
+        field = editor.get_by_role("textbox", name=f"Comment {number}")
+        expect(field).to_be_focused()
+        field.fill(f"Note {number}")
+        if action == "Enter":
+            field.press("Enter")
+        else:
+            editor.get_by_role("button", name=action, exact=True).click()
+        expect(editor).to_have_count(0)
+        expect(draw).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".rxfb-draw > div")).to_have_count(0)
+    expect(comments).to_have_count(2)
+    expect(page.get_by_role("button", name="Edit comment 2")).to_have_count(0)
+    page.mouse.click(100, 100)
+    expect(comments).to_have_count(2)
+    expect(page.locator(".rxfb-draw")).to_have_css("cursor", "crosshair")
+    page.get_by_role("button", name="Edit comment 3").click()
+    remove = page.get_by_role("button", name="Remove comment 3")
+    remove.hover()
+    page.mouse.down()
+    expect(remove).to_have_css("transform", "matrix(0.92, 0, 0, 0.92, 0, 0)")
+    page.mouse.up()
+    expect(page.get_by_role("button", name="Edit comment 3")).to_have_count(0)
+    expect(comments).to_have_count(1)
+    expect(page.get_by_role("button", name="Edit comment 1")).to_be_visible()
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Pause recording").click()
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.get_by_role("button", name="Resume recording").click()
+    expect(draw).to_have_attribute("aria-pressed", "false")
+
+
+def test_pause_flushes_last_note(feedback_app: AppHarness, capture_page: Page):
+    """Reload between periodic chunks and send the note with its video.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    # Keep the first timeslice open until the user pauses, even on slow CI.
+    page.evaluate("""() => {
+        const start = MediaRecorder.prototype.start;
+        MediaRecorder.prototype.start = function () { start.call(this); };
+    }""")
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Last note")
+    note.press("Enter")
+    _wait_for_saved(page, frames=1)
+    pin = page.get_by_role("button", name="Edit comment 1")
+    page.mouse.move(0, 0)
+    card = page.locator(".rxfb-card")
+    expect(card).to_have_css("opacity", "0")
+    pin.hover()
+    expect(card).to_have_css("opacity", "1")
+    expect(card).to_have_css("width", "200px")
+    card.evaluate("""card => {
+        window.expansion = [];
+        card.addEventListener("transitionrun", event => {
+            if (event.target === card) window.expansion.push(event.propertyName);
+        });
+    }""")
+    pin.click()
+    expect(note).to_be_focused()
+    expect(card).to_have_css("width", "264px")
+    assert page.evaluate("window.expansion.sort()") == ["height", "width"]
+    note.fill("Discard this edit")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    # Cancel releases the editor immediately, even while the card fades out.
+    assert card.evaluate("el => getComputedStyle(el).pointerEvents") == "none"
+    expect(card).to_have_css("opacity", "0")
+    expect(pin).to_have_attribute("aria-expanded", "false")
+    expect(note).to_have_value("Last note")
+    page.get_by_role("button", name="Pause recording").click()
+    _wait_for_saved(page, chunks=1)
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    page.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    metadata = received[-1][1]
+    (comment,) = metadata["comments"]
+    assert comment["text"] == comment["frame"]["text"] == "Last note"
+    assert comment["time_ms"] <= comment["frame"]["time_ms"] <= metadata["duration_ms"]
+
+
+def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
+    """Continuing a paused recording excludes the pause from video and note times.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    start = datetime.now(UTC).replace(microsecond=0)
+    page.clock.set_fixed_time(start)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    pause = page.get_by_role("button", name="Pause recording")
+    expect(pause).to_be_visible()
+    page.get_by_role("button", name="Mute microphone", exact=True).click()
+    unmute = page.get_by_role("button", name="Unmute microphone", exact=True)
+    expect(unmute).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(seconds=5))
+    _wait_for_saved(page, chunks=1)
+    pause.click()
+    expect(page.get_by_role("button", name="Resume recording")).to_be_visible()
+    assert page.evaluate(SAVED)["paused"] is True
+    page.clock.set_fixed_time(start + timedelta(minutes=1))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    resume = page.get_by_role("button", name="Continue recording")
+    expect(resume).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(minutes=2))
+    resume.click()
+    expect(pause).to_be_visible()
+    expect(unmute).to_be_visible()
+    unmute.click()
+    expect(
+        page.get_by_role("button", name="Mute microphone", exact=True)
+    ).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(minutes=2, seconds=2))
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("After the pause")
+    note.press("Enter")
+    _wait_for_saved(page, chunks=2, frames=1)
+    pause.click()
+    expect(note).not_to_be_editable()
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    metadata = received[-1][1]
+    assert [
+        (part["time_ms"], part["duration_ms"]) for part in metadata["recordings"]
+    ] == [
+        (0, 5000),
+        (5000, 2000),
+    ]
+    (comment,) = metadata["comments"]
+    assert comment["time_ms"] == comment["frame"]["time_ms"] == 7000
+    assert comment["text"] == comment["frame"]["text"] == "After the pause"
+
+
+def test_sharing_ends_during_discard(feedback_app: AppHarness, capture_page: Page):
+    """Ending sharing during confirmation must leave the decision to the user.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    _open_app(feedback_app, page)
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const share = devices.getDisplayMedia.bind(devices);
+        devices.getDisplayMedia = async options => {
+            const stream = await share(options);
+            window.sharedTrack = stream.getVideoTracks()[0];
+            return stream;
+        };
+    }""")
+    uploads = []
+    page.on(
+        "request",
+        lambda r: (
+            uploads.append(r.url) if r.url.endswith("/_reflex/feedback") else None
+        ),
+    )
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    close = page.get_by_role("button", name="Discard recording", exact=True)
+    expect(close).to_be_visible()
+    _wait_for_saved(page, chunks=1)
+    close.click()
+    expect(page.get_by_role("alertdialog")).to_be_visible()
+    page.evaluate("""() => {
+        window.sharedTrack.stop();
+        window.sharedTrack.dispatchEvent(new Event("ended"));
+    }""")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
+    assert uploads == []
+
+
+def test_reload_blank_edit(feedback_app: AppHarness, capture_page: Page):
+    """Recover the saved note when a reload interrupts an invalid edit.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Saved text")
+    note.press("Enter")
+    _wait_for_saved(page, chunks=1, frames=1)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Edit comment 1").click()
+    note.fill("   ")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    page.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    (comment,) = received[-1][1]["comments"]
+    assert comment["text"] == comment["frame"]["text"] == "Saved text"
+
+
+def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
+    """Closing asks before discarding and keeps the recording private.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    uploads = []
+    page.on(
+        "request",
+        lambda r: (
+            uploads.append(r.url) if r.url.endswith("/_reflex/feedback") else None
+        ),
+    )
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    close = page.get_by_role("button", name="Discard recording", exact=True)
+    confirm = page.get_by_role("alertdialog", name="Discard recording?")
+    pause = page.get_by_role("button", name="Pause recording")
+    resume = page.get_by_role("button", name="Resume recording")
+    expect(pause).to_be_visible()
+    page.get_by_role("button", name="Add comment").click()
+    close.hover()
+    expect(close).to_have_css("color", "rgb(255, 144, 151)")
+    close.click()
+    expect(confirm).to_be_visible()
+    expect(confirm.get_by_role("button", name="Keep")).to_be_focused()
+    page.get_by_role("button", name="Custom pause").click()
+    expect(confirm).to_be_visible()
+    expect(page.locator(".rxfb-tools")).to_have_attribute("data-paused", "true")
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(close).to_be_focused()
+    expect(pause).to_be_visible()
+    pause.click()
+    # Keep replaces the wider confirmation with the toolbar under the mouse.
+    page.emulate_media(reduced_motion="no-preference")
+    tooltip = page.get_by_role("tooltip")
+    close.hover()
+    expect(tooltip).to_have_text("Discard recording")
+    close.click()
+    confirm.get_by_role("button", name="Keep").click()
+    close.hover()
+    expect(tooltip).to_have_text("Discard recording")
+    panel = page.locator(".rxfb-tools")
+    panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    arrow_offset = close.evaluate("""button => {
+        const rect = button.getBoundingClientRect();
+        const tip = document.getElementById(button.getAttribute("aria-describedby"));
+        const arrow = parseFloat(getComputedStyle(tip, "::after").left);
+        const center = rect.left + rect.width / 2;
+        return Math.round(tip.getBoundingClientRect().left + arrow - center);
+    }""")
+    assert arrow_offset == 0
+    page.emulate_media(reduced_motion="reduce")
+    expect(resume).to_be_visible()
+    resume.click()
+    _wait_for_saved(page, chunks=1)
+    page.set_viewport_size({"width": 320, "height": 640})
+    close.click()
+    expect(confirm).to_be_in_viewport(ratio=1)
+    confirm.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
+    launcher.hover()
+    expect(launcher).to_have_css("color", "rgb(248, 248, 250)")
+    expect(confirm).to_be_hidden()
+    assert page.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
+    assert uploads == []
+    launcher.click()
+    expect(pause).to_be_visible()
+
+
+def _record_and_send(page: Page, status: int | None = None):
+    """Record the tab, then stop and send the recording.
+
+    Args:
+        page: The app's page.
+        status: The status a proxy in front of the backend answers the upload
+            with, without a body, or None to let it through.
+    """
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    expect(page.get_by_role("button", name="Pause recording")).to_be_visible()
+    _wait_for_saved(page, chunks=1)
+    if status is not None:
+        page.route(
+            "**/_reflex/feedback",
+            lambda route: route.fulfill(status=status, body="Proxy"),
+            times=1,
+        )
+    page.get_by_role("button", name="Stop & send").click()
+
+
+def test_refused_upload_kept(feedback_app: AppHarness, capture_page: Page):
+    """An upload the app refuses says why, and keeps the recording to send later.
+
+    A failure, or a proxy's refusal, offers to retry. Once the app takes the
+    recording, it is sent. One too large to send can only be kept or discarded.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    refusals = feedback_app.app_module.refusals
+    sent = len(received)
+    _open_app(feedback_app, page)
+    recovery = page.locator(".rxfb-recovery")
+    alert = recovery.get_by_role("alert")
+    _record_and_send(page, 404)
+    expect(alert).to_have_text("Upload failed. Your recording is saved here.")
+    expect(recovery.get_by_role("button")).to_have_text([
+        "Download",
+        "Discard",
+        "Retry",
+    ])
+    refusals.extend(["not_accepting", "sign_in_required"])
+    # Each time: the button that sends it, then what the user is told.
+    for button, message in [
+        (
+            "Retry",
+            (
+                "This app isn't accepting feedback right now. Your recording "
+                "is saved here, so you can send it later."
+            ),
+        ),
+        ("Send", "Sign in to send feedback. Your recording is saved here."),
+    ]:
+        recovery.get_by_role("button", name=button, exact=True).click()
+        expect(alert).to_have_text(message)
+        expect(recovery.get_by_role("button")).to_have_text([
+            "Download",
+            "Discard",
+            "Send",
+        ])
+    assert (refusals, len(received)) == ([], sent)
+    recovery.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    assert len(received) == sent + 1
+
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    expect(launcher).to_be_visible(timeout=10_000)
+    _record_and_send(page, 413)
+    expect(alert).to_have_text(
+        "This recording is too large to send. Download it to keep it."
+    )
+    expect(recovery.get_by_role("button")).to_have_text(["Download", "Discard"])
+    recovery.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
+    assert len(received) == sent + 1
+
+
+def test_feedback_countdown(feedback_app: AppHarness, capture_page: Page):
+    """Warn in the last 30 seconds, then confirm the automatic submission.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    start = datetime.now(UTC).replace(microsecond=0)
+    page.clock.install(time=start)
+    page.clock.pause_at(start + timedelta(seconds=2))
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    expect(page.get_by_role("toolbar", name="Feedback recording")).to_be_visible()
+    countdown = page.get_by_role("timer")
+    expect(countdown).to_have_count(0)
+    # The media encoder runs in real time even when the page clock jumps.
+    _wait_for_saved(page, chunks=1)
+    page.clock.fast_forward(569_000)
+    expect(countdown).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(launcher).to_have_text("Feedback")
+    page.clock.fast_forward(1_000)
+    expect(launcher).to_have_text("0:30")
+    notice = page.locator(".tool-notice")
+    expect(notice).to_be_visible()
+    expect(notice).to_have_text(
+        "Recording ends soon. Feedback will be sent automatically."
+    )
+    launcher.click()
+    expect(countdown).to_have_text("0:30")
+    page.get_by_role("button", name="Pause recording").click()
+    page.clock.fast_forward(15_000)
+    expect(countdown).to_have_text("0:30")
+    page.get_by_role("button", name="Resume recording").click()
+    countdown.hover()
+    page.clock.fast_forward(1_000)
+    expect(page.get_by_role("tooltip")).to_have_text(
+        "Recording ends soon. Feedback will be sent automatically."
+    )
+    page.clock.fast_forward(28_000)
+    expect(countdown).to_have_text("0:01")
+    page.clock.fast_forward(1_000)
+    expect(page.get_by_text("Time's up. Feedback sent!", exact=True)).to_be_visible(
+        timeout=20_000
+    )
+    expect(page.locator("#submissions")).to_have_text("1")
+
+
+def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
+    """Keep the recording controls usable in a narrow window.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    expect(page.get_by_role("button", name="Add comment")).to_be_in_viewport(ratio=1)
+    send = page.get_by_role("button", name="Stop & send")
+    expect(page.get_by_role("button", name="Pause recording")).to_be_in_viewport(
+        ratio=1
+    )
+    expect(send).to_be_in_viewport(ratio=1)
+    bounds = send.bounding_box()
+    assert bounds is not None
+    assert bounds["width"] == bounds["height"]
+
+    # Keep both the compact preview and the wider editor next to a right-edge pin.
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(160, 295)
+    page.mouse.down()
+    page.mouse.move(306, 380, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Near the edge")
+    page.mouse.move(10, 10)
+    note.press("Enter")
+    card = page.locator(".rxfb-card")
+    expect(card).to_have_css("opacity", "0")
+    pin = page.get_by_role("button", name="Edit comment 1")
+    page.emulate_media(reduced_motion="no-preference")
+    pin.hover()
+    expect(card).to_have_css("opacity", "1")
+    expect(card).to_have_css("width", "200px")
+    preview = card.bounding_box()
+    assert preview is not None
+    assert (preview["x"], preview["width"]) == (108, 200)
+    pin.click()
+    expect(note).to_be_focused()
+    expect(card).to_have_css("width", "264px")
+    editor = card.bounding_box()
+    assert editor is not None
+    assert (editor["x"], editor["width"]) == (44, 264)
+
+
+def test_feedback_unavailable(feedback_app: AppHarness, capture_page: Page):
+    """A browser without tab capture explains why it cannot record.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page without tab sharing.
+    """
+    page = capture_page
+    page.add_init_script("navigator.mediaDevices.getDisplayMedia = undefined")
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    expect(page.locator(".tool-unavailable")).to_have_text(
+        "Tab sharing requires a supported desktop browser."
+    )
+    expect(page.get_by_role("button", name="Add comment")).to_have_count(0)
+
+
 def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
     """A recording with neither the tab's sound nor the microphone has a video.
 
@@ -543,10 +1233,8 @@ def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
     page.get_by_role("button", name="Feedback").click()
     expect(page.locator(".rxfb-mic")).to_have_text("Muted")
     _wait_for_saved(page, chunks=1)
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
 
     assert len(received) == sent + 1
     metadata_type, metadata, artifacts, _, _, _ = received[-1]
@@ -697,7 +1385,12 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     page.mouse.up()
     page.get_by_role("textbox", name="Comment 1").fill("Half a thou")
     page.wait_for_timeout(500)
-    assert page.evaluate(SAVED) == {"chunks": 0, "frames": 0, "notes": ["Half a thou"]}
+    assert page.evaluate(SAVED) == {
+        "chunks": 0,
+        "frames": 0,
+        "paused": False,
+        "notes": ["Half a thou"],
+    }
 
     page.on("dialog", lambda dialog: dialog.accept())
     page.reload()
@@ -707,10 +1400,8 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     expect(page.get_by_role("button", name="Add comment")).to_be_visible()
     page.get_by_role("link", name="Other page").click()
     expect(page.locator("#other")).to_be_visible()
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
     assert len(received) == sent + 1
     _, metadata, artifacts, _, _, _ = received[-1]
     assert [filename for filename, _, _ in artifacts] == ["video-1.webm"]
@@ -748,18 +1439,14 @@ def CustomFeedbackApp():
     def note(comment):
         return recorder.comment_box(
             comment,
-            rx.text_area(
-                default_value=comment.text,
-                on_change=recorder.edit(comment),
-                aria_label=f"Note {comment.id}",
-            ),
+            ui.note_input(comment, aria_label=f"Note {comment.id}"),
             class_name="note-box",
         )
 
     def custom_ui():
         return rx.fragment(
             ui.comments(note),
-            ui.drawing_surface(),
+            ui.drawing_surface(class_name="custom-draw"),
             ui.launcher(
                 "Report a problem",
                 background="rgb(1, 2, 3)",
@@ -771,6 +1458,7 @@ def CustomFeedbackApp():
                     rx.text(recorder.comments.length(), id="count"),
                     rx.text(FeedbackState.opened, id="opened"),
                     rx.button("Mark", on_click=recorder.toggle_drawing, id="mark"),
+                    rx.button("Pause or resume", on_click=recorder.toggle_pause),
                     rx.button("Cancel", on_click=recorder.discard),
                     rx.button("Submit", on_click=recorder.send),
                     position="fixed",
@@ -856,6 +1544,7 @@ def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
     # Cancelling throws the recording away, and a button of the page starts another.
     draw()
     expect(page.locator("#count")).to_have_text("1")
+    expect(page.locator(".custom-draw")).to_have_count(0)
     page.get_by_role("button", name="Cancel").click()
     expect(launcher).to_be_visible()
     expect(page.locator(".note-box")).to_have_count(0)
@@ -867,6 +1556,11 @@ def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
     note = page.get_by_role("textbox", name="Note 1")
     expect(note).to_be_focused()
     page.keyboard.type("Too plain")
+    pause = page.get_by_role("button", name="Pause or resume")
+    pause.click()
+    expect(note).not_to_be_editable()
+    pause.click()
+    expect(note).to_be_editable()
     assert page.locator(".note-box").bounding_box() == {
         "x": 300,
         "y": 300,
