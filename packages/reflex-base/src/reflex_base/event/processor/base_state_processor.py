@@ -43,7 +43,7 @@ from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
-from reflex_base.utils.format import format_event_handler
+from reflex_base.utils.format import callable_qualname, format_event_handler
 from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import Unset, is_non_string_sequence
 from reflex_base.vars import Var
@@ -1331,7 +1331,7 @@ class BaseStateEventProcessor(EventProcessor):
             if events := self.backend_exception_handler(ex):
                 await chain_updates(
                     events=events,
-                    handler_name=self.backend_exception_handler.__qualname__,
+                    handler_name=callable_qualname(self.backend_exception_handler),
                 )
 
 

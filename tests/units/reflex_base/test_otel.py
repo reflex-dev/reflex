@@ -29,8 +29,8 @@ from tests.units.conftest import active_tracer, metric_points
 def _ctx(token: str = "tok", parent_txid: str | None = None) -> EventContext:
     return EventContext(
         token=token,
-        state_manager=None,  # type: ignore[arg-type]
-        enqueue_impl=None,  # type: ignore[arg-type]
+        state_manager=None,  # ty:ignore[invalid-argument-type]
+        enqueue_impl=None,  # ty:ignore[invalid-argument-type]
         parent_txid=parent_txid,
     )
 
@@ -464,7 +464,7 @@ def test_flush_passes_its_timeout_to_handlers_that_take_one(mocker):
     """A handler with ``force_flush`` waits as long as the caller allows."""
     handler = logging.Handler()
     force_flush = mocker.Mock()
-    handler.force_flush = force_flush  # pyright: ignore[reportAttributeAccessIssue]
+    handler.force_flush = force_flush  # ty:ignore[missing-attribute]
     flush = mocker.patch.object(handler, "flush")
     reflex_logger = logging.getLogger("reflex")
     reflex_logger.addHandler(handler)

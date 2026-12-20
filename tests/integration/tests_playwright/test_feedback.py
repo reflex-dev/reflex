@@ -103,7 +103,7 @@ def FeedbackApp():
             artifacts: Sequence[reflex_feedback.FeedbackArtifact],
         ):
             if refusals:
-                return _Refused(refusals.pop(0))  # pyright: ignore[reportArgumentType]
+                return _Refused(refusals.pop(0))  # ty:ignore[invalid-argument-type]
             try:
                 self.submissions = -1
             except ImmutableStateError:

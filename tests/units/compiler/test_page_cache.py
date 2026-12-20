@@ -535,7 +535,7 @@ def test_record_reads_ignores_unexecuted_import(tmp_path, monkeypatch):
     with page_cache.record_reads() as reads:
         pass
 
-    assert import_if_called
+    assert import_if_called  # ty:ignore[redundant-condition]
     assert str(module_file.resolve()) not in reads
     assert module_name not in sys.modules
 

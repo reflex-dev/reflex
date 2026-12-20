@@ -747,7 +747,7 @@ def test_reset_first_party_keeps_surviving_module_states(tmp_path, posix_fork):
             spec = importlib.util.spec_from_file_location("purged_state_mod", mod_file)
             assert spec is not None
             module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)  # type: ignore[union-attr]
+            spec.loader.exec_module(module)  # ty:ignore[missing-union-attribute]
             sys.modules["purged_state_mod"] = module
 
             def _local_state() -> type[rx.State]:
@@ -854,7 +854,7 @@ def test_reset_first_party_keeps_dynamic_states_surviving_modules_created(
                     "/p": {"state_slice": {"schema": {page_cls.get_full_name(): []}}}
                 }
             }
-            disk_cache.load_manifest = lambda: manifest
+            disk_cache.load_manifest = lambda: manifest  # ty:ignore[invalid-assignment]
 
             compile_daemon._reset_first_party([tmp_path.resolve()])
 
@@ -916,7 +916,7 @@ def test_reset_first_party_drops_memos_of_purged_modules(tmp_path, posix_fork):
                 assert spec is not None
                 module = importlib.util.module_from_spec(spec)
                 sys.modules["purged_memo_mod"] = module
-                spec.loader.exec_module(module)  # type: ignore[union-attr]
+                spec.loader.exec_module(module)  # ty:ignore[missing-union-attribute]
 
             load(mod_file.read_text())
             surviving = {key for key in MEMOS if key[1] != "purged_memo_mod"}
@@ -968,14 +968,14 @@ def test_reset_first_party_purges_modules_and_registries(tmp_path, posix_fork):
             )
             assert spec is not None
             module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)  # type: ignore[union-attr]
+            spec.loader.exec_module(module)  # ty:ignore[missing-union-attribute]
             sys.modules["fp_module_under_test"] = module
 
             from reflex_base.registry import RegistrationContext
 
             from reflex.state import all_base_state_classes
 
-            RegistrationContext.ensure_context().base_states["sentinel"] = object()  # type: ignore[assignment]
+            RegistrationContext.ensure_context().base_states["sentinel"] = object()  # ty:ignore[invalid-assignment]
             all_base_state_classes["sentinel"] = None
             RegistrationContext.ensure_context().decorated_pages.append((
                 lambda: None,

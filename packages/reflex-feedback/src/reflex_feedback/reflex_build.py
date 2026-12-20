@@ -54,7 +54,7 @@ async def _sender() -> dict[str, str] | None:
     """
     try:
         # reflex-enterprise is optional: only an app with sign-in has it.
-        from reflex_enterprise.auth import (  # pyright: ignore[reportMissingImports]
+        from reflex_enterprise.auth import (  # ty:ignore[import-not-found]
             AuthPlugin,
             AuthUserState,
         )

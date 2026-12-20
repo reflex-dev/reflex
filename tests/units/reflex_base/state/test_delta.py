@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import gc
 import inspect
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Callable, Coroutine, Generator
 from typing import Any
 
 import pytest
@@ -106,7 +106,7 @@ class RaisingChildState(AsyncParentState):
 
 
 @contextlib.contextmanager
-def _collecting_errors() -> Iterator[list[Exception]]:
+def _collecting_errors() -> Generator[list[Exception], None, None]:
     """Collect the errors of raising computed vars, as hydration does.
 
     Yields:

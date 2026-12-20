@@ -796,7 +796,7 @@ def test_compile_client_storage_rejects_factory_producing_storage(
         )
 
     class LiteralStorageState(State):
-        theme: rx.Field[Literal["light", "dark"]] = rx.field(  # pyright: ignore[reportAssignmentType]
+        theme: rx.Field[Literal["light", "dark"]] = rx.field(  # ty:ignore[invalid-assignment]
             default_factory=lambda: rx.LocalStorage("light", name="theme")
         )
 
@@ -1015,7 +1015,7 @@ def test_compile_state_default_component_names_do_not_depend_on_state_order(
 
         def serialized(substates: list[type[rx.State]]) -> str:
             reset_unique_variable_names()
-            _OrderRoot.get_substates = classmethod(  # type: ignore[method-assign]
+            _OrderRoot.get_substates = classmethod(  # ty:ignore[invalid-assignment]
                 lambda cls: substates if cls is _OrderRoot else set()
             )
             try:

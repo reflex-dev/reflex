@@ -98,6 +98,6 @@ def test_state_access(access_fn, benchmark: BenchmarkFixture):
         access_fn: The parametrized access routine.
         benchmark: The codspeed benchmark fixture.
     """
-    parent = AccessParentState()  # pyright: ignore [reportCallIssue]
+    parent = AccessParentState()
     state = parent.substates[AccessChildState.get_name()]
-    benchmark(lambda: access_fn(state))  # pyright: ignore [reportArgumentType]
+    benchmark(lambda: access_fn(state))

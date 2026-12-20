@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
+from typing import Any, Protocol
 from unittest import mock
 
 import pytest
@@ -600,7 +600,7 @@ def test_css_minifier_vite_config():
     esbuild_output = _compile_vite_config(
         Config(app_name="test", frontend_css_minifier="esbuild")
     )
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "base": "/",
         "hmr": True,
         "force_full_reload": False,

@@ -35,7 +35,7 @@ def capture_async_diagnostics(
                 (frame, frame.f_lineno) for frame in task.get_stack()
             ).format(),
         })
-    frames = sys._current_frames()  # pyright: ignore [reportPrivateUsage]
+    frames = sys._current_frames()
     threads = []
     for thread in threading.enumerate():
         frame = frames.get(thread.ident) if thread.ident is not None else None

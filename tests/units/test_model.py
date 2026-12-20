@@ -197,7 +197,7 @@ def test_subclass_without_db_extra_points_to_install(class_kwargs: dict):
     """
     with pytest.raises(ImportError, match=r"reflex\[db\]"):
 
-        class Item(_ClassThatErrorsOnInit, **class_kwargs):  # pyright: ignore[reportUnusedClass]
+        class Item(_ClassThatErrorsOnInit, **class_kwargs):
             name: str
 
 
@@ -467,7 +467,7 @@ class Second(SecondBase):
     )
 
     try:
-        with pytest.raises(sa.exc.InvalidRequestError) as exc_info:
+        with pytest.raises(sa.exc.InvalidRequestError) as exc_info:  # ty:ignore[possibly-missing-submodule]
             registry.get_metadata()
 
         assert str(exc_info.value) == (

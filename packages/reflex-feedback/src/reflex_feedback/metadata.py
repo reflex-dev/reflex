@@ -25,7 +25,7 @@ _ID = re.compile(r"[0-9a-f]{32}")
 
 
 @functools.cache
-def _field_hints(cls: type) -> tuple[tuple[str, Any], ...]:
+def _field_hints(cls: type[_Record]) -> tuple[tuple[str, Any], ...]:
     """Get the constructor fields of a record and their resolved types.
 
     Args:

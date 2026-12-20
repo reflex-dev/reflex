@@ -24,7 +24,7 @@ def test_toast_button_styles_use_sonner_prop_names():
     props = ToastProps(
         action_button_styles=Style({"background_color": "red"}),
         cancel_button_styles=Style({"color": "white"}),
-    )  # pyright: ignore[reportCallIssue]
+    )
 
     serialized = json.loads(props.json())
 

@@ -312,7 +312,7 @@ def test_markdown_sanitize_rehype_plugins(source, kwargs: dict, expected: str):
     """
     md = rx.markdown(source, **kwargs).children[0]
     assert isinstance(md, Markdown)
-    assert str(md.rehype_plugins) == expected  # pyright: ignore [reportAttributeAccessIssue]
+    assert str(md.rehype_plugins) == expected  # ty:ignore[missing-attribute]
 
 
 def test_markdown_sanitize_imports():

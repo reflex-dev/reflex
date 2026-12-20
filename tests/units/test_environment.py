@@ -1207,7 +1207,7 @@ def test_path_list_env_value_accepts_colon_list_without_pathsep(
         (list[Path] | None, r"C:\app;D:\lib"),
         (Annotated[list[Path], "meta"], r"C:\app;D:\lib"),
         (
-            Annotated[list[Path], "meta"] | None,  # pyright: ignore[reportOperatorIssue]
+            Annotated[list[Path], "meta"] | None,
             r"C:\app;D:\lib",
         ),
         (Annotated[list[Path], SequenceOptions(delimiter=",")], r"C:\app,D:\lib"),

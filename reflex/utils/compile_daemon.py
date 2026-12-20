@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -102,7 +102,7 @@ def _stop(proc: subprocess.Popen) -> None:
 @contextlib.contextmanager
 def running(
     prerender_routes: bool = False, initial_compiled: bool = False
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Run the compile daemon as a subprocess for the duration of the block.
 
     ``reflex run`` owns the daemon's lifetime: however the block exits (Ctrl-C,
@@ -1190,7 +1190,7 @@ def owns_compilation() -> bool:
 
 
 @contextlib.contextmanager
-def _compile_lock() -> Iterator[bool]:
+def _compile_lock() -> Generator[bool, None, None]:
     """Hold the compile-in-progress lock while a hot-reload compile runs.
 
     The backend's reload worker reacts to the same file save as the daemon.
@@ -1921,6 +1921,8 @@ if __name__ == "__main__":
     # ``python -m`` executes this file as ``__main__``, a second copy of the
     # module. Run the importable module instead, so its logger sits in the
     # ``reflex`` tree and no state is split between two copies.
-    from reflex.utils.compile_daemon import main as _main
+    from reflex.utils.compile_daemon import (
+        main as _main,  # ty:ignore[missing-module-member]
+    )
 
     sys.exit(_main())

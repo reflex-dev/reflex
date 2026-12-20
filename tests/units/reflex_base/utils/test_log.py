@@ -440,7 +440,7 @@ def test_set_log_level_env_propagation(monkeypatch):
 def test_set_log_level_rejects_strings():
     """Passing a raw string raises a TypeError."""
     with pytest.raises(TypeError):
-        log.set_log_level("debug")  # pyright: ignore[reportArgumentType]
+        log.set_log_level("debug")  # ty:ignore[invalid-argument-type]
 
 
 def test_set_log_level_none_is_noop():
@@ -604,7 +604,7 @@ def test_component_package_in_zip_on_sys_path_is_framework_code(
     assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
 
     # Simulate an unreadable archive without deleting it on disk (avoids Windows WinError 32).
-    original_read_directory = zipimport._read_directory  # pyright: ignore[reportAttributeAccessIssue]
+    original_read_directory = zipimport._read_directory  # ty:ignore[missing-attribute]
 
     def fail_for_archive(path: str) -> object:
         """Raise `ZipImportError` when reloading the temporary test archive.
@@ -638,7 +638,7 @@ def test_deprecate_skips_frames_compiled_from_strings(capsys):
         {"log": log},
         namespace,
     )
-    namespace["emit"]()  # pyright: ignore[reportCallIssue]
+    namespace["emit"]()  # ty:ignore[not-callable]
     out, _ = capsys.readouterr()
     assert "<string>" not in out
     assert "test_log.py" in out
@@ -930,7 +930,7 @@ def test_console_and_pipeline_share_one_log_file(monkeypatch, tmp_path):
     monkeypatch.setattr(
         console,
         "log_file_console",
-        console.log_file_console.__wrapped__,  # pyright: ignore[reportFunctionMemberAccess]
+        console.log_file_console.__wrapped__,  # ty:ignore[missing-attribute]
     )
     reflex_logger = logging.getLogger("reflex")
     reflex_logger.addHandler(handler)
@@ -960,7 +960,7 @@ def _fresh_file_handler(
     """
     log_file = tmp_path / "full.log"
     monkeypatch.setenv("REFLEX_LOG_FILE", str(log_file))
-    handler = log._file_handler.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    handler = log._file_handler.__wrapped__()  # ty:ignore[missing-attribute]
     monkeypatch.setattr(log, "_file_handler", lambda: handler)
     return handler, log_file
 
@@ -1003,7 +1003,7 @@ def test_log_file_console_targets_file_after_external_close(
     monkeypatch.setattr(
         console,
         "log_file_console",
-        console.log_file_console.__wrapped__,  # pyright: ignore[reportFunctionMemberAccess]
+        console.log_file_console.__wrapped__,  # ty:ignore[missing-attribute]
     )
     try:
         # What granian's post-fork dictConfig does to every existing handler.
@@ -1019,7 +1019,7 @@ def test_log_file_console_targets_file_after_external_close(
 def test_cached_log_file_console_survives_external_close(monkeypatch, tmp_path, capsys):
     """A file console created before the close keeps writing to the file."""
     handler, log_file = _fresh_file_handler(monkeypatch, tmp_path)
-    file_console = console.log_file_console.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    file_console = console.log_file_console.__wrapped__()  # ty:ignore[missing-attribute]
     monkeypatch.setattr(console, "log_file_console", lambda: file_console)
     try:
         console.print_to_log_file("record before close")
@@ -1039,7 +1039,7 @@ def test_file_handler_truncates_previous_run(monkeypatch, tmp_path):
     log_file = tmp_path / "full.log"
     log_file.write_text("records from a previous run\n", encoding="utf-8")
     monkeypatch.setenv("REFLEX_LOG_FILE", str(log_file))
-    handler = log._file_handler.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    handler = log._file_handler.__wrapped__()  # ty:ignore[missing-attribute]
     handler.close()
     assert log_file.read_text(encoding="utf-8") == ""
 
