@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from inspect import getattr_static, getmodule
@@ -454,11 +455,16 @@ def _compile_root_stylesheet(
     return templates.styles_template(stylesheets=sheets)
 
 
-def _resolve_stylesheet_files(stylesheet: str) -> list[tuple[Path, Path]]:
+def _resolve_stylesheet_files(
+    stylesheet: str, listings: set[Path] | None = None
+) -> list[tuple[Path, Path]]:
     """Find the asset files a stylesheet path names.
 
     Args:
         stylesheet: A stylesheet file or directory, relative to the assets directory.
+        listings: Collects the directories whose entries decide the files and
+            their compiled names: each file's own, and every directory below a
+            stylesheet directory.
 
     Returns:
         The path below the assets directory and the file of the stylesheet, or of
@@ -479,6 +485,8 @@ def _resolve_stylesheet_files(stylesheet: str) -> list[tuple[Path, Path]]:
     # read from its source.
     if (source := _unlinked_shared_assets.get(asset_path)) is not None:
         _validate_stylesheet(stylesheet_full_path, assets_app_path)
+        if listings is not None:
+            listings.add(Path(source).parent)
         return [(Path(asset_path), Path(source))]
 
     if not stylesheet_full_path.exists():
@@ -487,8 +495,14 @@ def _resolve_stylesheet_files(stylesheet: str) -> list[tuple[Path, Path]]:
 
     if not stylesheet_full_path.is_dir():
         _validate_stylesheet(stylesheet_full_path, assets_app_path)
+        if listings is not None:
+            listings.add(stylesheet_full_path.parent)
         return [(Path(asset_path), stylesheet_full_path)]
 
+    if listings is not None:
+        listings.update(
+            Path(directory) for directory, _, _ in os.walk(stylesheet_full_path)
+        )
     files = [
         file
         for ext in constants.Reflex.STYLESHEETS_SUPPORTED
@@ -595,7 +609,9 @@ def _compile_stylesheet_files(files: Iterable[tuple[Path, Path]]) -> list[str]:
     return target_paths
 
 
-def compile_page_stylesheets(stylesheets: Sequence[str]) -> Var | None:
+def compile_page_stylesheets(
+    stylesheets: Sequence[str], listings: set[Path] | None = None
+) -> Var | None:
     """Compile a page's stylesheets into the value of its route module's ``links``.
 
     React Router renders a route's ``links`` after the global stylesheet in the
@@ -607,6 +623,7 @@ def compile_page_stylesheets(stylesheets: Sequence[str]) -> Var | None:
 
     Args:
         stylesheets: The page's stylesheets, as ``App.stylesheets`` takes them.
+        listings: Collects the directories whose entries decide the links.
 
     Returns:
         The page's stylesheet link descriptors in order, or None if it has none.
@@ -617,7 +634,7 @@ def compile_page_stylesheets(stylesheets: Sequence[str]) -> Var | None:
             hrefs.setdefault(stylesheet, stylesheet)
             continue
         for target_path in _compile_stylesheet_files(
-            _resolve_stylesheet_files(stylesheet)
+            _resolve_stylesheet_files(stylesheet, listings)
         ):
             if target_path in hrefs:
                 continue
@@ -993,9 +1010,17 @@ def compile_page_from_context(
         ).items()
     }
     _apply_common_imports(imports)
-    links = compile_page_stylesheets(page_ctx.stylesheets)
+    reads = page_ctx.source_files
+    listings = set() if isinstance(reads, page_cache.SourceReads) else None
+    links = compile_page_stylesheets(page_ctx.stylesheets, listings)
     if links is not None and (links_var_data := links._get_all_var_data()):
         imports = utils.merge_imports(imports, links_var_data.imports)
+    if listings and isinstance(reads, page_cache.SourceReads):
+        # The links name the stylesheet files these directories hold, so the
+        # cache reuses the page only while they list the same entries.
+        for directory in listings:
+            key = f"dir:{directory.absolute()}"
+            reads.observed.setdefault(key, page_cache.observation(key))
 
     compiled_imports = utils.compile_imports(imports)
     render = page_ctx.root_component.render()
