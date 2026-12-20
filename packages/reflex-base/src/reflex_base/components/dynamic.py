@@ -184,7 +184,7 @@ def load_dynamic_serializer():
         rendered_components = {}
         # Include dynamic imports in the shared component.
         if dynamic_imports := component._get_all_dynamic_imports():
-            rendered_components.update(dict.fromkeys(dynamic_imports))
+            rendered_components.update(dict.fromkeys(sorted(dynamic_imports)))
 
         # Include custom code in the shared component.
         rendered_components.update(component._get_all_custom_code())
