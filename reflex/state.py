@@ -1183,9 +1183,16 @@ class BaseState(StateNode, state_root=True):
         cls._frontend_var_names = frozenset(cls.base_vars).union(
             name for name, cvar in cls.computed_vars.items() if not cvar._backend
         )
-        cls._var_keys = {
-            name: format.format_var_key(cls, name) for name in cls._frontend_var_names
-        }
+        # Ordered like the values ``dict`` gives, so it needs no sorting.
+        cls._var_keys = dict(
+            sorted(
+                (
+                    (name, format.format_var_key(cls, name))
+                    for name in cls._frontend_var_names
+                ),
+                key=lambda item: format.var_key_order(item[1]),
+            )
+        )
         cls._var_names_by_key = {key: name for name, key in cls._var_keys.items()}
 
     @classmethod
@@ -1963,9 +1970,11 @@ class BaseState(StateNode, state_root=True):
                     if value is not _DROP_FROM_DELTA:
                         computed_vars[prop_name] = value
             variables = {**base_vars, **computed_vars}
-            var_keys = type(self)._var_keys
+            # ``_var_keys`` is already in the order the values go in.
             d[self.get_full_name()] = {
-                var_keys[k]: variables[k] for k in sorted(variables)
+                key: variables[name]
+                for name, key in type(self)._var_keys.items()
+                if name in variables
             }
             for v in self.substates.values():
                 d.update(

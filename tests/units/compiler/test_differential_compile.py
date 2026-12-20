@@ -528,6 +528,32 @@ def test_members_added_to_imported_states_survive_reuse(
             assert evaluated == calls, step
 
 
+@pytest.mark.usefixtures("forked_registration_context")
+def test_members_added_under_renamed_vars_survive_reuse(tmp_path, monkeypatch):
+    """A var a page adds keeps the key the resolver gave it when the page is reused.
+
+    The renamed ``extra`` goes by a key that sorts after ``label`` and
+    ``more``, though its name sorts before them.
+    """
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    text = _ADDED_MEMBERS.replace(
+        "FIRST",
+        "SharedState.add_var('extra', int, 3); "
+        "SharedState._create_setter('extra', SharedState.extra)",
+    ).replace("SECOND", "pass")
+    write_input(source, text)
+    renamed = stub_resolver(var_names={"extra": "z"}, digest="z")
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True, name_resolver=renamed) == ["first", "second"]
+    # The contexts file is rebuilt with the reused first page's slice.
+    write_input(source, text.replace("pass", "SharedState.add_var('more', int, 0)"))
+    assert build(cached, cache=True, name_resolver=renamed) == ["second"]
+    clean = tmp_path / "clean"
+    build(clean, cache=True, name_resolver=renamed)
+    assert _outputs(cached) == _outputs(clean)
+
+
 @pytest.mark.parametrize(
     ("name", "value", "calls"),
     [

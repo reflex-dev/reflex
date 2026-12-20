@@ -842,6 +842,21 @@ def format_var_key(state_cls: type[BaseState], var_name: str) -> str:
     return key
 
 
+def var_key_order(key: str) -> str:
+    """Get the sort key that orders a state's values by the keys they go by.
+
+    The key without its field marker, so the vars no resolver renamed sort by
+    name. Code holding only the keys, like the compile cache, orders by it too.
+
+    Args:
+        key: The var's key, as :func:`format_var_key` returns it.
+
+    Returns:
+        The sort key.
+    """
+    return key.removesuffix(FIELD_MARKER)
+
+
 def format_state_var(state_cls: type[BaseState], var_name: str) -> str:
     """Get the JavaScript expression reading a state var in the compiled frontend.
 

@@ -16,6 +16,7 @@ def stub_resolver(
     target: type[BaseState] = State,
     handler_prefix: str | None = None,
     var_prefix: str | None = None,
+    var_names: dict[str, str] | None = None,
     digest: str = "",
 ) -> NameResolver:
     """Build a tiny one-off :class:`NameResolver`.
@@ -25,6 +26,7 @@ def stub_resolver(
         target: Which state class the override scopes to.
         handler_prefix: When set, prefixes every handler name.
         var_prefix: When set, prefixes every var name.
+        var_names: Names given to the vars of these names, in any state.
         digest: The scheme digest this resolver reports.
 
     Returns:
@@ -39,6 +41,8 @@ def stub_resolver(
             return f"{handler_prefix}{handler_name}" if handler_prefix else None
 
         def resolve_var_name(self, state_cls, var_name):
+            if var_names is not None and var_name in var_names:
+                return var_names[var_name]
             return f"{var_prefix}{var_name}" if var_prefix else None
 
         def digest(self):
