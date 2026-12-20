@@ -63,24 +63,8 @@ def write_file(path: str | Path, code: str):
     path.write_text(code, encoding="utf-8")
 
 
-def _on_rm_error(func: Callable, path: str, _exc_info) -> None:
-    """Restore permissions on a failed removal and retry it.
-
-    Args:
-        func: The removal operation that failed.
-        path: The entry it failed on.
-        _exc_info: The exception information (unused).
-    """
-    failed = Path(path)
-    # An entry is removed through its parent directory, so the parent needs
-    # write permission. A read-only entry also keeps its own read-only
-    # attribute on Windows, which blocks the retry; a symlink's mode belongs
-    # to its target, which is left alone.
-    failed.parent.chmod(failed.parent.stat().st_mode | stat.S_IRWXU)
-    if not failed.is_symlink():
-        with contextlib.suppress(OSError):
-            failed.chmod(failed.stat().st_mode | stat.S_IRWXU)
-    func(path)
+class _RetryRmtreeError(Exception):
+    """Restart a directory walk after restoring traversal permissions."""
 
 
 def rm(path: str | Path):
@@ -90,11 +74,44 @@ def rm(path: str | Path):
         path: The path to the file or directory.
     """
     path = Path(path)
-    if path.is_dir():
-        # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=_on_rm_error)
-    elif path.is_file():
-        path.unlink()
+    if not path.is_dir():
+        if path.is_file():
+            path.unlink()
+        return
+
+    def on_error(func: Callable, name: str, error: BaseException) -> None:
+        if not isinstance(error, PermissionError):
+            raise error
+        entry = Path(name)
+        removing = func in (os.unlink, os.remove, os.rmdir)
+        if not removing and func not in (os.open, os.scandir, os.lstat):
+            raise error
+        target = entry
+        if func is os.lstat or (removing and os.name != "nt"):
+            if entry == path:
+                raise error
+            target = entry.parent
+        mode = target.lstat().st_mode
+        required = stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IWUSR
+        if stat.S_ISLNK(mode) or mode & required == required:
+            raise error
+        target.chmod(mode | required)
+        if removing:
+            func(name)
+        else:
+            raise _RetryRmtreeError from error
+
+    while True:
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=on_error)
+            else:
+                shutil.rmtree(
+                    path, onerror=lambda fn, name, info: on_error(fn, name, info[1])
+                )
+        except _RetryRmtreeError:
+            continue
+        break
 
 
 def copy_tree(

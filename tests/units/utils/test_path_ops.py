@@ -1045,21 +1045,36 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     assert recorder == [destination / "asset.txt"]
 
 
-def test_rm_removes_a_read_only_tree(tmp_path: Path) -> None:
-    """A tree with a read-only directory is removed without leaving it behind.
-
-    Args:
-        tmp_path: The temporary directory holding the tree.
-    """
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("mode", [stat.S_IRUSR | stat.S_IXUSR, 0])
+def test_rm_removes_a_read_only_tree(tmp_path: Path, mode: int) -> None:
+    """Recover from both a failed unlink and a failed directory walk."""
     root = tmp_path / "tree"
     package = root / "package"
     package.mkdir(parents=True)
     (package / "file.js").write_text("")
-    package.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    package.chmod(mode)
     try:
         path_ops.rm(root)
     finally:
         with contextlib.suppress(OSError):
             package.chmod(stat.S_IRWXU)
+
+    assert not root.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-only attribute")
+def test_rm_removes_a_read_only_file_in_a_tree(tmp_path: Path) -> None:
+    """Clear the file's read-only attribute before retrying unlink on Windows."""
+    root = tmp_path / "tree"
+    root.mkdir()
+    file = root / "file.js"
+    file.write_text("")
+    file.chmod(stat.S_IREAD)
+    try:
+        path_ops.rm(root)
+    finally:
+        with contextlib.suppress(OSError):
+            file.chmod(stat.S_IWRITE)
 
     assert not root.exists()
