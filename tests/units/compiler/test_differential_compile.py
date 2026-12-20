@@ -890,6 +890,7 @@ def _memo_modules(web: Path) -> list[str]:
     )
 
 
+@pytest.mark.usefixtures("preserve_memo_registries")
 def test_shared_auto_memo_stays_put_when_a_page_stops_using_it(tmp_path, monkeypatch):
     """A reused page keeps importing an auto memo another page stopped using.
 
@@ -899,6 +900,10 @@ def test_shared_auto_memo_stays_put_when_a_page_stops_using_it(tmp_path, monkeyp
     output, so it keeps each auto memo in a content-addressed file instead,
     and a full build in between retires the cache.
     """
+    from reflex_base.components.memo import MEMOS
+
+    # A memo another test registered would add the wrappers in its body.
+    MEMOS.clear()
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
     shared = """import reflex as rx
