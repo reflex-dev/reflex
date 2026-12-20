@@ -1184,7 +1184,7 @@ class BaseStateEventProcessor(EventProcessor):
             dataclasses.replace(root, page_load_running_impl=self._page_load_running)
         )
 
-    def _page_load_running(self, token: str, txid: str) -> bool:
+    def _page_load_running(self, ctx: EventContext) -> bool:
         """Whether a page load of the client runs that the event is not part of.
 
         The page load is a (re)connect's hydrate while it is pending and then
@@ -1192,8 +1192,7 @@ class BaseStateEventProcessor(EventProcessor):
         until its last event is done.
 
         Args:
-            token: The client token.
-            txid: The transaction id of the asking event.
+            ctx: The context of the asking event.
 
         Returns:
             Whether the page load runs, and neither the event nor one of the
@@ -1201,12 +1200,16 @@ class BaseStateEventProcessor(EventProcessor):
         """
         _, on_load_name = _connect_supersedes()
         loads = (
-            *self._pending_hydrates.get(token, {}).values(),
-            *self._superseded.get((on_load_name, token), {}).values(),
+            *self._pending_hydrates.get(ctx.token, {}).values(),
+            *self._superseded.get((on_load_name, ctx.token), {}).values(),
         )
         if not loads:
             return False
-        future = self._futures.get(txid)
+        # A context forked from an event without being enqueued, such as the
+        # one app.modify_state enters, has no future and asks as that event.
+        future = self._futures.get(ctx.txid)
+        if future is None and ctx.parent_txid is not None:
+            future = self._futures.get(ctx.parent_txid)
         while future is not None:
             if future in loads:
                 return False

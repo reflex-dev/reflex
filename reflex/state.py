@@ -1809,7 +1809,7 @@ class BaseState(StateNode, state_root=True):
         ctx = EventContext._context_var.get(None)
         if ctx is None or (running := ctx.page_load_running_impl) is None:
             return False
-        return running(ctx.token, ctx.txid)
+        return running(ctx)
 
     def dict(
         self, include_computed: bool = True, initial: bool = False, **kwargs

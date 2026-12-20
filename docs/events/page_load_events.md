@@ -86,12 +86,12 @@ def index():
 The page load runs from a (re)connect's hydration, or from a navigation, until
 the last event of its `on_load` chain is done, and ends early when it is
 cancelled as described above. A background `on_load` handler that keeps running,
-for example one that polls until the user leaves the page, keeps it running as
-long.
+for example one that polls until the user leaves the page, keeps the page load
+running as long as the handler does.
 
 An event of the page load itself, an `on_load` handler or an event one returns
-or yields, gets `False`: a handler that the page load and a timer both run never
-skips its own work.
+or yields, gets `False`, also inside an `app.modify_state` block it opens: a
+handler that the page load and a timer both run never skips its own work.
 
 Page loads are tracked by the backend instance that runs them. The events a
 client sends, and the events they chain, run on the instance the client is

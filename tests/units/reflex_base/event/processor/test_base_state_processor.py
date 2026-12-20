@@ -4254,6 +4254,42 @@ async def test_page_load_running_until_the_last_on_load_event_is_done(
     assert answers == {"load": False, "after_load": False}
 
 
+async def test_page_load_running_in_a_context_forked_by_the_page_load(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """An ``app.modify_state`` block of an ``on_load`` handler asks as the handler.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+    """
+    answers = {}
+
+    class ModifyingState(State):
+        @event(background=True)
+        async def load(self):
+            """Ask from the context ``app.modify_state`` forks."""
+            async with wired_app.modify_state(
+                BaseStateToken(ident=token, cls=ModifyingState)
+            ) as state:
+                answers["modify_state"] = state.page_load_running()
+
+    wired_app._event_namespace = unittest.mock.AsyncMock()
+    wired_app.add_page(lambda: rx.text("load"), route="/", on_load=ModifyingState.load)
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+
+    async with real_base_state_processor as processor:
+        page_load = await processor.enqueue(
+            token, Event(name=boot_name, payload={}, router_data=_view("/"))
+        )
+        await asyncio.wait_for(page_load.wait_all(), timeout=5)
+
+    assert answers == {"modify_state": False}
+
+
 @pytest.mark.parametrize("supersede", ["navigation", "reconnect"])
 async def test_page_load_running_follows_the_newest_page_load(
     wired_app: App,

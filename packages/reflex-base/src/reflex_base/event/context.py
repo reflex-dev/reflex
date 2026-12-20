@@ -338,9 +338,9 @@ class EventContext(BaseContext):
     call_frontend_impl: CallFrontendProtocol | None = dataclasses.field(
         default=None, repr=False
     )
-    # Whether a page load of the client (token) runs that the event (txid) is
+    # Whether a page load of the client runs that the event of the context is
     # not part of. None when no event processor tracks page loads.
-    page_load_running_impl: Callable[[str, str], bool] | None = dataclasses.field(
+    page_load_running_impl: Callable[[EventContext], bool] | None = dataclasses.field(
         default=None, repr=False
     )
     # The app middleware an event passes through before its handler runs,
