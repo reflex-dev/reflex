@@ -1,0 +1,1 @@
+Formatting a float Var with a thousands separator and no precision (`f"{var:,}"` or `f"{var:_}"`) now keeps every fraction digit instead of rounding to 3 decimal places, so small values such as `0.000123` no longer display as `0`.

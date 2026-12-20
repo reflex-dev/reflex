@@ -39,3 +39,20 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(LiteralNumberVar.create(Decimal(-7)) % 3) == "(-7 % 3)"
     assert str(d % Var(_js_expr="x").to(int)) == "(d % x)"
     assert str(7 % d) == "(7 % d)"
+
+
+def test_group_float_var_keeps_fraction_digits():
+    """Grouping without a precision keeps every fraction digit, as Python does.
+
+    ``toLocaleString`` defaults to at most 3 fraction digits, which would
+    render ``0.000123`` as ``0`` and ``1234.56789`` as ``1,234.568``.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{x:,}")) == (
+        """(x.toLocaleString('en-US', {maximumFractionDigits: 20})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{x:_}")) == (
+        """(x.toLocaleString('en-US', {maximumFractionDigits: 20})"""
+        """.replaceAll(',', "_"))"""
+    )
