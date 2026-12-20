@@ -1,3 +1,12 @@
+## v0.10.2 (2026-12-17)
+
+### Bug Fixes
+
+- A toast shown again with the same `id` now shows the title (or Var message) it is given instead of losing it. With a Var message or a description, `title=None` now gives the same toast and fallback alert as leaving `title` out. ([#8249](https://github.com/reflex-dev/reflex/issues/8249))
+- Inline toast providers now mount on `<body>`, so notifications appear above dialog backdrops. CSS variables and styles set on a parent container, including custom styles on an `rx.theme`, no longer reach the toasts. ([#8279](https://github.com/reflex-dev/reflex/issues/8279))
+- An inline toast provider inside an `rx.theme` keeps that theme's accent and gray colors, radius, scaling and light or dark appearance, so toast styles such as `rx.color("accent", 3)` still work. ([#8326](https://github.com/reflex-dev/reflex/issues/8326))
+
+
 ## v0.10.1 (2026-12-09)
 
 ### Bug Fixes
