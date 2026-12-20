@@ -352,3 +352,17 @@ def test_toast_collects_component_icon_custom_code() -> None:
     DefaultCollectorPlugin._collect_component_custom_code(module_code, trigger)
 
     assert module_code == trigger._get_all_custom_code() == {definition: None}
+
+
+@pytest.mark.parametrize("alias", [None, "AppToaster"])
+def test_toaster_portal_uses_imported_component(alias: str | None):
+    """Compile the portal with the same identifier used by the Sonner import.
+
+    Args:
+        alias: Optional name for the imported provider.
+    """
+    provider = rx.toast.provider(alias=alias) if alias else rx.toast.provider()
+    assert str(provider) == (
+        f"jsx(ReflexBodyPortal,{{closeButton:false,component:{alias or 'Toaster'},"
+        'expand:true,position:"bottom-right",richColors:true,theme:resolvedColorMode},)'
+    )
