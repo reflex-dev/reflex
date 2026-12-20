@@ -184,10 +184,11 @@ class StatusState(rx.State):
             await asyncio.sleep(2)
 ```
 
-The task is cancelled as soon as the connection of the tab that started it
-closes, together with the events it chained that are still unfinished. An
-invocation enqueued while its tab is not connected is cancelled before it
-starts. Cancellation raises `asyncio.CancelledError` at the task's next
+The task is cancelled as soon as the tab's current connection to the backend
+closes, together with the events it chained that are still unfinished. If the
+tab has already reconnected when its old connection's disconnect arrives, the
+task keeps running. An invocation that is about to start while its tab is not
+connected is cancelled instead of started. Cancellation raises `asyncio.CancelledError` at the task's next
 `await`: use `try`/`finally` to release resources, and do not suppress the
 error. A task that never awaits is not interrupted.
 
