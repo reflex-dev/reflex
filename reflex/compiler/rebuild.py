@@ -497,11 +497,6 @@ class _Rebuild:
         frontend_skeleton.update_react_router_config(prerender_routes=prerender_routes)
         frontend_skeleton.update_entry_client()
         self.outputs[
-            compiler_utils.resolve_path_of_web_dir(
-                constants.ReactRouter.VITE_CONFIG_FILE
-            )
-        ] = frontend_skeleton._compile_vite_config(get_config())
-        self.outputs[
             compiler_utils.resolve_path_of_web_dir(constants.Dirs.ROUTES_MANIFEST)
         ] = json.dumps(self.app._page_routes)
 

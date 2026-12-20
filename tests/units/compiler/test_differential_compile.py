@@ -1211,3 +1211,31 @@ app.add_page(about, route="/about")
     route = Path("app/routes/_index.jsx")
     assert (web / route).read_text() == (tmp_path / "namesake" / route).read_text()
     assert (styles / "theme.scss.css").read_text() == "h1{color:blue}\n"
+
+
+def test_stylesheet_linked_in_a_rebuild_reaches_the_vite_allowlist(
+    tmp_path, monkeypatch
+):
+    """The first stylesheet an incremental rebuild links lets Vite serve assets."""
+    build = compiler_project(tmp_path, monkeypatch)
+    styles = tmp_path / "assets" / "styles"
+    styles.mkdir(parents=True)
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+
+app = rx.App(stylesheets=["/styles"])
+app.add_page(index, route="/")
+""",
+    )
+    web = tmp_path / ".web"
+    assert build(web, cache=True) == ["index"]
+    write_input(styles / "base.css", "p { color: red; }")
+    assert build(web, cache=True) == []
+    assert build(tmp_path / "clean", cache=True) == ["index"]
+    assert _outputs(web) == _outputs(tmp_path / "clean")

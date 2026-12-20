@@ -1815,6 +1815,10 @@ def _compile_from_cache(
             app.stylesheets, app.reset_style, plugins=compiler_plugins
         )
         outputs[utils.resolve_path_of_web_dir(stylesheet_path)] = stylesheet_code
+        # The Vite allowlist depends on the stylesheets linked so far.
+        outputs[
+            utils.resolve_path_of_web_dir(constants.ReactRouter.VITE_CONFIG_FILE)
+        ] = frontend_skeleton._compile_vite_config(config)
         for task_fn, args, kwargs in save_tasks:
             result = task_fn(*args, **kwargs)
             if result is not None:
