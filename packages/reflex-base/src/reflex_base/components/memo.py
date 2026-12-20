@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from copy import copy
 from enum import Enum
 from functools import cache, partial, update_wrapper
@@ -51,7 +53,7 @@ from reflex_base.utils.deterministic_hash import deterministic_hash
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.utils.types import safe_issubclass, typehint_issubclass
 from reflex_base.vars import VarData, scoped_var_data
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, seeded_unique_variable_names
 from reflex_base.vars.function import (
     ArgsFunctionOperation,
     DestructuredArg,
@@ -248,12 +250,18 @@ class _LazyBody(Generic[_BodyT]):
         """Drop the cached body so the next :meth:`get` runs the thunk again."""
         self._ready = False
 
-    def get(self, thunk: Callable[[], _BodyT] | None = None) -> _BodyT:
+    def get(
+        self,
+        thunk: Callable[[], _BodyT] | None = None,
+        *,
+        memo: MemoDefinition | None = None,
+    ) -> _BodyT:
         """Return the body, running and caching ``thunk`` on first read.
 
         Args:
             thunk: Optional one-time replacement for the default thunk. Ignored
                 after the body has been computed.
+            memo: Definition whose generated names belong to this body.
 
         Returns:
             The cached body, or the placeholder when read mid-evaluation.
@@ -273,7 +281,14 @@ class _LazyBody(Generic[_BodyT]):
             return self._placeholder
         self._busy = True
         try:
-            self._value = (self._thunk if thunk is None else thunk)()
+            # First use may be on any page or in a memo-only rebuild. Draw
+            # names from the memo's own sequence and resume its caller's.
+            with (
+                seeded_unique_variable_names(f"memo:{_memo_registry_key(memo)!r}")
+                if memo is not None
+                else nullcontext()
+            ):
+                self._value = (self._thunk if thunk is None else thunk)()
             self._ready = True
         finally:
             self._busy = False
@@ -293,6 +308,12 @@ class MemoDefinition:
     # used for memos that can't be mirrored. ``kw_only`` so subclasses can keep
     # their own required fields.
     source_module: str | None = dataclasses.field(default=None, kw_only=True)
+    # The page route whose evaluation triggered this memo's registration (see
+    # ``registration_owner``), or None for memos registered at module import
+    # outside any page evaluation. The compile cache attributes the memo's
+    # output file to this route: the file is reusable while the route's page
+    # is, and is recompiled by re-evaluating that page.
+    owner_route: str | None = dataclasses.field(default=None, kw_only=True)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -309,7 +330,7 @@ class MemoFunctionDefinition(MemoDefinition):
         Returns:
             The compiled ``ArgsFunctionOperation`` for this memo.
         """
-        return self._function.get()
+        return self._function.get(memo=self)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -378,7 +399,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The compiled ``Component`` for this memo.
         """
-        return self._component.get()
+        return self._component.get(memo=self)
 
     def rest_target_field_names(self) -> set[str]:
         """Field names of the body's ``rx.RestProp`` target(s).
@@ -389,7 +410,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The union of the rest target components' declared field names.
         """
-        self._component.get()
+        self._component.get(memo=self)
         return self._rest_target_fields
 
 
@@ -599,6 +620,36 @@ def reset_memo_component_classes() -> None:
 
 MEMOS: dict[tuple[str, str | None], MemoDefinition] = {}
 
+# The route of the page currently being evaluated, if any. Modules imported
+# during a page's evaluation register their memos inside this scope, so the
+# registered definition records that page as its owner.
+_registration_owner: ContextVar[str | None] = ContextVar(
+    "_registration_owner", default=None
+)
+
+
+@contextmanager
+def registration_owner(route: str) -> Iterator[None]:
+    """Attribute memo registrations to the page route that triggers them.
+
+    Salsa-style entity ownership: a memo registered while a page evaluates
+    (e.g. from a module imported inside the page function) is an artifact of
+    that page's compilation, not of app import. Recording the owning route
+    lets the compile cache validate the memo's output file by the page's
+    hit/miss status and recompile it by re-evaluating that page.
+
+    Args:
+        route: The route of the page being evaluated.
+
+    Yields:
+        None.
+    """
+    token = _registration_owner.set(route)
+    try:
+        yield
+    finally:
+        _registration_owner.reset(token)
+
 
 def _memo_registry_key(definition: MemoDefinition) -> tuple[str, str | None]:
     """Get the registry key for a memo.
@@ -660,13 +711,14 @@ def _register_memo_definition(definition: MemoDefinition) -> None:
         )
         raise ValueError(msg)
 
-    MEMOS[key] = definition
+    MEMOS[key] = dataclasses.replace(definition, owner_route=_registration_owner.get())
 
 
 def _reregister_used_memo(definition: MemoDefinition) -> None:
     """Re-register a used ``@rx.memo`` that a cleared ``MEMOS`` dropped.
 
-    Its cached body is reset, so the next read re-runs it and re-registers the
+    Like a registration, it belongs to the page being evaluated, if any. Its
+    cached body is reset, so the next read re-runs it and re-registers the
     nested memos it uses too. Passthrough auto-memos (defined in this module)
     are tracked separately and stay out of ``MEMOS``.
 
@@ -678,7 +730,7 @@ def _reregister_used_memo(definition: MemoDefinition) -> None:
     key = _memo_registry_key(definition)
     if key in MEMOS:
         return
-    MEMOS[key] = definition
+    MEMOS[key] = dataclasses.replace(definition, owner_route=_registration_owner.get())
     if isinstance(definition, MemoComponentDefinition):
         definition._component.reset()
     elif isinstance(definition, MemoFunctionDefinition):
@@ -1400,6 +1452,19 @@ def _analyze_params(
     for parameter in signature.parameters.values():
         _check_parameter_kind(parameter, fn.__name__)
 
+        # React strips ``key`` even when the Python name is ``key_``.
+        js_prop_name = format.to_camel_case(parameter.name)
+        if for_component and js_prop_name == "key":
+            msg = (
+                f"`{fn.__name__}` cannot declare a parameter named `{parameter.name}`: "
+                "React reserves `key` and never passes it to the component as a prop, "
+                "so the memo body would always read it as undefined. Rename the "
+                "parameter (for example `item_id`). To key the memo under "
+                "`rx.foreach`, declare an `rx.RestProp` and pass `key=` at the "
+                "call site."
+            )
+            raise TypeError(msg)
+
         annotation = hints.get(parameter.name, parameter.annotation)
         is_missing = annotation is inspect.Parameter.empty
         # Legacy `@rx.memo` (the old `custom_component`) accepted missing and
@@ -1450,7 +1515,6 @@ def _analyze_params(
                 msg = f"`@rx.memo` only supports one `rx.RestProp` in `{fn.__name__}`."
                 raise TypeError(msg)
 
-        js_prop_name = format.to_camel_case(parameter.name)
         placeholder_name = spec.placeholder_name(
             parameter.name, js_prop_name, for_component
         )
@@ -1911,7 +1975,8 @@ class _MemoComponentWrapper:
                     definition.params,
                     definition._rest_target_fields,
                     runtime_values,
-                )
+                ),
+                memo=definition,
             )
         else:
             component = definition.component

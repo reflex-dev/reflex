@@ -10,7 +10,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
@@ -542,6 +542,18 @@ def _run_dev(
             running_mode.has_backend(),
         ))
 
+    # The compile daemon owns .web regeneration; backend reload workers only
+    # evaluate pages to register state. They recognise it through its on-disk
+    # marker (see ``compile_daemon.owns_compilation``): environment set here is
+    # not inherited by workers a forkserver started earlier.
+    compile_daemon_scope: AbstractContextManager[None] = nullcontext()
+    if running_mode.has_frontend() and environment.REFLEX_COMPILE_CACHE.get():
+        from reflex.utils import compile_daemon
+
+        compile_daemon_scope = compile_daemon.running(
+            exec.should_prerender_routes(), initial_compiled=True
+        )
+
     with exec._frontend_process_lock:
         exec._frontend_shutting_down = False
         exec.frontend_process = None
@@ -560,6 +572,7 @@ def _run_dev(
     try:
         with (
             _shutdown_signals() as begin_cleanup,
+            compile_daemon_scope,
             processes.run_concurrently_context(
                 *commands, interrupt_on_failure=not frontend_only
             ) as tasks,
@@ -619,8 +632,9 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
 
@@ -661,8 +675,9 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
     if running_mode.has_backend():
