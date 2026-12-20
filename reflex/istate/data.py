@@ -606,6 +606,10 @@ class SessionData:
     client_token: str = ""
     client_ip: str = ""
     session_id: str = ""
+    # Reported by the browser, so it holds whatever the client sent; it is only
+    # ever this connection's own, so use it to answer this client, never to
+    # decide what other sessions see.
+    backend_url: str = ""
 
     @classmethod
     def from_router_data(cls, router_data: dict) -> "SessionData":
@@ -621,6 +625,7 @@ class SessionData:
             client_token=router_data.get(constants.RouteVar.CLIENT_TOKEN, ""),
             client_ip=router_data.get(constants.RouteVar.CLIENT_IP, ""),
             session_id=router_data.get(constants.RouteVar.SESSION_ID, ""),
+            backend_url=router_data.get(constants.RouteVar.BACKEND_URL, ""),
         )
 
 

@@ -172,7 +172,7 @@ def TestEventAction():
                 rx.dialog.content(
                     rx.dialog.close(
                         rx.form(
-                            rx.button("Submit", id="btn-submit"),
+                            rx.button("Submit", type="submit", id="btn-submit"),
                             on_submit=EventActionState.on_submit.stop_propagation,
                         ),
                     ),

@@ -14,7 +14,7 @@ from reflex_base.components.component import (
 )
 from reflex_base.components.memoize_helpers import get_memoized_event_triggers
 from reflex_base.components.state_context import get_event_app_wraps
-from reflex_base.constants import Dirs
+from reflex_base.constants import Dirs, Endpoint
 from reflex_base.constants.compiler import Imports
 from reflex_base.environment import environment
 from reflex_base.event import (
@@ -32,12 +32,11 @@ from reflex_base.event import (
 from reflex_base.style import Style
 from reflex_base.utils import format
 from reflex_base.utils.exceptions import ConfigError
-from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var, get_unique_variable_name
 from reflex_base.vars.function import FunctionVar
 from reflex_base.vars.object import ObjectVar
-from reflex_base.vars.sequence import ArrayVar, LiteralStringVar
+from reflex_base.vars.sequence import ArrayVar, BackendEndpointVar, LiteralStringVar
 from reflex_components_sonner.toast import toast
 
 from reflex_components_core.base.fragment import Fragment
@@ -185,15 +184,7 @@ def get_upload_dir() -> Path:
     return uploaded_files_dir
 
 
-uploaded_files_url_prefix = Var(
-    _js_expr="getBackendURL(env.UPLOAD)",
-    _var_data=VarData(
-        imports={
-            f"$/{Dirs.STATE_PATH}": "getBackendURL",
-            "$/env.json": ImportVar(tag="env", is_default=True),
-        }
-    ),
-).to(str)
+uploaded_files_url_prefix = BackendEndpointVar.create(Endpoint.UPLOAD)
 
 
 def get_upload_url(file_path: str | Var[str]) -> Var[str]:
@@ -267,6 +258,10 @@ class GhostUpload(Fragment):
 class Upload(MemoizationLeaf):
     """A file upload component."""
 
+    # Held at 17.0.0: 18.x removes the bundled MIME fallback table; 19.x partially
+    # accepts batches over max_files instead of rejecting them. Preserve rx.upload
+    # behavior until these changes have a compatibility path. The outdated check
+    # cannot see this pin (the docs app does not install react-dropzone).
     library = "react-dropzone@17.0.0"
 
     tag = ""

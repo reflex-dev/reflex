@@ -175,11 +175,13 @@ async def _subscribed(state_manager: StateManagerRedis) -> StateManagerRedis:
 @pytest_asyncio.fixture(loop_scope="function")
 async def state_manager_redis(
     root_state: type[RedisTestState],
+    request: pytest.FixtureRequest,
 ) -> AsyncGenerator[StateManagerRedis]:
     """Get a StateManagerRedis with a real or mocked redis client.
 
     Args:
         root_state: The root state class.
+        request: Fixtures used by this test.
 
     Yields:
         The StateManagerRedis.
@@ -193,11 +195,15 @@ async def state_manager_redis(
         with contextlib.suppress(TimeoutError, asyncio.TimeoutError):
             await state_manager._ensure_lock_task_subscribed()
         test_start = time.monotonic()
-        yield state_manager
-        # None of the tests should have triggered a lock expiration.
-        assert (time.monotonic() - test_start) * 1000 < state_manager.lock_expiration
-
-    await state_manager.close()
+        try:
+            yield state_manager
+            # Short leases deliberately expire or renew during the test. Their
+            # fixture restores the default lifetime before this teardown runs.
+            if "short_lock_expiration" not in request.fixturenames:
+                elapsed_ms = (time.monotonic() - test_start) * 1000
+                assert elapsed_ms < state_manager.lock_expiration
+        finally:
+            await state_manager.close()
 
 
 @pytest_asyncio.fixture(loop_scope="function")
