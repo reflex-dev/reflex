@@ -1,1 +1,1 @@
-`rx.form` now also reads the `id` of a control that keeps it on a child, so `rx.select` with an `id` but no `name` gets the same warning as other controls.
+Forms now warn about controls with a static ID and an empty name. Empty names, disabled controls and inputs that submit no value no longer satisfy required TypedDict fields.

@@ -242,9 +242,7 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
                     rx.select.trigger(custom_attrs={"id": "static_select"}),
                 ),
             ),
-            # A dynamic id can't be named in the warning.
             rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
-            # An unnamed select doesn't take the id of a select nested in it.
             rx.select.root(
                 rx.select.content(
                     rx.select(["apple"], id="inner_select", name="inner_select")
@@ -686,14 +684,15 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         email_form("email", name="email", custom_attrs={"name": "wrong_field"})
     with pytest.raises(EventHandlerValueError) as excinfo:
         email_form("wrong_field")
-    for select in (
+    for control in (
         rx.select(["US"], id="email"),
         rx.select(["US"], name="email", disabled=True),
+        rx.el.input(type="button", name="email"),
         rx.select.root(rx.select.trigger(), name="email", custom_attrs={"name": ""}),
     ):
         with pytest.raises(EventHandlerValueError) as missing:
             Form.create(
-                rx.form.field(select, name="email"),
+                rx.form.field(control, name="email"),
                 on_submit=EmailState.on_submit,
             )
         assert str(missing.value) == str(excinfo.value)

@@ -1,16 +1,20 @@
 """Interactive components provided by @radix-ui/themes."""
 
-from collections import deque
 from collections.abc import Sequence
 from typing import ClassVar, Literal
 
-from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentNamespace,
+    field,
+)
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
-from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
+from reflex_components_core.el.elements._form_props import _get_static_string_prop
 
 from reflex_components_radix.themes.base import (
     LiteralAccentColor,
@@ -138,25 +142,22 @@ class SelectRoot(RadixThemesComponent):
         Returns:
             The first static trigger id, or None when no branch supplies one.
         """
-        components = deque(self.children)
+        components = self.children
         while components:
-            component = components.popleft()
-            if isinstance(component, SelectTrigger):
-                # A conditional can render another trigger in its other branch.
-                # Rendering applies custom attributes after the id prop.
-                trigger_id = component.custom_attrs.get("id", component.id)
-                if isinstance(trigger_id, LiteralStringVar):
-                    return trigger_id._var_value
-                if isinstance(trigger_id, str):
-                    return trigger_id
-                continue
-            # The trigger is never in the content (which can hold many items) or
-            # in another select.
-            if isinstance(component, Component) and not isinstance(
-                component, (SelectContent, SelectRoot)
-            ):
-                components.extend(component.children)
-                components.extend(component._get_components_in_props())
+            nested: list[BaseComponent] | None = None
+            for component in components:
+                if isinstance(component, SelectTrigger):
+                    trigger_id = _get_static_string_prop(component, "id")
+                    if isinstance(trigger_id, str):
+                        return trigger_id
+                elif isinstance(component, Component) and not isinstance(
+                    component, (SelectContent, SelectRoot)
+                ):
+                    if nested is None:
+                        nested = []
+                    nested.extend(component.children)
+                    nested.extend(component._get_components_in_props())
+            components = nested
         return None
 
 
