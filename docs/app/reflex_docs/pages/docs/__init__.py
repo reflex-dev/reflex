@@ -25,7 +25,11 @@ from reflex_docs.docgen_pipeline import (
     render_docgen_document,
     render_markdown_with_toc,
 )
-from reflex_docs.pages.docs.component import LibraryComponents, multi_docs
+from reflex_docs.pages.docs.component import (
+    LibraryComponents,
+    low_level_route,
+    multi_docs,
+)
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
 from reflex_docs.templates.docpage import docpage
@@ -187,6 +191,10 @@ docs_ns = SimpleNamespace()
 library_display_titles: dict[str, str] = {}
 
 doc_markdown_sources: dict[str, str] = {}
+
+# Route -> markdown file rendered there, for every compiled docgen page. The
+# docs demo tests collect the `python test` blocks of these files.
+doc_page_sources: dict[str, str] = {}
 
 
 # The heading spells the term with a hyphen, which the filename cannot.
@@ -484,6 +492,9 @@ def handle_library_doc(
     ll_components = (
         _library_components(ll_actual_path) if os.path.exists(ll_actual_path) else None
     )
+    doc_page_sources[resolved.route] = actual_path
+    if ll_components is not None:
+        doc_page_sources[low_level_route(resolved.route)] = ll_actual_path
     # Gallery cards and sidebar links only need the filename-based key.
     gallery = (
         graphing_components
@@ -562,6 +573,7 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     description = extract_doc_description(doc_text)
     image = get_image_from_frontmatter(actual_path)
     frontmatter = _frontmatter_for(actual_path)
+    doc_page_sources[resolved.route] = actual_path
     return make_docpage(
         resolved.route,
         frontmatter.title
