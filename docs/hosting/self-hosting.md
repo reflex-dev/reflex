@@ -120,10 +120,9 @@ REFLEX_ENV_MODE=prod REFLEX_REDIS_URL=redis://localhost:6379 \
     your_app_name.your_app_name:app
 ```
 
-A `reflex compile` or `reflex export` run in the app directory beforehand
-records which pages the backend has to evaluate, often none, so the workers
-start without evaluating the others. Without one, each worker evaluates every
-page when it starts, still without compiling the frontend.
+Each direct ASGI worker evaluates all pages once at startup to register
+state classes, even if a previous deployment left build files in `.web`.
+This does not compile the frontend or install frontend packages.
 
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,

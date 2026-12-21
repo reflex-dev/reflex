@@ -1290,8 +1290,11 @@ class App(MiddlewareMixin, LifespanMixin):
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
             serving=True,
+            # Reflex workers use the normal compile decision, including an
+            # explicit skip after a build. A bare ASGI server has no such build.
             backend_only=not (
                 environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.get()
+                or environment.REFLEX_SKIP_COMPILE.get()
                 or is_in_app_harness()
             ),
         )

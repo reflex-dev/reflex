@@ -282,7 +282,7 @@ def test_compile_app_backend_only_does_not_ask_the_app_to_compile(tmp_path, mock
     assert should_compile.call_count == 0
     assert app._pages == {}
     assert app._evaluated_pages == {"report", constants.Page404.SLUG}
-    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+    assert not (tmp_path / constants.Dirs.STATEFUL_PAGES).exists()
 
 
 @pytest.mark.parametrize(

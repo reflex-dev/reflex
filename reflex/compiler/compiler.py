@@ -1753,9 +1753,12 @@ def compile_app(
     # separate from daemon ownership, which can change during the wait.
     requested = not backend_only and app._should_compile()
     should_compile = requested and compile_daemon.owns_compilation()
-    outputs_current = True
+    # A direct ASGI start has no matching build to rely on. The same routes
+    # can now create different state classes, even with an unchanged page list.
+    outputs_current = not backend_only
     if (
-        not dry_run
+        not backend_only
+        and not dry_run
         and not should_compile
         and (requested or compile_daemon.daemon_active())
     ):
@@ -1763,8 +1766,8 @@ def compile_app(
         if requested and not outputs_current:
             should_compile = compile_daemon.owns_compilation()
 
-    # When a wait fails and this process cannot take over, register state
-    # from all pages without reading or publishing stale build metadata.
+    # Without current outputs, register state from all pages without reading
+    # or publishing build metadata.
     use_markers = outputs_current and not dry_run
     # Without the registry a compile saves, the libraries the frontend bundles
     # are derived from the compiler plugins' page hooks, which need every page.

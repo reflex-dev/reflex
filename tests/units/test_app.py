@@ -5917,6 +5917,51 @@ def test_call_marks_later_dev_backend_worker_as_hot_reload(
     assert compile_mock.call_args.kwargs["trigger"] == "hot_reload"
 
 
+@pytest.mark.parametrize("managed", [False, True])
+def test_asgi_start_with_existing_build_metadata(
+    compilable_app: tuple[App, Path], monkeypatch: pytest.MonkeyPatch, managed: bool
+):
+    """Only a worker started against a known build can reuse its page list.
+
+    Args:
+        compilable_app: App and web directory from the previous deployment.
+        monkeypatch: Isolates worker settings.
+        managed: Whether Reflex explicitly skipped compilation after a build.
+    """
+    app, web_dir = compilable_app
+    monkeypatch.delenv(constants.APP_HARNESS_FLAG, raising=False)
+    monkeypatch.delenv(environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, raising=False)
+    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, str(managed))
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    routes = ["index"] if managed else []
+    marker.write_text(json.dumps(routes))
+    (web_dir / constants.Dirs.BUNDLED_LIBRARIES).write_text("[]")
+
+    def index():
+        """Create state on a route that used to be static.
+
+        Returns:
+            A component bound to the new local state.
+        """
+
+        class LocalState(rx.State):
+            value: int = 0
+
+        return rx.el.div(LocalState.value)
+
+    app.add_page(index, route="/")
+    app.add_page(lambda: rx.el.div("About"), route="/about")
+    app()
+
+    assert set(app._stateful_pages) == {"index"}
+    assert app._evaluated_pages == (
+        {"index"} if managed else {"index", "about", constants.Page404.SLUG}
+    )
+    assert json.loads(marker.read_text()) == routes
+    cast("Mock", app._get_frontend_packages).assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("compiles_frontend", "nocompile", "route_files", "leftover"),
     [
@@ -5957,8 +6002,7 @@ def test_call_compiles_frontend_only_when_asked(
     monkeypatch.delenv(constants.APP_HARNESS_FLAG, raising=False)
     if compiles_frontend == "harness":
         monkeypatch.setenv(constants.APP_HARNESS_FLAG, "true")
-        compiles_frontend = None
-    if compiles_frontend is None:
+    if compiles_frontend in (None, "harness"):
         monkeypatch.delenv(flag, raising=False)
     else:
         monkeypatch.setenv(flag, compiles_frontend)
@@ -5974,7 +6018,10 @@ def test_call_compiles_frontend_only_when_asked(
     assert cast("Mock", app._get_frontend_packages).called is bool(route_files)
     assert sorted(app._evaluated_pages) == [constants.Page404.SLUG, "index"]
     marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
-    assert json.loads(marker.read_text()) == []
+    if compiles_frontend in (None, "false"):
+        assert not marker.exists()
+    else:
+        assert json.loads(marker.read_text()) == []
     if not route_files:
         # Only the expected markers and fixture files remain outside the backend.
         assert sorted(
