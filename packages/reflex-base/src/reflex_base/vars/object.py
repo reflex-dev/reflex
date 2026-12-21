@@ -144,16 +144,23 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
             except AttributeError:
                 pass
             else:
-                field = self._get_declared_attribute(name)
+                field = self._get_declared_attribute(name, shadow_method=True)
                 if field is not None:
                     return field
         return super().__getattribute__(name)
 
-    def _get_declared_attribute(self, name: str) -> Var | None:
+    def _get_declared_attribute(
+        self, name: str, *, shadow_method: bool = False
+    ) -> Var | None:
         """Resolve ``name`` against the fields declared by the object type.
 
         Args:
             name: The name of the attribute.
+            shadow_method: Whether ``name`` is an ``ObjectVar`` method being
+                shadowed by a declared field. Only a serialized field (or a
+                hybrid property with a frontend value) shadows the method;
+                an unserialized property of the same name leaves the method
+                in place instead of raising, as before field shadowing.
 
         Returns:
             The field var, or None when the object type declares no such
@@ -161,7 +168,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
 
         Raises:
             VarAttributeError: The attribute is a property or hybrid property
-                that is not included in serialized state.
+                that is not included in serialized state, and it is not
+                shadowing an ``ObjectVar`` method.
         """
         var_type = types.value_inside_optional(self._var_type)
         fixed_type = get_origin(var_type) or var_type
@@ -169,6 +177,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         if fixed_type in types.UnionTypes and types.is_unserialized_property(
             var_type, name
         ):
+            if shadow_method:
+                return None
             raise _unserialized_property_error(var_type, name)
         if isinstance(fixed_type, type) and not safe_issubclass(fixed_type, Mapping):
             # Resolve the raw descriptor once and reuse it. A HybridProperty resolves to a
@@ -179,6 +189,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
             if isinstance(descriptor, HybridProperty):
                 hybrid_var = descriptor._get_var(self)
                 if hybrid_var is None:
+                    if shadow_method:
+                        return None
                     msg = (
                         f"The hybrid property '{name}' of {fixed_type.__name__} has no "
                         f"frontend value, so it cannot be accessed on `{self!s}`."
@@ -188,6 +200,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
             if isinstance(descriptor, property) and types.is_unserialized_property(
                 fixed_type, name, descriptor
             ):
+                if shadow_method:
+                    return None
                 raise _unserialized_property_error(fixed_type, name)
             attribute_type = get_attribute_access_type(var_type, name, descriptor)
         elif is_typeddict(fixed_type) or fixed_type in types.UnionTypes:

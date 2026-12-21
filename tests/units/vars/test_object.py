@@ -732,3 +732,73 @@ def test_object_var_length_method_ignores_keys_field() -> None:
     keyed: Any = ObjectVar(_js_expr="keyed", _var_type=Keyed)
     assert str(keyed.keys) == 'keyed?.["keys"]'
     assert str(keyed.length()) == "Object.keys(keyed ?? {}).length"
+
+
+def test_unserialized_property_named_like_method_keeps_method() -> None:
+    """An unserialized property does not shadow the ``ObjectVar`` method.
+
+    Only a declared (serialized) field wins over the method; a plain
+    property is never sent to the frontend, so ``var.items`` and friends
+    keep resolving to the methods, as they did before field shadowing.
+    """
+
+    @dataclasses.dataclass
+    class Basket:
+        id: int = 1
+
+        @property
+        def items(self) -> list[str]:
+            return []
+
+        @property
+        def label(self) -> str:
+            return "basket"
+
+    basket = ObjectVar(_js_expr="basket", _var_type=Basket)
+    assert str(basket.items()) == "Object.entries(basket ?? {})"
+    with pytest.raises(VarAttributeError, match="declared dataclass fields"):
+        _ = basket.label  # pyright: ignore[reportAttributeAccessIssue]
+
+    class Cart(pydantic.BaseModel):
+        id: int = 1
+
+        @property
+        def keys(self) -> list[str]:
+            return []
+
+        @property
+        def values(self) -> list[int]:
+            return []
+
+    cart = ObjectVar(_js_expr="cart", _var_type=Cart)
+    assert str(cart.keys()) == "Object.keys(cart ?? {})"
+    assert str(cart.values()) == "Object.values(cart ?? {})"
+
+    class BoxA(pydantic.BaseModel):
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    class BoxB(pydantic.BaseModel):
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    box = ObjectVar(_js_expr="box", _var_type=Union[BoxA, BoxB])  # noqa: UP007
+    assert str(box.items()) == "Object.entries(box ?? {})"
+
+
+def test_serialized_computed_field_named_like_method_shadows_it() -> None:
+    """A serialized computed field named ``items`` wins over the method."""
+
+    class Order(pydantic.BaseModel):
+        id: int = 1
+
+        @pydantic.computed_field
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    order: Any = ObjectVar(_js_expr="order", _var_type=Order)
+    assert str(order.items) == 'order?.["items"]'
+    assert order.items._var_type == list[str]
