@@ -26,6 +26,9 @@ dependencies = [
 [project.optional-dependencies]
 pydantic = ["pydantic >=2.12.0,<3.0"]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
