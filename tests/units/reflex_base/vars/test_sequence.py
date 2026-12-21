@@ -344,7 +344,7 @@ def test_backend_endpoint_var_resolves_against_reported_backend_url(
     assert str(var) == f"getBackendURL(env.{endpoint.name})"
     assert var._get_all_var_data() == VarData(
         imports={
-            f"$/{Dirs.STATE_PATH}": [ImportVar(tag="getBackendURL")],
+            f"$/{Dirs.TRANSPORT_PATH}": [ImportVar(tag="getBackendURL")],
             "$/env.json": [ImportVar(tag="env", is_default=True)],
         }
     )
