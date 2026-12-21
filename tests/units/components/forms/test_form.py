@@ -155,6 +155,59 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     ]
 
 
+def test_select_submission_names(caplog):
+    """Only the root names a select, even when fields or triggers have names."""
+    shared = rx.select(["US"], id="country")
+    with caplog.at_level(logging.WARNING):
+        for field_name in ("shipping", "billing"):
+            caplog.clear()
+            Form.create(
+                rx.form.field(
+                    rx.form.label("Country"),
+                    rx.box(shared),
+                    rx.form.control(rx.el.select(id="native")),
+                    rx.form.field(
+                        rx.select(["US"], name="override"),
+                        rx.select(["US"], name="inner", id="named"),
+                        name="inner",
+                    ),
+                    name=field_name,
+                ),
+                on_submit=_SubmitState.on_submit,
+            )
+            assert caplog.messages == [_id_only_warning("country")]
+
+        caplog.clear()
+        Form.create(
+            shared,
+            rx.select(["US"]),
+            rx.select(["US"], id="empty", name=""),
+            rx.select(["US"], id="dynamic", name=_SubmitState.router.page.path),
+            rx.select(["US"], id="disabled", disabled=True),
+            rx.select.root(
+                rx.select.trigger(id="trigger"),
+                name="ignored",
+                custom_attrs={"name": ""},
+            ),
+            rx.el.input(id="native_empty", name=""),
+            rx.el.input(id="disabled_attr", custom_attrs={"disabled": True}),
+            on_submit=_SubmitState.on_submit,
+        )
+        assert caplog.messages == [
+            _id_only_warning(control_id)
+            for control_id in ("country", "empty", "trigger", "native_empty")
+        ]
+
+
+def test_select_without_form_data_handler(caplog):
+    """An id alone needs no warning when no handler reads the data."""
+    with caplog.at_level(logging.WARNING):
+        control = rx.select(["US"], id="unsubmitted")
+        Form.create(control)
+        Form.create(control, on_submit=rx.console_log("submitted"))
+    assert caplog.records == []
+
+
 def test_on_submit_warns_for_select_with_only_an_id(caplog):
     """rx.select moves its id onto the trigger, but the select is still unnamed."""
     with caplog.at_level(logging.WARNING):
@@ -612,6 +665,10 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         )
 
     email_form("email")
+    Form.create(
+        rx.form.field(rx.select(["US"], name="email"), name="other"),
+        on_submit=EmailState.on_submit,
+    )
     email_form("email", name="")
     email_form("wrong_field", name="wrong_control", custom_attrs={"name": "email"})
     email_form("email", name="wrong_control", custom_attrs={"name": ""})
@@ -629,6 +686,17 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         email_form("email", name="email", custom_attrs={"name": "wrong_field"})
     with pytest.raises(EventHandlerValueError) as excinfo:
         email_form("wrong_field")
+    for select in (
+        rx.select(["US"], id="email"),
+        rx.select(["US"], name="email", disabled=True),
+        rx.select.root(rx.select.trigger(), name="email", custom_attrs={"name": ""}),
+    ):
+        with pytest.raises(EventHandlerValueError) as missing:
+            Form.create(
+                rx.form.field(select, name="email"),
+                on_submit=EmailState.on_submit,
+            )
+        assert str(missing.value) == str(excinfo.value)
     assert str(overridden.value) == str(excinfo.value)
     assert str(excinfo.value) == (
         "Form field mismatch for on_submit handler "
