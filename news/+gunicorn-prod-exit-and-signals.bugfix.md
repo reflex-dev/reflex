@@ -1,0 +1,1 @@
+`reflex run --env prod` with the gunicorn/uvicorn backend (`REFLEX_USE_GRANIAN=false`) now exits non-zero when the server process fails, waits for the server to shut down cleanly on a first Ctrl-C or SIGTERM (exiting 0), and forces exit on a repeated signal when lifespan cleanup is stuck without leaving orphaned server processes or a bound port.
