@@ -1214,7 +1214,8 @@ describe("_redirect", () => {
       ["https://reflex.dev/docs"],
     ]);
     expect(socket.disconnect).toHaveBeenCalledTimes(2);
-    expect(socket.leavingPage).toBe(true);
+    expect(socket.leavingPage.signal.aborted).toBe(false);
+    socket.leavingPage.abort();
   });
 });
 

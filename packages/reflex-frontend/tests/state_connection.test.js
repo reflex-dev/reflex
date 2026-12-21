@@ -322,6 +322,9 @@ test("a redirect to another site stops reconnecting until the page is visible ag
     );
     expect(socket.disconnect).toHaveBeenCalledTimes(1);
 
+    // Scripts and retry timers must not interrupt a pending logout.
+    document.dispatchEvent(new MouseEvent("click"));
+    document.dispatchEvent(new KeyboardEvent("keydown"));
     await act(async () => vi.runAllTimers());
     expect(socket.connect).not.toHaveBeenCalled();
   } finally {

@@ -1115,12 +1115,30 @@ const dataUrlToBlob = (href) => {
  * disconnectTrigger does this on beforeunload, which iOS Safari never fires.
  * Until the next page loads, an event the backend still sends could redirect
  * again and cancel the navigation, so no reconnect starts either, including a
- * retry or one already waiting, until the page becomes visible again.
+ * retry or one already waiting, until the page is shown or used again.
  * @param socket The socket to disconnect.
  */
 const leavePage = (socket) => {
   console.log("Disconnect websocket on external redirect");
-  socket.leavingPage = true;
+  // A 204 or download can leave this document visible. Listen in capture
+  // so the next real interaction can reconnect before its handler runs.
+  socket.leavingPage?.abort();
+  const departure = new AbortController();
+  socket.leavingPage = departure;
+  const resume = (event) => {
+    if (!event.isTrusted || document.visibilityState !== "visible") {
+      return;
+    }
+    departure.abort();
+    socket.leavingPage = null;
+    void socket.reconnect();
+  };
+  for (const type of ["click", "keydown"]) {
+    document.addEventListener(type, resume, {
+      capture: true,
+      signal: departure.signal,
+    });
+  }
   // Disconnecting also cancels a connection attempt in progress, which then
   // reports no disconnect, so release the session lock it holds here.
   socket.wait_connect = false;
@@ -1910,7 +1928,8 @@ export const connect = async (
     if (document.visibilityState === "visible") {
       // Shown again: the navigation leavePage disconnected for did not leave
       // the page (a download, a 204), or the page is back from the bfcache.
-      socket.current.leavingPage = false;
+      socket.current.leavingPage?.abort();
+      socket.current.leavingPage = null;
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -2664,6 +2683,7 @@ export const useEventLoop = (
         socket.current.releaseSessionBootstrap?.();
         socket.current.disconnect();
         socket.current.off();
+        socket.current.leavingPage?.abort();
         socket.current.stopWatchingVisibility();
         socket.current = null;
       }
