@@ -2520,6 +2520,7 @@ async def test_async_computed_var_type_mismatch_is_logged_once_per_value(
         (dict[str, int], {"a": "1"}, True),
     ],
 )
+@pytest.mark.usefixtures("restore_env_mode")
 def test_computed_var_return_type_check(
     annotation: Any,
     value: Any,
@@ -2540,6 +2541,8 @@ def test_computed_var_return_type_check(
     def compute(self):
         return value
 
+    # Element types are only checked outside prod mode, and the mode is cached.
+    environment.REFLEX_ENV_MODE.set(constants.Env.DEV)
     state_cls = type(
         "ReturnTypeState",
         (BaseState,),
