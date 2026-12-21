@@ -54,15 +54,11 @@ github_actions_configs = [
 
 # Deploy with GitHub Actions
 
-Use the Reflex deploy action to deploy an app to Reflex Cloud from a GitHub Actions workflow.
-
-```md alert info
-# This action requires `reflex>=0.6.6`
-```
+Use the Reflex deploy action to publish your app from GitHub Actions when changes land on `main`. The action requires `reflex>=0.6.6`.
 
 ## Usage
 
-### Add the Action to Your Workflow
+### Add the Deploy Action
 
 Create a `.github/workflows/deploy.yml` file in your repository and add the following:
 
@@ -78,7 +74,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy to Reflex Cloud
+      - name: Deploy to Reflex
         uses: reflex-dev/reflex-deploy-action@v1
         with:
           auth_token: ${{ secrets.REFLEX_AUTH_TOKEN }}
@@ -94,12 +90,14 @@ Store the Reflex authentication token and project ID as GitHub repository secret
 
 1. Go to your GitHub repository.
 2. Open **Settings > Secrets and variables > Actions**.
-3. From the organization's **Tokens** page, create a token from the **Deploy** template and limit it to the target project. Store it as `REFLEX_AUTH_TOKEN`. See [Tokens](/docs/hosting/tokens/).
-4. Create `REFLEX_PROJECT_ID` with the project ID copied from the project's settings in Reflex Build.
+3. In Reflex, open **Organization settings → Tokens** and create a token from the **Deploy** template and limit it to the target project. Store it as `REFLEX_AUTH_TOKEN`. See [Tokens](/docs/hosting/tokens/).
+4. Create `REFLEX_PROJECT_ID` with the project ID copied from **Project settings → General** in Reflex.
+
+After the next push to `main`, check the run under **Actions** in GitHub. In Reflex, open **Apps**, select the app, and verify the deployment under **History**.
 
 ### Inputs
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(

@@ -1,10 +1,10 @@
 ---
 tags: Data Infrastructure
-description: Connect Reflex Build apps to PostgreSQL, MySQL, MSSQL, or SQLite databases.
+description: Connect Reflex apps to PostgreSQL, MySQL, MSSQL, or SQLite databases.
 ---
 # Database Integration
 
-The Database Integration connects Reflex Build apps to an existing SQL database. When you enable the connection for an app, Reflex Build can inspect its schema and use that structure while generating the app.
+Connect an existing SQL database to a project so the agent can inspect its schema, answer questions about your data, or build an app that uses its tables.
 
 ## Supported Databases
 
@@ -15,29 +15,29 @@ The Database Integration connects Reflex Build apps to an existing SQL database.
 
 ## Add a Database Integration
 
-1. Open **Integrations** from the project sidebar.
-2. Select **Add integration**.
+1. Open **Data & integrations** from the project sidebar.
+2. Select **Explore**.
 3. Search for and select **Database**.
 4. Configure the connection using **Connection Details** or **Database URI**.
-5. Optionally enter an integration name to distinguish this connection from others in the project.
-6. Select **Connect**. When you edit an existing connection later, the button reads **Save Changes**.
+5. Optionally enter a **Name** to distinguish this connection from others in the project.
+6. Select **Connect**. To change the settings later, open **Your integrations → Database**, select the connection and open **Configuration**. Choose **Modify**, update the fields and select **Save changes**.
 
-The integration is saved at the project level. Open an app's **Integrations** panel to enable it for that app when needed.
+When [Data Explorer](/docs/ai/features/data-explorer/#read-and-change-records) is available, select **Explorer** to inspect a table or **SQL editor** to test a read.
 
 ## Connection Details
 
 Use **Connection Details** to enter each part of the connection separately.
 
-For PostgreSQL, MySQL, and MSSQL, choose the database type and enter:
+For PostgreSQL, MySQL, and MSSQL, choose the **Database type** and enter:
 
-- `hostname`: the database server address.
-- `port`: defaults to `5432` for PostgreSQL, `3306` for MySQL, or `1433` for MSSQL.
-- `username` and `password`: the database credentials.
-- `database_name`: the database to connect to.
+- **Hostname**: the database server address.
+- **Port**: defaults to `5432` for PostgreSQL, `3306` for MySQL, or `1433` for MSSQL.
+- **Username** and **Password**: the database credentials.
+- **Database name**: the database to connect to.
 
 For MSSQL, **Trust Server Certificate** skips certificate identity validation. Use it only as a temporary workaround for an untrusted or self-signed server certificate, and prefer configuring a certificate that the client trusts.
 
-For SQLite, select **SQLite** and enter an HTTP or HTTPS **SQLite Download URL**. Reflex Build downloads the database file before using it.
+For SQLite, select **SQLite** and enter an HTTP or HTTPS **SQLite Download URL**. Reflex downloads the database file before using it.
 
 ## Database URI
 
@@ -47,19 +47,19 @@ Use **Database URI** when you have a complete connection URI for one of the supp
 postgresql://username:password@hostname:5432/database_name
 ```
 
-Enter the URI in `db_url`, then select **Connect**. Reflex Build selects the database driver automatically. Include provider-required connection options as query parameters when needed.
+Enter the URI in **DB URL**, then select **Connect**. Reflex selects the database driver automatically. Include provider-required connection options as query parameters when needed.
 
 ## Connect through an SSH Tunnel
 
 Use an SSH tunnel when the database is on a private network but can be reached through a bastion host. This option is available for PostgreSQL, MySQL, and MSSQL in both connection modes. It is not available for SQLite.
 
 1. Enter the database connection details or URI. Keep the database hostname and port set to the address the bastion host uses to reach the database.
-2. Turn on **Connect via SSH tunnel**.
-3. Enter the `ssh_hostname`, `ssh_port` (usually `22`), and `ssh_username` for the bastion host.
+2. Open **Advanced** and turn on **Connect via SSH tunnel**.
+3. Enter the **SSH host**, **SSH port** (usually `22`), and **SSH user** for the bastion host.
 4. Paste the corresponding **SSH private key**, starting with its `-----BEGIN` line.
 5. Select **Connect**.
 
-The SSH account must allow port forwarding to the database host and port. Use a dedicated, restricted SSH key and database user for Reflex Build.
+The SSH account must allow port forwarding to the database host and port. Use a dedicated, restricted SSH key and database user for Reflex.
 
 ```md alert warning
 # Keep credentials private
@@ -69,7 +69,7 @@ Enter database passwords, connection URIs, and SSH private keys only in the inte
 
 ## Use TLS Certificates
 
-For PostgreSQL and MSSQL, turn on **Use TLS certificates** when the server needs a certificate the sandbox does not trust by default, or requires client certificates. It is available in both connection modes.
+For PostgreSQL and MSSQL, open **Advanced** and turn on **Use TLS certificates** when the server needs a certificate the sandbox does not trust by default, or requires client certificates. It is available in both connection modes.
 
 - **CA / server certificate**: the PEM certificate that signs the server's certificate.
 - **Server verification** (PostgreSQL only): `default` follows an `sslmode` in the connection URI, otherwise `verify-full` when a CA is set. `verify-full` also checks the server hostname; `verify-ca` checks only the certificate chain.
@@ -77,11 +77,15 @@ For PostgreSQL and MSSQL, turn on **Use TLS certificates** when the server needs
 
 ## Managed Postgres
 
-If you don't have a database, select **Provision database** on the Database card to have Reflex Build create a managed Postgres database for the app. While an app uses a managed database, the Database card shows a notice instead of the connection form; manage the database, or delete it to connect your own, from the **Database** tab. Deleting it permanently erases its data and disconnects running deployments, so back up or move your data first.
+If you don't have a database, open **Data & integrations → Your integrations**, filter by **Databases**, pick the app under **Browse by app**, and select **Provision database** to have Reflex create a managed Postgres database for the app.
+
+While the app uses a managed database, the Database card shows a notice instead of the connection form. To switch to your own database, back up or move your data first. Open **Apps**, select the app, open **Database**, then choose **Delete database** in the **Managed database** section. Deleting the database permanently erases its data and disconnects running deployments. You can then connect your own database.
+
+For branch selection, sharing, and table operations, see [Managed Database](/docs/ai/features/managed-database/).
 
 ## Enable the Integration for an App
 
-Open the app's **Integrations** panel and enable the saved database connection. Reflex Build then connects to the database and, when the app does not already have a model file, creates the app's data models from the schema.
+Open the app’s thread and tell the agent which saved connection and tables to use. Review the connection it requests before enabling it. Ask the agent to inspect the schema before creating or updating models.
 
 If the connection fails, check that:
 
@@ -94,5 +98,5 @@ If the connection fails, check that:
 ```md alert
 # NoSQL Databases
 
-Use the dedicated MongoDB integration when applicable. For another NoSQL database, add its Python SDK or configure a custom integration; the Database Integration supports SQL databases.
+Use the dedicated [MongoDB integration](/docs/ai/integrations/mongodb/) when applicable. For another NoSQL database, add its Python SDK or configure a custom integration; the Database Integration supports SQL databases.
 ```

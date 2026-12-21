@@ -10,6 +10,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_radix.themes.base import (
+    RadixThemesCloseComponent,
     RadixThemesComponent,
     RadixThemesTriggerComponent,
 )
@@ -81,7 +82,7 @@ class DialogDescription(RadixThemesComponent):
     tag = "Dialog.Description"
 
 
-class DialogClose(RadixThemesTriggerComponent):
+class DialogClose(RadixThemesCloseComponent):
     """Close button component to close an open Dialog modal."""
 
     tag = "Dialog.Close"
