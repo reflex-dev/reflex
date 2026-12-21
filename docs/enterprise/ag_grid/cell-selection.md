@@ -272,7 +272,9 @@ def test_cell_change_is_logged(demo, page, sort_by_quantity, item, expected):
         header.click()
         expect(header).to_have_attribute("aria-sort", "ascending")
 
-    cells = demo.get_by_role("row", name=re.compile(f"^{item} ")).get_by_role("gridcell")
+    cells = demo.get_by_role("row", name=re.compile(f"^{item} ")).get_by_role(
+        "gridcell"
+    )
     cells.nth(1).dblclick()
     page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type("20")
