@@ -769,6 +769,70 @@ async def test_oplock_cached_modifications_let_other_tasks_run(
     assert not any(locked)
 
 
+async def test_failed_cached_edit_releases_lock_and_wakes_waiter(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """A failed cached edit ends its handoff and wakes the next waiter.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with manager.modify_state(token) as state:
+        state.count = 1
+
+    key = manager._lock_key(token)
+    async with manager._lock_waiter(key) as first, manager._lock_waiter(key) as second:
+        with pytest.raises(RuntimeError, match=r"^edit failed$"):
+            async with manager.modify_state(token):
+                assert token.lock_key in manager._cached_state_users_since
+                msg = "edit failed"
+                raise RuntimeError(msg)
+
+        assert token.lock_key not in manager._cached_state_users_since
+        assert not manager._cached_states_locks[token.lock_key].lock.locked()
+        assert first.is_set()
+        assert not second.is_set()
+
+
+async def test_cancelled_substate_fetch_releases_cached_lock(
+    state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Cancellation during cache acquisition must leave the lease usable.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=SubState1)
+    async with manager.modify_state(token) as state:
+        assert SubState2.get_name() not in state.substates
+
+    lock = manager._cached_states_locks[token.lock_key]
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            manager, "get_state", AsyncMock(side_effect=asyncio.CancelledError)
+        )
+        with pytest.raises(asyncio.CancelledError):
+            async with manager.modify_state(token.with_cls(SubState2)):
+                pytest.fail("The cancelled edit must not start")
+
+    assert not lock.lock.locked()
+    assert lock.users == 0
+    assert token.lock_key not in manager._cached_state_users_since
+    async with manager.modify_state(token.with_cls(SubState2)) as state:
+        assert SubState2.get_name() in state.substates
+
+
 async def test_oplock_cancel_before_cached_edit(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
