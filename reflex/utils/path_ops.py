@@ -63,17 +63,42 @@ def write_file(path: str | Path, code: str):
     path.write_text(code, encoding="utf-8")
 
 
-def chmod_rm(path: Path):
-    """Remove a file or directory with chmod.
+def _make_removable(path: Path):
+    """Give the current user read, write and execute permission on a path.
 
     Args:
-        path: The path to the file or directory.
+        path: The path to make removable.
     """
-    path.chmod(stat.S_IWRITE)
-    if path.is_dir():
-        shutil.rmtree(path)
-    elif path.is_file():
-        path.unlink()
+    try:
+        path.chmod(path.stat().st_mode | stat.S_IRWXU)
+    except OSError:
+        # Already gone, or not ours to chmod: let the retry decide.
+        pass
+
+
+def _rmtree_onerror(func: Callable[..., object], failed_path: str, exc_info: object):
+    """Retry a failed removal after making the failed entry and its parent writable.
+
+    Chmodding the tree root instead would leave it write-only (0o200), so it could
+    no longer be listed and the retry could never succeed.
+
+    Args:
+        func: The function that raised, e.g. os.unlink or os.rmdir.
+        failed_path: The path func was called on.
+        exc_info: The exception info tuple; unused.
+
+    Raises:
+        OSError: If the entry still cannot be removed after the permission fix.
+    """
+    failed = Path(failed_path)
+    _make_removable(failed)
+    _make_removable(failed.parent)
+    try:
+        func(failed_path)
+    except OSError as err:
+        raise OSError(
+            f"Failed to remove {failed_path} after making it writable: {err}"
+        ) from err
 
 
 def rm(path: str | Path):
@@ -85,7 +110,7 @@ def rm(path: str | Path):
     path = Path(path)
     if path.is_dir():
         # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=lambda _func, _path, _info: chmod_rm(path))
+        shutil.rmtree(path, onerror=_rmtree_onerror)
     elif path.is_file():
         path.unlink()
 
