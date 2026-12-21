@@ -468,3 +468,12 @@ def test_frontend_package_is_where_the_build_hook_looks():
     frontend = REFLEX_BASE.parent / "reflex-frontend"
     assert (frontend / "src" / "utils" / "state.js").is_file()
     assert (frontend / "package.json").is_file()
+
+
+@BUILDERS
+def test_core_stub_build_uses_runtime_requirements(
+    builder_class: type[BuilderInterface],
+):
+    """Stub generation imports core modules against their declared version floors."""
+    core = builder_class(str(REPO_ROOT / "packages" / "reflex-components-core"))
+    assert set(core.config.dependencies) == {"ruff", *core.metadata.core.dependencies}
