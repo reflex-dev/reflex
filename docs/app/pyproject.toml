@@ -10,7 +10,7 @@ dependencies = [
     "plotly",
     "python-frontmatter",
     "reflex[db]",
-    "reflex-docgen",
+    "reflex-docgen >= 0.10.2.dev0",
     "reflex-enterprise>=0.10.0",
     "reflex-hosting-cli",
     "reflex-pyplot",

@@ -22,13 +22,14 @@ env:
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       REFLEX_CLI_BENCHMARK_TIMEOUT_SECONDS: "120"
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-tags: true
           fetch-depth: 0
           persist-credentials: false
@@ -41,20 +42,56 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install dependencies
-        run: uv sync --all-extras --dev
+      # The hosted report picks a historical baseline. Keep PR profiles local
+      # so only results from this job are compared. Pushes still upload.
+      - name: Install base dependencies
+        if: github.event_name == 'pull_request'
+        run: &sync uv sync --frozen --all-extras --dev
 
-      - name: Run benchmarks
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        with:
+      - name: Benchmark PR base
+        if: github.event_name == 'pull_request'
+        env:
+          CODSPEED_SKIP_UPLOAD: "true"
+          REVISION: base
+        uses: &codspeed CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        with: &simulation
           mode: simulation
           simulation-track-subprocess: true
           # Callgrind can segfault when profiling state benchmarks after the
           # repeated-page workloads. Give compilation its own interpreter.
           run: |
             set -e
-            uv run pytest -v tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py --codspeed
-            uv run pytest -v tests/benchmarks --ignore=tests/benchmarks/test_compilation.py --ignore=tests/benchmarks/test_evaluate.py --codspeed
+            uv run --no-sync pytest -v tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py --codspeed
+            uv run --no-sync pytest -v tests/benchmarks --ignore=tests/benchmarks/test_compilation.py --ignore=tests/benchmarks/test_evaluate.py --codspeed
+            if [ "$CODSPEED_SKIP_UPLOAD" = true ]; then
+              ln -s "$CODSPEED_PROFILE_FOLDER" "$RUNNER_TEMP/codspeed-$REVISION"
+            fi
+
+      # Clean the base checkout (including .venv) before installing the
+      # head lockfile at the same path with the same Python and uv.
+      - name: Check out PR head
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: *sync
+
+      - name: Run benchmarks
+        uses: *codspeed
+        env:
+          CODSPEED_SKIP_UPLOAD: ${{ github.event_name == 'pull_request' }}
+          REVISION: head
+        with: *simulation
+
+      - name: Compare PR base and head
+        if: github.event_name == 'pull_request'
+        run: |
+          uv run --no-sync python scripts/compare_codspeed.py \
+            "$RUNNER_TEMP/codspeed-base" "$RUNNER_TEMP/codspeed-head" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run event-loop and wire-size smoke
         run: >-

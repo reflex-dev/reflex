@@ -168,11 +168,13 @@ class CodeBlock:
         language: The language identifier (e.g. "python").
         flags: Additional flags after the language (e.g. ("demo", "exec")).
         content: The code content inside the block.
+        content_line: First source line of the code (one-based), if parsed.
     """
 
     language: str | None
     flags: tuple[str, ...]
     content: str
+    content_line: int = field(default=0, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
