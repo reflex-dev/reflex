@@ -1136,3 +1136,37 @@ def test_rm_does_not_chmod_through_a_symlink(tmp_path: Path) -> None:
     assert not root.exists()
     assert target.is_dir()
     assert target.stat().st_mode & 0o777 == 0o500
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink creation needs privileges")
+def test_rm_removes_a_symlink_and_keeps_its_target(tmp_path: Path) -> None:
+    """A symlink to a directory is unlinked, and the directory survives (#8362).
+
+    Args:
+        tmp_path: The directory holding the link and its target.
+    """
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+
+    path_ops.rm(link)
+
+    assert not link.is_symlink()
+    assert (target / "keep.txt").read_text() == "keep"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink creation needs privileges")
+def test_rm_removes_a_dangling_symlink(tmp_path: Path) -> None:
+    """A symlink to a missing path is removed instead of being ignored (#8362).
+
+    Args:
+        tmp_path: The directory holding the dangling link.
+    """
+    link = tmp_path / "dangling"
+    link.symlink_to(tmp_path / "missing")
+
+    path_ops.rm(link)
+
+    assert not link.is_symlink()
