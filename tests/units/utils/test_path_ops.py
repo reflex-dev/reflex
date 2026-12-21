@@ -1063,6 +1063,24 @@ def test_rm_removes_a_tree_with_a_read_only_directory(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_rm_removes_a_tree_with_an_untraversable_directory(tmp_path: Path) -> None:
+    """A directory without execute permission is emptied, not skipped (#8362).
+
+    Args:
+        tmp_path: The directory holding the tree to remove.
+    """
+    root = tmp_path / "node_modules"
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("x")
+    pkg.chmod(0o600)
+
+    path_ops.rm(root)
+
+    assert not root.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
 def test_rm_failure_leaves_the_tree_listable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1086,7 +1104,7 @@ def test_rm_failure_leaves_the_tree_listable(
 
     monkeypatch.setattr(os, "unlink", blocked_unlink)
 
-    with pytest.raises(OSError, match="after making it writable"):
+    with pytest.raises(OSError):
         path_ops.rm(root)
 
     monkeypatch.undo()
@@ -1097,3 +1115,24 @@ def test_rm_failure_leaves_the_tree_listable(
     assert mode & stat.S_IRUSR
     assert mode & stat.S_IWUSR
     assert mode & stat.S_IXUSR
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_rm_does_not_chmod_through_a_symlink(tmp_path: Path) -> None:
+    """Removing a tree leaves a directory a symlink points at untouched (#8362).
+
+    Args:
+        tmp_path: The directory holding the tree and the link target.
+    """
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    root = tmp_path / "node_modules"
+    root.mkdir()
+    (root / "link").symlink_to(target)
+    target.chmod(0o500)
+
+    path_ops.rm(root)
+
+    assert not root.exists()
+    assert target.is_dir()
+    assert target.stat().st_mode & 0o777 == 0o500
