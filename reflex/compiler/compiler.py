@@ -1757,7 +1757,11 @@ def compile_app(
                 raise FileNotFoundError(msg)
         output_mapping[path] = modify_fn(file_content)
 
-    with log.timing(logger, "Write to Disk"), otel.span("reflex.compile.write"):
+    with (
+        log.timing(logger, "Write to Disk"),
+        otel.span("reflex.compile.write"),
+        utils.sitemap_outputs(config.plugins),
+    ):
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 

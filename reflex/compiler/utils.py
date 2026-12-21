@@ -11,7 +11,7 @@ import operator
 import os
 import tempfile
 import traceback
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
@@ -1253,6 +1253,42 @@ def _prune_stale_files(
                 except OSError:
                     break
                 parent = parent.parent
+
+
+@contextlib.contextmanager
+def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
+    """Prune obsolete sitemap files before writing and record successful writes.
+
+    Args:
+        plugins: Plugins contributing to this frontend build.
+
+    Yields:
+        Control to the compiler while it writes the output files.
+    """
+    from reflex_base.plugins.sitemap import SitemapPlugin
+
+    web_dir = get_web_dir()
+    public = web_dir / constants.Dirs.PUBLIC
+    manifest = web_dir / ".sitemap-manifest.json"
+    current = {
+        name
+        for plugin in plugins
+        if isinstance(plugin, SitemapPlugin)
+        for name in (plugin.path, plugin.index_path)
+        if name is not None
+    }
+    previous = _read_file_manifest(manifest)
+    _prune_stale_files(public, previous.keys() - current, fingerprints=previous)
+    yield
+    if current or previous:
+        _write_file_manifest(
+            manifest,
+            {
+                name: _asset_file_fingerprint(public / name)
+                for name in current
+                if (public / name).is_file()
+            },
+        )
 
 
 def _sync_app_assets() -> None:

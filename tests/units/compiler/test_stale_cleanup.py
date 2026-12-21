@@ -167,3 +167,31 @@ def test_prune_ignores_corrupt_manifest(fake_web_dir: Path):
     compiler_utils.prune_stale_memo_files([survivor])
 
     assert survivor.exists()
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_reconfigure_sitemap(fake_web_dir: Path, edited: bool):
+    """Moving a sitemap and disabling its index prunes only unmodified outputs."""
+    from reflex_base.plugins.sitemap import SitemapPlugin
+
+    public = fake_web_dir / "public"
+
+    def compile_sitemap(plugin: SitemapPlugin):
+        with compiler_utils.sitemap_outputs([plugin]):
+            for name in (plugin.path, plugin.index_path):
+                if name:
+                    path = public / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("generated")
+
+    compile_sitemap(SitemapPlugin(path="old/app.xml", index_path="index.xml"))
+    old = public / "old/app.xml"
+    if edited:
+        old.write_text("user content")
+    compile_sitemap(SitemapPlugin(path="new/app.xml"))
+    assert not (public / "index.xml").exists()
+    assert (public / "new/app.xml").read_text() == "generated"
+    if edited:
+        assert old.read_text() == "user content"
+    else:
+        assert not old.exists()
