@@ -113,7 +113,7 @@
   "packages/reflex-components-react-player/src/reflex_components_react_player/video.pyi": "2682dc6e825d25307d8390d01e2bd653",
   "packages/reflex-components-recharts/src/reflex_components_recharts/__init__.pyi": "3d12b679c0e1d709e7ca4f6937f4b015",
   "packages/reflex-components-recharts/src/reflex_components_recharts/cartesian.pyi": "c2d64b76a8c6bdbb9258f3dad477b95f",
-  "packages/reflex-components-recharts/src/reflex_components_recharts/charts.pyi": "f706473ed2bd1deed479eb0cfaaa7e50",
+  "packages/reflex-components-recharts/src/reflex_components_recharts/charts.pyi": "cc97f03c9cc054209aa1a58477f2be5f",
   "packages/reflex-components-recharts/src/reflex_components_recharts/general.pyi": "fe22b3cf69e9ae3d425cc88c3511525b",
   "packages/reflex-components-recharts/src/reflex_components_recharts/polar.pyi": "adc4db1a3ca7cd292b099ec4d97a4346",
   "packages/reflex-components-recharts/src/reflex_components_recharts/recharts.pyi": "c0d3538efd7b6a25bd533b5729c77509",
