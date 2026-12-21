@@ -3851,3 +3851,26 @@ def test_get_app_defers_full_collections_while_importing(
 
     assert gc_thresholds.seen == [[gc_thresholds.deferred]]
     assert gc_thresholds.calls == [gc_thresholds.deferred, gc_thresholds.original]
+
+
+def test_get_app_preserves_gc_settings_from_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An app can configure the collector when its module is first imported."""
+    import gc
+
+    module = "custom_gc_app"
+    (tmp_path / f"{module}.py").write_text(
+        "import gc\ngc.set_threshold(3201, 21, 22)\nconfigured = gc.get_threshold()\n"
+    )
+    config = SimpleNamespace(module=module, app_module=None, _app_name_is_valid=True)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+
+    original = gc.get_threshold()
+    try:
+        app = prerequisites.get_app()
+        assert gc.get_threshold() == app.configured
+    finally:
+        gc.set_threshold(*original)
+        sys.modules.pop(module, None)

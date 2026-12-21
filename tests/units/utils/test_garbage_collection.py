@@ -4,6 +4,8 @@ import gc
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from reflex.utils.garbage_collection import defer_full_collections
 from tests.units.conftest import GcThresholds
 
@@ -41,3 +43,18 @@ def test_overlapping_blocks_restore_the_thresholds_once(gc_thresholds: GcThresho
 
     assert gc_thresholds.calls == [gc_thresholds.deferred, gc_thresholds.original]
     assert gc.get_threshold() == gc_thresholds.original
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_partial_threshold_change_survives_nested_deferral(
+    monkeypatch: pytest.MonkeyPatch, incremental: bool
+):
+    """Updating only the young generation must not leave full collections deferred."""
+    monkeypatch.setattr("reflex.utils.garbage_collection._INCREMENTAL_GC", incremental)
+    original = gc.get_threshold()
+    try:
+        with defer_full_collections(), defer_full_collections():
+            gc.set_threshold(3201)
+        assert gc.get_threshold() == (3201, *original[1:])
+    finally:
+        gc.set_threshold(*original)

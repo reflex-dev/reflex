@@ -212,8 +212,8 @@ class GcThresholds:
 def gc_thresholds(monkeypatch: pytest.MonkeyPatch) -> GcThresholds:
     """Record the thresholds set on the cyclic GC, which is not incremental.
 
-    CPython 3.14.0 to 3.14.4 read back no threshold2, so tests compare the
-    thresholds set rather than the ones read back. A module a test imports
+    On CPython 3.14.0 to 3.14.4, emulate threshold2 readback when testing
+    the non-incremental collector. A module a test imports
     probes them with ``import gc_threshold_probe; gc_threshold_probe.probe()``.
 
     Args:
@@ -229,6 +229,12 @@ def gc_thresholds(monkeypatch: pytest.MonkeyPatch) -> GcThresholds:
         recorded.calls.append(thresholds)
         set_threshold(*thresholds)
 
+    if (3, 14) <= sys.version_info[:3] < (3, 14, 5):
+        monkeypatch.setattr(
+            gc,
+            "get_threshold",
+            lambda: recorded.calls[-1] if recorded.calls else recorded.original,
+        )
     monkeypatch.setattr("reflex.utils.garbage_collection._INCREMENTAL_GC", False)
     monkeypatch.setattr(gc, "set_threshold", record)
     probe_module = ModuleType("gc_threshold_probe")
