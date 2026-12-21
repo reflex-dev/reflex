@@ -105,7 +105,10 @@ def rm(path: str | Path):
         path: The path to the file or directory.
     """
     path = Path(path)
-    if path.is_dir():
+    if path.is_symlink():
+        # Remove the link itself, never what it points at.
+        path.unlink()
+    elif path.is_dir():
         _make_removable_tree(path)
         shutil.rmtree(path)
     elif path.is_file():
