@@ -1,3 +1,10 @@
+## v0.12.1.post1 (2026-12-21)
+
+### Bug Fixes
+
+- Respect `ComputedVar._deps()` overrides during dependency analysis, restoring reactivity for downstream vars that redirect analysis to a wrapped builder function. ([#8416](https://github.com/reflex-dev/reflex/issues/8416))
+
+
 ## v0.12.1 (2026-12-17)
 
 ### Breaking Changes
