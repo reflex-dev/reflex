@@ -155,6 +155,15 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
         "ignores; rx.ui.segmented_control submits the value of the chosen item "
         "with its form under it."
     ),
+    ("form.label", "name"): (
+        "rx.form.label marks itself valid or invalid by the field its name "
+        "names; rx.ui.form.label marks no validity of its own and refuses "
+        "name: remove it."
+    ),
+    ("form.validity_state", "name"): (
+        "rx.form.validity_state reads the validity of the field its name names; "
+        "rx.ui.form.validity_state reads none and refuses name: remove it."
+    ),
     **{
         ("scroll_area", prop): (
             f"rx.ui.scroll_area scrolls natively with the scrollbars of the "

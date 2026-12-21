@@ -306,6 +306,14 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "a message outside its field shows for the field it names": A message of rx.ui.form is an error of the field it is in, as UI SDK has it: one given a `name` outside the fields shows only when it is forced, with `force_match`. rx.form shows it with the reasons of the field it names.
 - behaviour, `rx.ui`, "a change forgets the reason, and leaving the control reads it again": Once a submit finds a control of rx.ui.form invalid, UI SDK reads its validity again as its value changes, so its messages follow what is typed: typing into an empty email field says at once that it is not an email. rx.form hides the messages while the value changes, and reads the reason again when the control is left.
 
+### form.label
+
+- prop `name`: Radix's label marks itself valid or invalid by the field its `name` names, in place of the field around it. rx.ui.form.label is a native label that its field points at its control, and it marks no validity of its own, so a name would do nothing: it refuses one.
+
+### form.validity_state
+
+- prop `name`: Radix's validity state hands its children the validity of the field its `name` names, in place of the field around it. rx.ui.form.validity_state is a plain span that reads no validity, so a name would do nothing: it refuses one.
+
 ### heading
 
 - prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.heading passes them on as CSS keys, which the browser ignores; rx.ui.heading takes them as Radix does.

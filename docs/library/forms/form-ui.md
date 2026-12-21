@@ -7,6 +7,7 @@ components:
   - rx.ui.form.label
   - rx.ui.form.message
   - rx.ui.form.submit
+  - rx.ui.form.validity_state
 ---
 ```python exec
 import reflex as rx

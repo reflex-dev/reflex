@@ -1134,6 +1134,18 @@ kind = "prop"
 names = ["aria_label", "aria_labelledby"]
 reason = "rx.checkbox_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_cards.root declares them, as the name of the group."
 
+[[api]]
+component = "form.label"
+kind = "prop"
+names = ["name"]
+reason = "Radix's label marks itself valid or invalid by the field its `name` names, in place of the field around it. rx.ui.form.label is a native label that its field points at its control, and it marks no validity of its own, so a name would do nothing: it refuses one."
+
+[[api]]
+component = "form.validity_state"
+kind = "prop"
+names = ["name"]
+reason = "Radix's validity state hands its children the validity of the field its `name` names, in place of the field around it. rx.ui.form.validity_state is a plain span that reads no validity, so a name would do nothing: it refuses one."
+
 [[look]]
 component = "segmented_control"
 check = "style"
