@@ -82,7 +82,7 @@ They can be used for arithmetic, string concatenation, inequalities, indexing, a
 
 Var operations allow us to change vars on the front-end without having to create more computed vars on the back-end in the state.
 
-Some simple examples are the `==` var operator, which is used to check if two vars are equal and the `to_string()` var operator, which is used to convert a var to a string.
+Use `==` to compare two Vars. This example checks whether the selected fruit matches the favorite fruit.
 
 ```python demo exec
 fruits = ["Apple", "Banana", "Orange", "Mango"]
@@ -98,7 +98,7 @@ class EqualsState(rx.State):
 
 def var_equals_example():
     return rx.vstack(
-        rx.text(EqualsState.favorite.to_string() + " is my favorite fruit!"),
+        rx.text(EqualsState.favorite + " is my favorite fruit!"),
         rx.select(
             fruits,
             value=EqualsState.selected,
@@ -129,17 +129,9 @@ def test_var_equals(demo, page):
     ).to_be_visible()
 
 
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="to_string() JSON-encodes the str var, rendering"
-    " '\"Banana\" is my favorite fruit!' with quotes",
-)
-def test_var_to_string(demo):
-    """Check that converting a string var to text preserves the unquoted value."""
+def test_favorite_fruit_text(demo):
+    """Show the favorite fruit without JSON quotes."""
     fruit = demo.get_by_text("is my favorite fruit!")
-    if fruit.inner_text() == '"Banana" is my favorite fruit!':
-        raise KnownDemoError("String includes JSON quotes")
     expect(fruit).to_have_text("Banana is my favorite fruit!")
 ```
 
