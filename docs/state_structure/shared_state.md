@@ -49,11 +49,8 @@ class CollaborativeCounter(rx.SharedState):
             linked_state.count += 1  # Increment count on link
 
     @rx.event
-    def set_count(self, count: int):
-        self.count = count
-
-    @rx.event
     def increment(self):
+        # Increment on the server to avoid lost updates between linked clients.
         self.count += 1
 
     @rx.var
@@ -88,12 +85,6 @@ def test_link_joins_shared_counter(demo):
     expect(count).to_have_text(f"Collaborative Count: {linked + 1}")
     demo.get_by_role("button", name="Unlink").click()
     expect(demo.get_by_role("button", name="Link")).to_be_visible()
-```
-
-```md alert warning
-# Increment on the server, not in the browser
-
-`CollaborativeCounter.count + 1` is computed in the browser from the value that client last saw. When several linked clients click at nearly the same time, they send the same `count + 1` and one of the updates is lost. Handlers like `increment` above apply the change to the current shared value on the server, so every click counts.
 ```
 
 ```md alert info
