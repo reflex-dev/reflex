@@ -3842,3 +3842,14 @@ def test_process_directory_skips_virtualenvs(temp_directory):
     assert vendored.read_text() == "from foo import thing\n"
     assert (plain_venv / "other.py").read_text() == "from foo import thing\n"
     assert app_file.read_text() == "from bar import thing\n"
+
+
+def test_process_directory_skips_a_virtualenv_root(temp_directory):
+    """A virtualenv passed as the directory itself is left untouched."""
+    (temp_directory / "pyvenv.cfg").touch()
+    vendored = temp_directory / "pkg.py"
+    vendored.write_text("from foo import thing\n")
+
+    process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
+
+    assert vendored.read_text() == "from foo import thing\n"
