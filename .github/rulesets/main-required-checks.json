@@ -36,10 +36,6 @@
             "integration_id": 15368
           },
           {
-            "context": "Greptile Review",
-            "integration_id": 867647
-          },
-          {
             "context": "integration-tests-gate",
             "integration_id": 15368
           },

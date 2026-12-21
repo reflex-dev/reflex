@@ -31,7 +31,7 @@ DIRECTLY_REQUIRED = {"pre-commit", "changelog"}
 # Required checks that apps other than GitHub Actions post, carried over from the
 # branch protection this ruleset replaces. No gate can cover another app's check,
 # so each is required by name and pinned to the app that posts it.
-THIRD_PARTY = {"Greptile Review": 867647, "cubic · AI code reviewer": 1082092}
+THIRD_PARTY = {"cubic · AI code reviewer": 1082092}
 # Workflows that deliberately block no merge, so they stay out of the ruleset.
 # Three keep the trigger-level path filter that would deadlock a required check
 # (docs_whitelist, and the reflex-bench playground's examples and size_budgets);

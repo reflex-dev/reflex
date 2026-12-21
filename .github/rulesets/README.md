@@ -35,10 +35,9 @@ renamed file, so a code file renamed to `*.md` still runs the tests. `push`
 triggers keep their filters: nothing gates a merge there.
 
 Each context is pinned to the app that posts it, so no other integration can
-satisfy it with a same-named check: `15368` is GitHub Actions. `Greptile Review`
-(`867647`) and `cubic · AI code reviewer` (`1082092`) are required by name,
-because no gate can cover another app's check; both were required before this
-ruleset and stay so.
+satisfy it with a same-named check: `15368` is GitHub Actions.
+`cubic · AI code reviewer` (`1082092`) is required by name, because no gate can
+cover another app's check; it was required before this ruleset and stays so.
 
 ## Moving off branch protection
 
@@ -88,6 +87,11 @@ here. See the CI section of `CLAUDE.md` for the job to copy.
 - **`CodSpeed Performance Analysis`** is posted by the CodSpeed app
   (`integration_id: 257293`), not by Actions, and is advisory. Add it as its own
   context if it should start blocking merges.
+- **`Greptile Review`** is posted by the Greptile app (`integration_id: 867647`)
+  and was required until it stopped reporting on pull requests, which left every
+  one of them waiting on it. Its reviews are advisory now. A required check from
+  another app blocks every merge whenever that app is down, so add it back as its
+  own context only once it reports reliably again.
 - **`strict_required_status_checks_policy` is `false`.** Turning it on requires
   every pull request to be up to date with `main` before merging, which on a repo
   this busy means a re-run of the whole suite per merge.
