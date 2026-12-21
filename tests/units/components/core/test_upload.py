@@ -1006,10 +1006,10 @@ async def test_chunk_parser_bogus_charset_does_not_crash():
 @pytest.mark.parametrize(
     ("src", "charset", "expected"),
     [
-        (b"caf\xc3\xa9", "utf-8", "café"),
+        (b"\xc3\xbcber", "utf-8", "über"),
         (bytearray(b"\xf4\xe0\xe9\xeb"), "cp1251", "файл"),
-        (b"caf\xe9", "utf-8", "café"),
-        (b"caf\xc3\xa9", "bogus-cs", "cafÃ©"),
+        (b"\xfcber", "utf-8", "über"),
+        (b"\xc3\xbcber", "bogus-cs", "Ã¼ber"),
     ],
     ids=["utf-8", "request-charset", "invalid-bytes", "unknown-charset"],
 )
