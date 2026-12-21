@@ -141,6 +141,24 @@ async def test_lifespan_shutdown_closes_health_redis(mocker):
     close.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(mocker):
+    """A state manager that fails to close still releases the health-check client."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
 async def _run_coroutine_lifespan_task(task) -> list[dict]:
     """Run a coroutine lifespan task through startup and shutdown.
 

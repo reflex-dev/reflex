@@ -381,14 +381,17 @@ class LifespanMixin(AppMixin):
                         await event_namespace._token_manager.close()
             except Exception as e:
                 logger.error(f"Error during lifespan cleanup: {e}")
-        # Flush any pending writes from the state manager.
         try:
-            state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
-        except (AttributeError, ValueError):
-            pass
-        else:
-            await state_manager.close()
-        await prerequisites.close_health_redis()
+            # Flush any pending writes from the state manager.
+            try:
+                state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
+            except (AttributeError, ValueError):
+                pass
+            else:
+                await state_manager.close()
+        finally:
+            # A failed flush is still raised, after the client is released.
+            await prerequisites.close_health_redis()
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(
