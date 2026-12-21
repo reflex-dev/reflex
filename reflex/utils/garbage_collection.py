@@ -19,7 +19,7 @@ _INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
 # restores.
 _deferral_lock = threading.Lock()
 _deferral_depth = 0
-_thresholds_before_deferral = gc.get_threshold()
+_original_threshold = 0
 
 
 @contextlib.contextmanager
@@ -35,20 +35,16 @@ def defer_full_collections() -> Iterator[None]:
     Yields:
         None.
     """
-    global _deferral_depth, _thresholds_before_deferral
+    global _deferral_depth, _original_threshold
+
+    index = 1 if _INCREMENTAL_GC else 2
 
     with _deferral_lock:
         if not _deferral_depth:
-            _thresholds_before_deferral = gc.get_threshold()
-            threshold0, threshold1, threshold2 = _thresholds_before_deferral
-            if _INCREMENTAL_GC:
-                gc.set_threshold(
-                    threshold0, DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
-                )
-            else:
-                gc.set_threshold(
-                    threshold0, threshold1, DEFERRED_FULL_COLLECTION_THRESHOLD
-                )
+            thresholds = list(gc.get_threshold())
+            _original_threshold = thresholds[index]
+            thresholds[index] = DEFERRED_FULL_COLLECTION_THRESHOLD
+            gc.set_threshold(*thresholds)
         _deferral_depth += 1
     try:
         yield
@@ -56,4 +52,9 @@ def defer_full_collections() -> Iterator[None]:
         with _deferral_lock:
             _deferral_depth -= 1
             if not _deferral_depth:
-                gc.set_threshold(*_thresholds_before_deferral)
+                # The app may have configured any of the thresholds during import.
+                # Undo only the deferral we still own.
+                thresholds = list(gc.get_threshold())
+                if thresholds[index] == DEFERRED_FULL_COLLECTION_THRESHOLD:
+                    thresholds[index] = _original_threshold
+                    gc.set_threshold(*thresholds)
