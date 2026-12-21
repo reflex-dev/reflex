@@ -82,8 +82,7 @@ They can be used for arithmetic, string concatenation, inequalities, indexing, a
 
 Var operations allow us to change vars on the front-end without having to create more computed vars on the back-end in the state.
 
-Use `==` to compare two Vars. Here, both the selected fruit and the favorite fruit are strings.
-Use `EqualsState.favorite` directly in the message. Calling `.to_string()` would encode the string as JSON and add quotes around the fruit name.
+Use `==` to compare two Vars. This example checks whether the selected fruit matches the favorite fruit.
 
 ```python demo exec
 fruits = ["Apple", "Banana", "Orange", "Mango"]
