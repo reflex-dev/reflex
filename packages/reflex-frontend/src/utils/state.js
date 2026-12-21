@@ -1674,6 +1674,7 @@ const handleStateMismatch = (info) => {
  * @param client_storage The client storage object from context.js
  * @param navigate The navigate function from React Router
  * @param params The params object from React Router
+ * @param ssrHydrated Whether the store starts from server-rendered state
  */
 export const connect = async (
   socket,
@@ -1683,6 +1684,7 @@ export const connect = async (
   client_storage = {},
   navigate,
   params,
+  ssrHydrated = false,
 ) => {
   // Socket already allocated, just reconnect it if needed.
   if (socket.current) {
@@ -1743,7 +1745,8 @@ export const connect = async (
   warmSocket = null;
   cancelWarmup();
   socket.current.wait_connect = false;
-  let firstConnect = true;
+  // Server-rendered state is not the compiled defaults the hashes describe.
+  let firstConnect = !ssrHydrated;
   let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
@@ -2490,6 +2493,7 @@ const applyClientStorageDelta = (client_storage, delta) => {
  * @param dispatch The reducer dispatch function to update state.
  * @param initial_events The initial app events.
  * @param client_storage The client storage object from context.js
+ * @param ssrHydrated Whether the store starts from server-rendered state
  *
  * @returns [addEvents, connectErrors] -
  *   addEvents is used to queue an event, and
@@ -2499,6 +2503,7 @@ export const useEventLoop = (
   dispatch,
   initial_events = () => [],
   client_storage = {},
+  ssrHydrated = false,
 ) => {
   const socket = useRef(null);
   const location = useLocation();
@@ -2548,6 +2553,7 @@ export const useEventLoop = (
           client_storage,
           navigate,
           params,
+          ssrHydrated,
         );
       }
     } catch (error) {
@@ -2566,6 +2572,7 @@ export const useEventLoop = (
     navigate,
     params,
     mounted,
+    ssrHydrated,
   ]);
 
   // Function to add new events to the event queue.
