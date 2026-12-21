@@ -70,10 +70,20 @@ def progress_example():
 def test_button_shows_loading_while_incrementing(demo):
     button = demo.get_by_role("button")
     expect(button).to_have_text("0")
+    # The loading state lasts half a second, which polling can miss on a slow
+    # runner, so record it from inside the page.
+    demo.evaluate(
+        """el => {
+            el.sawLoading = false;
+            new MutationObserver(() => {
+                el.sawLoading ||= el.querySelector("button").disabled;
+            }).observe(el, {attributes: true, childList: true, subtree: true});
+        }"""
+    )
     button.click()
-    expect(button).to_be_disabled()
     expect(button).to_have_text("1")
     expect(button).to_be_enabled()
+    assert demo.evaluate("el => el.sawLoading") is True
 ```
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=6463&end=6835
