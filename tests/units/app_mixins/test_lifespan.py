@@ -141,6 +141,63 @@ async def test_lifespan_shutdown_closes_health_redis(mocker):
     close.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_shared_redis_after_lifespan_tasks(mocker):
+    """Lifespan shutdown closes the shared redis client once its tasks have stopped."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    closed_when_task_stopped: list[bool] = []
+
+    @contextlib.asynccontextmanager
+    async def lifespan_task():
+        yield
+        closed_when_task_stopped.append(close.await_count > 0)
+
+    mixin = LifespanMixin()
+    mixin.register_lifespan_task(lifespan_task)
+
+    async with mixin._run_lifespan_tasks(Starlette()):
+        close.assert_not_awaited()
+
+    assert closed_when_task_stopped == [False]
+    close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "failing",
+    [
+        pytest.param(
+            "reflex.app_mixins.lifespan.LifespanMixin.state_manager",
+            id="state_manager_close",
+        ),
+        pytest.param(
+            "reflex.utils.prerequisites.close_health_redis", id="health_redis_close"
+        ),
+    ],
+)
+async def test_lifespan_shutdown_closes_shared_redis_when_earlier_cleanup_fails(
+    mocker, failing: str
+):
+    """A cleanup step that raises before it does not keep the shared client open."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    error = RuntimeError("cleanup failed")
+    if failing.endswith(".state_manager"):
+        mocker.patch(
+            failing, mocker.Mock(close=mocker.AsyncMock(side_effect=error)), create=True
+        )
+    else:
+        mocker.patch(failing, new_callable=mocker.AsyncMock, side_effect=error)
+
+    with pytest.raises(RuntimeError, match=r"^cleanup failed$"):
+        async with LifespanMixin()._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
 async def _run_coroutine_lifespan_task(task) -> list[dict]:
     """Run a coroutine lifespan task through startup and shutdown.
 

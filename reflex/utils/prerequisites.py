@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import hashlib
@@ -12,6 +13,7 @@ import json
 import logging
 import re
 import sys
+import threading
 import typing
 import uuid
 from datetime import datetime, timedelta
@@ -618,6 +620,47 @@ async def close_health_redis() -> None:
     if _health_redis is not None:
         await _health_redis.aclose(close_connection_pool=True)
         _health_redis = None
+
+
+# A client belongs to the event loop it first connects on. Not a
+# WeakKeyDictionary: the client's connections reference their loop, so the key
+# would never be dropped.
+_shared_redis: dict[asyncio.AbstractEventLoop, Redis] = {}
+# loops in other threads (a test's, a worker's) reach the dict too
+_shared_redis_lock = threading.Lock()
+
+
+def get_shared_redis() -> Redis | None:
+    """Get the running event loop's shared redis client, built on its first use.
+
+    Unlike get_redis, which builds a client with its own connection pool on
+    every call, every caller on the loop gets the same client, so it must not
+    be closed by them. App shutdown closes the backend loop's client, after the
+    lifespan tasks; close_shared_redis closes the running loop's one earlier,
+    e.g. when a worker's own loop ends.
+
+    Returns:
+        The asynchronous redis client, or None if redis is not configured.
+    """
+    loop = asyncio.get_running_loop()
+    with _shared_redis_lock:
+        if (client := _shared_redis.get(loop)) is not None:
+            return client
+        if (client := get_redis()) is None:
+            return None
+        # a closed loop can no longer close its client, only drop it
+        for known in [known for known in _shared_redis if known.is_closed()]:
+            del _shared_redis[known]
+        _shared_redis[loop] = client
+        return client
+
+
+async def close_shared_redis() -> None:
+    """Close the running event loop's shared redis client, if one was created."""
+    with _shared_redis_lock:
+        client = _shared_redis.pop(asyncio.get_running_loop(), None)
+    if client is not None:
+        await client.aclose(close_connection_pool=True)
 
 
 async def get_redis_status() -> dict[str, bool | None]:
