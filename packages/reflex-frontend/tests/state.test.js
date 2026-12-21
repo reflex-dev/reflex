@@ -1020,15 +1020,16 @@ describe("events too large for the backend", () => {
   });
 
   test("a frontend exception report too large to send is not reported again", async () => {
-    app.exception_state_name = "state.exception";
+    // Whatever name the resolver gave the handler (here a minified one).
+    app.handle_frontend_exception = "a.b.c";
     try {
       await sendTooLarge({
-        name: "state.exception.handle_frontend_exception",
+        name: "a.b.c",
         payload: { info: "too long" },
         router_data: { pathname: "/" },
       });
     } finally {
-      delete app.exception_state_name;
+      delete app.handle_frontend_exception;
     }
     expect(console.error).toHaveBeenCalledTimes(1);
     expect(refs.__toast.error).toHaveBeenCalledTimes(1);

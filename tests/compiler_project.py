@@ -8,7 +8,7 @@ from types import ModuleType
 
 import pytest
 from reflex_base.components.memo import MEMOS
-from reflex_base.registry import RegistrationContext
+from reflex_base.registry import DefaultNameResolver, NameResolver, RegistrationContext
 from reflex_components_core.core.upload import Upload
 
 import reflex as rx
@@ -60,12 +60,15 @@ def compiler_project(
     )
     source = tmp_path / "differential.py"
 
-    def build(web: Path, *, cache: bool) -> list[str]:
+    def build(
+        web: Path, *, cache: bool, name_resolver: NameResolver | None = None
+    ) -> list[str]:
         """Create a fresh app without depending on Python's bytecode freshness.
 
         Args:
             web: Frontend build directory.
             cache: Whether to attempt incremental compilation.
+            name_resolver: The resolver naming states and handlers on the wire.
 
         Returns:
             Routes evaluated during this build.
@@ -80,7 +83,10 @@ def compiler_project(
         for key in tuple(MEMOS):
             if key[1] == config.module:
                 del MEMOS[key]
-        with RegistrationContext(), pytest.MonkeyPatch.context() as modules:
+        with (
+            RegistrationContext(name_resolver=name_resolver or DefaultNameResolver()),
+            pytest.MonkeyPatch.context() as modules,
+        ):
             module = ModuleType(config.module)
             module.__file__ = str(source)
             modules.setitem(sys.modules, config.module, module)

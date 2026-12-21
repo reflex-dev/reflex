@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 
 from reflex.compiler import disk_cache, rebuild
 from tests.compiler_project import compiler_project, write_input
+from tests.units.name_resolvers import stub_resolver
 
 _APP = """\
 import os
@@ -1156,3 +1157,47 @@ app.add_page(index, route="/")
     assert expected == initial.replace(b"first", b"later")
     assert _outputs(web) == _outputs(clean)
     assert build(web, cache=True) == []
+
+
+def test_a_new_wire_name_scheme_recompiles_every_page(tmp_path, monkeypatch):
+    """Pages and the contexts file compile the names the resolver gives.
+
+    Switching minification on, or editing its ids, changes no project file the
+    pages read, so the scheme is an input of every output.
+    """
+    build = compiler_project(tmp_path, monkeypatch)
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+class PageState(rx.State):
+    counter: int = 7
+
+    @rx.event
+    def bump(self):
+        self.counter += 1
+
+def index():
+    calls.append("index")
+    return rx.el.button(PageState.counter, on_click=PageState.bump)
+
+def about():
+    calls.append("about")
+    return rx.el.p("About")
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""",
+    )
+    minified = stub_resolver(handler_prefix="h_", digest="h")
+    web = tmp_path / ".web"
+    clean = tmp_path / "clean"
+    assert build(web, cache=True) == ["index", "about"]
+    initial = _outputs(web)
+    assert build(web, cache=True, name_resolver=minified) == ["index", "about"]
+    assert build(clean, cache=True, name_resolver=minified) == ["index", "about"]
+    assert _outputs(clean) != initial
+    assert _outputs(web) == _outputs(clean)
+    assert build(web, cache=True, name_resolver=minified) == []

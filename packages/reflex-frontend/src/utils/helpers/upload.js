@@ -1,4 +1,5 @@
 import env from "$/env.json";
+import { app } from "$/utils/context-registry";
 import { parseJson } from "$/utils/helpers/json";
 import showError from "$/utils/helpers/show_error";
 
@@ -205,6 +206,8 @@ export const uploadFiles = async (
     xhr.withCredentials = true;
     xhr.setRequestHeader("Reflex-Client-Token", getToken());
     xhr.setRequestHeader("Reflex-Event-Handler", handler);
+    // Uploads bypass the socket handshake, so they carry the scheme themselves.
+    xhr.setRequestHeader("Reflex-Scheme", app.schemeDigest ?? "");
     // The root of the backend the upload reaches, as the socket reports it.
     xhr.setRequestHeader("Reflex-Backend-Url", new URL(".", url).href);
     // Instrumentation hook (installed by reflex-otel): may add trace headers.
