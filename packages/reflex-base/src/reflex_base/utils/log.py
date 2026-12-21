@@ -206,20 +206,26 @@ class _PlainTextHandler(logging.Handler):
         Returns:
             False, since nothing is emitted here.
         """
-        if getattr(record, "rich", False):
-            try:
-                message = record.getMessage()
-            except Exception:
-                # The args do not fit the message. The handler that formats the
-                # record reports that through its own handleError, as it does
-                # for a record without markup, so reporting it here as well
-                # would print the error twice.
-                pass
-            else:
-                record.msg = strip_markup(message)
-                record.args = ()
-                record.rich = False
-        self._fall_back_to_last_resort(record)
+        # Logger.callHandlers does not guard this call, and the handler is
+        # attached in every process outside the CLI, so nothing here may raise
+        # into the caller's logging call.
+        try:
+            if getattr(record, "rich", False):
+                try:
+                    message = record.getMessage()
+                except Exception:
+                    # The args do not fit the message. The handler that formats
+                    # the record reports that through its own handleError, as
+                    # it does for a record without markup, so reporting it here
+                    # as well would print the error twice.
+                    pass
+                else:
+                    record.msg = strip_markup(message)
+                    record.args = ()
+                    record.rich = False
+            self._fall_back_to_last_resort(record)
+        except Exception:
+            self.handleError(record)
         return False
 
     def _fall_back_to_last_resort(self, record: logging.LogRecord):

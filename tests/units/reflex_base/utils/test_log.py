@@ -1305,6 +1305,8 @@ def test_plain_text_handler_leaves_a_format_error_to_the_printing_handler(
     """
     printer = _Formatting(logging.WARNING)
     unused = _Formatting(logging.WARNING)
+    own_errors: list[logging.LogRecord] = []
+    monkeypatch.setattr(log._PLAIN_TEXT_HANDLER, "handleError", own_errors.append)
     monkeypatch.setattr(logging, "lastResort", unused if on_root else printer)
     monkeypatch.setattr(logging.getLogger(), "handlers", [printer] if on_root else [])
     args = ("only one",)
@@ -1316,6 +1318,46 @@ def test_plain_text_handler_leaves_a_format_error_to_the_printing_handler(
         for record in printer.errors
     ] == [("[bold]%s[/bold] and %s", args, True)]
     assert (printer.messages, unused.messages, unused.errors) == ([], [], [])
+    # Reporting it in the plain-text handler too would print the error twice.
+    assert own_errors == []
+
+
+class _Broken(_Capture):
+    """A handler whose ``emitting`` cannot be read."""
+
+    @property
+    def emitting(self) -> bool:
+        """Fail, as a handler's own property might.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        msg = "emitting is broken"
+        raise RuntimeError(msg)
+
+
+def test_plain_text_handler_never_raises_into_the_caller(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """A failure inside the plain-text handler is reported, not raised.
+
+    It goes through the handler's own handleError, once, and the record still
+    carries on, stripped, to the other handlers.
+    """
+    last_resort = _Capture(logging.WARNING)
+    broken = _Broken()
+    own_errors: list[logging.LogRecord] = []
+    monkeypatch.setattr(logging, "lastResort", last_resort)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [broken])
+    monkeypatch.setattr(log._PLAIN_TEXT_HANDLER, "handleError", own_errors.append)
+    logging.getLogger("reflex.utils.somewhere").warning(
+        "run [bold]reflex db init[/bold]", extra={"rich": True}
+    )
+    assert [
+        (record.msg, record.args, getattr(record, "rich", None))
+        for record in own_errors
+    ] == [("run reflex db init", (), False)]
+    assert (broken.messages, last_resort.messages) == (["run reflex db init"], [])
 
 
 def test_import_reflex_stays_light():
