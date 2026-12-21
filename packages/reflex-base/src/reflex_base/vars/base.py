@@ -3259,7 +3259,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             # whenever vars are added. Overrides delegating back to
             # super()._deps() land in _analyze_deps, not here, so this
             # dispatch cannot recurse.
-            return self._deps(objclass), None
+            return self._deps(objclass=objclass), None
         return self._analyze_deps(objclass, obj)
 
     def _analyze_deps(

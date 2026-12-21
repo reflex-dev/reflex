@@ -260,9 +260,9 @@ def test_deps_override_is_respected_by_state_analysis():
         return state.values * 2
 
     class RedirectingVar(ComputedVar):
-        """ComputedVar that analyzes a builder instead of its getter."""
+        """Redirect analysis to the builder and require objclass by keyword."""
 
-        def _deps(self, objclass, obj=None):
+        def _deps(self, *, objclass, obj=None):
             return ComputedVar._deps(self, objclass, obj=builder)
 
     def wrapper(state) -> int:
@@ -281,6 +281,11 @@ def test_deps_override_is_respected_by_state_analysis():
     assert StateWithRedirectedDeps._var_dependencies["values"] == {
         (StateWithRedirectedDeps.get_full_name(), "chart")
     }
+
+    state = StateWithRedirectedDeps(_reflex_internal_init=True)
+    state._clean()
+    state.values = 2
+    assert state.dirty_vars == {"values", "chart"}
 
 
 def test_deps_override_delegating_to_super_does_not_recurse():
