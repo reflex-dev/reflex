@@ -795,6 +795,13 @@ def run_uvicorn_backend(host: str, port: int, loglevel: LogLevel):
         log_level=loglevel.value,
         reload=True,
         reload_dirs=list(map(str, get_reload_paths())),
+        # uvicorn's reload filter defaults to *.py only, so markdown/data edits
+        # would never trigger a reload; include the content suffixes too.
+        reload_includes=(
+            ["*.py", "*.md", "*.mdx"]
+            if environment.REFLEX_COMPILE_CACHE.get()
+            else ["*.py"]
+        ),
         reload_delay=0.1,
     )
 
@@ -1245,6 +1252,11 @@ def run_granian_backend_prod(
             Args:
                 exit_code: The exit code to terminate with.
             """
+            # A signal sent to the process group stops the workers directly.
+            # Granian counts a worker that exits before it terminates it as a
+            # crash, which the time on_shutdown takes would otherwise allow.
+            for wrk in self.wrks:
+                wrk.interrupt_by_parent = True
             if on_shutdown is not None:
                 on_shutdown()
             super().shutdown(exit_code)

@@ -14,6 +14,7 @@ from reflex_base.utils.exceptions import ConfigError
 from reflex_base.vars.base import Var
 from reflex_base.vars.object import ObjectVar
 from reflex_feedback import FeedbackPlugin, recorder
+from reflex_feedback import plugin as feedback
 
 import reflex as rx
 
@@ -22,10 +23,12 @@ STATE = {
     "status": "status",
     "problem": "problem",
     "error": "error",
+    "refusal": "refusal",
     "time_left": "timeLeft",
     "microphone": "microphone",
     "microphone_problem": "microphoneProblem",
     "drawing": "drawing",
+    "paused": "paused",
     "comments": "comments",
     "can_resume": "canResume",
     "can_send": "canSend",
@@ -39,6 +42,7 @@ ACTIONS = {
     "dismiss": "dismissFeedback",
     "toggle_microphone": "toggleFeedbackMicrophone",
     "toggle_drawing": "toggleFeedbackDrawing",
+    "toggle_pause": "toggleFeedbackPause",
 }
 
 
@@ -79,6 +83,10 @@ def test_vars_match_the_browser_module():
         *ACTIONS.values(),
         "editFeedbackComment",
         "removeFeedbackComment",
+        "moveFeedbackComment",
+        "confirmFeedbackDiscard",
+        "keepFeedbackRecording",
+        "useFeedbackMeter",
         "FeedbackRoot",
         "FeedbackCommentBox",
         "FeedbackDrawingSurface",
@@ -86,17 +94,26 @@ def test_vars_match_the_browser_module():
 
 
 @pytest.mark.parametrize(
-    ("field", "literal"),
+    ("field", "values"),
     [
-        ("status", recorder.Status),
-        ("problem", recorder.Problem),
-        ("microphone", recorder.Microphone),
-        ("microphoneProblem", recorder.MicrophoneProblem),
+        ("status", get_args(recorder.Status)),
+        ("problem", get_args(recorder.Problem)),
+        ("refusal", ("", *get_args(recorder.Refusal))),
+        ("microphone", get_args(recorder.Microphone)),
+        ("microphoneProblem", get_args(recorder.MicrophoneProblem)),
     ],
 )
-def test_values_match_the_browser_module(field: str, literal: type):
+def test_values_match_the_browser_module(field: str, values: tuple[str, ...]):
     """The documented values of a field are the ones the browser module gives it."""
-    assert tuple(re.findall(r'"(\w*)"', _state_type()[field])) == get_args(literal)
+    assert tuple(re.findall(r'"(\w*)"', _state_type()[field])) == values
+
+
+def test_refusals_match_the_endpoint():
+    """The browser takes each refusal the endpoint answers, and only those."""
+    (names,) = re.findall(r"const REFUSALS = new Set\(\[(.*?)\]\);", MODULE, re.DOTALL)
+    refusals = set(get_args(recorder.Refusal))
+    assert set(re.findall(r'"(\w+)"', names)) == refusals
+    assert set(feedback._REFUSALS) == refusals
 
 
 def test_actions_run_in_the_event_trigger():
@@ -163,6 +180,9 @@ def test_drawing_surface():
     assert _props(recorder.drawing_surface(rx.el.div(), cursor="crosshair")) == (
         'jsx(FeedbackDrawingSurface,{css:({ ["cursor"] : "crosshair" })},'
         'jsx("div",{},))'
+    )
+    assert _props(recorder.drawing_surface(persistent=True)) == (
+        "jsx(FeedbackDrawingSurface,{persistent:true},)"
     )
 
 
