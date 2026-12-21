@@ -1,1 +1,1 @@
-Forms now warn about controls with a static ID and an empty name. Empty names, disabled controls and inputs that submit no value no longer satisfy required TypedDict fields.
+When an `on_submit` handler reads form data, Reflex warns if a control such as `rx.select` has a static `id` but a missing or empty `name`. Disabled controls, inputs that submit no value and controls with empty names no longer satisfy required TypedDict fields.
