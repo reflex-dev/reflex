@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
+from reflex_components_core.el.elements.base import BaseHTML
 from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
@@ -321,7 +322,9 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
     Returns:
         The generated markdown content.
     """
-    source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    from reflex_site_shared.docs.markdown import strip_doc_tests
+
+    source = strip_doc_tests(entry.source_path.read_text(encoding="utf-8")).lstrip()
     if entry.url_path == Path("changelog.md") or entry.url_path.parent == Path(
         "changelog"
     ):
@@ -478,7 +481,7 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         lines.extend([
             "### Shared HTML props",
             "",
-            *_reference_props([prop_entry(p) for p in shared]),
+            *_reference_props([prop_entry(p, BaseHTML) for p in shared]),
             "",
         ])
     if plain:

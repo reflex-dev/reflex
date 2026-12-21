@@ -11,6 +11,7 @@ from reflex_components_core.el.elements.base import BaseHTML
 from reflex_docgen import PropDocumentation, generate_documentation
 
 from reflex_docs.utils.component_types import type_label
+from reflex_docs.utils.library import prop_value_type
 
 component_documentation = functools.cache(generate_documentation)
 
@@ -79,12 +80,18 @@ def _event_label(spec: object) -> str:
     return " or ".join(dict.fromkeys(signatures))
 
 
-def prop_entry(prop: PropDocumentation) -> Entry:
-    """Keep the complete type even when a visual chip uses a shorter label."""
-    annotation = prop.type
-    origin = get_origin(annotation)
-    if isinstance(origin, type) and issubclass(origin, rx.Var):
-        annotation = get_args(annotation)[0]
+def prop_entry(prop: PropDocumentation, component: type[Component]) -> Entry:
+    """Keep the complete type even when a visual chip uses a shorter label.
+
+    Args:
+        prop: The documented prop.
+        component: The component declaring or inheriting the prop, whose
+            annotations fix the order of the type's members.
+
+    Returns:
+        The prop's reference entry.
+    """
+    annotation = prop_value_type(component, prop)
     description = prop.description or _PROP_DESCRIPTIONS.get(prop.name, "")
     default = prop.default_value
     # Some field docs continue with usage advice after a quoted default.
@@ -108,11 +115,13 @@ def component_reference(
     """Create the same public entries for the HTML and agent renderers."""
     doc = component_documentation(component)
     own, inherited = split_props(component, doc.props)
-    attrs = tuple(prop_entry(prop) for prop in inherited if prop not in shared)
+    attrs = tuple(
+        prop_entry(prop, component) for prop in inherited if prop not in shared
+    )
     triggers = component.get_event_triggers()
     reference = ComponentReference(
         (doc.description or "").strip(),
-        tuple(prop_entry(prop) for prop in own),
+        tuple(prop_entry(prop, component) for prop in own),
         tuple(
             Entry(
                 handler.name,

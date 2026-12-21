@@ -27,7 +27,9 @@ from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
 
 try:
-    from opentelemetry.sdk._logs import LoggingHandler
+    from opentelemetry.sdk._logs import (
+        LoggingHandler,  # pyright: ignore[reportAttributeAccessIssue]
+    )
 except ImportError:  # opentelemetry-sdk 1.46 removed the SDK's own handler.
     LoggingHandler = None
 
@@ -35,7 +37,7 @@ try:
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
     from opentelemetry.sdk._logs.export import (
-        InMemoryLogExporter as InMemoryLogRecordExporter,
+        InMemoryLogExporter as InMemoryLogRecordExporter,  # pyright: ignore[reportAttributeAccessIssue]
     )
 
 REFLEX_LOGGER = logging.getLogger("reflex")
