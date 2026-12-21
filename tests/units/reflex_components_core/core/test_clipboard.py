@@ -21,6 +21,10 @@ class ClipboardState(BaseState):
     def track_paste(self):
         """Record that something was pasted."""
 
+    @rx.event(prevent_default=False, stop_propagation=True)
+    def allow_paste(self):
+        """Let the browser paste, but keep the event from bubbling."""
+
 
 def _paste_hooks(on_paste) -> list[str]:
     """Render the hooks of a clipboard bound to a fixed target.
@@ -152,4 +156,55 @@ def test_native_actions_apply_in_either_order(action, reverse):
         handlers.reverse()
     assert _paste_hooks(handlers)[0].startswith(
         f'usePasteHandler(["paste-area"], ({{ ["{action}"] : true }}), '
+    )
+
+
+@pytest.mark.parametrize(
+    ("handlers", "hook_actions"),
+    [
+        pytest.param(
+            [ClipboardState.handle_paste.prevent_default, ClipboardState.allow_paste],
+            '({ ["preventDefault"] : true, ["stopPropagation"] : true })',
+            id="prevent_default_first",
+        ),
+        pytest.param(
+            [ClipboardState.allow_paste, ClipboardState.handle_paste.prevent_default],
+            '({ ["stopPropagation"] : true, ["preventDefault"] : true })',
+            id="prevent_default_last",
+        ),
+    ],
+)
+def test_native_actions_combine_across_handlers(handlers, hook_actions: str):
+    """Each handler's native paste actions apply, whatever the handler order."""
+    assert _paste_hooks(handlers)[0].startswith(
+        f'usePasteHandler(["paste-area"], {hook_actions}, '
+    )
+
+
+@pytest.mark.parametrize(
+    ("chain_actions", "hook_actions"),
+    [
+        pytest.param(
+            {"preventDefault": False},
+            '({ ["preventDefault"] : false, ["stopPropagation"] : true })',
+            id="allow_default",
+        ),
+        pytest.param(
+            {"stopPropagation": False},
+            '({ ["preventDefault"] : true, ["stopPropagation"] : false })',
+            id="allow_propagation",
+        ),
+    ],
+)
+def test_chain_event_actions_override_handlers(chain_actions, hook_actions: str):
+    """Explicit event actions on the chain itself override the handlers'."""
+    import dataclasses
+
+    chain = EventChain.create(
+        [ClipboardState.handle_paste.prevent_default, ClipboardState.allow_paste],
+        args_spec=Clipboard.get_event_triggers()["on_paste"],
+    )
+    chain = dataclasses.replace(chain, event_actions=chain_actions)
+    assert _paste_hooks(chain)[0].startswith(
+        f'usePasteHandler(["paste-area"], {hook_actions}, '
     )
