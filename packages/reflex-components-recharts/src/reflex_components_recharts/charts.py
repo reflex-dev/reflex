@@ -223,6 +223,10 @@ def _clamp_bar_size(bar_size: Any, max_bar_size: Any) -> Any:
         if isinstance(max_bar_size, Var)
         else LiteralVar.create(max_bar_size)
     )
+    if not isinstance(bar_var, NumberVar):
+        bar_var = bar_var.guess_type()
+    if not isinstance(max_var, NumberVar):
+        max_var = max_var.guess_type()
     if not isinstance(bar_var, NumberVar) or not isinstance(max_var, NumberVar):
         return bar_size
     return ternary_operation(bar_var > max_var, max_var, bar_var)

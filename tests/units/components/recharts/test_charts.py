@@ -1,5 +1,5 @@
 import pytest
-from reflex_base.vars.base import LiteralVar
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_recharts.charts import (
     AreaChart,
     BarChart,
@@ -100,5 +100,28 @@ def test_bar_chart_clamps_dynamic_bar_size_to_max_bar_size():
         f"barSize:(({bar_size_ref} > {max_bar_size_ref}) ? {max_bar_size_ref} : {bar_size_ref})",
         'height:"100%"',
         f"maxBarSize:{max_bar_size_ref}",
+        'width:"100%"',
+    ]
+
+
+def test_bar_chart_clamps_plain_numeric_var_to_max_bar_size():
+    """Ensure plain Var[int] / Var[float] instances are normalized and clamped."""
+    plain_bar_size = Var("dynamicBarSize", _var_type=int)
+    plain_max_bar_size = Var("dynamicMaxBarSize", _var_type=int)
+
+    chart = BarChart.create(bar_size=plain_bar_size, max_bar_size=plain_max_bar_size)
+    assert chart.children[0].render()["props"] == [
+        "barSize:((dynamicBarSize > dynamicMaxBarSize) ? dynamicMaxBarSize : dynamicBarSize)",
+        'height:"100%"',
+        "maxBarSize:dynamicMaxBarSize",
+        'width:"100%"',
+    ]
+
+    untyped_bar_size = Var("unknownBarSize")
+    chart_untyped = BarChart.create(bar_size=untyped_bar_size, max_bar_size=40)
+    assert chart_untyped.children[0].render()["props"] == [
+        "barSize:unknownBarSize",
+        'height:"100%"',
+        "maxBarSize:40",
         'width:"100%"',
     ]
