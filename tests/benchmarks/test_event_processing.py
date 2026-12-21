@@ -432,8 +432,8 @@ def on_event_harness():
     """Set up an EventNamespace with a connected socket for benchmarking on_event.
 
     The event processor's enqueue is mocked out so the benchmark isolates the
-    per-event router_data preparation (which reuses the connection-scoped
-    data gathered once in on_connect).
+    per-event router_data preparation (which reuses the headers decoded once
+    into the connection's ASGI scope).
 
     Yields:
         An async callable that feeds the given number of events through
@@ -505,9 +505,9 @@ def test_on_event_router_data(
 ):
     """Benchmark the per-event router_data preparation in on_event.
 
-    Headers and client IP are gathered once at connect time, so the
-    per-event path is reduced to merging the cached connection-scoped dict
-    with the event's navigation data.
+    Headers and client IP are decoded once, by the connection's first event,
+    and cached on its ASGI scope, so the per-event path is reduced to merging
+    that cached dict with the event's navigation data.
 
     Args:
         on_event_harness: The run_events async callable and its event loop.

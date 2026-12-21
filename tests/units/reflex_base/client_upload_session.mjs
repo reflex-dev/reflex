@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { createContext, SourceTextModule, SyntheticModule } from "node:vm";
 
-const source = fs.readFileSync(
-  path.join(path.dirname(process.argv[2]), "helpers/upload.js"),
+const helpers = path.join(path.dirname(process.argv[2]), "helpers");
+const source = fs.readFileSync(path.join(helpers, "upload.js"), "utf8");
+const websocketSource = fs.readFileSync(
+  path.join(helpers, "websocket.js"),
   "utf8",
 );
 // Dependency-free, so evaluated for real: the tests read the toast it shows.
@@ -13,6 +15,20 @@ const showErrorSource = fs.readFileSync(
   path.join(path.dirname(process.argv[2]), "helpers/show_error.js"),
   "utf8",
 );
+
+// Whether the running test uploads beside Socket.IO rather than the plain WebSocket.
+let socketio = false;
+
+/** Register a test for the plain WebSocket transport and for Socket.IO. */
+const test = (name, fn) => {
+  for (const transport of [false, true]) {
+    nodeTest(`${name} (${transport ? "socket.io" : "websocket"})`, (t) => {
+      // Top-level tests run one at a time, so this holds for the whole test.
+      socketio = transport;
+      return fn(t);
+    });
+  }
+};
 
 /** Run the actual upload helper with a held cookie exchange and fake XHR. */
 async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
@@ -23,6 +39,8 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
   const context = createContext({
     AbortController,
     FormData,
+    TextDecoder,
+    TextEncoder,
     URL,
     console,
     window,
@@ -38,15 +56,19 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
       }
     },
   });
-  const module = new SourceTextModule(source, { context });
-  await module.link((specifier) => {
+  const link = (specifier) => {
     if (specifier === "$/utils/helpers/show_error") {
       return new SourceTextModule(showErrorSource, { context });
     }
     const exports =
       specifier === "$/env.json"
         ? { default: { UPLOAD: "/upload" } }
-        : { parseJson: JSON.parse };
+        : {
+            parseJson: JSON.parse,
+            parseJsonLenient: JSON.parse,
+            undefinedToNull: (_key, value) =>
+              value === undefined ? null : value,
+          };
     return new SyntheticModule(
       Object.keys(exports),
       function () {
@@ -55,14 +77,32 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
       },
       { context },
     );
-  });
+  };
+  const module = new SourceTextModule(source, { context });
+  await module.link(link);
   await module.evaluate();
+  const transport = new SourceTextModule(websocketSource, { context });
+  await transport.link(link);
+  await transport.evaluate();
   let finish;
   const readiness = new Promise((resolve) => {
     finish = resolve;
   });
   const refs = {};
-  const socket = { connected: true, _callbacks: { $event: [] } };
+  // The upload hands its updates to the socket's own "event" handlers.
+  const updates = [];
+  const onEvent = (update) => updates.push(update);
+  let socket;
+  if (socketio) {
+    socket = { connected: true, _callbacks: { $event: [onEvent] } };
+  } else {
+    socket = new transport.namespace.ReflexWebSocket(
+      "http://localhost:8000/_event",
+    );
+    // As after the handshake that acknowledges its connect.
+    socket.connected = true;
+    socket.on("event", onEvent);
+  }
   const start = (devMode = false) =>
     module.namespace.uploadFiles(
       "handler",
@@ -78,7 +118,7 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
       () => readiness,
       devMode,
     );
-  return { start, finish, refs, requests, socket };
+  return { start, finish, refs, requests, socket, updates };
 }
 
 test("queued uploads are cancellable before the cookie exchange finishes", async () => {
@@ -123,10 +163,14 @@ test("a ready upload starts once and cleans up its controller", async () => {
   const request = upload.requests[0];
   assert.equal(request.withCredentials, true);
   request.status = 200;
-  request.responseText = "";
+  request.responseText = '{"delta": {"test": {"count": 1}}}\n';
   request.onload();
   assert.equal((await pending).status, 200);
   assert.equal(upload.refs.__upload_controllers_test, undefined);
+  // The module's own realm built the update, so compare by value.
+  assert.deepEqual(JSON.parse(JSON.stringify(upload.updates)), [
+    { delta: { test: { count: 1 } } },
+  ]);
 });
 
 const SESSION_REASON = "The session does not authorize this client token.";

@@ -174,10 +174,14 @@ def test_connection_banner(
     app_token_manager = connection_banner.token_manager()
     assert token in app_token_manager.token_to_sid
     sid_before = app_token_manager.token_to_sid[token]
+    # The page load the tab connects from, the same on every reconnect.
+    page_id = app_token_manager.token_to_socket[token].page
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_before)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_before, page=page_id
+            )
         )
 
     delay_button = page.locator("#delay")
@@ -218,7 +222,9 @@ def test_connection_banner(
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_after)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_after, page=page_id
+            )
         )
 
     # Count should have incremented after coming back up

@@ -46,7 +46,7 @@ def FormSubmitName(
 
         @rx.event
         def form_submit(self, form_data: dict):
-            # A file input submits its contents as bytes.
+            # The file input submits bytes over Socket.IO, and {} as JSON.
             self.form_data = {
                 name: value for name, value in form_data.items() if name != "attachment"
             }
@@ -131,7 +131,8 @@ def FormSubmitName(
                     rx.input(id="name_input", default_value="id_override"),
                     rx.el.input(type="hidden", name="tag", value="a"),
                     rx.el.input(type="hidden", name="tag", value="b"),
-                    # Its File makes Socket.IO send the event as a binary packet.
+                    # Under transport="socketio", its File makes Socket.IO send
+                    # the event as a binary packet.
                     rx.el.input(type="file", name="attachment"),
                     rx.checkbox(name="bool_input"),
                     rx.switch(name="bool_input2"),
@@ -175,32 +176,39 @@ def FormSubmitName(
 @pytest.fixture(
     scope="module",
     params=[
-        functools.partial(FormSubmitName, form_component="rx.form.root"),
-        functools.partial(FormSubmitName, form_component="rx.el.form"),
+        ("rx.form.root", None),
+        ("rx.el.form", None),
+        ("rx.el.form", "socketio"),
     ],
     ids=[
         "name-radix",
         "name-html",
+        "name-html-socketio",
     ],
 )
 def form_submit(request, tmp_path_factory) -> Generator[AppHarness, None, None]:
     """Start FormSubmit app at tmp_path via AppHarness.
 
     Args:
-        request: pytest request fixture
+        request: pytest request fixture, whose param names the form component
+            and the transport, None for the default
         tmp_path_factory: pytest tmp_path_factory fixture
 
     Yields:
         running AppHarness instance
     """
+    form_component, transport = request.param
     param_id = request._pyfuncitem.callspec.id.replace("-", "_")
-    with AppHarness.create(
-        root=tmp_path_factory.mktemp("form_submit"),
-        app_source=request.param,
-        app_name=request.param.func.__name__ + f"_{param_id}",
-    ) as harness:
-        assert harness.app_instance is not None, "app is not running"
-        yield harness
+    with pytest.MonkeyPatch.context() as env:
+        if transport is not None:
+            env.setenv("REFLEX_TRANSPORT", transport)
+        with AppHarness.create(
+            root=tmp_path_factory.mktemp("form_submit"),
+            app_source=functools.partial(FormSubmitName, form_component=form_component),
+            app_name=f"{FormSubmitName.__name__}_{param_id}",
+        ) as harness:
+            assert harness.app_instance is not None, "app is not running"
+            yield harness
 
 
 def test_submit(page: Page, form_submit: AppHarness):
@@ -442,7 +450,10 @@ def test_button_typed_dialog_close(
 
 @pytest.mark.ignore_console_error
 def test_submit_over_message_limit(
-    page: Page, form_submit: AppHarness, caplog: pytest.LogCaptureFixture
+    page: Page,
+    form_submit: AppHarness,
+    caplog: pytest.LogCaptureFixture,
+    request: pytest.FixtureRequest,
 ):
     """A submission too large for one message is shown and logged, not sent.
 
@@ -450,7 +461,10 @@ def test_submit_over_message_limit(
         page: Playwright page.
         form_submit: harness for FormSubmit app
         caplog: pytest log capture fixture.
+        request: pytest request fixture, naming the app's transport.
     """
+    if request.node.callspec.params["form_submit"][1] != "socketio":
+        pytest.skip("Only Socket.IO sends a file input's contents; JSON sends {}.")
     assert form_submit.frontend_url is not None
     assert form_submit.app_module is not None
     state_name = form_submit.app_module.FormState.get_full_name()

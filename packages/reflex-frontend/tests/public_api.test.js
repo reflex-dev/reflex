@@ -27,6 +27,7 @@ const PUBLIC_API = {
     "evalReactComponent",
     "generateUUID",
     "getBackendURL",
+    "getChannel",
     "getClientState",
     "getFormData",
     "getRefValue",
@@ -92,7 +93,7 @@ const PUBLIC_API = {
   "$/utils/helpers/array": ["default"],
   "$/utils/helpers/datetime": ["default"],
   "$/utils/helpers/debounce": ["default"],
-  "$/utils/helpers/json": ["parseJson"],
+  "$/utils/helpers/json": ["parseJson", "parseJsonLenient", "undefinedToNull"],
   "$/utils/helpers/paste": ["default"],
   "$/utils/helpers/range": ["default"],
   "$/utils/helpers/set": [
@@ -108,6 +109,15 @@ const PUBLIC_API = {
   ],
   "$/utils/helpers/throttle": ["default"],
   "$/utils/helpers/upload": ["uploadFiles"],
+  "$/utils/helpers/websocket": [
+    "HYDRATION_PAYLOAD_TOO_LARGE",
+    "ReflexWebSocket",
+    "decodeChannelFrame",
+    "disableChannels",
+    "encodeChannelFrame",
+    "getChannel",
+    "hydrationTooLargeError",
+  ],
   "$/components/reflex/radix_themes_color_mode_provider": ["default"],
   "$/components/shiki/code": ["Code"],
 };
