@@ -197,17 +197,18 @@ class FillHandleState(rx.State):
 
     @rx.event
     def handle_cell_change(self, data: dict):
-        row_index = data.get("rowIndex", 0)
-        field = data.get("field", "")
-        new_value = data.get("newValue", "")
-        if not 0 <= row_index < len(self.data):
+        row = next((r for r in self.data if r["item"] == data["node_id"]), None)
+        if row is None:
             return
-        old_value = self.data[row_index].get(field, "")
+        field = data["field"]
+        old_value = row[field]
+        new_value = data["newValue"]
+        row_number = data["rowIndex"] + 1
 
-        change_msg = f"Row {row_index + 1}, {field}: '{old_value}' → '{new_value}'"
+        change_msg = f"Row {row_number}, {field}: '{old_value}' → '{new_value}'"
         self.change_log = [change_msg] + self.change_log[:9]  # Keep last 10 changes
 
-        self.data[row_index][field] = new_value
+        row[field] = new_value
 
 
 fill_column_defs = [
@@ -228,6 +229,7 @@ def fill_handle_example():
             id="fill_handle_grid",
             column_defs=fill_column_defs,
             row_data=FillHandleState.data,
+            row_id_key="item",
             cell_selection={
                 "handle": {
                     "mode": "fill",  # Enable fill handle
@@ -257,17 +259,26 @@ def fill_handle_example():
 ```
 
 ```python test
-def test_cell_change_is_logged(demo, page):
-    banana = demo.get_by_role("row", name=re.compile("^Banana ")).get_by_role(
-        "gridcell"
-    )
-    banana.nth(1).dblclick()
+@pytest.mark.parametrize(
+    ("sort_by_quantity", "item", "expected"),
+    [
+        (False, "Banana", "Row 2, quantity: '15' → '20'"),
+        (True, "Cherry", "Row 1, quantity: '8' → '20'"),
+    ],
+)
+def test_cell_change_is_logged(demo, page, sort_by_quantity, item, expected):
+    if sort_by_quantity:
+        header = demo.get_by_role("columnheader", name=re.compile("Quantity"))
+        header.click()
+        expect(header).to_have_attribute("aria-sort", "ascending")
+
+    cells = demo.get_by_role("row", name=re.compile(f"^{item} ")).get_by_role("gridcell")
+    cells.nth(1).dblclick()
     page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type("20")
     page.keyboard.press("Enter")
-    log = demo.get_by_text("Row 2,")
-    expect(log).to_be_visible()
-    expect(log).to_have_text("Row 2, quantity: '15' → '20'")
+    expect(demo.get_by_text(expected, exact=True)).to_be_visible()
+    expect(cells.nth(1)).to_have_text("20")
 ```
 
 ## Advanced Configuration Options
