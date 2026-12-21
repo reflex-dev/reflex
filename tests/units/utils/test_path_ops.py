@@ -7,6 +7,7 @@ import json
 import multiprocessing
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1041,3 +1042,58 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_rm_removes_a_tree_with_a_read_only_directory(tmp_path: Path) -> None:
+    """A read-only subdirectory must not stop the tree from being removed (#8362).
+
+    Args:
+        tmp_path: The directory holding the tree to remove.
+    """
+    root = tmp_path / "node_modules"
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("x")
+    pkg.chmod(0o500)
+
+    path_ops.rm(root)
+
+    assert not root.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_rm_failure_leaves_the_tree_listable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed removal raises and leaves the tree usable, not write-only (#8362).
+
+    Args:
+        tmp_path: The directory holding the tree to remove.
+        monkeypatch: Fixture used to make one unlink fail and then to restore it.
+    """
+    root = tmp_path / "node_modules"
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "f.js").write_text("x")
+
+    real_unlink = os.unlink
+
+    def blocked_unlink(path, *args, **kwargs):
+        if str(path).endswith("f.js"):
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", blocked_unlink)
+
+    with pytest.raises(OSError, match="after making it writable"):
+        path_ops.rm(root)
+
+    monkeypatch.undo()
+
+    # The tree is still there, but the user can list it and fix it by hand.
+    assert os.listdir(root) == ["pkg"]
+    mode = root.stat().st_mode
+    assert mode & stat.S_IRUSR
+    assert mode & stat.S_IWUSR
+    assert mode & stat.S_IXUSR
