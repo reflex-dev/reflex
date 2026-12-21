@@ -1077,12 +1077,13 @@ class BaseStateEventProcessor(EventProcessor):
     @functools.cached_property
     def _awaiting_hydrate(
         self,
-    ) -> dict[str, list[tuple[EventQueueEntry, RegisteredEventHandler]]]:
+    ) -> dict[str, dict[str, tuple[EventQueueEntry, RegisteredEventHandler]]]:
         """Client events set aside until their client hydrated its new state.
 
         Returns:
             The queue entries and their handlers indexed by client token, in
-            arrival order.
+            arrival order by transaction id. A token remains present while its
+            request is outstanding, even when every waiter was cancelled.
         """
         return {}
 
@@ -1098,6 +1099,16 @@ class BaseStateEventProcessor(EventProcessor):
             The client tokens.
         """
         return set()
+
+    async def stop(self, graceful_shutdown_timeout: float | None = None) -> None:
+        """Discard connection-specific hydration requests after shutdown.
+
+        Args:
+            graceful_shutdown_timeout: Seconds to allow for draining the queue.
+        """
+        await super().stop(graceful_shutdown_timeout)
+        self._awaiting_hydrate.clear()
+        self._connected_clients.clear()
 
     async def _await_client_hydrate(
         self, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
@@ -1125,11 +1136,13 @@ class BaseStateEventProcessor(EventProcessor):
             or ctx.token not in self._connected_clients
         ):
             return False
-        waiting = self._awaiting_hydrate.setdefault(ctx.token, [])
-        waiting.append((entry, registered_handler))
-        # Events the client sent before the request reached it arrive before its
-        # hydrate, so they wait for the same one.
-        if len(waiting) == 1:
+        request_needed = ctx.token not in self._awaiting_hydrate
+        waiting = self._awaiting_hydrate.setdefault(ctx.token, {})
+        waiting[ctx.txid] = (entry, registered_handler)
+        self._futures[ctx.txid].add_done_callback(
+            lambda _, txid=ctx.txid: waiting.pop(txid, None)
+        )
+        if request_needed:
             try:
                 await ctx.emit_event(Event(name=CompileVars.REHYDRATE))
             except (Exception, asyncio.CancelledError):
@@ -1154,7 +1167,9 @@ class BaseStateEventProcessor(EventProcessor):
             return
         token_queue = self._token_queues.get(token)
         position = 1
-        for entry, registered_handler in waiting:
+        for txid, (entry, registered_handler) in waiting.items():
+            if (future := self._futures.get(txid)) is None or future.done():
+                continue
             resumed = dataclasses.replace(entry, _waited_for_hydrate=True)
             if token_queue and not registered_handler.handler.is_background:
                 token_queue.insert(position, (resumed, registered_handler))

@@ -8561,3 +8561,61 @@ async def test_await_browser_call_without_a_frontend_raises(
             "catch BrowserDisconnectedError where no page may be connected."
         )
     ]
+
+
+async def test_superseded_hydrate_waiters_across_restart(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Only live searches wait, and a restarted processor requests a new hydrate."""
+
+    class SearchState(State):
+        queries: list[str] = []
+
+        @event(supersedes=True)
+        def search(self, query: str):
+            self.queries = [*self.queries, query]
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    processor = real_base_state_processor
+    held = _held_for_hydrate(monkeypatch, processor, 1)
+
+    async def search(query: str):
+        held.clear()
+        future = await processor.enqueue(
+            token,
+            _client_event(SearchState.search(query), _view("/")),
+            _from_client=True,
+        )
+        await asyncio.wait_for(held.wait(), timeout=5)
+        return future
+
+    request = (token, (Event(name=CompileVars.REHYDRATE),))
+    async with processor:
+        processor._connected_clients.add(token)
+        first = await search("a")
+        second = await search("ab")
+        assert first.cancelled()
+        assert len(processor._awaiting_hydrate[token]) == 1
+        assert emitted_events == [request]
+
+    assert second.cancelled()
+    assert not processor._awaiting_hydrate
+    assert not processor._connected_clients
+    async with processor:
+        processor._connected_clients.add(token)
+        latest = await search("abc")
+        assert emitted_events == [request, request]
+        hydrate = await processor.enqueue(
+            token,
+            _client_event(State.hydrate_and_load(vars={}), _view("/")),  # pyright: ignore[reportCallIssue]
+            _from_client=True,
+        )
+        await asyncio.wait_for(hydrate.wait_all(), timeout=5)
+        await asyncio.wait_for(latest.wait_all(), timeout=5)
+
+    async with _read_back(processor, token) as root:
+        assert (await root.get_state(SearchState)).queries == ["abc"]
