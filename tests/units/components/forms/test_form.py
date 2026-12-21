@@ -833,6 +833,32 @@ def test_on_submit_typed_dict_accepts_debounced_control_name():
     )
 
 
+def test_on_submit_disabled_controls_with_typed_dict_defaults():
+    """Required lists and booleans get defaults when their controls submit nothing."""
+
+    class Defaults(TypedDict):
+        tags: list[str]
+        maybe: list[str] | None
+        subscribe: bool
+        consent: bool | None
+        email: str
+
+    class DefaultsState(rx.State):
+        @rx.event
+        def on_submit(self, form_data: Defaults):
+            pass
+
+    HTMLForm.create(
+        rx.el.input(name="tags[]", disabled=True),
+        rx.el.input(name="maybe", type="hidden", disabled=True),
+        rx.checkbox(name="subscribe", disabled=True),
+        rx.el.input(name="consent", type="checkbox", disabled=True),
+        rx.el.input(name="email"),
+        rx.el.input(name="email", disabled=True),
+        on_submit=DefaultsState.on_submit,
+    )
+
+
 def test_on_submit_typed_dict_list_field_accepts_bracketed_control_name():
     """A required list field is filled by controls named ``name[]``."""
 

@@ -201,26 +201,30 @@ def _iter_form_controls(
 
 
 def _form_fills_field(
-    name: str, field_types: dict[str, Any], form_keys: set[str]
+    name: str, field_types: dict[str, Any], form_keys: dict[str, bool]
 ) -> bool:
     """Check whether a form's static field names fill a TypedDict field.
 
     Args:
         name: The TypedDict field.
         field_types: The TypedDict's field types.
-        form_keys: The form's static field names.
+        form_keys: Each static name and whether any control can submit it.
 
     Returns:
-        Whether a field of that name is submitted or, for a list field, one
-        named ``name[]``, unless the TypedDict declares ``name[]`` itself.
+        Whether a control supplies the key or the backend supplies a default
+        for a declared list or boolean whose controls submit nothing.
     """
-    if name in form_keys:
+    if form_keys.get(name):
         return True
-    bracketed = f"{name}[]"
-    if bracketed not in form_keys or bracketed in field_types:
-        return False
     field_type = value_inside_optional(field_types[name])
-    return (get_origin(field_type) or field_type) is list
+    if field_type is bool:
+        return name in form_keys
+    if (get_origin(field_type) or field_type) is not list:
+        return False
+    bracketed = f"{name}[]"
+    return name in form_keys or (
+        bracketed in form_keys and bracketed not in field_types
+    )
 
 
 def _format_field_list(fields: tuple[str, ...]) -> str:
@@ -414,11 +418,11 @@ class Form(BaseHTML):
             })
         return render_tag
 
-    def _check_submission_names(self, form_keys: set[str] | None) -> bool:
+    def _check_submission_names(self, form_keys: dict[str, bool] | None) -> bool:
         """Warn about missing names and collect keys for TypedDict handlers.
 
         Args:
-            form_keys: Set to populate when checking required fields.
+            form_keys: Map each static name to whether a control can submit it.
 
         Returns:
             Whether a control can submit under a dynamic name.
@@ -428,17 +432,19 @@ class Form(BaseHTML):
             if name and form_keys is None:
                 continue
             disabled = _get_control_prop(control, "disabled")
-            if disabled is True or (
-                isinstance(disabled, LiteralVar) and disabled._decode() is True
+            if (
+                disabled is True
+                or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
+                or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
             ):
-                continue
-            if _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES:
+                if form_keys is not None and isinstance(name, str):
+                    form_keys.setdefault(name, False)
                 continue
             if name is _DYNAMIC_FORM_FIELD:
                 has_dynamic_names = True
                 continue
             if isinstance(name, str) and form_keys is not None:
-                form_keys.add(name)
+                form_keys[name] = True
                 continue
 
             get_id = getattr(control, "_get_form_control_id", None)
@@ -519,7 +525,7 @@ class Form(BaseHTML):
             self._check_submission_names(None)
             return
 
-        form_keys: set[str] = set()
+        form_keys: dict[str, bool] = {}
         if self._check_submission_names(form_keys):
             return
 

@@ -1,1 +1,1 @@
-`rx.select` now warns when a submit handler reads form data and the select has an ID but no submission name. Set `name` on the select even inside a named `rx.form.field`.
+When a submit handler reads form data, Reflex warns if an enabled `rx.select` has a static trigger `id` and a missing or empty `name`. Set `name` on the select even inside a named `rx.form.field`.
