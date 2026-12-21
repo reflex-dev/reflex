@@ -232,9 +232,9 @@ class DependencyTracker:
             )
             self.rebindable.add(instruction.argval)
         elif is_dependency(target_state, instruction.argval):
-            self.dependencies.setdefault(target_state.get_full_name(), set()).add(
-                instruction.argval
-            )
+            self.dependencies.setdefault(
+                target_state._get_default_full_name(), set()
+            ).add(instruction.argval)
         else:
             self.rebindable.add(instruction.argval)
 

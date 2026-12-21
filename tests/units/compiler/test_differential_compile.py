@@ -13,9 +13,11 @@ from tempfile import TemporaryDirectory
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from reflex_base.components.memo import MEMOS
 
 from reflex.compiler import disk_cache, rebuild
 from tests.compiler_project import compiler_project, write_input
+from tests.units.name_resolvers import stub_resolver
 
 _APP = """\
 import os
@@ -525,6 +527,47 @@ def test_members_added_to_imported_states_survive_reuse(
         assert _outputs(cached) == _outputs(clean), step
         if calls is not None:
             assert evaluated == calls, step
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+@pytest.mark.parametrize(
+    "var_names",
+    [
+        # ``extra`` goes by a key that sorts after ``label`` and ``more``,
+        # though its name sorts before them.
+        {"extra": "z"},
+        # ``label`` goes by the name of the var the page adds, which keeps it.
+        {"label": "extra"},
+    ],
+    ids=["renamed_added_var", "key_named_like_added_var"],
+)
+def test_members_added_under_renamed_vars_survive_reuse(
+    tmp_path, monkeypatch, var_names
+):
+    """A reused page's vars keep their keys and order in a state with renamed vars.
+
+    Args:
+        tmp_path: Isolated app project.
+        monkeypatch: Fixture controlling module imports and build options.
+        var_names: The keys the resolver gives the vars of these names.
+    """
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    text = _ADDED_MEMBERS.replace(
+        "FIRST",
+        "SharedState.add_var('extra', int, 3); "
+        "SharedState._create_setter('extra', SharedState.extra)",
+    ).replace("SECOND", "pass")
+    write_input(source, text)
+    renamed = stub_resolver(var_names=var_names, digest="z")
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True, name_resolver=renamed) == ["first", "second"]
+    # The contexts file is rebuilt with the reused first page's slice.
+    write_input(source, text.replace("pass", "SharedState.add_var('more', int, 0)"))
+    assert build(cached, cache=True, name_resolver=renamed) == ["second"]
+    clean = tmp_path / "clean"
+    build(clean, cache=True, name_resolver=renamed)
+    assert _outputs(cached) == _outputs(clean)
 
 
 @pytest.mark.parametrize(
@@ -1156,3 +1199,51 @@ app.add_page(index, route="/")
     assert expected == initial.replace(b"first", b"later")
     assert _outputs(web) == _outputs(clean)
     assert build(web, cache=True) == []
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_a_new_wire_name_scheme_recompiles_every_page(tmp_path, monkeypatch):
+    """Pages and the contexts file compile the names the resolver gives.
+
+    Switching minification on, or editing its ids, changes no project file the
+    pages read, so the scheme is an input of every output.
+    """
+    # A memo another test's module registered at import keeps the names it was
+    # built with, which the minified builds would rightly reject as stale.
+    MEMOS.clear()
+    build = compiler_project(tmp_path, monkeypatch)
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+class PageState(rx.State):
+    counter: int = 7
+
+    @rx.event
+    def bump(self):
+        self.counter += 1
+
+def index():
+    calls.append("index")
+    return rx.el.button(PageState.counter, on_click=PageState.bump)
+
+def about():
+    calls.append("about")
+    return rx.el.p("About")
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""",
+    )
+    minified = stub_resolver(handler_prefix="h_", digest="h")
+    web = tmp_path / ".web"
+    clean = tmp_path / "clean"
+    assert build(web, cache=True) == ["index", "about"]
+    initial = _outputs(web)
+    assert build(web, cache=True, name_resolver=minified) == ["index", "about"]
+    assert build(clean, cache=True, name_resolver=minified) == ["index", "about"]
+    assert _outputs(clean) != initial
+    assert _outputs(web) == _outputs(clean)
+    assert build(web, cache=True, name_resolver=minified) == []

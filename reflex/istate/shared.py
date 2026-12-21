@@ -255,7 +255,7 @@ class SharedStateBaseInternal(State):
 
         Args:
             current_dirty_vars: Updated with the vars of each state that has
-                some, by state full name.
+                some, by state default full name.
 
         Returns:
             Whether any state had vars to take.
@@ -265,7 +265,7 @@ class SharedStateBaseInternal(State):
             # A substate of a shared state is a shared state.
             state = cast("SharedStateBaseInternal", state)
             if previous_dirty_vars := state._previous_dirty_vars:
-                current_dirty_vars[state.get_full_name()] = previous_dirty_vars
+                current_dirty_vars[state._get_default_full_name()] = previous_dirty_vars
                 state._previous_dirty_vars = set()
                 taken = True
         return taken
@@ -346,14 +346,16 @@ class SharedStateBaseInternal(State):
                 f"{linked_cls.__name__} is already linked."
             )
             raise ReflexRuntimeError(msg)
-        state_name = self.get_full_name()
+        state_name = self._get_default_full_name()
         if (links := self._reflex_internal_links) and self.get_substates():
             prefix = f"{state_name}."
             linked_name = min(
                 (name for name in links if name.startswith(prefix)), default=None
             )
             if linked_name is not None:
-                substate_cls = self.get_root_state().get_class_substate(linked_name)
+                substate_cls = RegistrationContext.get()._get_state_by_default_name(
+                    linked_name
+                )
                 msg = (
                     f"Cannot link {type(self).__name__} because its substate "
                     f"{substate_cls.__name__} is already linked."
@@ -389,12 +391,12 @@ class SharedStateBaseInternal(State):
             msg = "Can only unlink SharedState instances."
             raise ReflexRuntimeError(msg)
 
-        state_name = self.get_full_name()
+        state_name = self._get_default_full_name()
         if (
             not self._reflex_internal_links
             or state_name not in self._reflex_internal_links
         ):
-            msg = f"State {state_name} is not linked and cannot be unlinked."
+            msg = f"State {self.get_full_name()} is not linked and cannot be unlinked."
             raise ReflexRuntimeError(msg)
 
         private_states = self._linked_locks_holder()._private_states
@@ -524,7 +526,8 @@ class SharedStateBaseInternal(State):
 
         Args:
             previous_dirty_vars: When apply linked state changes to other
-                tokens, provide mapping of state full_name to set of dirty vars.
+                tokens, provide mapping of state default full name (the key of
+                ``_reflex_internal_links``) to set of dirty vars.
 
         Yields:
             None.
@@ -551,7 +554,7 @@ class SharedStateBaseInternal(State):
                     linked_token,
                 ) in self._reflex_internal_links.items():
                     linked_state_cls: type[SharedState] = (
-                        self.get_root_state().get_class_substate(  # pyright: ignore[reportAssignmentType]
+                        RegistrationContext.get()._get_state_by_default_name(  # pyright: ignore[reportAssignmentType]
                             linked_state_name
                         )
                     )
@@ -566,7 +569,9 @@ class SharedStateBaseInternal(State):
                     if previous_dirty_vars:
                         # The substates of a linked state are linked with it.
                         for state in _iter_subtree(linked_state):
-                            if dv := previous_dirty_vars.get(state.get_full_name()):
+                            if dv := previous_dirty_vars.get(
+                                state._get_default_full_name()
+                            ):
                                 state.dirty_vars.update(dv)
                                 state._mark_dirty()
                 yield None
@@ -638,7 +643,7 @@ class SharedStateBaseInternal(State):
 
         Args:
             affected_tokens: Set to update with client tokens that need notification.
-            current_dirty_vars: Dict to update with dirty var mappings per state.
+            current_dirty_vars: Dict to update with dirty vars by state default full name.
         """
         for substate in self.substates.values():
             if not isinstance(substate, SharedState):
@@ -725,4 +730,4 @@ class SharedState(SharedStateBaseInternal, mixin=True):
             # `_modify_linked_states` without having to use `.get_state()` which
             # pulls in all linked states and substates which may not actually be
             # accessed for this event.
-            root_state._always_dirty_substates.add(SharedStateBaseInternal.get_name())
+            root_state._always_dirty_substates.add(SharedStateBaseInternal)
