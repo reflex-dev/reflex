@@ -1,0 +1,376 @@
+"""Failovers of the Redis Sentinel deployment in compose.yaml under event load.
+
+They stop and start its containers, so they only run when
+REFLEX_TEST_REDIS_HA_PROJECT names the compose project running it:
+
+    docker compose -p reflex-redis-ha -f tests/redis_ha/compose.yaml --profile sentinel up -d --wait
+    REFLEX_TEST_REDIS_HA_PROJECT=reflex-redis-ha uv run pytest tests/redis_ha -s
+
+Each failover prints what it cost; REFLEX_TEST_REDIS_HA_REPORT appends it as
+JSON lines to a file as well.
+"""
+
+import asyncio
+import contextlib
+import dataclasses
+import os
+import time
+import uuid
+from collections import Counter
+
+import pytest
+from redis.asyncio.sentinel import SentinelConnectionPool
+from redis.exceptions import RedisError
+
+from reflex.istate.manager.redis import StateManagerRedis
+from reflex.istate.manager.token import BaseStateToken
+from reflex.utils import prerequisites
+from reflex.utils._redis_retry import FailFastRetry
+from reflex.utils.redis_client import MASTER_CHECK_INTERVAL, create_sentinel_client
+from tests.redis_ha.harness import (
+    DATA_PASSWORD,
+    LOCK_WAKE_LIMIT,
+    RETRY_WINDOW,
+    SCENARIO_TIMEOUT,
+    FailoverState,
+    Load,
+    _client,
+    _is_valkey,
+    _lock_wake_latency,
+    _print_task_stacks,
+    _report,
+    _role,
+    _stop_node,
+    _wait_for_replicas,
+    _wait_until_healthy,
+)
+
+PROJECT = os.environ.get("REFLEX_TEST_REDIS_HA_PROJECT")
+
+pytestmark = pytest.mark.skipif(
+    not PROJECT, reason="REFLEX_TEST_REDIS_HA_PROJECT names no Sentinel deployment."
+)
+
+SERVICE = "mymaster"
+SENTINEL_PORTS = (26400, 26401, 26402)
+DATA_PORTS = (6400, 6401, 6402)
+SENTINEL_PASSWORD = "sentinelpass"
+URL = (
+    f"redis+sentinel://:{DATA_PASSWORD}@"
+    + ",".join(f"127.0.0.1:{port}" for port in SENTINEL_PORTS)
+    + f"/{SERVICE}/2?sentinel_password={SENTINEL_PASSWORD}"
+)
+
+# compose.yaml's failover-timeout: a Sentinel starts no failover of a master
+# within twice that of the last one.
+FAILOVER_TIMEOUT = 4.0
+
+
+def _container(port: int) -> str:
+    """Get the container of a data node.
+
+    Args:
+        port: The node's port.
+
+    Returns:
+        The container name.
+    """
+    return f"{PROJECT}-data-{DATA_PORTS.index(port)}-1"
+
+
+def _healthy_master() -> int | None:
+    """Get the master if the deployment is whole and settled.
+
+    Returns:
+        The master's port, or None while a node is down, out of sync, or a
+        Sentinel has not settled on the master.
+    """
+    masters = set()
+    for port in SENTINEL_PORTS:
+        with _client(port, SENTINEL_PASSWORD) as sentinel:
+            state = sentinel.sentinel_master(SERVICE)
+            replicas = sentinel.sentinel_slaves(SERVICE)
+            assert isinstance(state, dict)
+            assert isinstance(replicas, list)
+            if state["flags"] != "master" or state["num-slaves"] != 2:
+                return None
+            # A Sentinel that has not seen a replica as one since the last
+            # failover demotes it again when the next failover promotes it,
+            # leaving no primary (valkey-io/valkey#5557).
+            if any(replica["role-reported"] != "slave" for replica in replicas):
+                return None
+            masters.add(state["port"])
+    if len(masters) != 1:
+        return None
+    (master,) = masters
+    with _client(master) as client:
+        info = client.info("replication")
+    if info["role"] != "master" or info["connected_slaves"] != 2:
+        return None
+    replicas = [info[f"slave{i}"] for i in range(2)]
+    if any(r["state"] != "online" or r["lag"] > 1 for r in replicas):
+        return None
+    return master
+
+
+@dataclasses.dataclass
+class FailoverTimeline:
+    """When the steps of a failover happened, in seconds after it started."""
+
+    old_master: int
+    started: float
+    promoted: float | None = None
+    discovered: float | None = None
+    demoted: float | None = None
+    new_master: int | None = None
+
+    async def observe(self) -> None:
+        """Poll the deployment until the failover has completed."""
+        await asyncio.gather(
+            self._observe_promotion(),
+            self._observe_discovery(),
+            self._observe_demotion(),
+        )
+
+    def _now(self) -> float:
+        return time.monotonic() - self.started
+
+    async def _observe_promotion(self) -> None:
+        replicas = [port for port in DATA_PORTS if port != self.old_master]
+        while self.promoted is None:
+            roles = await asyncio.gather(
+                *(asyncio.to_thread(_role, port) for port in replicas)
+            )
+            if "master" in roles:
+                self.promoted = self._now()
+            await asyncio.sleep(0.02)
+
+    async def _observe_discovery(self) -> None:
+        # Observe the same early promotion signal as the application clients.
+        async with create_sentinel_client(
+            URL,
+            prerequisites._redis_client_kwargs(FailFastRetry),
+            prerequisites._redis_pool_limits(),
+        ) as client:
+            pool = client.connection_pool
+            assert isinstance(pool, SentinelConnectionPool)
+            while self.discovered is None:
+                with contextlib.suppress(RedisError):
+                    _, port = await pool.get_master_address()
+                    if port != self.old_master:
+                        self.discovered = self._now()
+                        self.new_master = port
+                        return
+                await asyncio.sleep(0.02)
+
+    async def _observe_demotion(self) -> None:
+        while self.demoted is None:
+            if await asyncio.to_thread(_role, self.old_master) != "master":
+                self.demoted = self._now()
+            await asyncio.sleep(0.02)
+
+
+async def _sentinel_failover(*args: str) -> None:
+    """Ask a Sentinel to fail the master over.
+
+    Args:
+        args: Further arguments, e.g. COORDINATED.
+    """
+
+    def failover() -> None:
+        with _client(SENTINEL_PORTS[0], SENTINEL_PASSWORD) as sentinel:
+            sentinel.execute_command("SENTINEL", "FAILOVER", SERVICE, *args)
+
+    await asyncio.to_thread(failover)
+
+
+_last_failover = 0.0
+
+
+@pytest.fixture
+async def master() -> int:
+    """Wait for a settled deployment that may fail over again.
+
+    Returns:
+        The master's port.
+    """
+    master = await asyncio.to_thread(_wait_until_healthy, _healthy_master)
+    await asyncio.sleep(
+        max(0, _last_failover + 2 * FAILOVER_TIMEOUT - time.monotonic())
+    )
+    return master
+
+
+@pytest.mark.parametrize(
+    "scenario", ["sentinel-failover", "coordinated", "kill-master", "pause-master"]
+)
+@pytest.mark.parametrize(
+    ("retry_window", "oplock"),
+    [(False, False), (True, False), (True, True)],
+    ids=["default-retry", "retry-window", "retry-window-oplock"],
+)
+async def test_failover_under_load(
+    master: int, scenario: str, retry_window: bool, oplock: bool
+):
+    """Event handlers carry on through a failover, and only lose what it implies.
+
+    Args:
+        master: The master's port.
+        scenario: How the master goes away.
+        retry_window: Whether the clients retry for longer than a failover takes.
+        oplock: Whether the instances hold opportunistic locks.
+    """
+    # The stacks are printed before the timeout cancels the tasks and unwinds them.
+    dump = asyncio.get_running_loop().call_later(SCENARIO_TIMEOUT, _print_task_stacks)
+    try:
+        async with asyncio.timeout(SCENARIO_TIMEOUT + 1):
+            await _failover_under_load(master, scenario, retry_window, oplock)
+    finally:
+        dump.cancel()
+
+
+async def _failover_under_load(
+    master: int, scenario: str, retry_window: bool, oplock: bool
+) -> None:
+    """Run a failover scenario under event load and check what it cost.
+
+    Args:
+        master: The master's port.
+        scenario: How the master goes away.
+        retry_window: Whether the clients retry for longer than a failover takes.
+        oplock: Whether the instances hold opportunistic locks.
+    """
+    global _last_failover
+    valkey = await asyncio.to_thread(_is_valkey, master)
+    if scenario == "coordinated" and not valkey:
+        pytest.skip("Only Valkey coordinates a Sentinel failover.")
+    kwargs = prerequisites._redis_client_kwargs(FailFastRetry)
+    if retry_window:
+        kwargs["retry"] = RETRY_WINDOW
+    restart = None
+    try:
+        async with contextlib.AsyncExitStack() as open_managers:
+            managers = []
+            for _ in range(3):
+                manager = StateManagerRedis(
+                    redis=create_sentinel_client(
+                        URL, kwargs, prerequisites._redis_pool_limits()
+                    )
+                )
+                open_managers.push_async_callback(manager.close)
+                manager._oplock_enabled = oplock
+                await manager._ensure_lock_task_subscribed()
+                managers.append(manager)
+            load = Load(
+                managers,
+                [
+                    BaseStateToken(ident=str(uuid.uuid4()), cls=FailoverState)
+                    for _ in range(4)
+                ],
+            )
+            async with load.running():
+                await asyncio.sleep(2)
+                before = Counter(load.increments)
+                replicated = time.monotonic()
+                await asyncio.to_thread(_wait_for_replicas, master, 2)
+                triggered = time.monotonic()
+                _last_failover = triggered
+                timeline = FailoverTimeline(master, triggered)
+                if scenario in ("kill-master", "pause-master"):
+                    restart = await _stop_node(
+                        _container(master), kill=scenario == "kill-master"
+                    )
+                else:
+                    await _sentinel_failover(
+                        *(["COORDINATED"] if scenario == "coordinated" else [])
+                    )
+                await asyncio.wait_for(timeline.observe(), timeout=60)
+                assert timeline.discovered is not None
+                assert timeline.demoted is not None
+                assert timeline.new_master is not None
+                # Carry on until the clients had their chance to reach the new master.
+                while time.monotonic() - triggered < timeline.discovered + 3 or (
+                    load.errors and time.monotonic() - load.errors[-1][0] < 2
+                ):
+                    assert time.monotonic() - triggered < 60, (
+                        "The load did not recover."
+                    )
+                    await asyncio.sleep(0.1)
+            errors_after_failover = [
+                name for t, _, name in load.errors if t >= triggered
+            ]
+            lock_wake = await _lock_wake_latency(managers[0], managers[1])
+
+        verifier = StateManagerRedis(
+            redis=create_sentinel_client(
+                URL,
+                prerequisites._redis_client_kwargs(FailFastRetry),
+                prerequisites._redis_pool_limits(),
+            )
+        )
+        try:
+            counts = {}
+            for token in load.tokens:
+                state = await verifier.get_state(token)
+                assert isinstance(state, FailoverState)
+                counts[token.ident] = state.count
+        finally:
+            await verifier.close()
+        with _client(timeline.new_master) as client:
+            config = client.config_get("notify-keyspace-events")
+        assert isinstance(config, dict)
+        keyspace_events = config["notify-keyspace-events"]
+        assert isinstance(keyspace_events, str)
+    finally:
+        if restart is not None:
+            await restart()
+
+    lost = sum(
+        max(0, load.increments[ident] - count) for ident, count in counts.items()
+    )
+    _report({
+        "server": "valkey" if valkey else "redis",
+        "scenario": scenario,
+        "retry_window": retry_window,
+        "oplock": oplock,
+        "promoted_s": timeline.promoted and round(timeline.promoted, 3),
+        "clients_told_s": round(timeline.discovered, 3),
+        "old_master_demoted_s": round(timeline.demoted, 3),
+        "unavailable_s": round(load.unavailable(triggered), 3),
+        "failed_handlers": len(errors_after_failover),
+        "error_types": sorted(Counter(errors_after_failover).items()),
+        "handlers_completed": sum(load.increments.values()),
+        "lost_increments": lost,
+        "lock_wake_s": round(lock_wake, 3),
+    })
+
+    # Nothing the replicas had before the failover is lost, and nothing is counted
+    # twice: a handler that failed may still have saved its state, but only once.
+    failures = Counter(ident for _, ident, _ in load.errors)
+    for token in load.tokens:
+        assert (
+            before[token.ident]
+            <= counts[token.ident]
+            <= load.increments[token.ident] + failures[token.ident]
+        )
+    assert load.successes[-1][0] > triggered + timeline.discovered
+    # Lost are at most the writes after the replicas caught up and those that
+    # went to an old master still running until the clients moved.
+    assert lost <= load.completed_between(
+        replicated, triggered + timeline.discovered + MASTER_CHECK_INTERVAL + 1
+    )
+    # The subscriptions followed the master: releases still wake the waiters,
+    # and the new master was configured for the notifications.
+    assert lock_wake < LOCK_WAKE_LIMIT
+    assert set(keyspace_events) >= set("K$sgxe")
+    if scenario == "coordinated":
+        assert lost == 0
+    if not retry_window:
+        return
+    if scenario == "sentinel-failover":
+        # A handler loses its lock when it took it on the old master after the
+        # promotion; each one in flight at most once.
+        assert set(errors_after_failover) <= {"LockExpiredError"}
+        assert len(errors_after_failover) <= len(managers) * len(load.tokens)
+    else:
+        assert errors_after_failover == []
