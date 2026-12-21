@@ -239,7 +239,7 @@ def test_get_upload_url():
     assert str(url) == '(getBackendURL(env.UPLOAD)+"/foo_file")'
     assert url._get_all_var_data() == VarData(
         imports={
-            "$/utils/state": [ImportVar(tag="getBackendURL")],
+            "$/utils/transport": [ImportVar(tag="getBackendURL")],
             "$/env.json": [ImportVar(tag="env", is_default=True)],
         }
     )
