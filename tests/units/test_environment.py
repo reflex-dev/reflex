@@ -785,6 +785,12 @@ def test_non_str_enum_env_var_round_trips_through_set(
     assert env_var_instance.get() is member
 
 
+class _Delimited(enum.Enum):
+    COMMA = "a,b"
+    PADDED = " x "
+    PLAIN = "x"
+
+
 class _Color(enum.Enum):
     RED = "#ff0000"
     GREEN = "#00ff00"
@@ -840,6 +846,11 @@ def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
             Annotated[list[_Color], SequenceOptions(delimiter=",")],
             [_Color.RED, _Color.GREEN],
             "#ff0000,#00ff00",
+        ),
+        (
+            Annotated[list[_Delimited], SequenceOptions(delimiter=",", strip=True)],
+            [_Delimited.COMMA, _Delimited.PADDED, _Delimited.PLAIN],
+            "COMMA,PADDED,x",
         ),
         (list[_Delay], [_Delay.LONG], "300s"),
         (list[_Level], [_Level.HIGH], "2"),
@@ -1261,3 +1272,50 @@ def test_path_list_env_var_round_trips_through_set(
 
     assert os.environ["TEST_PATHS_ROUNDTRIP"] == expected_raw
     assert env_var_instance.get() == value
+
+
+class _Mixed(enum.Enum):
+    INT = 1
+    TEXT = "1"
+
+
+def test_enum_collision_preserves_value_priority(monkeypatch):
+    """Manual settings prefer values. Writes disambiguate with the member name."""
+    monkeypatch.setenv("TEST_MIXED", "1")
+    setting = EnvVar("TEST_MIXED", _Mixed.INT, _Mixed)
+    assert setting.get() is _Mixed.TEXT
+    setting.set(_Mixed.INT)
+    assert os.environ["TEST_MIXED"] == "INT"
+    assert setting.get() is _Mixed.INT
+    setting.set(_Mixed.TEXT)
+    assert os.environ["TEST_MIXED"] == "1"
+    assert setting.get() is _Mixed.TEXT
+
+
+def test_enum_list_collision_round_trip(monkeypatch):
+    """Each item retains its identity when values have identical text."""
+    monkeypatch.setenv("TEST_MIXED", "1:1")
+    setting = EnvVar("TEST_MIXED", [], list[_Mixed])
+    assert setting.get() == [_Mixed.TEXT, _Mixed.TEXT]
+    setting.set([_Mixed.INT, _Mixed.TEXT])
+    assert os.environ["TEST_MIXED"] == "INT:1"
+    assert setting.get() == [_Mixed.INT, _Mixed.TEXT]
+
+
+def test_unrepresentable_enum_write_is_atomic(monkeypatch):
+    """A value shadowing both the name and the serialized value blocks the write."""
+
+    class Shadowed(enum.Enum):
+        INT = 1
+        TEXT = "1"
+        OTHER = "INT"
+
+    monkeypatch.setenv("TEST_SHADOWED", "1")
+    setting = EnvVar("TEST_SHADOWED", [], list[Shadowed])
+    with pytest.raises(EnvironmentVarValueError) as exc:
+        setting.set([Shadowed.TEXT, Shadowed.INT])
+    assert (
+        str(exc.value)
+        == "Cannot serialize Shadowed.INT for TEST_SHADOWED without changing its value"
+    )
+    assert os.environ["TEST_SHADOWED"] == "1"

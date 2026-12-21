@@ -575,6 +575,39 @@ def _serialize_env_value(value: Any) -> str:
     return str(value)
 
 
+def _serialize_env_item(
+    value: Any, field_name: str, options: SequenceOptions | None = None
+) -> str:
+    """Prefer the serialized value and fall back to an unambiguous enum name.
+
+    Args:
+        value: A scalar setting or one item of a sequence.
+        field_name: The environment variable being written.
+        options: Delimiter and whitespace rules for a sequence item.
+
+    Returns:
+        Text that the enum parser resolves to the original member.
+
+    Raises:
+        EnvironmentVarValueError: If neither representation preserves the member.
+    """
+    raw = _serialize_env_value(value)
+    if not isinstance(value, enum.Enum):
+        return raw
+    for candidate in (raw, value.name):
+        if not candidate or not candidate.strip():
+            continue
+        if options and (
+            options.delimiter in candidate
+            or (options.strip and candidate != candidate.strip())
+        ):
+            continue
+        if interpret_enum_env(candidate, type(value), field_name) is value:
+            return candidate
+    msg = f"Cannot serialize {type(value).__name__}.{value.name} for {field_name} without changing its value"
+    raise EnvironmentVarValueError(msg)
+
+
 class EnvVar(Generic[T]):
     """Environment variable."""
 
@@ -651,11 +684,12 @@ class EnvVar(Generic[T]):
                     annotated_args = get_args(field_type)
                     annotated_metadata = annotated_args[1:]
                     field_type = annotated_args[0]
-                str_value = _get_sequence_delimiter(
-                    field_type, _get_sequence_options(annotated_metadata)
-                ).join(_serialize_env_value(v) for v in value)
+                options = _get_sequence_options(annotated_metadata)
+                str_value = _get_sequence_delimiter(field_type, options).join(
+                    _serialize_env_item(v, self.name, options) for v in value
+                )
             else:
-                str_value = _serialize_env_value(value)
+                str_value = _serialize_env_item(value, self.name)
             os.environ[self.name] = str_value
         for callback in _SET_CALLBACKS.get(self.name, ()):
             callback()
