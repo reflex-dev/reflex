@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
-from typing import Any, TypedDict, cast
+from typing import Any, Generic, TypedDict, cast
 
 from redis import ResponseError
 from redis.asyncio import Redis
@@ -204,7 +204,7 @@ class _CachedStateLock:
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     users: int = 0
 
-    async def __aenter__(self) -> None:
+    async def acquire(self) -> None:
         """Wait for and take the lock."""
         self.users += 1
         try:
@@ -213,20 +213,74 @@ class _CachedStateLock:
             self._leave()
             raise
 
+    def release(self) -> None:
+        """Release the mutex and unregister its user."""
+        self.lock.release()
+        self._leave()
+
+    __aenter__ = acquire
+
     async def __aexit__(self, *exc_info: object) -> None:
         """Release the lock.
 
         Args:
             exc_info: The exception raised in the block, if any.
         """
-        self.lock.release()
-        self._leave()
+        self.release()
 
     def _leave(self) -> None:
         """Drop one user, and unregister the lock once no user or lease is left."""
         self.users -= 1
         if self.users == 0 and self.lock_key not in self.manager._local_leases:
             del self.manager._cached_states_locks[self.lock_key]
+
+
+@dataclasses.dataclass(slots=True)
+class _CachedStateEdit(Generic[TOKEN_TYPE]):
+    """Hold a local lease's mutex and track its user for one cached edit."""
+
+    manager: "StateManagerRedis"
+    token: StateToken[TOKEN_TYPE]
+    lock: _CachedStateLock | None = dataclasses.field(default=None, init=False)
+
+    async def __aenter__(self) -> TOKEN_TYPE | None:
+        """Yield before locking so lease cleanup can run between cached edits.
+
+        Returns:
+            The cached state, or None if the lease or state is gone.
+        """
+        await asyncio.sleep(0)
+        key = self.token.lock_key
+        lock = self.manager._cached_states_locks.get(key)
+        if lock is None:
+            return None
+
+        await lock.acquire()
+        try:
+            state = await self.manager._get_state_cached(self.token)
+            if state is not None:
+                self.manager._hand_off_cached_state(key, time.monotonic())
+                self.lock = lock
+            return state
+        finally:
+            if self.lock is None:
+                lock.release()
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """End the handoff and wake a waiter even when the edit failed.
+
+        Args:
+            exc_info: The exception raised in the block, if any.
+        """
+        if self.lock is None:
+            return
+        try:
+            self.manager._hand_off_cached_state(self.lock.lock_key, None)
+            if self.manager._lock_waiters:
+                self.manager._notify_next_waiter(self.manager._lock_key(self.token))
+        finally:
+            self.lock.release()
+            self.lock = None
 
 
 @dataclasses.dataclass
@@ -803,23 +857,13 @@ class StateManagerRedis(StateManager):
             The state for the token.
         """
         token = self._coerce_token(token)
+        lock_key = token.lock_key
         while True:
-            lock_key = token.lock_key
             if self._oplock_enabled and lock_key in self._local_leases:
-                # Cached edits do no I/O. Give lease cleanup a turn before
-                # taking the mutex, then check whether the lease survived.
-                await asyncio.sleep(0)
-                if (lock := self._cached_states_locks.get(lock_key)) is not None:
-                    async with lock:
-                        if (state := await self._get_state_cached(token)) is not None:
-                            self._hand_off_cached_state(lock_key, time.monotonic())
-                            try:
-                                yield state
-                            finally:
-                                self._hand_off_cached_state(lock_key, None)
-                                # Wake a Redis waiter even if this edit failed.
-                                self._notify_next_waiter(self._lock_key(token))
-                            return
+                async with _CachedStateEdit(self, token) as state:
+                    if state is not None:
+                        yield state
+                        return
 
             async with self._try_modify_state(token, **context) as state_instance:
                 if state_instance is not None:
@@ -852,9 +896,12 @@ class StateManagerRedis(StateManager):
             return None
         if isinstance(token, BaseStateToken):
             # Make sure we have the substate cached (or fetch it from redis).
-            state_path = token.cls.get_full_name()
             try:
-                substate = cached_state.get_substate(state_path.split("."))
+                substate = (
+                    cached_state
+                    if type(cached_state) is token.cls
+                    else cached_state.get_substate(token.cls.get_full_name().split("."))
+                )
                 if len(substate.substates) != len(type(substate).get_substates()):
                     # If the substate is missing substates, we need to refetch it.
                     raise ValueError  # noqa: TRY301
