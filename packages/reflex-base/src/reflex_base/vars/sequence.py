@@ -1587,10 +1587,12 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
     Returns:
         The decimal string separator.
     """
-    # maximumFractionDigits: 20 keeps every fraction digit, as Python's
-    # grouping format does; the JS default of 3 would round 0.000123 to 0.
+    # maximumSignificantDigits: 21 (the JS maximum) keeps every digit of the
+    # Number value, as Python's grouping format does; the toLocaleString
+    # default of 3 fraction digits would round 0.000123 to 0, and a
+    # maximumFractionDigits cap would still round values below 1e-20 to 0.
     return var_operation_return(
-        js_expression=f"({value!s}.toLocaleString('en-US', {{maximumFractionDigits: 20}}).replaceAll(',', {separator!s}))",
+        js_expression=f"({value!s}.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 

@@ -42,17 +42,20 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
 
 
 def test_group_float_var_keeps_fraction_digits():
-    """Grouping without a precision keeps every fraction digit, as Python does.
+    """Grouping without a precision keeps every digit, as Python does.
 
     ``toLocaleString`` defaults to at most 3 fraction digits, which would
-    render ``0.000123`` as ``0`` and ``1234.56789`` as ``1,234.568``.
+    render ``0.000123`` as ``0`` and ``1234.56789`` as ``1,234.568``. A
+    significant-digit cap (rather than a fraction-digit cap) also keeps
+    tiny values such as ``1e-21`` from rounding to ``0``, while large
+    values such as ``13212312312.123123`` keep all their fraction digits.
     """
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{x:,}")) == (
-        """(x.toLocaleString('en-US', {maximumFractionDigits: 20})"""
+        """(x.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{x:_}")) == (
-        """(x.toLocaleString('en-US', {maximumFractionDigits: 20})"""
+        """(x.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', "_"))"""
     )
