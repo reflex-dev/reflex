@@ -64,41 +64,38 @@ def write_file(path: str | Path, code: str):
 
 
 def _make_removable(path: Path):
-    """Give the current user read, write and execute permission on a path.
+    """Add read, write and execute permission for the current user to a directory.
 
     Args:
-        path: The path to make removable.
+        path: The directory to make removable.
     """
+    if path.is_symlink():
+        # Never chmod through a link: that would change the target's permissions.
+        return
     try:
         path.chmod(path.stat().st_mode | stat.S_IRWXU)
     except OSError:
-        # Already gone, or not ours to chmod: let the retry decide.
+        # Already gone, or not ours to chmod: rmtree reports whatever is left.
         pass
 
 
-def _rmtree_onerror(func: Callable[..., object], failed_path: str, exc_info: object):
-    """Retry a failed removal after making the failed entry and its parent writable.
+def _make_removable_tree(path: Path):
+    """Make every directory in a tree removable by the current user.
 
-    Chmodding the tree root instead would leave it write-only (0o200), so it could
-    no longer be listed and the retry could never succeed.
+    A read-only directory cannot be emptied. The previous code chmodded the tree
+    root to `stat.S_IWRITE` (0o200) and retried the root removal instead, which
+    left the root write-only, unlistable, and impossible to remove.
 
     Args:
-        func: The function that raised, e.g. os.unlink or os.rmdir.
-        failed_path: The path func was called on.
-        exc_info: The exception info tuple; unused.
-
-    Raises:
-        OSError: If the entry still cannot be removed after the permission fix.
+        path: The root of the tree.
     """
-    failed = Path(failed_path)
-    _make_removable(failed)
-    _make_removable(failed.parent)
-    try:
-        func(failed_path)
-    except OSError as err:
-        raise OSError(
-            f"Failed to remove {failed_path} after making it writable: {err}"
-        ) from err
+    _make_removable(path)
+    for root, dirs, _files in os.walk(path):
+        base = Path(root)
+        for name in dirs:
+            # A directory is scanned after its parent is yielded, so fixing the
+            # children here is what lets the walk descend into them at all.
+            _make_removable(base / name)
 
 
 def rm(path: str | Path):
@@ -109,8 +106,8 @@ def rm(path: str | Path):
     """
     path = Path(path)
     if path.is_dir():
-        # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=_rmtree_onerror)
+        _make_removable_tree(path)
+        shutil.rmtree(path)
     elif path.is_file():
         path.unlink()
 
