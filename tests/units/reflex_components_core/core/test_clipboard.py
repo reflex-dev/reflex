@@ -133,3 +133,23 @@ def test_clipboard_without_handler(props):
     """An optional paste handler can be omitted without registering a listener."""
     clipboard = Clipboard.create(rx.text("paste here"), **props)
     assert clipboard.add_hooks() == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("action", ["preventDefault", "stopPropagation"])
+def test_native_actions_apply_in_either_order(action, reverse):
+    """An explicit false on a sibling cannot undo a native paste action."""
+    import dataclasses
+
+    handlers = [
+        dataclasses.replace(handler, event_actions={action: enabled})
+        for handler, enabled in (
+            (ClipboardState.handle_paste, True),
+            (ClipboardState.track_paste, False),
+        )
+    ]
+    if reverse:
+        handlers.reverse()
+    assert _paste_hooks(handlers)[0].startswith(
+        f'usePasteHandler(["paste-area"], ({{ ["{action}"] : true }}), '
+    )

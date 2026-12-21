@@ -63,7 +63,11 @@ class Clipboard(Fragment):
             if isinstance(chain, EventChain):
                 for event in chain.events:
                     if isinstance(event, EventSpec):
-                        event_actions.update(event.event_actions)
+                        # The native event is shared by all paste handlers.
+                        for key, value in event.event_actions.items():
+                            if key in ("preventDefault", "stopPropagation"):
+                                value = value or event_actions.get(key, False)
+                            event_actions[key] = value
                 event_actions.update(chain.event_actions)
             clipboard.on_paste_event_actions = Var.create(event_actions)
         return clipboard
