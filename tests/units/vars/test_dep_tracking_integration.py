@@ -282,7 +282,7 @@ def test_deps_override_is_respected_by_state_analysis():
         (StateWithRedirectedDeps.get_full_name(), "chart")
     }
 
-    state = StateWithRedirectedDeps(_reflex_internal_init=True)
+    state = StateWithRedirectedDeps()
     state._clean()
     state.values = 2
     assert state.dirty_vars == {"values", "chart"}
