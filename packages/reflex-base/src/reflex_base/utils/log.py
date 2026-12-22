@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
+from rich.markup import escape
 from rich.text import Text
 
 from reflex_base import otel
@@ -168,6 +169,9 @@ def _style_for(record: logging.LogRecord) -> tuple[str, str]:
 def strip_markup(msg: str) -> str:
     """Remove rich markup tags from a message.
 
+    Emoji codes are left as written: in plain text ``user:id:5`` is far more
+    often a key than an emoji.
+
     Args:
         msg: The message, possibly containing rich markup.
 
@@ -177,7 +181,7 @@ def strip_markup(msg: str) -> str:
     if "[" not in msg:
         return msg
     try:
-        return Text.from_markup(msg).plain
+        return Text.from_markup(msg, emoji=False).plain
     except MarkupError:
         return msg
 
@@ -192,9 +196,11 @@ class _PlainTextHandler(logging.Handler):
     Those cannot render markup, and would print its tags and backslash escapes
     literally.
 
-    Handlers on a logger below ``reflex`` run before this one and still see
-    the markup. A ``logging.config.dictConfig`` that configures the ``reflex``
-    logger itself removes this handler along with the logger's others.
+    It goes ahead of the handlers the ``reflex`` logger already has, so one an
+    application attached before importing reflex gets plain text too. Handlers
+    on a logger below ``reflex`` run before this one and still see the markup.
+    A ``logging.config.dictConfig`` that configures the ``reflex`` logger
+    itself removes this handler along with the logger's others.
     """
 
     def handle(self, record: logging.LogRecord) -> bool:
@@ -253,6 +259,21 @@ class _PlainTextHandler(logging.Handler):
 
 # Attached to the ``reflex`` logger whenever the reflex sinks are not.
 _PLAIN_TEXT_HANDLER = _PlainTextHandler()
+
+
+def _attach_plain_text_handler():
+    """Put the plain-text handler first among the ``reflex`` logger's handlers.
+
+    A logger calls its handlers in order, and an application may have attached
+    its own to the ``reflex`` logger before this module loaded (a server's
+    ``--log-config``, or logging set up at the top of its entry point).
+    ``Logger.addHandler`` only appends, which would leave those ahead of the
+    handler and reading the markup.
+    """
+    handlers = _REFLEX_LOGGER.handlers
+    if handlers[:1] != [_PLAIN_TEXT_HANDLER]:
+        _REFLEX_LOGGER.removeHandler(_PLAIN_TEXT_HANDLER)
+        handlers.insert(0, _PLAIN_TEXT_HANDLER)
 
 
 class DedupeFilter(logging.Filter):
@@ -776,7 +797,7 @@ def bootstrap():
     (workers, from ``get_config``). Until then the :class:`_PlainTextHandler`
     attached here keeps rich markup out of the application's handlers.
     """
-    _REFLEX_LOGGER.addHandler(_PLAIN_TEXT_HANDLER)
+    _attach_plain_text_handler()
     for name in PACKAGE_LOGGER_NAMES:
         child = logging.getLogger(name)
         child.parent = _REFLEX_LOGGER
@@ -875,7 +896,7 @@ def _reset():
     for handler in (_console_handler(), _json_handler(), _active_file_handler):
         if handler is not None:
             _REFLEX_LOGGER.removeHandler(handler)
-    _REFLEX_LOGGER.addHandler(_PLAIN_TEXT_HANDLER)
+    _attach_plain_text_handler()
     _REFLEX_LOGGER.propagate = True
     _REFLEX_LOGGER.setLevel(logging.NOTSET)
     _configured = False
@@ -1078,7 +1099,9 @@ def deprecate(
         deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
-        kwargs: Legacy Rich print kwargs for the console sink.
+        kwargs: Legacy Rich print kwargs for the console sink. Unless
+            ``markup=False`` is among them the reason is rich markup; the
+            feature name and the call site are always text.
     """
     dedupe_key = feature_name
     loc = ""
@@ -1102,10 +1125,14 @@ def deprecate(
 
     since = f" in version {deprecation_version}" if deprecation_version else ""
     reason = reason.rstrip(".").lstrip(". ")
+    markup = kwargs.get("markup", True)
+    # The name and the call site are data: read as markup, ``list[str]`` or a
+    # ``[slug]`` directory would be taken for a tag and dropped.
+    name, where = (escape(feature_name), escape(loc)) if markup else (feature_name, loc)
     msg = (
-        f"{feature_name} has been deprecated{since}. "
+        f"{name} has been deprecated{since}. "
         f"{reason + '. ' if reason else ''}"
-        f"It will be completely removed in {removal_version}.{loc}"
+        f"It will be completely removed in {removal_version}.{where}"
     )
     _deprecation_logger.warning(
         msg,
@@ -1116,7 +1143,7 @@ def deprecate(
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,
-            "rich": kwargs.get("markup", True),
+            "rich": markup,
             _RICH_KWARGS_FIELD: kwargs,
         },
     )

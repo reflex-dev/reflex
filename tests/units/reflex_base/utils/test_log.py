@@ -19,6 +19,7 @@ from reflex_base.constants import LogLevel
 from reflex_base.utils import console, log
 from reflex_components_core.el.elements import forms
 from rich.console import Console
+from rich.markup import escape
 
 from tests.units.conftest import active_tracer
 
@@ -483,6 +484,8 @@ def test_strip_markup():
     assert log.strip_markup("[bold]hi[/bold]") == "hi"
     assert log.strip_markup("\\[literal]") == "[literal]"
     assert log.strip_markup("[unclosed") == "[unclosed"
+    # Plain text keeps an emoji code as written: it is usually not one.
+    assert log.strip_markup("[bold]user:id:5[/bold] :rocket:") == "user:id:5 :rocket:"
 
 
 def test_deprecate_dedupes_and_renders(capsys):
@@ -1166,6 +1169,64 @@ def test_library_mode_strips_markup_from_opted_in_records(library_mode, caplog):
     ]
 
 
+def test_library_mode_keeps_emoji_codes_in_escaped_text(library_mode, caplog):
+    """Escaped text logged with markup reaches the application character for character."""
+    text = "KeyError: user:id:5 not in cache[users]"
+    with caplog.at_level(logging.ERROR, logger="reflex"):
+        logger.error(escape(text), extra={"rich": True})
+    assert [record.getMessage() for record in caplog.records] == [text]
+
+
+def _deprecate_with_bracketed_text(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Log a deprecation with a bracketed name and call site and a markup reason.
+
+    Args:
+        monkeypatch: The fixture used to place the call site in a ``[slug]`` directory.
+
+    Returns:
+        The message, as it should be printed.
+    """
+    frame = mock.Mock()
+    frame.f_code.co_filename = str(Path.cwd() / "app" / "[slug]" / "page.py")
+    frame.f_lineno = 7
+    monkeypatch.setattr(log, "_get_first_non_framework_frame", lambda: frame)
+    log.deprecate(
+        feature_name="rx.foo(items: list[str])",
+        reason="Pass [bold]items[/bold] to rx.bar instead",
+        deprecation_version="0.9.0",
+        removal_version="1.0",
+        dedupe=False,
+    )
+    return (
+        "rx.foo(items: list[str]) has been deprecated in version 0.9.0. "
+        "Pass items to rx.bar instead. It will be completely removed in 1.0. "
+        f"({Path('app') / '[slug]' / 'page.py'}:7)"
+    )
+
+
+def test_deprecate_keeps_bracketed_text_in_library_mode(
+    library_mode, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """A deprecation's name and call site are text; only its reason is markup.
+
+    Read as markup, ``list[str]`` or a ``[slug]`` path segment would be taken
+    for a tag and dropped by the plain-text handler.
+    """
+    with caplog.at_level(logging.WARNING, logger="reflex"):
+        expected = _deprecate_with_bracketed_text(monkeypatch)
+    assert [record.getMessage() for record in caplog.records] == [expected]
+
+
+def test_deprecate_keeps_bracketed_text_on_the_terminal(
+    monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """The terminal prints a deprecation's bracketed name and call site too."""
+    monkeypatch.setattr(log, "_console", Console(highlight=False, width=1000))
+    expected = _deprecate_with_bracketed_text(monkeypatch)
+    out, _ = capsys.readouterr()
+    assert out == f"DeprecationWarning: {expected}\n"
+
+
 def test_managed_mode_detaches_the_plain_text_handler(library_mode, monkeypatch):
     """The sinks render markup themselves, so the stripper leaves with library mode."""
     reflex_logger = logging.getLogger("reflex")
@@ -1175,6 +1236,28 @@ def test_managed_mode_detaches_the_plain_text_handler(library_mode, monkeypatch)
     assert reflex_logger.handlers == [log._console_handler()]
     log._reset()
     assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+
+
+def test_plain_text_handler_goes_ahead_of_earlier_handlers(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """A handler on the ``reflex`` logger before reflex loads still gets plain text.
+
+    An application sets up logging before it imports reflex (a server's
+    ``--log-config``, the top of its entry point), and a logger calls its
+    handlers in order, so the stripper has to be the first of them.
+    """
+    reflex_logger = logging.getLogger("reflex")
+    earlier = _Capture()
+    monkeypatch.setattr(reflex_logger, "handlers", [earlier])
+    log.bootstrap()
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER, earlier]
+    log.bootstrap()
+    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER, earlier]
+    logging.getLogger("reflex.utils.somewhere").warning(
+        "run [bold]reflex db init[/bold]", extra={"rich": True}
+    )
+    assert earlier.messages == ["run reflex db init"]
 
 
 class _Capture(logging.Handler):
