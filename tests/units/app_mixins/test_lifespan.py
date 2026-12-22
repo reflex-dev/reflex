@@ -798,3 +798,87 @@ async def test_shutdown_token_deletes_share_cancellation_budget(mocker, forced):
     redis.aclose.assert_awaited_once()
     flush.assert_awaited_once()
     release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_disconnect_survives_close_failure(mocker, caplog):
+    """A failing token close cannot replace cancellation during disconnect."""
+    mixin = LifespanMixin()
+    tokens = mocker.AsyncMock()
+    mixin.event_namespace = mocker.Mock(_token_manager=tokens)  # pyright: ignore[reportAttributeAccessIssue]
+    flush = mocker.AsyncMock()
+    mixin.state_manager = mocker.Mock(close=flush)  # pyright: ignore[reportAttributeAccessIssue]
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+    started = asyncio.Event()
+    failure = ConnectionError("token close failed")
+
+    async def disconnect():
+        started.set()
+        await asyncio.Event().wait()
+
+    tokens.disconnect_all.side_effect = disconnect
+    tokens.close.side_effect = failure
+
+    async def run():
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    task = asyncio.create_task(run())
+    await started.wait()
+    task.cancel("stop now")
+    with pytest.raises(asyncio.CancelledError, match="stop now"):
+        await task
+    tokens.close.assert_awaited_once()
+    assert any(r.exc_info and r.exc_info[1] is failure for r in caplog.records)
+    flush.assert_awaited_once()
+    release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blocked", ["all", "close", "flush", "release", "slow_cancel"])
+async def test_forced_cleanup_deadline(mocker, blocked):
+    """Each resource gets a turn even when every preceding close stalls."""
+    mixin = LifespanMixin()
+    tokens = mocker.AsyncMock()
+    mixin.event_namespace = mocker.Mock(_token_manager=tokens)  # pyright: ignore[reportAttributeAccessIssue]
+    flush = mocker.AsyncMock()
+    mixin.state_manager = mocker.Mock(close=flush)  # pyright: ignore[reportAttributeAccessIssue]
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+    unblock = asyncio.Event()
+    mocker.patch("reflex.app_mixins.lifespan._FORCED_CLEANUP_TIMEOUT", 0.1)
+    actions = {
+        "disconnect": tokens.disconnect_all,
+        "close": tokens.close,
+        "flush": flush,
+        "release": release,
+    }
+    for name, action in actions.items():
+        if blocked in ("all", name):
+            action.side_effect = unblock.wait
+
+    if blocked == "slow_cancel":
+        # Some drivers await additional work after receiving cancellation.
+        async def slow_close():
+            try:
+                await unblock.wait()
+            finally:
+                await unblock.wait()
+
+        tokens.close.side_effect = slow_close
+
+    async def run():
+        async with mixin._run_lifespan_tasks(Starlette()):
+            msg = "force"
+            raise asyncio.CancelledError(msg)
+
+    task = asyncio.create_task(run())
+    try:
+        done, _ = await asyncio.wait([task], timeout=0.35)
+        assert task in done
+        with pytest.raises(asyncio.CancelledError, match="force"):
+            await task
+        for action in actions.values():
+            action.assert_awaited_once()
+    finally:
+        unblock.set()
+        await asyncio.gather(task, return_exceptions=True)

@@ -9,9 +9,9 @@ import functools
 import inspect
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from types import FunctionType
-from typing import TYPE_CHECKING, TypeVar, overload
+from typing import TYPE_CHECKING, Any, TypeVar, overload
 
 from reflex_base.utils import console
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
@@ -32,6 +32,9 @@ _LifespanTaskT = TypeVar("_LifespanTaskT", bound="Callable | asyncio.Task")
 
 # Seconds shutdown waits for cancelled lifespan tasks to finish their cleanup.
 _LIFESPAN_TASK_CANCEL_TIMEOUT = 5
+
+# Total time for resource cleanup after lifespan cancellation, in seconds.
+_FORCED_CLEANUP_TIMEOUT = 1.0
 
 # FastAPI's lifespan that runs one lifespan inside another, and its closure
 # cells holding them, inner first.
@@ -252,39 +255,82 @@ async def _run_asgi_lifespan(
         app_task.cancel()
 
 
-@contextlib.asynccontextmanager
-async def _on_shutdown(
-    cleanup: Callable[[], Awaitable[None]],
-    action: str,
-    *,
-    cancel_timeout: float | None = None,
-):
-    """Keep the first error, allowing cancellation and exit signals to propagate.
+class _Shutdown:
+    """Unwind resources in order, sharing one deadline only on cancellation."""
 
-    Args:
-        cleanup: Operation to run on exit.
-        action: Description for logging a secondary failure.
-        cancel_timeout: Seconds allowed for cleanup after cancellation.
+    def __init__(self):
+        self._deadline: float | None = None
+        self._remaining = 0
 
-    Yields:
-        None until shutdown.
-    """
-    try:
-        yield
-    except BaseException as exc:
-        # Run inside the handler so Python chains a new cancellation or
-        # exit signal to the original failure.
+    @contextlib.asynccontextmanager
+    async def step(
+        self,
+        cleanup: Callable[[], Coroutine[Any, Any, None]],
+        action: str,
+        *,
+        best_effort: bool = False,
+    ):
+        """Run one cleanup without masking an earlier failure.
+
+        Args:
+            cleanup: Operation to run on exit.
+            action: Description for logging a secondary failure.
+            best_effort: Log ordinary errors even on a clean shutdown.
+
+        Yields:
+            None until shutdown.
+        """
+        self._remaining += 1
         try:
-            if cancel_timeout is not None and isinstance(exc, asyncio.CancelledError):
-                async with asyncio.timeout(cancel_timeout):
+            yield
+        except BaseException as exc:
+            # Preserve the active exception and chain any new exit signal.
+            try:
+                if isinstance(exc, asyncio.CancelledError):
+                    await self._run_forced(cleanup, action)
+                else:
                     await cleanup()
-            else:
+            except Exception:
+                logger.exception("Error %s", action)
+            raise
+        else:
+            try:
                 await cleanup()
-        except Exception:
-            logger.exception("Error %s", action)
-        raise
-    else:
-        await cleanup()
+            except Exception:
+                if not best_effort:
+                    raise
+                logger.exception("Error %s", action)
+        finally:
+            self._remaining -= 1
+
+    async def _run_forced(
+        self, cleanup: Callable[[], Coroutine[Any, Any, None]], action: str
+    ) -> None:
+        """Reserve a share of the remaining time for each later resource.
+
+        Args:
+            cleanup: Operation to run on exit.
+            action: Description of the cleanup step.
+        """
+        now = asyncio.get_running_loop().time()
+        if self._deadline is None:
+            self._deadline = now + _FORCED_CLEANUP_TIMEOUT
+        timeout = max(0, self._deadline - now) / self._remaining
+        # A Redis close may itself await work in a finally block after
+        # cancellation. Bound the caller's wait independently of that work.
+        task = asyncio.create_task(cleanup(), name=action)
+        try:
+            done, _ = await asyncio.wait([task], timeout=timeout)
+        except BaseException:
+            task.add_done_callback(_log_cleanup_error)
+            task.cancel()
+            raise
+        if done:
+            task.result()
+        else:
+            task.add_done_callback(_log_cleanup_error)
+            task.cancel()
+            logger.warning("Timed out %s during forced shutdown.", action)
 
 
 @dataclasses.dataclass
@@ -353,17 +399,18 @@ class LifespanMixin(AppMixin):
 
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
-        # Unwind in reverse order even if an app, task or token cleanup fails.
+        shutdown = _Shutdown()
         async with (
-            _on_shutdown(
+            shutdown.step(
                 prerequisites.close_health_redis,
                 "closing the health-check redis client",
             ),
-            _on_shutdown(self._flush_state, "flushing state"),
-            # One budget for all serial Redis deletes on forced shutdown.
-            # Normal shutdown still removes every socket record.
-            _on_shutdown(
-                self._disconnect_tokens, "disconnecting tokens", cancel_timeout=1.0
+            shutdown.step(self._flush_state, "flushing state"),
+            shutdown.step(
+                self._close_tokens, "closing the token manager", best_effort=True
+            ),
+            shutdown.step(
+                self._disconnect_tokens, "disconnecting tokens", best_effort=True
             ),
             self._run_registered_tasks(starlette_app),
         ):
@@ -431,19 +478,13 @@ class LifespanMixin(AppMixin):
 
     async def _disconnect_tokens(self) -> None:
         """Disassociate socket IDs and tokens so clients can reconnect."""
-        try:
-            event_namespace = self.event_namespace  # pyright: ignore[reportAttributeAccessIssue]
-        except AttributeError:
-            pass
-        else:
-            try:
-                if event_namespace:
-                    try:
-                        await event_namespace._token_manager.disconnect_all()
-                    finally:
-                        await event_namespace._token_manager.close()
-            except Exception as e:
-                logger.error(f"Error during lifespan cleanup: {e}")
+        if namespace := getattr(self, "event_namespace", None):
+            await namespace._token_manager.disconnect_all()
+
+    async def _close_tokens(self) -> None:
+        """Release token subscriptions even if disconnecting was interrupted."""
+        if namespace := getattr(self, "event_namespace", None):
+            await namespace._token_manager.close()
 
     async def _flush_state(self) -> None:
         """Flush pending state writes if the app has a state manager."""
