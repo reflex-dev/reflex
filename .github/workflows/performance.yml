@@ -20,12 +20,42 @@ env:
   PYTHONHASHSEED: 0
 
 jobs:
+  # Each shard measures its benchmarks at both the PR base and head on one
+  # runner, so every pair still compares like with like. The shards upload to
+  # one CodSpeed report on pushes. `other` selects what the shards before it
+  # leave, so a new benchmark file is never skipped.
   benchmarks:
-    name: Run benchmarks
+    name: Run benchmarks (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     env:
       REFLEX_CLI_BENCHMARK_TIMEOUT_SECONDS: "120"
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Callgrind can segfault when profiling state benchmarks after the
+          # repeated-page workloads, so compilation keeps its own interpreter.
+          - shard: compilation
+            select: tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py
+          - shard: cli
+            select: tests/benchmarks/test_cli.py
+          - shard: state
+            select: >-
+              tests/benchmarks/test_event_processing.py
+              tests/benchmarks/test_state_delta.py
+              tests/benchmarks/test_state_manager.py
+              tests/benchmarks/test_var_operations.py
+          - shard: other
+            select: >-
+              tests/benchmarks
+              --ignore=tests/benchmarks/test_compilation.py
+              --ignore=tests/benchmarks/test_evaluate.py
+              --ignore=tests/benchmarks/test_cli.py
+              --ignore=tests/benchmarks/test_event_processing.py
+              --ignore=tests/benchmarks/test_state_delta.py
+              --ignore=tests/benchmarks/test_state_manager.py
+              --ignore=tests/benchmarks/test_var_operations.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,16 +83,15 @@ jobs:
         env:
           CODSPEED_SKIP_UPLOAD: "true"
           REVISION: base
+          SELECT: ${{ matrix.select }}
         uses: &codspeed CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         with: &simulation
           mode: simulation
           simulation-track-subprocess: true
-          # Callgrind can segfault when profiling state benchmarks after the
-          # repeated-page workloads. Give compilation its own interpreter.
+          # SELECT holds paths and flags, so it is split on purpose.
           run: |
             set -e
-            uv run --no-sync pytest -v tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py --codspeed
-            uv run --no-sync pytest -v tests/benchmarks --ignore=tests/benchmarks/test_compilation.py --ignore=tests/benchmarks/test_evaluate.py --codspeed
+            uv run --no-sync pytest -v $SELECT --codspeed
             if [ "$CODSPEED_SKIP_UPLOAD" = true ]; then
               ln -s "$CODSPEED_PROFILE_FOLDER" "$RUNNER_TEMP/codspeed-$REVISION"
             fi
@@ -85,6 +114,7 @@ jobs:
         env:
           CODSPEED_SKIP_UPLOAD: ${{ github.event_name == 'pull_request' }}
           REVISION: head
+          SELECT: ${{ matrix.select }}
         with: *simulation
 
       - name: Compare PR base and head
@@ -92,6 +122,28 @@ jobs:
         run: |
           uv run --no-sync python scripts/compare_codspeed.py \
             "$RUNNER_TEMP/codspeed-base" "$RUNNER_TEMP/codspeed-head" >> "$GITHUB_STEP_SUMMARY"
+
+  performance-smoke:
+    name: Run event-loop and wire-size smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: *sync
 
       - name: Run event-loop and wire-size smoke
         run: >-
@@ -185,7 +237,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   performance-tests-gate:
-    needs: [benchmarks, browser-performance, lighthouse]
+    needs: [benchmarks, performance-smoke, browser-performance, lighthouse]
     if: always()
     runs-on: ubuntu-latest
     steps:
