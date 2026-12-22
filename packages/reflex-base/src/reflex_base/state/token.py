@@ -59,8 +59,9 @@ class StateToken(Generic[TOKEN_TYPE]):
         Returns:
             A string representation of the token, which is a combination of the ident and cls name.
         """
-        # urlencode the redis token to escape the slash delimiter.
-        clean_ident = self.ident.replace("/", "%2F")
+        # urlencode the redis token to escape the slash delimiter; "%" goes first so
+        # an ident that already contains "%2F" can't collide with one containing "/".
+        clean_ident = self.ident.replace("%", "%25").replace("/", "%2F")
         clean_cls_name = f"{self.cls.__module__}.{self.cls.__name__}".replace(
             "/", "%2F"
         )
