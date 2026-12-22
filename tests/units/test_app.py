@@ -3037,9 +3037,11 @@ def compile_app_root_from_page_wraps(
     [
         (
             rx.plugins.TailwindV3Plugin,
-            '    "postcss-import": {},\n'
-            "tailwindcss: {},\n"
-            "    autoprefixer: noVendorPrefix ? false : {},\n",
+            (
+                '    "postcss-import": {},\n'
+                "tailwindcss: {},\n"
+                "    autoprefixer: noVendorPrefix ? false : {},\n"
+            ),
         ),
         (rx.plugins.TailwindV4Plugin, '  "@tailwindcss/postcss": {},\n'),
     ],
