@@ -29,11 +29,11 @@ def test_group_float_var_keeps_fraction_digits():
     """
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{x:,}")) == (
-        """((x).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{x:_}")) == (
-        """((x).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', "_"))"""
     )
 
@@ -49,15 +49,37 @@ def test_group_negative_var_parenthesizes_the_value():
     """
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{-x:,}")) == (
-        """((-(x)).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((-(x))?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{Var.create(1234):,}")) == (
-        """((1234).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((1234)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{-x:,.2f}")) == (
-        """((-(x)).toLocaleString('en-US', ((decimals) => """
+        """((-(x))?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
+    )
+
+
+def test_group_optional_chain_var_stays_undefined():
+    """Grouping a possibly-undefined var must not throw in the browser.
+
+    ``rows[0].balance`` on an empty list compiles to an optional chain
+    that evaluates to ``undefined``. Parenthesizing the value for the
+    negative/literal fix would end that chain, so ``.toLocaleString``
+    would throw on ``undefined``; the call itself is optional-chained
+    so the whole expression stays ``undefined``, in the precision form
+    (``:.2f``) as well as the grouping form.
+    """
+    balance = Var(_js_expr='rows?.[0]?.["balance"]').to(float)
+    assert str(Var.create(f"{balance:,}")) == (
+        """((rows?.[0]?.["balance"])?.toLocaleString('en-US', """
+        """{maximumSignificantDigits: 21}).replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{balance:,.2f}")) == (
+        """((rows?.[0]?.["balance"])?.toLocaleString('en-US', ((decimals) => """
         """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
         """.replaceAll(',', ","))"""
     )

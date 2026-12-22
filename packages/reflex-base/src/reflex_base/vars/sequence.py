@@ -1593,9 +1593,12 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
     # maximumFractionDigits cap would still round values below 1e-20 to 0.
     # The value is parenthesized so a negated var (`-(x)`) or a bare int
     # literal (`1234`) is not parsed as negating / extending the
-    # toLocaleString result, which would render NaN or invalid JS.
+    # toLocaleString result, which would render NaN or invalid JS. The
+    # optional chain keeps a nullish value (e.g. `rows[0].balance` on an
+    # empty list) rendering as undefined instead of throwing, as the
+    # unparenthesized `?.` chain did before.
     return var_operation_return(
-        js_expression=f"(({value!s}).toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
+        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 
@@ -1615,7 +1618,7 @@ def get_decimal_string_operation(
         The decimal string of the number.
     """
     return var_operation_return(
-        js_expression=f"(({value!s}).toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(({value!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 
