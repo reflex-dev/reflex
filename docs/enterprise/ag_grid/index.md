@@ -302,7 +302,7 @@ def test_sort_by_population_but_not_country(demo):
 
 ## Row Selection
 
-Row Selection is enabled using the `row_selection` attribute. Setting its `mode` to `multiRow` allows users to select multiple rows at a time, and `singleRow` limits them to one. Both modes render a column of selection checkboxes; add `"checkboxes": False` to hide it.
+Row Selection is enabled using the `row_selection` attribute. Setting its `mode` to `multiRow` allows users to select multiple rows at a time, and `singleRow` limits them to one. Both modes render selection checkboxes by default. Set `"checkboxes": False` to hide the row checkboxes, and in `multiRow` mode also set `"headerCheckbox": False` to hide the one in the header. Add `"enableClickSelection": True` so rows can still be selected by clicking.
 
 ```python demo exec
 import reflex as rx

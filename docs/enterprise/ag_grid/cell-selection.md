@@ -197,11 +197,16 @@ class FillHandleState(rx.State):
 
     @rx.event
     def handle_cell_change(self, data: dict):
-        row_index = data.get("rowIndex", 0)
+        # rowIndex is the position on screen, which sorting changes, so look
+        # the row up by its ID instead.
+        row_id = data.get("node_id")
+        row_index = next(
+            (i for i, row in enumerate(self.data) if row["item"] == row_id), None
+        )
+        if row_index is None:
+            return
         field = data.get("field", "")
         new_value = data.get("newValue", "")
-        if not 0 <= row_index < len(self.data):
-            return
 
         # The event carries only the new value; the old one is still in the state.
         old_value = self.data[row_index][field]
@@ -230,6 +235,7 @@ def fill_handle_example():
             id="fill_handle_grid",
             column_defs=fill_column_defs,
             row_data=FillHandleState.data,
+            row_id_key="item",
             cell_selection={
                 "handle": {
                     "mode": "fill",  # Enable fill handle
@@ -268,6 +274,20 @@ def test_cell_change_is_logged(demo, page):
     page.keyboard.type("20")
     page.keyboard.press("Enter")
     expect(demo.get_by_text("Row 2,")).to_have_text("Row 2, quantity: '15' → '20'")
+
+
+def test_cell_change_is_logged_after_sorting(demo, page):
+    quantity = demo.get_by_role("columnheader", name="Quantity")
+    quantity.click()
+    expect(quantity).to_have_attribute("aria-sort", "ascending")
+    banana = demo.get_by_role("row", name=re.compile("^Banana ")).get_by_role(
+        "gridcell"
+    )
+    banana.nth(1).dblclick()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("25")
+    page.keyboard.press("Enter")
+    expect(demo.get_by_text("Row 2,")).to_have_text("Row 2, quantity: '15' → '25'")
 ```
 
 ## Advanced Configuration Options
