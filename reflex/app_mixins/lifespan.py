@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable, Coroutine, Sequence
 from types import FunctionType
-from typing import TYPE_CHECKING, Any, TypeVar, overload
+from typing import TYPE_CHECKING, TypeVar, overload
 
 from reflex_base.utils import console
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
@@ -32,9 +32,6 @@ _LifespanTaskT = TypeVar("_LifespanTaskT", bound="Callable | asyncio.Task")
 
 # Seconds shutdown waits for cancelled lifespan tasks to finish their cleanup.
 _LIFESPAN_TASK_CANCEL_TIMEOUT = 5
-
-# Time shared by interruptible cleanup steps after cancellation, in seconds.
-_FORCED_CLEANUP_TIMEOUT = 1.0
 
 # FastAPI's lifespan that runs one lifespan inside another, and its closure
 # cells holding them, inner first.
@@ -255,95 +252,6 @@ async def _run_asgi_lifespan(
         app_task.cancel()
 
 
-class _Shutdown:
-    """Unwind resources in order, sharing one deadline only on cancellation."""
-
-    def __init__(self):
-        self._time_left = _FORCED_CLEANUP_TIMEOUT
-        self._remaining = 0
-
-    @contextlib.asynccontextmanager
-    async def step(
-        self,
-        cleanup: Callable[[], Coroutine[Any, Any, None]],
-        action: str,
-        *,
-        best_effort: bool = False,
-        durable: bool = False,
-    ):
-        """Run one cleanup without masking an earlier failure.
-
-        Args:
-            cleanup: Operation to run on exit.
-            action: Description for logging a secondary failure.
-            best_effort: Log ordinary errors even on a clean shutdown.
-            durable: Let pending local writes finish even on forced shutdown.
-
-        Yields:
-            None until shutdown.
-        """
-        if not durable:
-            self._remaining += 1
-        try:
-            yield
-        except BaseException as exc:
-            # Preserve the active exception and chain any new exit signal.
-            try:
-                if isinstance(exc, asyncio.CancelledError) and not durable:
-                    await self._run_forced(cleanup, action)
-                else:
-                    await cleanup()
-            except Exception:
-                logger.exception("Error %s", action)
-            raise
-        else:
-            try:
-                await cleanup()
-            except Exception:
-                if not best_effort:
-                    raise
-                logger.exception("Error %s", action)
-        finally:
-            if not durable:
-                self._remaining -= 1
-
-    async def _run_forced(
-        self, cleanup: Callable[[], Coroutine[Any, Any, None]], action: str
-    ) -> None:
-        """Reserve a share of the remaining time for each later resource.
-
-        Args:
-            cleanup: Operation to run on exit.
-            action: Description of the cleanup step.
-        """
-        # Only interruptible work spends this budget. Disk writes must not
-        # consume the time reserved for the final health client release.
-        loop = asyncio.get_running_loop()
-        start = loop.time()
-        timeout = self._time_left / self._remaining
-        cancelled_by_us = False
-
-        # A Redis close may itself await work in a finally block after
-        # cancellation. Bound the caller's wait independently of that work.
-        async def run_cleanup():
-            """Keep a child's exit signal from replacing the lifespan cancellation."""
-            try:
-                await cleanup()
-            except BaseException as exc:
-                if not (cancelled_by_us and isinstance(exc, asyncio.CancelledError)):
-                    logger.exception("Error %s", action)
-
-        task = asyncio.create_task(run_cleanup(), name=action)
-        try:
-            done, _ = await asyncio.wait([task], timeout=timeout)
-        finally:
-            self._time_left = max(0, self._time_left - (loop.time() - start))
-            if not task.done():
-                cancelled_by_us = task.cancel()
-        if not done:
-            logger.warning("Timed out %s during forced shutdown.", action)
-
-
 @dataclasses.dataclass
 class LifespanMixin(AppMixin):
     """A Mixin that allow tasks to run during the whole app lifespan.
@@ -410,48 +318,6 @@ class LifespanMixin(AppMixin):
 
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
-        from reflex.istate.manager.disk import StateManagerDisk
-
-        shutdown = _Shutdown()
-        try:
-            manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
-        except (AttributeError, ValueError):
-            manager = None
-        health = shutdown.step(
-            prerequisites.close_health_redis, "closing the health-check redis client"
-        )
-        disk = isinstance(manager, StateManagerDisk)
-        state = (
-            shutdown.step(manager.close, "flushing state", durable=disk)
-            if manager is not None
-            else contextlib.nullcontext()
-        )
-        # Exit in reverse order. Release the independent health client before
-        # waiting for a disk drain, which intentionally has no deadline.
-        outer, inner = (state, health) if disk else (health, state)
-        async with (
-            outer,
-            inner,
-            shutdown.step(
-                self._close_tokens, "closing the token manager", best_effort=True
-            ),
-            shutdown.step(
-                self._disconnect_tokens, "disconnecting tokens", best_effort=True
-            ),
-            self._run_registered_tasks(starlette_app),
-        ):
-            yield
-
-    @contextlib.asynccontextmanager
-    async def _run_registered_tasks(self, starlette_app: Starlette):
-        """Run registered tasks and cancel remaining tasks on shutdown.
-
-        Args:
-            starlette_app: The application supplied to registered tasks.
-
-        Yields:
-            None while the application is running.
-        """
         self._lifespan_tasks_started = True
         running_tasks = []
         try:
@@ -501,16 +367,36 @@ class LifespanMixin(AppMixin):
                         f"Lifespan task {task.get_name()} did not stop within "
                         f"{_LIFESPAN_TASK_CANCEL_TIMEOUT} seconds of cancellation."
                     )
-
-    async def _disconnect_tokens(self) -> None:
-        """Disassociate socket IDs and tokens so clients can reconnect."""
-        if namespace := getattr(self, "event_namespace", None):
-            await namespace._token_manager.disconnect_all()
-
-    async def _close_tokens(self) -> None:
-        """Release token subscriptions even if disconnecting was interrupted."""
-        if namespace := getattr(self, "event_namespace", None):
-            await namespace._token_manager.close()
+        # Disassociate sid / token pairings so they can be reconnected properly.
+        try:
+            event_namespace = self.event_namespace  # pyright: ignore[reportAttributeAccessIssue]
+        except AttributeError:
+            pass
+        else:
+            try:
+                if event_namespace:
+                    try:
+                        await event_namespace._token_manager.disconnect_all()
+                    finally:
+                        await event_namespace._token_manager.close()
+            except Exception as e:
+                logger.error(f"Error during lifespan cleanup: {e}")
+        try:
+            # Flush any pending writes from the state manager.
+            try:
+                state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
+            except (AttributeError, ValueError):
+                pass
+            else:
+                await state_manager.close()
+        except BaseException:
+            # The flush error is the one to raise, so a failed release is only logged.
+            try:
+                await prerequisites.close_health_redis()
+            except Exception:
+                logger.exception("Error closing the health-check redis client")
+            raise
+        await prerequisites.close_health_redis()
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(

@@ -531,16 +531,11 @@ class StateManagerDisk(StateManager):
     async def close(self):
         """Close the state manager, flushing any pending writes to disk."""
         async with self._state_manager_lock:
-            if (writer := self._write_queue_task) is not None:
-                # Cancellation starts the final flush. The event loop may
-                # already have requested it during shutdown. Never send a
-                # second cancellation into that flush, even if close is cancelled.
-                if not writer.cancelling():
-                    writer.cancel()
-                await asyncio.wait({writer})
+            if self._write_queue_task:
+                self._write_queue_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._write_queue_task
                 self._write_queue_task = None
-                if not writer.cancelled():
-                    writer.result()
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():

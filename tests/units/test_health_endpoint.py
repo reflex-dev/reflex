@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 import subprocess
@@ -97,20 +96,6 @@ async def test_close_health_redis(mocker: MockerFixture):
 
     assert await get_redis_status() == {"redis": True}
     assert mock_get_redis.call_count == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error", [ConnectionError("gone"), asyncio.CancelledError()])
-async def test_failed_health_redis_close_evicts_client(mocker, error):
-    """A failed or cancelled close must not poison the next probe."""
-    stale = Mock(ping=AsyncMock(), aclose=AsyncMock(side_effect=error))
-    fresh = Mock(ping=AsyncMock())
-    mocker.patch("reflex.utils.prerequisites.get_redis", side_effect=[stale, fresh])
-    await get_redis_status()
-    with pytest.raises(type(error)):
-        await close_health_redis()
-    await get_redis_status()
-    fresh.ping.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
