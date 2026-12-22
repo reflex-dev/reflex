@@ -8,11 +8,13 @@ import logging
 from typing import Any
 
 import pytest
+from reflex_base.state.token import StateToken
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import Receive, Scope, Send
 from starlette.applications import Starlette
 
 from reflex.app_mixins.lifespan import LifespanMixin, _transformer_lifespans
+from reflex.istate.manager.disk import StateManagerDisk
 from reflex.utils.token_manager import RedisTokenManager, SocketRecord
 
 
@@ -882,3 +884,76 @@ async def test_forced_cleanup_deadline(mocker, blocked):
     finally:
         unblock.set()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_flushing", [True, False])
+async def test_forced_disk_shutdown_drains_queue(mocker, tmp_path, already_flushing):
+    """A slow writer must persist every token even if already cancelled.
+
+    Args:
+        mocker: Mock fixture.
+        tmp_path: Isolated state directory.
+        already_flushing: Whether the loop cancelled the writer before lifespan exit.
+    """
+    mocker.patch("reflex.utils.prerequisites.get_states_dir", return_value=tmp_path)
+    mocker.patch("reflex.app_mixins.lifespan._FORCED_CLEANUP_TIMEOUT", 0.04)
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+    released = asyncio.Event()
+
+    async def close_redis():
+        """A slow disk flush must leave time for a real asynchronous close."""
+        await asyncio.sleep(0.001)
+        released.set()
+
+    release.side_effect = close_redis
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    mixin = LifespanMixin()
+    mixin.state_manager = manager  # pyright: ignore[reportAttributeAccessIssue]
+    tokens = [StateToken(ident=str(i), cls=int) for i in range(1, 5)]
+    started = asyncio.Event()
+    write = manager.set_state_for_substate
+
+    async def slow_write(token, state):
+        started.set()
+        await asyncio.sleep(0.02)
+        await write(token, state)
+
+    mocker.patch.object(manager, "set_state_for_substate", side_effect=slow_write)
+    with pytest.raises(asyncio.CancelledError, match="shutdown"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            for i, token in enumerate(tokens, 1):
+                await manager.set_state(token, i)
+            if already_flushing:
+                assert manager._write_queue_task is not None
+                manager._write_queue_task.cancel()
+                await started.wait()
+            msg = "shutdown"
+            raise asyncio.CancelledError(msg)
+    release.assert_awaited_once()
+    assert released.is_set()
+    fresh = StateManagerDisk(_write_debounce_seconds=0)
+    try:
+        assert [await fresh.get_state(token) for token in tokens] == [1, 2, 3, 4]
+    finally:
+        await fresh.close()
+
+
+@pytest.mark.asyncio
+async def test_forced_child_cancellation_preserves_original(mocker, caplog):
+    """A cleanup task cancelling itself cannot replace the lifespan signal.
+
+    Args:
+        mocker: Mock fixture.
+        caplog: Captured cleanup failures.
+    """
+    mixin = LifespanMixin()
+    child_error = asyncio.CancelledError("child")
+    mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", side_effect=child_error
+    )
+    with pytest.raises(asyncio.CancelledError, match="shutdown"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            msg = "shutdown"
+            raise asyncio.CancelledError(msg)
+    assert any(r.exc_info and r.exc_info[1] is child_error for r in caplog.records)
