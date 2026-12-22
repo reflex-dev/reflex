@@ -643,7 +643,8 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
             host, port, config.loglevel.subprocess_level(), running_mode.has_frontend()
         )
     else:
-        exec.run_frontend_prod(host, port)
+        with _shutdown_signals() as begin_cleanup:
+            exec.run_frontend_prod(host, port, on_shutdown=begin_cleanup)
 
 
 def _run_prod(running_mode: constants.RunningMode, port: int, host: str):

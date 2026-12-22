@@ -1611,19 +1611,21 @@ def test_run_prod_subprocess_exits_zero_on_clean_shutdown(tmp_path, sig):
 
 
 @pytest.mark.parametrize(
-    ("running_mode", "launcher"),
+    ("runner_name", "running_mode", "launcher"),
     [
-        (constants.RunningMode.BACKEND_ONLY, "backend_prod"),
-        (constants.RunningMode.FRONTEND_ONLY, "frontend"),
+        ("_run_prod", constants.RunningMode.BACKEND_ONLY, "backend_prod"),
+        ("_run_prod", constants.RunningMode.FRONTEND_ONLY, "frontend"),
+        ("_run_preview", constants.RunningMode.FRONTEND_ONLY, "frontend"),
     ],
 )
 def test_run_prod_takes_signals(
     mocker: MockerFixture,
     patched_production_startup,
+    runner_name: str,
     running_mode: constants.RunningMode,
     launcher: str,
 ):
-    """Production runs install ``_shutdown_signals`` regardless of server backend."""
+    """Production and frontend-only preview runs install ``_shutdown_signals``."""
     before = signal.getsignal(signal.SIGINT)
     seen = []
 
@@ -1641,7 +1643,7 @@ def test_run_prod_takes_signals(
 
     patched_production_startup[launcher].side_effect = serve
 
-    reflex._run_prod(running_mode, 8000, "127.0.0.1")
+    getattr(reflex, runner_name)(running_mode, 8000, "127.0.0.1")
 
     assert seen == [(False, False)]
     assert signal.getsignal(signal.SIGINT) is before
