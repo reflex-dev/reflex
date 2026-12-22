@@ -1017,12 +1017,13 @@ const checkResultSize = (outcome, socket) => {
  * a report itself, reported to the backend instead.
  * @param event The event as it was sent.
  * @param size The size of its message, as messageSize measures it.
+ * @param unit The unit messageSize measured it in.
  * @param max The limit the server announced.
  * @returns The error to fail the send with.
  */
-const reportEventTooLarge = (event, { size, max }) => {
+const reportEventTooLarge = (event, { size, unit, max }) => {
   const error = new RangeError(
-    `The event ${event.name} is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+    `The event ${event.name} is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
   );
   console.error(error.message);
   showError(
@@ -1824,9 +1825,8 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    const size = messageSize(encoded, transport);
+    const { size, unit } = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
-      const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
       const error = new Error(
         `Hydration payload (${size} ${unit}) exceeds the server limit (${engine._maxPayload} ${unit}). Reduce browser storage data and reload.`,
@@ -2825,6 +2825,50 @@ export const pyMod = (a, b, float = false) => {
   const r = a % b;
   if (r === 0) return float && b < 0 ? -0 : 0;
   return r < 0 !== b < 0 ? r + b : r;
+};
+
+/**
+ * Round a binary64 value to the nearest decimal multiple, breaking ties to even.
+ * @param {number} x
+ * @param {number} [ndigits]
+ * @returns {number}
+ */
+export const pyRound = (x, ndigits = 0) => {
+  if (!Number.isFinite(x) || x === 0) return x;
+  ndigits = Math.trunc(ndigits);
+  if (ndigits > 323 || (Number.isInteger(x) && ndigits >= 0)) return x;
+  if (ndigits < -308) return Math.sign(x) * 0;
+  if (ndigits === 0) {
+    const nearest = Math.round(x);
+    return nearest - x === 0.5 && nearest % 2 !== 0 ? nearest - 1 : nearest;
+  }
+
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+  const shift = (biasedExponent || 1) - 1023 - 52;
+  let numerator = bits & ((1n << 52n) - 1n);
+  if (biasedExponent !== 0) numerator |= 1n << 52n;
+  let denominator = 1n;
+  if (shift < 0) denominator <<= BigInt(-shift);
+  else numerator <<= BigInt(shift);
+  if (ndigits < 0) denominator *= 10n ** BigInt(-ndigits);
+  else numerator *= 10n ** BigInt(ndigits);
+
+  let quotient = numerator / denominator;
+  const twiceRemainder = 2n * (numerator % denominator);
+  if (
+    twiceRemainder > denominator ||
+    (twiceRemainder === denominator && quotient % 2n !== 0n)
+  ) {
+    quotient += 1n;
+  }
+  const result = Number(`${quotient}e${-ndigits}`);
+  if (!Number.isFinite(result)) {
+    throw new RangeError("rounded value too large to represent");
+  }
+  return Math.sign(x) * result;
 };
 
 // The characters Python's str.strip() removes when given no argument.

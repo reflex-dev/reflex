@@ -70,6 +70,11 @@ def test_submit_before_close_js():
         == """
 const submitFormBeforeClose = (onClick) => (event) => {
     onClick?.(event);
+    // A child may call its onClick without the click event, e.g. a memo
+    // calling its event handler prop: nothing to submit, let Radix close.
+    if (!event?.nativeEvent) {
+        return;
+    }
     const submitter = event.target.closest("button, input");
     if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
         return;
