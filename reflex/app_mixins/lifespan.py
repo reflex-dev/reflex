@@ -9,8 +9,8 @@ import functools
 import inspect
 import logging
 import time
-from collections.abc import Callable, Coroutine, Sequence
-from types import FunctionType, TracebackType
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from types import FunctionType
 from typing import TYPE_CHECKING, TypeVar, overload
 
 from reflex_base.utils import console
@@ -252,6 +252,31 @@ async def _run_asgi_lifespan(
         app_task.cancel()
 
 
+@contextlib.asynccontextmanager
+async def _on_shutdown(cleanup: Callable[[], Awaitable[None]], action: str):
+    """Keep the first error, allowing cancellation and exit signals to propagate.
+
+    Args:
+        cleanup: Operation to run on exit.
+        action: Description for logging a secondary failure.
+
+    Yields:
+        None until shutdown.
+    """
+    try:
+        yield
+    except BaseException:
+        # Run inside the handler so Python chains a new cancellation or
+        # exit signal to the original failure.
+        try:
+            await cleanup()
+        except Exception:
+            logger.exception("Error %s", action)
+        raise
+    else:
+        await cleanup()
+
+
 @dataclasses.dataclass
 class LifespanMixin(AppMixin):
     """A Mixin that allow tasks to run during the whole app lifespan.
@@ -319,11 +344,15 @@ class LifespanMixin(AppMixin):
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
         # Unwind in reverse order even if an app, task or token cleanup fails.
-        async with contextlib.AsyncExitStack() as stack:
-            stack.push_async_exit(self._release_health_redis)
-            stack.push_async_callback(self._flush_state)
-            stack.push_async_callback(self._disconnect_tokens)
-            await stack.enter_async_context(self._run_registered_tasks(starlette_app))
+        async with (
+            _on_shutdown(
+                prerequisites.close_health_redis,
+                "closing the health-check redis client",
+            ),
+            _on_shutdown(self._flush_state, "flushing state"),
+            _on_shutdown(self._disconnect_tokens, "disconnecting tokens"),
+            self._run_registered_tasks(starlette_app),
+        ):
             yield
 
     @contextlib.asynccontextmanager
@@ -409,29 +438,6 @@ class LifespanMixin(AppMixin):
         except (AttributeError, ValueError):
             return
         await state_manager.close()
-
-    @staticmethod
-    async def _release_health_redis(
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        """Release Redis without masking an earlier shutdown error.
-
-        Args:
-            exc_type: Type of the active shutdown error, if any.
-            exc: The active shutdown error.
-            traceback: Its traceback.
-
-        Raises:
-            BaseException: If Redis cleanup alone failed or was cancelled.
-        """
-        try:
-            await prerequisites.close_health_redis()
-        except BaseException:
-            if exc is None:
-                raise
-            logger.exception("Error closing the health-check redis client")
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(

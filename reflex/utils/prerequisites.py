@@ -615,9 +615,9 @@ def _get_health_redis() -> Redis | None:
 async def close_health_redis() -> None:
     """Close the cached health-check redis client, if one was created."""
     global _health_redis
-    if _health_redis is not None:
-        await _health_redis.aclose(close_connection_pool=True)
-        _health_redis = None
+    client, _health_redis = _health_redis, None
+    if client is not None:
+        await client.aclose(close_connection_pool=True)
 
 
 async def get_redis_status() -> dict[str, bool | None]:

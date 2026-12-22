@@ -160,13 +160,11 @@ async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "redis_error", [ConnectionError("redis gone"), asyncio.CancelledError()]
-)
 async def test_lifespan_shutdown_reports_state_manager_error_over_redis_error(
-    mocker, caplog, redis_error
+    mocker, caplog
 ):
     """A failed redis release is logged, and the state manager's error is raised."""
+    redis_error = ConnectionError("redis gone")
     close = mocker.patch(
         "reflex.utils.prerequisites.close_health_redis",
         new_callable=mocker.AsyncMock,
@@ -705,4 +703,45 @@ async def test_token_cleanup_cancellation_still_flushes_and_releases(mocker):
             pass
     tokens.close.assert_awaited_once()
     flush.assert_awaited_once()
+    release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "signal", [asyncio.CancelledError(), SystemExit(), KeyboardInterrupt()]
+)
+async def test_redis_shutdown_signal_preserves_flush_error(mocker, signal):
+    """A shutdown signal propagates with the previous flush error attached."""
+    mixin = LifespanMixin()
+    failure = OSError("disk full")
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock(side_effect=failure))  # pyright: ignore[reportAttributeAccessIssue]
+    mocker.patch("reflex.utils.prerequisites.close_health_redis", side_effect=signal)
+    with pytest.raises(type(signal)) as raised:
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+    assert raised.value.__context__ is failure
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first", [RuntimeError("task failed"), asyncio.CancelledError()]
+)
+async def test_flush_failure_preserves_shutdown_error(mocker, caplog, first):
+    """A failed flush is logged without replacing a task error or cancellation."""
+    mixin = LifespanMixin()
+    failure = OSError("disk full")
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock(side_effect=failure))  # pyright: ignore[reportAttributeAccessIssue]
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+
+    @contextlib.asynccontextmanager
+    async def task():
+        yield
+        raise first
+
+    mixin.register_lifespan_task(task)
+    with pytest.raises(type(first)) as raised:
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+    assert raised.value is first
+    assert any(r.exc_info and r.exc_info[1] is failure for r in caplog.records)
     release.assert_awaited_once()
