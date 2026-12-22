@@ -79,6 +79,7 @@ _STATE_REGISTRIES = (
     "vars",
     "computed_vars",
     "_var_dependencies",
+    "_rebindable_dep_names",
     "_potentially_dirty_states",
     "_always_dirty_computed_vars",
     "_always_dirty_substates",
@@ -7914,3 +7915,235 @@ async def test_await_browser_call_without_a_frontend_raises(
             "catch BrowserDisconnectedError where no page may be connected."
         )
     ]
+
+
+def item_app(wired_app: App, state: type[State]) -> None:
+    """Register the item page, whose computed var raises for one route arg.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        state: The state of the page.
+    """
+    wired_app.add_page(lambda: rx.text(state.label), route="/item/[item_id]")
+
+
+def item_state(name: str) -> type[State]:
+    """Build the page's state, inside the test's registration context.
+
+    Args:
+        name: The class name, unique per test so its substate does not collide.
+
+    Returns:
+        A state whose computed var raises for an item with no label.
+    """
+
+    def label(self) -> str:
+        """The label of the item the route names.
+
+        Returns:
+            The label.
+
+        Raises:
+            KeyError: When the item has no label.
+        """
+        return {"1": "one"}[self.item_id]
+
+    def ping(self):
+        """Do nothing, to load the page and its route args."""
+
+    return type(
+        name,
+        (State,),
+        {
+            "__module__": __name__,
+            "label": rx.var(label),
+            "ping": event(ping),
+        },
+    )
+
+
+async def test_navigation_survives_raising_computed_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A computed var that raises does not stop client-side navigation.
+
+    A navigation loads its page through ``on_load_internal``, whose delta
+    recomputes the vars the new route changed. Before, a computed var that
+    raised there failed the whole navigation: the new route's updates never
+    went out and ``is_hydrated`` stayed false, so the previous page's data
+    stayed on screen. As on a full page load (#8011), the raising var is now
+    left out and reported instead.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    ItemState = item_state("NavigationItemState")
+    item_app(wired_app, ItemState)
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            _client_event(
+                ItemState.ping(), _view("/item/[item_id]", "/item/1", item_id="1")
+            ),
+        )
+        emitted_deltas.clear()
+        await _send(
+            processor,
+            token,
+            _client_event(
+                OnLoadInternalState.on_load_internal(),
+                _view("/item/[item_id]", "/item/bad", item_id="bad"),
+            ),
+        )
+
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    assert len(emitted_deltas) == 1
+    sent_token, delta = emitted_deltas[0]
+    assert sent_token == token
+    # The new route went out without the var that raised, hydrated.
+    assert set(delta) == {state_name}
+    assert set(delta[state_name]) == {
+        "item_id" + FIELD_MARKER,
+        "rx_router_page" + FIELD_MARKER,
+        "rx_router_url" + FIELD_MARKER,
+        hydrated_key,
+    }
+    assert delta[state_name]["item_id" + FIELD_MARKER] == "bad"
+    assert delta[state_name][hydrated_key] is True
+    assert [(type(e), e.args) for e in handled] == [(KeyError, ("bad",))]
+    assert sent == [(KeyError, ("bad",), "backend")]
+
+
+async def test_regular_event_still_fails_on_a_raising_computed_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+):
+    """Only the page load tolerates a raising computed var; other events still fail.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+    """
+    ItemState = item_state("EventItemState")
+    item_app(wired_app, ItemState)
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            _client_event(
+                ItemState.ping(), _view("/item/[item_id]", "/item/1", item_id="1")
+            ),
+        )
+        emitted_deltas.clear()
+        future = await processor.enqueue(
+            token,
+            _client_event(
+                ItemState.ping(), _view("/item/[item_id]", "/item/bad", item_id="bad")
+            ),
+        )
+        with contextlib.suppress(KeyError):
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+
+    assert [(type(e), e.args) for e in handled] == [(KeyError, ("bad",))]
+    assert emitted_deltas == []
+
+
+async def test_navigation_logs_a_raising_backend_exception_handler(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A handler that raises cannot fail the navigation whose delta went out.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+    """
+    ItemState = item_state("HandlerItemState")
+    item_app(wired_app, ItemState)
+
+    def handler(ex: Exception) -> None:
+        msg = "handler broke"
+        raise RuntimeError(msg)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+
+    with caplog.at_level(logging.ERROR):
+        async with real_base_state_processor as processor:
+            await _send(
+                processor,
+                token,
+                _client_event(
+                    ItemState.ping(), _view("/item/[item_id]", "/item/1", item_id="1")
+                ),
+            )
+            emitted_deltas.clear()
+            await _send(
+                processor,
+                token,
+                _client_event(
+                    OnLoadInternalState.on_load_internal(),
+                    _view("/item/[item_id]", "/item/bad", item_id="bad"),
+                ),
+            )
+
+    assert [
+        (r.name, r.levelno, r.getMessage(), repr(r.exc_info and r.exc_info[1]))
+        for r in caplog.records
+    ] == [
+        (
+            "reflex_base.event.processor.base_state_processor",
+            logging.ERROR,
+            (
+                "The backend exception handler raised while reporting a computed "
+                "var that a page load left out:"
+            ),
+            "RuntimeError('handler broke')",
+        )
+    ]
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    assert len(emitted_deltas) == 1
+    assert emitted_deltas[0][1][state_name][hydrated_key] is True

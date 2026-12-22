@@ -40,6 +40,7 @@ from reflex_base.event.processor.event_processor import (
 )
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.state.delta import _snapshot_errors
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
@@ -1239,8 +1240,18 @@ class BaseStateEventProcessor(EventProcessor):
 
             # Process non-background events while holding the lock.
             if not registered_handler.handler.is_background:
+                # A client-side navigation loads its page through
+                # on_load_internal, whose delta recomputes the vars the new
+                # route changed. As for the hydration snapshot (#8011), a
+                # frontend computed var that raises there is left out and
+                # reported, so the new route is delivered and is_hydrated is
+                # set instead of the whole navigation failing.
+                errors = [] if event.name == _connect_supersedes()[1] else None
+                errors_token = (
+                    _snapshot_errors.set(errors) if errors is not None else None
+                )
                 try:
-                    return await process_event(
+                    result = await process_event(
                         handler=registered_handler.handler,
                         payload=event.payload,
                         state=substate,
@@ -1252,6 +1263,14 @@ class BaseStateEventProcessor(EventProcessor):
                         root_state, registered_handler.handler.fn.__qualname__
                     )
                     raise
+                finally:
+                    if errors_token is not None:
+                        _snapshot_errors.reset(errors_token)
+                # Only once the delta went out, so a handler that raises
+                # cannot hold back the page the client is already on.
+                if errors:
+                    await self._report_page_load_delta_errors(errors, ctx)
+                return result
         # Otherwise drop the state lock and start processing the background task,
         # whose state is read-only until entered. No root_state: the lock is no
         # longer held, and
@@ -1311,6 +1330,31 @@ class BaseStateEventProcessor(EventProcessor):
                         f"{registered_handler.handler.fn.__qualname__} raised:"
                     )
         return result
+
+    async def _report_page_load_delta_errors(
+        self, errors: list[Exception], ev_ctx: EventContext
+    ) -> None:
+        """Report the first computed var error a page load left out of its delta.
+
+        Reported as hydration reports the vars it leaves out of its snapshot:
+        to telemetry and to the backend exception handler. A handler that
+        raises is logged, so that it cannot fail the navigation whose delta
+        already went out.
+
+        Args:
+            errors: The errors of the computed vars the delta left out.
+            ev_ctx: The context of the page-load event, for the handler's events.
+        """
+        from reflex.utils import telemetry
+
+        telemetry.send_error(errors[0], context="backend")
+        try:
+            await self._handle_backend_exception(errors[0], ev_ctx)
+        except Exception:
+            logger.exception(
+                "The backend exception handler raised while reporting a computed "
+                "var that a page load left out:"
+            )
 
     async def _handle_backend_exception(
         self, ex: Exception, ev_ctx: EventContext | None = None
