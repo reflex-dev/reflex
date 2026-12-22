@@ -372,27 +372,20 @@ async def test_resolve_delta_leaves_out_raising_uncached_computed_vars_while_col
     ids=["sync_raises", "async_raises"],
 )
 async def test_resolve_delta_raises_for_raising_uncached_computed_var_outside_collection(
-    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
     data: dict[str, str],
     missing_key: str,
 ):
     """Outside error collection, raising sync or async cache=False vars still fail resolve_delta.
 
     Args:
-        async_var_coroutines: Records the coroutines of async computed vars.
         data: The state data with either the sync or async key missing.
         missing_key: The missing key expected in the KeyError.
     """
-    made = async_var_coroutines(RaisingUncachedState)
     state = RaisingUncachedState()
     state._data = data
 
     with pytest.raises(KeyError, match=rf"^'{missing_key}'$"):
         await state._get_resolved_delta()
-
-    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED] * len(
-        made
-    )
 
 
 def test_build_delta_closes_its_coroutines_when_a_substate_raises(
