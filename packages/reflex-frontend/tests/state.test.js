@@ -37,6 +37,7 @@ import {
   pyLstrip,
   pyMod,
   pyOr,
+  pyRound,
   pyRstrip,
   pyStrAt,
   pyStrChars,
@@ -166,6 +167,39 @@ describe("python number operations", () => {
     expect(pyMod(-48, -16)).toBe(0);
     expect(pyMod(6, -3, true)).toBe(-0);
     expect(pyMod(-6, 3, true)).toBe(0);
+  });
+
+  test.each([
+    [2.5, 0, 2],
+    [3.5, 0, 4],
+    [-2.5, 0, -2],
+    [-3.5, 0, -4],
+    [0.5, 0, 0],
+    [0.125, 2, 0.12],
+    [2.675, 2, 2.67],
+    [125, -1, 120],
+    [135, -1, 140],
+    [-125, -1, -120],
+    [1234, -2, 1200],
+    [1234.5, -1, 1230],
+    [1.45, 1, 1.4],
+    [-0.04, 1, -0],
+    [-0, -1, -0],
+    [-0.5, 0, -0],
+    [Number.MIN_VALUE, 323, 0],
+    [Number.MIN_VALUE, 324, Number.MIN_VALUE],
+    [1e308, -308, 1e308],
+    [1.49e308, -308, 1e308],
+    [1e308, -309, 0],
+    [125, -1000000, 0],
+    [-125, -1000000, -0],
+  ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
+    expect(pyRound(x, ndigits)).toBe(expected);
+  });
+
+  test("pyRound reports overflow when the rounded value is out of range", () => {
+    expect(() => pyRound(1.5e308, -308)).toThrow(RangeError);
+    expect(() => pyRound(-1.5e308, -308)).toThrow(RangeError);
   });
 });
 
