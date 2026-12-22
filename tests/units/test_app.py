@@ -5945,10 +5945,10 @@ def test_asgi_start_with_existing_build_metadata(
             A component bound to the new local state.
         """
 
-        class LocalState(rx.State):
+        class FormerlyStaticPageState(rx.State):
             value: int = 0
 
-        return rx.el.div(LocalState.value)
+        return rx.el.div(FormerlyStaticPageState.value)
 
     app.add_page(index, route="/")
     app.add_page(lambda: rx.el.div("About"), route="/about")
