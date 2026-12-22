@@ -3052,3 +3052,33 @@ async def test_contention_during_lease_creation(remote: bool):
         lease.cancel()
         await asyncio.gather(lease, return_exceptions=True)
         await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_repeated_hydration_does_not_persist_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """Reading defaults into a snapshot must not create a cart on reconnect.
+
+    Args:
+        state_manager_redis: Manager reusing the same tree during a lease.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    manager.oplock_hold_time_ms = 100
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        root._clean()
+        root.dict()
+        lease = manager._local_leases[token.lock_key]
+
+    async with manager.modify_state(token) as reused:
+        assert reused is root
+        reused._reset_client_storage()
+        reused._clean()
+        reused.dict()
+
+    await lease
+    assert await manager.redis.get(token._state_key(CartStorageState)) is None

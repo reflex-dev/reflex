@@ -1,1 +1,1 @@
-Hydration skips redundant assignments to cookies, `localStorage` and `sessionStorage` at their defaults. Unused storage-only substates no longer need a Redis key. Cached dependents still refresh, and substates holding other data still renew their expiration.
+Hydration skips redundant resets of cookies, `localStorage` and `sessionStorage` at their defaults, so reading an unused page’s defaults on reconnect no longer creates a Redis key or disk file. Cached dependents still refresh, and saved substates with other data still renew their expiration.

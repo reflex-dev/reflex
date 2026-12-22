@@ -1581,15 +1581,15 @@ class BaseState(StateNode, state_root=True):
                 # emitting an unchanged storage field in the delta.
                 self._mark_dirty((prop_name,))
 
-        # Disk and Redis expire each substate separately. Renew a mixed
-        # substate's other data (e.g. a cart) without materializing lazy fields
-        # on unused pages or dirtying the storage preference itself.
+        # A snapshot also reads defaults into the instance. Only renew
+        # mixed substates that actually have a stored record to keep alive.
         if (
             has_storage
+            and self._was_persisted
             and not self._was_touched
             and any(
-                name in fields and not self._is_client_storage(fields[name])
-                for name in vars(self)
+                field._owner is type(self) and not self._is_client_storage(field)
+                for field in fields.values()
             )
         ):
             self._was_touched = True
