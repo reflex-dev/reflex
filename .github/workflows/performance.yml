@@ -12,7 +12,7 @@ on:
   # the label starts a run, and every push after it runs again until the label
   # is removed. Unlabeled, the jobs skip and the gate still reports a pass.
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 # A newer push or label on the same pull request supersedes the running one.
