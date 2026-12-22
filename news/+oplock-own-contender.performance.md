@@ -1,0 +1,1 @@
+With `REFLEX_OPLOCK_ENABLED=true`, an instance no longer gives up its lease on a state when one of its own events queues for the state's lock; only another instance waiting for the lock breaks the lease.
