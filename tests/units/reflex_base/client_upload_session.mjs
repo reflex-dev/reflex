@@ -39,22 +39,30 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
     },
   });
   const module = new SourceTextModule(source, { context });
+  // Node before 22.21 and 24.6 lets go of a linked module once linking is done
+  // and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+  // keep every one alive.
+  const linked = [];
   await module.link((specifier) => {
+    let dependency;
     if (specifier === "$/utils/helpers/show_error") {
-      return new SourceTextModule(showErrorSource, { context });
+      dependency = new SourceTextModule(showErrorSource, { context });
+    } else {
+      const exports =
+        specifier === "$/env.json"
+          ? { default: { UPLOAD: "/upload" } }
+          : { parseJson: JSON.parse };
+      dependency = new SyntheticModule(
+        Object.keys(exports),
+        function () {
+          for (const [name, value] of Object.entries(exports))
+            this.setExport(name, value);
+        },
+        { context },
+      );
     }
-    const exports =
-      specifier === "$/env.json"
-        ? { default: { UPLOAD: "/upload" } }
-        : { parseJson: JSON.parse };
-    return new SyntheticModule(
-      Object.keys(exports),
-      function () {
-        for (const [name, value] of Object.entries(exports))
-          this.setExport(name, value);
-      },
-      { context },
-    );
+    linked.push(dependency);
+    return dependency;
   });
   await module.evaluate();
   let finish;

@@ -267,21 +267,29 @@ async function setup({
       };
     },
   });
+  // Node before 22.21 and 24.6 lets go of a linked module once linking is done
+  // and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+  // keep every one alive.
+  const linked = [];
   await module.link((name) => {
     // state.js imports itself to hand its exports to server-provided scripts.
     if (name === "$/utils/state") return module;
+    let dependency;
     if (realModules[name] !== undefined) {
-      return new vm.SourceTextModule(realModules[name], { context });
+      dependency = new vm.SourceTextModule(realModules[name], { context });
+    } else {
+      assert.ok(imports[name], `unexpected import: ${name}`);
+      dependency = new vm.SyntheticModule(
+        Object.keys(imports[name]),
+        function () {
+          for (const [key, value] of Object.entries(imports[name]))
+            this.setExport(key, value);
+        },
+        { context },
+      );
     }
-    assert.ok(imports[name], `unexpected import: ${name}`);
-    return new vm.SyntheticModule(
-      Object.keys(imports[name]),
-      function () {
-        for (const [key, value] of Object.entries(imports[name]))
-          this.setExport(key, value);
-      },
-      { context },
-    );
+    linked.push(dependency);
+    return dependency;
   });
   await module.evaluate();
   const socket = { current: null };
