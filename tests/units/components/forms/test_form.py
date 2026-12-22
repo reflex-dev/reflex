@@ -155,6 +155,37 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     ]
 
 
+def test_select_root_id_fallback(caplog):
+    """Use a static root ID only when the trigger supplies no static ID."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select.root(rx.select.trigger(), id="rootid"),
+            rx.select.root(rx.select.trigger(), custom_attrs={"id": "attrid"}),
+            rx.select.root(rx.select.trigger(id="visible"), id="ignored"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert caplog.messages == [
+        _id_only_warning(key) for key in ("rootid", "attrid", "visible")
+    ]
+
+
+def test_select_interpolated_id(caplog):
+    """An interpolated ID cannot serve as a static name suggestion."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["a"], id=f"s-{_SubmitState.router.page.path}"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert not caplog.messages
+
+
+def test_select_empty_id(caplog):
+    """An empty ID cannot supply a submission name."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(rx.select(["a"], id=""), on_submit=_SubmitState.on_submit)
+    assert not caplog.messages
+
+
 def test_select_submission_names(caplog):
     """Only the root names a select, even when fields or triggers have names."""
     shared = rx.select(["US"], id="country")

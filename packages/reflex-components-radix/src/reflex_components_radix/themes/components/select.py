@@ -9,6 +9,7 @@ from reflex_base.components.component import (
     ComponentNamespace,
     field,
 )
+from reflex_base.constants.base import REFLEX_VAR_OPENING_TAG
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
@@ -140,17 +141,23 @@ class SelectRoot(RadixThemesComponent):
         """Get the id of the trigger, where rx.select puts its id.
 
         Returns:
-            The first static trigger id, or None when no branch supplies one.
+            The first usable trigger ID, falling back to the root's own ID.
         """
+
+        def static_id(component: Component) -> str | None:
+            value = component.custom_attrs.get("id", component.id)
+            if isinstance(value, LiteralStringVar):
+                value = value._var_value
+            if isinstance(value, str) and value and REFLEX_VAR_OPENING_TAG not in value:
+                return value
+            return None
+
         components = self.children
         while components:
             nested: list[BaseComponent] | None = None
             for component in components:
                 if isinstance(component, SelectTrigger):
-                    trigger_id = component.custom_attrs.get("id", component.id)
-                    if isinstance(trigger_id, LiteralStringVar):
-                        return trigger_id._var_value
-                    if isinstance(trigger_id, str):
+                    if trigger_id := static_id(component):
                         return trigger_id
                 elif isinstance(component, Component) and not isinstance(
                     component, (SelectContent, SelectRoot)
@@ -160,7 +167,7 @@ class SelectRoot(RadixThemesComponent):
                     nested.extend(component.children)
                     nested.extend(component._get_components_in_props())
             components = nested
-        return None
+        return static_id(self)
 
 
 class SelectTrigger(RadixThemesComponent):
