@@ -18,6 +18,7 @@ from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager import disk
 from reflex.istate.manager.disk import StateManagerDisk
+from reflex.istate.storage import LocalStorage
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 
@@ -696,3 +697,43 @@ async def test_purge_expired_states_cleans_abandoned_tmp_files(
 
     assert not await asyncio.to_thread(stale_tmp.exists)
     assert await asyncio.to_thread(fresh_tmp.exists)
+
+
+class DiskCartState(BaseState):
+    """A cart with a client-side preference and server-side data."""
+
+    sort: str = LocalStorage("")
+    items: int = 0
+
+
+@pytest.mark.asyncio
+async def test_hydration_only_renews_a_saved_cart(tmp_path, monkeypatch):
+    """Snapshot reads leave an unused cart absent, but writes enable renewal.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: Redirect disk writes to the test directory.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=0)
+    token = BaseStateToken(ident="cart", cls=DiskCartState)
+    path = manager.token_path(token)
+    try:
+        for _ in range(2):
+            async with manager.modify_state(token) as cart:
+                cart._reset_client_storage()
+                cart._clean()
+                cart.dict()
+        assert not path.exists()
+
+        async with manager.modify_state(token) as cart:
+            assert isinstance(cart, DiskCartState)
+            cart.items = 3
+        os.utime(path, (1, 1))
+        async with manager.modify_state(token) as cart:
+            cart._reset_client_storage()
+            assert isinstance(cart, DiskCartState)
+            assert cart.items == 3
+        assert path.stat().st_mtime > 1
+    finally:
+        await manager.close()

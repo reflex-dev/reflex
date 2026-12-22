@@ -133,7 +133,7 @@ jobs:
           working-directory: ./docs/app
       - name: Install chromium
         working-directory: ./docs/app
-        run: uv run --no-sync playwright install --with-deps --only-shell chromium
+        run: uv run --no-sync playwright install --only-shell chromium
       # The app logs at debug level: a failure prints the last lines of
       # `reflex run`, which then name the step an app that never came up was on.
       - name: Run docs demo tests

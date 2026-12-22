@@ -257,3 +257,19 @@ def test_action_descriptions_carry_no_expressions(path):
         "descriptions, and one naming a context the manifest cannot see, such "
         f"as `needs`, stops the action from loading at all: {offending}"
     )
+
+
+@pytest.mark.parametrize("name", PR_WORKFLOWS)
+def test_conditions_do_not_read_event_labels(name):
+    stale = [
+        job_id
+        for job_id, job in WORKFLOWS[name]["jobs"].items()
+        for condition in [job.get("if"), *(s.get("if") for s in job.get("steps", []))]
+        if "github.event.pull_request.labels" in str(condition)
+    ]
+    assert stale == [], (
+        f"{name}: {stale} gate on github.event.pull_request.labels. A re-run "
+        "replays its original event, so it sees the labels from when that event "
+        "fired: re-running an unlabeled run skips the jobs, and its passing gate "
+        "replaces a failing one. Read the labels from the API in a job they need."
+    )
