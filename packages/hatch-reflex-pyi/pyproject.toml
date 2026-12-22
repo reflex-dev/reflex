@@ -22,6 +22,9 @@ dependencies = [
 [project.entry-points.hatch]
 reflex-pyi = "hatch_reflex_pyi.hooks"
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 

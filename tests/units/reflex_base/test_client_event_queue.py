@@ -1,6 +1,7 @@
 """Execute behavioral regressions against the actual frontend runtime."""
 
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -40,4 +41,10 @@ def test_client_runtime(script: str) -> None:
         check=False,
         timeout=30,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    # A crashed node prints nothing, so name the signal that killed it.
+    crash = (
+        f"node died with {signal.Signals(-result.returncode).name}\n"
+        if result.returncode < 0
+        else ""
+    )
+    assert result.returncode == 0, crash + result.stdout + result.stderr

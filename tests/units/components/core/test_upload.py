@@ -25,6 +25,7 @@ from reflex_components_core.core._upload import (
     UploadChunkIterator,
     _buffered_upload_args,
     _decode_event_args,
+    _decode_form_text,
     _sanitize_upload_filename,
     _upload_buffered_file,
     _upload_file_from_starlette,
@@ -1000,6 +1001,40 @@ async def test_chunk_parser_bogus_charset_does_not_crash():
     )
     assert _decode_event_args(raw) == {"field": "value"}
     assert b"".join(chunks) == b"hello"
+
+
+@pytest.mark.parametrize(
+    ("src", "charset", "expected"),
+    [
+        (b"\xc3\xbcber", "utf-8", "über"),
+        (bytearray(b"\xf4\xe0\xe9\xeb"), "cp1251", "файл"),
+        (b"\xfcber", "utf-8", "über"),
+        (b"\xc3\xbcber", "bogus-cs", "Ã¼ber"),
+    ],
+    ids=["utf-8", "request-charset", "invalid-bytes", "unknown-charset"],
+)
+def test_decode_form_text(src: bytes | bytearray, charset: str, expected: str):
+    """Multipart text decodes as the request charset, else as latin-1.
+
+    Args:
+        src: The raw bytes to decode.
+        charset: The charset the request advertised.
+        expected: The decoded text.
+    """
+    assert _decode_form_text(src, charset) == expected
+
+
+async def test_chunk_parser_decodes_request_charset():
+    """Filenames and bound args are decoded with the charset the request names."""
+    body = (
+        _multipart_body("BOUNDARY", filename="файл.txt", args='{"field": "значение"}')
+        .decode()
+        .encode("cp1251")
+    )
+    raw, chunks, filenames = await _run_chunk_parser(body, "BOUNDARY", charset="cp1251")
+    assert _decode_event_args(raw) == {"field": "значение"}
+    assert chunks == [b"hello"]
+    assert filenames == ["файл.txt"]
 
 
 async def test_chunk_parser_args_after_file_rejected():
