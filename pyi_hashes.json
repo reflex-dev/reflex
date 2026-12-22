@@ -53,7 +53,7 @@
   "packages/reflex-components-radix/src/reflex_components_radix/primitives/progress.pyi": "28496d25212d041a079116381b7d4d51",
   "packages/reflex-components-radix/src/reflex_components_radix/primitives/slider.pyi": "2846f40bff377ee688d46055c4f7390a",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/__init__.pyi": "6c7e1b9a0a7ca00f029bf6ba0c514fdb",
-  "packages/reflex-components-radix/src/reflex_components_radix/themes/base.pyi": "c80ceaffec0f4e40f3b945301558596c",
+  "packages/reflex-components-radix/src/reflex_components_radix/themes/base.pyi": "d144f01dea2d42860e2fc74d9bb7d128",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/color_mode.pyi": "dc07257b08985998e8ac30cb9cd37b77",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/__init__.pyi": "758646fcd894b0acb09bfb6b97f2d475",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/alert_dialog.pyi": "7ee62f7b73058cc704aa37bcf35eaffa",

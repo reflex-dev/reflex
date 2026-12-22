@@ -333,6 +333,9 @@ class StateManagerDisk(StateManager):
                             self.token_path(substate_token), pickle_state
                         ),
                     )
+                    # The disk manager reuses this instance without deserializing it.
+                    if isinstance(substate, BaseState):
+                        substate._was_persisted = True
         except Exception as exc:
             first_error = exc
 
