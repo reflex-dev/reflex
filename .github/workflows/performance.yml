@@ -33,14 +33,36 @@ jobs:
   # runner, so every pair still compares like with like. The shards upload to
   # one CodSpeed report on pushes. `other` selects what the shards before it
   # leave, so a new benchmark file is never skipped.
+  # Every label event checks for run-benchmarks, not only the event that adds
+  # it: if another label's run skipped the jobs, its passing gate would replace
+  # a failing one on the same commit. The labels come from the API rather than
+  # github.event.pull_request.labels, because a re-run replays its original
+  # event, and re-running an unlabeled run would do the same.
+  wanted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.labels.outputs.run }}
+    steps:
+      - name: Read the pull request's labels
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR_URL" ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            gh api "$PR_URL" --jq '"run=\([.labels[].name] | index("run-benchmarks") != null)"' >> "$GITHUB_OUTPUT"
+          fi
+
   benchmarks:
     name: Run benchmarks (${{ matrix.shard }})
-    # Every label event checks for run-benchmarks, not only the event that adds
-    # it: if another label's run skipped these jobs, its passing gate would
-    # replace a failing one on the same commit.
-    if: &wanted >-
-      github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'run-benchmarks')
+    needs: wanted
+    if: &wanted needs.wanted.outputs.run == 'true'
     runs-on: ubuntu-24.04
     env:
       REFLEX_CLI_BENCHMARK_TIMEOUT_SECONDS: "120"
@@ -140,6 +162,7 @@ jobs:
 
   performance-smoke:
     name: Run event-loop and wire-size smoke
+    needs: wanted
     if: *wanted
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -179,6 +202,7 @@ jobs:
 
   browser-performance:
     name: Run browser performance smoke
+    needs: wanted
     if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -215,6 +239,7 @@ jobs:
 
   lighthouse:
     name: Run Lighthouse benchmark
+    needs: wanted
     if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -255,7 +280,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   performance-tests-gate:
-    needs: [benchmarks, performance-smoke, browser-performance, lighthouse]
+    needs: [wanted, benchmarks, performance-smoke, browser-performance, lighthouse]
     if: always()
     runs-on: ubuntu-latest
     steps:
