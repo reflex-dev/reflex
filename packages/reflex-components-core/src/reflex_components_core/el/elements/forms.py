@@ -41,9 +41,9 @@ from typing_extensions import is_typeddict
 
 from reflex_components_core.el.element import Element
 
-from ._form_props import _DYNAMIC_FORM_FIELD, _get_control_prop, _get_static_string_prop
 from .base import BaseHTML, RawTextBaseHTML, VoidBaseHTML
 
+_DYNAMIC_FORM_FIELD = object()
 _NATIVE_FORM_CONTROL_TAGS = frozenset({"input", "select", "textarea"})
 
 
@@ -118,6 +118,62 @@ def _form_data_param_name(event: EventSpec) -> str | None:
     )
 
 
+def _get_control_prop(component: BaseComponent, prop_name: str) -> Any:
+    """Get a form control's prop, also when it is carried as a custom attribute.
+
+    A DebounceInput carries the props of its input, such as ``name``, that it
+    does not declare itself in its custom attributes.
+
+    Args:
+        component: The component being inspected.
+        prop_name: The prop to get.
+
+    Returns:
+        The prop's value, or None when it is not set.
+    """
+    # Component._render applies custom attributes last.
+    if isinstance(component, Component) and prop_name in component.custom_attrs:
+        return component.custom_attrs[prop_name]
+    return getattr(component, prop_name, None)
+
+
+def _resolve_static_string(value: Any) -> str | object | None:
+    """Resolve a prop value when it is statically known to be a string.
+
+    Args:
+        value: The prop value.
+
+    Returns:
+        The resolved string, ``_DYNAMIC_FORM_FIELD`` for dynamic vars, or ``None``.
+    """
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, LiteralVar):
+        decoded = value._decode()
+        if isinstance(decoded, str):
+            return decoded
+        return None
+    if isinstance(value, Var):
+        return _DYNAMIC_FORM_FIELD
+    return None
+
+
+def _get_static_string_prop(
+    component: BaseComponent,
+    prop_name: str,
+) -> str | object | None:
+    """Resolve a component prop when it is statically known to be a string.
+
+    Args:
+        component: The component being inspected.
+        prop_name: The prop to resolve.
+
+    Returns:
+        The resolved string, ``_DYNAMIC_FORM_FIELD`` for dynamic vars, or ``None``.
+    """
+    return _resolve_static_string(_get_control_prop(component, prop_name))
+
+
 def _has_form_role(component: BaseComponent, role: str) -> bool:
     """Return whether a component or its memoized type opts in to a form role.
 
@@ -151,11 +207,28 @@ def _is_form_control_component(component: BaseComponent) -> bool:
     )
 
 
+def _can_submit_value(control: Component) -> bool:
+    """Check whether a control can contribute a value to form data.
+
+    Args:
+        control: The form control to inspect.
+
+    Returns:
+        False for statically disabled controls and valueless input types.
+    """
+    disabled = _get_control_prop(control, "disabled")
+    return not (
+        disabled is True
+        or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
+        or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
+    )
+
+
 def _iter_form_controls(
     component: BaseComponent,
-    field_name: str | object | None = None,
-    control_name: str | object | None = None,
-) -> Iterator[tuple[Component, str | object | None]]:
+    field_name: Any = None,
+    control_name: Any = None,
+) -> Iterator[tuple[Component, Any]]:
     """Yield the form controls in a subtree with the ``name`` each submits under.
 
     A control submits under its own ``name``. The control a form field control
@@ -171,25 +244,24 @@ def _iter_form_controls(
             control rendering it, if any.
 
     Yields:
-        Each control and its static name, the dynamic sentinel, or None.
-        An empty child name overrides the slot prop but submits no key.
+        Each form control and its ``name``, which is None when it has none.
     """
     # A form field control names the child it renders, not what that child nests.
     child_control_name = None
     if isinstance(component, Component):
         if _has_form_role(component, "_is_form_field"):
-            field_name = _get_static_string_prop(component, "name") or None
+            field_name = _get_control_prop(component, "name")
         if _has_form_role(component, "_is_form_field_control"):
-            child_control_name = _get_static_string_prop(component, "name")
+            child_control_name = _get_control_prop(component, "name")
             # Radix FormControl falls back for both missing and empty names.
-            if not child_control_name:
+            if not _resolve_static_string(child_control_name):
                 child_control_name = field_name
             # Without a child to render as the control, it renders an input.
             if not component.children:
                 yield component, child_control_name
         elif _is_form_control_component(component):
-            name = _get_static_string_prop(component, "name")
-            yield component, (control_name if name is None else name) or None
+            name = _get_control_prop(component, "name")
+            yield component, control_name if name is None else name
     for child in component.children:
         if isinstance(child, BaseComponent):
             yield from _iter_form_controls(child, field_name, child_control_name)
@@ -201,30 +273,26 @@ def _iter_form_controls(
 
 
 def _form_fills_field(
-    name: str, field_types: dict[str, Any], form_keys: dict[str, bool]
+    name: str, field_types: dict[str, Any], form_keys: set[str]
 ) -> bool:
     """Check whether a form's static field names fill a TypedDict field.
 
     Args:
         name: The TypedDict field.
         field_types: The TypedDict's field types.
-        form_keys: Each static name and whether any control can submit it.
+        form_keys: The form's static field names.
 
     Returns:
-        Whether a control supplies the key or the backend supplies a default
-        for a declared list or boolean whose controls submit nothing.
+        Whether a field of that name is submitted or, for a list field, one
+        named ``name[]``, unless the TypedDict declares ``name[]`` itself.
     """
-    if form_keys.get(name):
+    if name in form_keys:
         return True
-    field_type = value_inside_optional(field_types[name])
-    if field_type is bool:
-        return name in form_keys
-    if (get_origin(field_type) or field_type) is not list:
-        return False
     bracketed = f"{name}[]"
-    return name in form_keys or (
-        bracketed in form_keys and bracketed not in field_types
-    )
+    if bracketed not in form_keys or bracketed in field_types:
+        return False
+    field_type = value_inside_optional(field_types[name])
+    return (get_origin(field_type) or field_type) is list
 
 
 def _format_field_list(fields: tuple[str, ...]) -> str:
@@ -371,7 +439,8 @@ class Form(BaseHTML):
         # Render the form hooks and use the hash of the resulting code to create a unique name.
         props["handle_submit_unique_name"] = ""
         form = super().create(*children, **props)
-        form._validate_form_controls()  # pyright: ignore[reportAttributeAccessIssue]
+        form._validate_on_submit_typed_dict_fields()  # pyright: ignore[reportAttributeAccessIssue]
+        form._warn_unnamed_form_controls()  # pyright: ignore[reportAttributeAccessIssue]
         form.handle_submit_unique_name = md5(  # pyright: ignore[reportAttributeAccessIssue]
             str(form._get_all_hooks()).encode("utf-8")
         ).hexdigest()
@@ -418,35 +487,39 @@ class Form(BaseHTML):
             })
         return render_tag
 
-    def _check_submission_names(self, form_keys: dict[str, bool] | None) -> bool:
-        """Warn about missing names and collect keys for TypedDict handlers.
-
-        Args:
-            form_keys: Map each static name to whether a control can submit it.
+    def _get_static_form_field_names(self) -> tuple[set[str], bool]:
+        """Collect statically known form-data keys and whether any are dynamic.
 
         Returns:
-            Whether a control can submit under a dynamic name.
+            The known field names and whether any names are dynamic.
         """
+        form_keys: set[str] = set()
         has_dynamic_names = False
-        for control, name in _iter_form_controls(self):
-            if name and form_keys is None:
-                continue
-            disabled = _get_control_prop(control, "disabled")
-            if (
-                disabled is True
-                or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
-                or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
-            ):
-                if form_keys is not None and isinstance(name, str):
-                    form_keys.setdefault(name, False)
-                continue
+
+        for _, name in _iter_form_controls(self):
+            name = _resolve_static_string(name)
             if name is _DYNAMIC_FORM_FIELD:
                 has_dynamic_names = True
-                continue
-            if isinstance(name, str) and form_keys is not None:
-                form_keys[name] = True
-                continue
+            elif isinstance(name, str):
+                form_keys.add(name)
 
+        return form_keys, has_dynamic_names
+
+    def _warn_unnamed_form_controls(self) -> None:
+        """Warn about controls with a static ``id`` but no ``name``.
+
+        Form data used to include such controls by their ``id``; it no longer
+        does, so a handler would miss their values.
+        """
+        on_submit = self.event_triggers.get(EventTriggers.ON_SUBMIT)
+        if not isinstance(on_submit, EventChain) or not any(
+            isinstance(event, EventSpec) and _form_data_param_name(event)
+            for event in on_submit.events
+        ):
+            return
+        for control, name in _iter_form_controls(self):
+            if _resolve_static_string(name) or not _can_submit_value(control):
+                continue
             get_id = getattr(control, "_get_form_control_id", None)
             control_id = get_id() if get_id else _get_static_string_prop(control, "id")
             if isinstance(control_id, str):
@@ -459,10 +532,8 @@ class Form(BaseHTML):
                     extra={"dedupe": True},
                 )
 
-        return has_dynamic_names
-
-    def _validate_form_controls(self) -> None:
-        """Check submission names for handlers that consume form data.
+    def _validate_on_submit_typed_dict_fields(self) -> None:
+        """Validate statically knowable form fields against TypedDict submit handlers.
 
         Raises:
             EventHandlerValueError: If a required TypedDict field is missing, or
@@ -472,18 +543,16 @@ class Form(BaseHTML):
         if not isinstance(on_submit, EventChain):
             return
 
-        consumes_data = False
         typed_dict_contracts: list[
             tuple[str, type[Any], frozenset[str], dict[str, Any]]
         ] = []
         for event in on_submit.events:
             if not isinstance(event, EventSpec):
-                continue
+                return
             form_data_param_name = _form_data_param_name(event)
             if form_data_param_name is None:
                 continue
 
-            consumes_data = True
             func = (
                 event.handler.fn.func
                 if isinstance(event.handler.fn, partial)
@@ -517,17 +586,15 @@ class Form(BaseHTML):
                 field_types,
             ))
 
-        if not consumes_data:
+        if not typed_dict_contracts:
             return
 
-        # External controls can target a form with an id.
-        if not typed_dict_contracts or _get_static_string_prop(self, "id") is not None:
-            self._check_submission_names(None)
+        # When the form has an id, external controls may be associated via the
+        # HTML ``form`` attribute so we cannot validate statically.
+        if _get_static_string_prop(self, "id") is not None:
             return
 
-        form_keys: dict[str, bool] = {}
-        if self._check_submission_names(form_keys):
-            return
+        form_keys, has_dynamic_names = self._get_static_form_field_names()
 
         for (
             handler_name,
@@ -544,7 +611,7 @@ class Form(BaseHTML):
                 for field in required_field_names
                 if not _form_fills_field(field, field_types, form_keys)
             )
-            if not missing_fields:
+            if not missing_fields or has_dynamic_names:
                 continue
 
             present_fields = tuple(

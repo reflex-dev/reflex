@@ -12,9 +12,9 @@ from reflex_base.components.component import (
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
+from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
-from reflex_components_core.el.elements._form_props import _get_static_string_prop
 
 from reflex_components_radix.themes.base import (
     LiteralAccentColor,
@@ -147,7 +147,9 @@ class SelectRoot(RadixThemesComponent):
             nested: list[BaseComponent] | None = None
             for component in components:
                 if isinstance(component, SelectTrigger):
-                    trigger_id = _get_static_string_prop(component, "id")
+                    trigger_id = component.custom_attrs.get("id", component.id)
+                    if isinstance(trigger_id, LiteralStringVar):
+                        return trigger_id._var_value
                     if isinstance(trigger_id, str):
                         return trigger_id
                 elif isinstance(component, Component) and not isinstance(

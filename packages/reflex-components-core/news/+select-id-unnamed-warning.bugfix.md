@@ -1,1 +1,1 @@
-When an `on_submit` handler reads form data, Reflex warns about enabled controls such as `rx.select` that could submit a value but have a static `id` and a missing or empty `name`. Disabled controls and inputs that submit no value satisfy required TypedDict fields only when Reflex supplies a list or boolean default.
+When a submit handler reads form data, forms now warn about enabled controls such as `rx.select` with a static ID and a missing or empty name.

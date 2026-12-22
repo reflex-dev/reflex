@@ -185,17 +185,18 @@ def test_select_submission_names(caplog):
             rx.select(["US"], id="dynamic", name=_SubmitState.router.page.path),
             rx.select(["US"], id="disabled", disabled=True),
             rx.select.root(
+                rx.select.trigger(id="disabled_attr"), custom_attrs={"disabled": True}
+            ),
+            rx.select.root(
                 rx.select.trigger(id="trigger"),
                 name="ignored",
                 custom_attrs={"name": ""},
             ),
-            rx.el.input(id="native_empty", name=""),
-            rx.el.input(id="disabled_attr", custom_attrs={"disabled": True}),
             on_submit=_SubmitState.on_submit,
         )
         assert caplog.messages == [
             _id_only_warning(control_id)
-            for control_id in ("country", "empty", "trigger", "native_empty")
+            for control_id in ("country", "empty", "trigger")
         ]
 
 
@@ -663,10 +664,6 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         )
 
     email_form("email")
-    Form.create(
-        rx.form.field(rx.select(["US"], name="email"), name="other"),
-        on_submit=EmailState.on_submit,
-    )
     email_form("email", name="")
     email_form("wrong_field", name="wrong_control", custom_attrs={"name": "email"})
     email_form("email", name="wrong_control", custom_attrs={"name": ""})
@@ -684,18 +681,6 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         email_form("email", name="email", custom_attrs={"name": "wrong_field"})
     with pytest.raises(EventHandlerValueError) as excinfo:
         email_form("wrong_field")
-    for control in (
-        rx.select(["US"], id="email"),
-        rx.select(["US"], name="email", disabled=True),
-        rx.el.input(type="button", name="email"),
-        rx.select.root(rx.select.trigger(), name="email", custom_attrs={"name": ""}),
-    ):
-        with pytest.raises(EventHandlerValueError) as missing:
-            Form.create(
-                rx.form.field(control, name="email"),
-                on_submit=EmailState.on_submit,
-            )
-        assert str(missing.value) == str(excinfo.value)
     assert str(overridden.value) == str(excinfo.value)
     assert str(excinfo.value) == (
         "Form field mismatch for on_submit handler "
@@ -830,32 +815,6 @@ def test_on_submit_typed_dict_accepts_debounced_control_name():
     HTMLForm.create(
         DebounceInput.create(Input.create(name="email", on_change=rx.console_log)),
         on_submit=EmailState.on_submit,
-    )
-
-
-def test_on_submit_disabled_controls_with_typed_dict_defaults():
-    """Required lists and booleans get defaults when their controls submit nothing."""
-
-    class Defaults(TypedDict):
-        tags: list[str]
-        maybe: list[str] | None
-        subscribe: bool
-        consent: bool | None
-        email: str
-
-    class DefaultsState(rx.State):
-        @rx.event
-        def on_submit(self, form_data: Defaults):
-            pass
-
-    HTMLForm.create(
-        rx.el.input(name="tags[]", disabled=True),
-        rx.el.input(name="maybe", type="hidden", disabled=True),
-        rx.checkbox(name="subscribe", disabled=True),
-        rx.el.input(name="consent", type="checkbox", disabled=True),
-        rx.el.input(name="email"),
-        rx.el.input(name="email", disabled=True),
-        on_submit=DefaultsState.on_submit,
     )
 
 
