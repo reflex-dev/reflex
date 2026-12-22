@@ -41,6 +41,25 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(7 % d) == "(7 % d)"
 
 
+def test_round_uses_python_semantics():
+    """`round` rounds half to even and accepts negative digits, unlike Math.round and toFixed."""
+    x = Var(_js_expr="x").to(float)
+    assert str(round(x)) == "pyRound(x, 0)"
+    assert str(round(x, 2)) == "pyRound(x, 2)"
+    assert str(round(x, -1)) == "pyRound(x, -1)"
+    assert round(x)._var_type is int
+    assert round(x, 0)._var_type is float
+    flag = Var(_js_expr="flag").to(bool)
+    assert str(round(flag, 0)) == "pyRound(Number(flag), 0)"
+    assert round(flag, 0)._var_type is int
+    rounded = round(x)
+    var_data = rounded._get_all_var_data()
+    assert var_data is not None
+    assert [
+        import_var.tag for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
+    ] == ["pyRound"]
+
+
 def test_group_float_var_keeps_fraction_digits():
     """Grouping without a precision keeps every digit, as Python does.
 

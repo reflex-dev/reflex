@@ -36,6 +36,7 @@ def VarOperations():
         float_var1: rx.Field[float] = rx.field(10.5)
         float_var2: rx.Field[float] = rx.field(5.5)
         long_float: rx.Field[float] = rx.field(13212312312.1231231)
+        half_float: rx.Field[float] = rx.field(2.5)
         list1: rx.Field[list] = rx.field([1, 2])
         list2: rx.Field[list] = rx.field([3, 4])
         list3: rx.Field[list] = rx.field(["first", "second", "third"])
@@ -940,6 +941,14 @@ def VarOperations():
                 rx.text.span(round(VarOperationState.long_float, 2)),
                 id="float_round_2",
             ),
+            rx.box(
+                rx.text.span(round(VarOperationState.half_float)),
+                id="float_round_half",
+            ),
+            rx.box(
+                rx.text.span(round(VarOperationState.int_var3, -1)),
+                id="int_round_negative",
+            ),
         )
 
 
@@ -1191,6 +1200,8 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("obj_optional_none_get_foo", "foo"),
         ("float_round", "13212312312"),
         ("float_round_2", "13212312312.12"),
+        ("float_round_half", "2"),
+        ("int_round_negative", "10"),
         ("optional_list_length", "0"),
         ("optional_list_contains", "false"),
         ("optional_list_join", ""),
