@@ -1999,12 +1999,17 @@ def _compile_frontend(
     ]
 
     # Reinitialize vite config in case runtime options have changed. Like the
-    # other untracked outputs, every compile regenerates it.
+    # other untracked outputs, every compile regenerates it. The postcss config
+    # restarts from its template, so the edits of a plugin that is no longer
+    # configured do not outlive the plugin.
     with page_cache.untracked():
-        compile_results.append((
-            constants.ReactRouter.VITE_CONFIG_FILE,
-            frontend_skeleton._compile_vite_config(config),
-        ))
+        compile_results.extend([
+            (
+                constants.ReactRouter.VITE_CONFIG_FILE,
+                frontend_skeleton._compile_vite_config(config),
+            ),
+            (constants.Dirs.POSTCSS_JS, frontend_skeleton._compile_postcss_config()),
+        ])
 
     all_imports = compile_ctx.all_imports
     progress.advance(task)

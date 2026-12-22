@@ -3031,6 +3031,47 @@ def compile_app_root_from_page_wraps(
     return _compile_app(app_root)
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    "plugin_cls", [rx.plugins.TailwindV3Plugin, rx.plugins.TailwindV4Plugin]
+)
+def test_compile_resets_postcss_config_when_tailwind_is_removed(
+    plugin_cls: type[rx.plugins.Plugin],
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A removed Tailwind plugin leaves nothing behind in postcss.config.js.
+
+    Args:
+        plugin_cls: The Tailwind plugin that the first compile is configured with.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(app_name="testing", plugins=[plugin_cls()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    postcss_config = web_dir / constants.Dirs.POSTCSS_JS
+    template = (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
+
+    app._compile()
+    assert "tailwindcss" in postcss_config.read_text(encoding="utf-8")
+
+    conf.plugins = []
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template
+
+
 @pytest.mark.parametrize(
     "react_strict_mode",
     [True, False],
