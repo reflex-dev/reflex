@@ -1017,12 +1017,13 @@ const checkResultSize = (outcome, socket) => {
  * a report itself, reported to the backend instead.
  * @param event The event as it was sent.
  * @param size The size of its message, as messageSize measures it.
+ * @param unit The unit messageSize measured it in.
  * @param max The limit the server announced.
  * @returns The error to fail the send with.
  */
-const reportEventTooLarge = (event, { size, max }) => {
+const reportEventTooLarge = (event, { size, unit, max }) => {
   const error = new RangeError(
-    `The event ${event.name} is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+    `The event ${event.name} is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
   );
   console.error(error.message);
   showError(
@@ -1824,9 +1825,8 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    const size = messageSize(encoded, transport);
+    const { size, unit } = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
-      const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
       const error = new Error(
         `Hydration payload (${size} ${unit}) exceeds the server limit (${engine._maxPayload} ${unit}). Reduce browser storage data and reload.`,
