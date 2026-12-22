@@ -10,7 +10,7 @@ import inspect
 import logging
 import time
 from collections.abc import Callable, Coroutine, Sequence
-from types import FunctionType
+from types import FunctionType, TracebackType
 from typing import TYPE_CHECKING, TypeVar, overload
 
 from reflex_base.utils import console
@@ -318,6 +318,24 @@ class LifespanMixin(AppMixin):
 
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
+        # Unwind in reverse order even if an app, task or token cleanup fails.
+        async with contextlib.AsyncExitStack() as stack:
+            stack.push_async_exit(self._release_health_redis)
+            stack.push_async_callback(self._flush_state)
+            stack.push_async_callback(self._disconnect_tokens)
+            await stack.enter_async_context(self._run_registered_tasks(starlette_app))
+            yield
+
+    @contextlib.asynccontextmanager
+    async def _run_registered_tasks(self, starlette_app: Starlette):
+        """Run registered tasks and cancel remaining tasks on shutdown.
+
+        Args:
+            starlette_app: The application supplied to registered tasks.
+
+        Yields:
+            None while the application is running.
+        """
         self._lifespan_tasks_started = True
         running_tasks = []
         try:
@@ -367,7 +385,9 @@ class LifespanMixin(AppMixin):
                         f"Lifespan task {task.get_name()} did not stop within "
                         f"{_LIFESPAN_TASK_CANCEL_TIMEOUT} seconds of cancellation."
                     )
-        # Disassociate sid / token pairings so they can be reconnected properly.
+
+    async def _disconnect_tokens(self) -> None:
+        """Disassociate socket IDs and tokens so clients can reconnect."""
         try:
             event_namespace = self.event_namespace  # pyright: ignore[reportAttributeAccessIssue]
         except AttributeError:
@@ -381,22 +401,37 @@ class LifespanMixin(AppMixin):
                         await event_namespace._token_manager.close()
             except Exception as e:
                 logger.error(f"Error during lifespan cleanup: {e}")
+
+    async def _flush_state(self) -> None:
+        """Flush pending state writes if the app has a state manager."""
         try:
-            # Flush any pending writes from the state manager.
-            try:
-                state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
-            except (AttributeError, ValueError):
-                pass
-            else:
-                await state_manager.close()
+            state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
+        except (AttributeError, ValueError):
+            return
+        await state_manager.close()
+
+    @staticmethod
+    async def _release_health_redis(
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Release Redis without masking an earlier shutdown error.
+
+        Args:
+            exc_type: Type of the active shutdown error, if any.
+            exc: The active shutdown error.
+            traceback: Its traceback.
+
+        Raises:
+            BaseException: If Redis cleanup alone failed or was cancelled.
+        """
+        try:
+            await prerequisites.close_health_redis()
         except BaseException:
-            # The flush error is the one to raise, so a failed release is only logged.
-            try:
-                await prerequisites.close_health_redis()
-            except Exception:
-                logger.exception("Error closing the health-check redis client")
-            raise
-        await prerequisites.close_health_redis()
+            if exc is None:
+                raise
+            logger.exception("Error closing the health-check redis client")
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(
