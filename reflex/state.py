@@ -1565,17 +1565,34 @@ class BaseState(StateNode, state_root=True):
     def _reset_client_storage(self):
         """Reset client storage base vars to their default values."""
         # Client-side storage is reset during hydrate so that clearing cookies
-        # on the browser also resets the values on the backend. A value already
-        # at its default is left alone: the assignment would mark the state
-        # touched, and the state manager would persist it.
+        # on the browser also resets the values on the backend.
         fields = self.get_fields()
+        has_storage = False
         for prop_name in self.base_vars:
             field = fields[prop_name]
             if not self._is_client_storage(field):
                 continue
+            has_storage = True
             default = field.default_value()
             if getattr(self, prop_name) != default:
                 setattr(self, prop_name, default)
+            elif prop_name in self._var_dependencies:
+                # Preserve the hydrate refresh of cached dependents without
+                # emitting an unchanged storage field in the delta.
+                self._mark_dirty((prop_name,))
+
+        # Disk and Redis expire each substate separately. Renew a mixed
+        # substate's other data (e.g. a cart) without materializing lazy fields
+        # on unused pages or dirtying the storage preference itself.
+        if (
+            has_storage
+            and not self._was_touched
+            and any(
+                name in fields and not self._is_client_storage(fields[name])
+                for name in vars(self)
+            )
+        ):
+            self._was_touched = True
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():

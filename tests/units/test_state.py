@@ -9345,3 +9345,29 @@ def test_inferred_dependencies_do_not_become_rebindable():
     assert deps == {Reader.get_full_name(): {"item_id", "value"}}
     assert rebindable == frozenset({"item_id"})
     assert label._static_deps == {None: {"item_id"}}
+
+
+async def test_storage_reset_invalidates_cached_dependent(clean_registration_context):
+    """A new hydration refreshes cached results even with the same storage value.
+
+    Args:
+        clean_registration_context: Isolated state registry.
+    """
+    external = ["first"]
+
+    class CachedStorageState(State):
+        theme: str = rx.LocalStorage("light")
+
+        @rx.var(cache=True)
+        def display(self) -> str:
+            return self.theme + external[0]
+
+    root = State()
+    child = await root.get_state(CachedStorageState)
+    assert child.display == "lightfirst"
+    external[0] = "next"
+    root._reset_client_storage()
+    assert await root._get_resolved_delta() == {
+        CachedStorageState.get_full_name(): {"display" + FIELD_MARKER: "lightnext"}
+    }
+    assert child.display == "lightnext"

@@ -91,6 +91,13 @@ class LocalStorageState(StorageRoot):
     value: str = LocalStorage("")
 
 
+class CartStorageState(StorageRoot):
+    """A storage preference and persisted data sharing one expiry."""
+
+    sort: str = LocalStorage("")
+    items: int = 0
+
+
 class SessionStorageState(StorageRoot):
     """A substate holding a sessionStorage var."""
 
@@ -2827,3 +2834,29 @@ async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
                 lease.cancel()
         await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
         await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_hydrate_renews_existing_cart_without_creating_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """An unchanged preference must not let an active cart expire.
+
+    Args:
+        state_manager_redis: Redis manager with per-substate expiration.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    key = token._state_key(CartStorageState)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+    assert await manager.redis.get(key) is None
+    async with manager.modify_state(token) as root:
+        (await root.get_state(CartStorageState)).items = 3
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        cart = await root.get_state(CartStorageState)
+        assert cart.items == 3
+        assert not cart.dirty_vars
+        assert [name for name, _ in manager._collect_state_writes(token, root)] == [key]
