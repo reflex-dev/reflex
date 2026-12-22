@@ -3033,10 +3033,20 @@ def compile_app_root_from_page_wraps(
 
 @pytest.mark.parametrize("compile_cache", ["0", "1"])
 @pytest.mark.parametrize(
-    "plugin_cls", [rx.plugins.TailwindV3Plugin, rx.plugins.TailwindV4Plugin]
+    ("plugin_cls", "tailwind_entries"),
+    [
+        (
+            rx.plugins.TailwindV3Plugin,
+            '    "postcss-import": {},\n'
+            "tailwindcss: {},\n"
+            "    autoprefixer: noVendorPrefix ? false : {},\n",
+        ),
+        (rx.plugins.TailwindV4Plugin, '  "@tailwindcss/postcss": {},\n'),
+    ],
 )
 def test_compile_resets_postcss_config_when_tailwind_is_removed(
     plugin_cls: type[rx.plugins.Plugin],
+    tailwind_entries: str,
     compile_cache: str,
     compilable_app: tuple[App, Path],
     mocker: MockerFixture,
@@ -3047,6 +3057,7 @@ def test_compile_resets_postcss_config_when_tailwind_is_removed(
 
     Args:
         plugin_cls: The Tailwind plugin that the first compile is configured with.
+        tailwind_entries: The postcss plugin entries that the plugin compiles to.
         compile_cache: Value of the variable that turns the compile cache on.
         compilable_app: compilable_app fixture.
         mocker: pytest mocker object.
@@ -3064,8 +3075,14 @@ def test_compile_resets_postcss_config_when_tailwind_is_removed(
         constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
     ).read_text(encoding="utf-8")
 
+    template_entries = (
+        '    "postcss-import": {},\n    autoprefixer: noVendorPrefix ? false : {},\n'
+    )
+
     app._compile()
-    assert "tailwindcss" in postcss_config.read_text(encoding="utf-8")
+    assert postcss_config.read_text(encoding="utf-8") == template.replace(
+        template_entries, tailwind_entries
+    ).removesuffix("\n")
 
     conf.plugins = []
     app._compile()
