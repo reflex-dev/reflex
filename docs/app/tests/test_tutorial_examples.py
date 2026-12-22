@@ -542,6 +542,18 @@ def test_audio_workflow_handles_silence_and_full_scale(monkeypatch, samples, exp
         (wav_bytes(samples=(0,) * 80001, rate=8000), "10 seconds"),
         (b"x" * (512 * 1024 + 1), "512 KiB"),
     ],
+    ids=[
+        "empty",
+        "not-wav",
+        "truncated-chunk",
+        "truncated-data",
+        "zero-samples",
+        "unsupported-sample-rate",
+        "unsupported-channels",
+        "unsupported-sample-width",
+        "exceeds-duration-limit",
+        "exceeds-size-limit",
+    ],
 )
 def test_audio_workflow_rejects_malformed_or_unsupported_uploads(
     monkeypatch, data, message
@@ -1042,7 +1054,11 @@ def test_document_rejects_unknown_citation_and_recovers(document_demo, monkeypat
     assert module.document_assistant() is not None
 
 
-@pytest.mark.parametrize("question", ["", "   ", "x" * 1001])
+@pytest.mark.parametrize(
+    "question",
+    ["", "   ", "x" * 1001],
+    ids=["empty", "whitespace", "exceeds-length-limit"],
+)
 def test_document_invalid_question_skips_model(document_demo, monkeypatch, question):
     """Blank and oversized submissions do not start external work."""
     generate = AsyncMock()

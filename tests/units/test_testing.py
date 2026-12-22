@@ -1,5 +1,6 @@
 """Unit tests for the included testing tools."""
 
+import functools
 import subprocess
 import sys
 import threading
@@ -20,6 +21,38 @@ import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
 from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.exec import should_prerender_routes
+
+
+@pytest.fixture(autouse=True)
+def fake_gc(monkeypatch) -> SimpleNamespace:
+    """Replace the `gc` module of `reflex.testing` with one that records its calls.
+
+    No harness started here may freeze the pytest process's heap: the freeze
+    would outlive the test, and a real unfreeze would thaw Python 3.12's startup
+    freeze. Each ``freeze()`` freezes one more object.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture
+
+    Returns:
+        The fake, with its calls in ``calls`` and its freeze count in ``frozen``.
+    """
+    fake = SimpleNamespace(frozen=0, calls=[])
+
+    def freeze():
+        fake.calls.append("freeze")
+        fake.frozen += 1
+
+    def unfreeze():
+        fake.calls.append("unfreeze")
+        fake.frozen = 0
+
+    fake.get_freeze_count = lambda: fake.frozen
+    fake.collect = lambda: fake.calls.append("collect")
+    fake.freeze = freeze
+    fake.unfreeze = unfreeze
+    monkeypatch.setattr(reflex_testing, "gc", fake)
+    return fake
 
 
 def test_testing_module_does_not_import_uvicorn_at_module_load():
@@ -85,6 +118,201 @@ def test_app_harness(tmp_path):
         assert harness.frontend_process.poll() is None
 
     assert harness.frontend_process.poll() is not None
+
+
+_START_STEPS = [
+    "_initialize_app",
+    "_start_backend",
+    "_start_frontend",
+    "_wait_frontend",
+]
+
+
+def _stub_start_steps(monkeypatch, harness: AppHarness, calls: list[str]) -> None:
+    """Make each step of `AppHarness.start()` only record its name in `calls`.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture
+        harness: The harness to stub.
+        calls: The list each step appends its name to.
+    """
+    for step in _START_STEPS:
+        monkeypatch.setattr(harness, step, functools.partial(calls.append, step))
+
+
+def test_app_harness_freezes_the_started_app_until_stopped(
+    tmp_path, monkeypatch, fake_gc
+):
+    """Each ``start()`` freezes the heap after its last step, and its ``stop()`` thaws it.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+    started = [*_START_STEPS, "collect", "freeze"]
+
+    harness.start()
+    assert fake_gc.calls == started
+    assert fake_gc.frozen == 1
+    harness.stop()
+    harness.start()
+    harness.stop()
+
+    assert fake_gc.calls == [*started, "unfreeze", *started, "unfreeze"]
+    assert fake_gc.frozen == 0
+
+
+def test_app_harness_leaves_an_earlier_freeze_alone(tmp_path, monkeypatch, fake_gc):
+    """A harness started while something is frozen neither freezes nor thaws.
+
+    ``gc.unfreeze()`` thaws every frozen object, so ``stop()`` could not give
+    the earlier freeze back.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    # Python 3.12's startup freeze.
+    fake_gc.frozen = 375
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+
+    harness.start()
+    harness.stop()
+
+    assert fake_gc.calls == _START_STEPS
+    assert fake_gc.frozen == 375
+
+
+def test_app_harness_stop_without_start_leaves_a_freeze_alone(tmp_path, fake_gc):
+    """A harness that never started thaws nothing when stopped.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    fake_gc.frozen = 375
+
+    AppHarness.create(root=tmp_path).stop()
+
+    assert fake_gc.calls == []
+    assert fake_gc.frozen == 375
+
+
+def test_app_harness_second_stop_leaves_a_later_freeze_alone(
+    tmp_path, monkeypatch, fake_gc
+):
+    """Only the first ``stop()`` after a start thaws the harness's freeze.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+    harness.start()
+    harness.stop()
+    # Something else freezes between the two stops.
+    fake_gc.frozen = 3
+
+    harness.stop()
+
+    assert fake_gc.calls == [*_START_STEPS, "collect", "freeze", "unfreeze"]
+    assert fake_gc.frozen == 3
+
+
+@pytest.mark.parametrize("frozen_before", [0, 375])
+def test_app_harness_failed_start_neither_freezes_nor_thaws(
+    tmp_path, monkeypatch, fake_gc, frozen_before
+):
+    """A ``start()`` that fails, and so stops itself, leaves the freeze count alone.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+        frozen_before: The freeze count before the start.
+    """
+    fake_gc.frozen = frozen_before
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+
+    def wait_frontend():
+        msg = "Frontend did not start"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        harness.start()
+
+    assert exc_info.value.args == ("Frontend did not start",)
+    assert fake_gc.calls == _START_STEPS[:-1]
+    assert fake_gc.frozen == frozen_before
+
+
+def test_app_harness_stops_when_interrupted_while_freezing(
+    tmp_path, monkeypatch, fake_gc
+):
+    """An interrupt during the collection before the freeze still stops the harness.
+
+    ``__exit__`` never runs when ``__enter__`` raises, so only ``start()`` can
+    stop what it started.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+    # Quitting the browsers is the one step stop() always runs.
+    harness._frontends.append(
+        mock.Mock(quit=functools.partial(fake_gc.calls.append, "quit"))
+    )
+
+    def collect():
+        fake_gc.calls.append("collect")
+        raise KeyboardInterrupt
+
+    fake_gc.collect = collect
+
+    with pytest.raises(KeyboardInterrupt):
+        harness.start()
+
+    assert fake_gc.calls == [*_START_STEPS, "collect", "quit"]
+    assert fake_gc.frozen == 0
+
+
+def test_app_harness_unfreezes_when_a_stop_step_raises(tmp_path, monkeypatch, fake_gc):
+    """A failing cleanup step does not leave the heap frozen.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+    harness.start()
+    # Quitting the browsers is the one step stop() always runs.
+    harness._frontends.append(
+        mock.Mock(quit=mock.Mock(side_effect=RuntimeError("cleanup failed")))
+    )
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert len(exc_info.value.exceptions) == 1
+    assert isinstance(exc_info.value.exceptions[0], RuntimeError)
+    assert exc_info.value.exceptions[0].args == ("cleanup failed",)
+    assert fake_gc.calls == [*_START_STEPS, "collect", "freeze", "unfreeze"]
+    assert fake_gc.frozen == 0
 
 
 @pytest.fixture
@@ -316,6 +544,64 @@ def test_app_harness_stop_twice_is_a_noop(tmp_path):
     # Code reading the harness after the `with` block still finds what it ran.
     assert harness.backend is backend
     assert harness.frontend_process is frontend_process
+
+
+def test_app_harness_stop_finishes_teardown_when_a_browser_fails_to_quit(tmp_path):
+    """A browser that fails to quit does not stop the rest of the teardown.
+
+    The other browsers, the registration context, the backend and the frontend
+    are still stopped, and the quit errors are raised once cleanup is done.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    outer = RegistrationContext.ensure_context()
+    harness = AppHarness.create(root=tmp_path, app_name="browserquitfailsapp")
+    harness._registry_token = RegistrationContext.set(RegistrationContext())
+    backend = harness.backend = mock.Mock()
+    harness.backend_thread = _wait_for_exit(backend)
+    frontend_process = harness.frontend_process = _frontend_process()
+    quit_error = RuntimeError("browser crashed")
+    crashed = mock.Mock()
+    crashed.quit.side_effect = quit_error
+    healthy = mock.Mock()
+    harness._frontends.extend([crashed, healthy])
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.message == "Quitting the browsers of the harness failed"
+    assert exc_info.value.exceptions == (quit_error,)
+    healthy.quit.assert_called_once_with()
+    assert harness._frontends == []
+    assert RegistrationContext.get() is outer
+    assert backend.should_exit
+    assert frontend_process.returncode is not None
+    assert not harness.backend_thread.is_alive()
+
+
+def test_app_harness_prod_stop_joins_the_frontend_when_a_browser_fails_to_quit(
+    tmp_path,
+):
+    """The production frontend server is joined even when a browser fails to quit.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarnessProd.create(root=tmp_path, app_name="prodquitfailsapp")
+    frontend_server = harness.frontend_server = mock.Mock()
+    harness.frontend_thread = _wait_for_exit(frontend_server)
+    quit_error = RuntimeError("browser crashed")
+    crashed = mock.Mock()
+    crashed.quit.side_effect = quit_error
+    harness._frontends.append(crashed)
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.exceptions == (quit_error,)
+    assert frontend_server.should_exit
+    assert not harness.frontend_thread.is_alive()
 
 
 def test_app_harness_failed_start_stops_what_it_started(tmp_path, monkeypatch):

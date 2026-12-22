@@ -2,15 +2,18 @@
 
 import ast
 import json
+import logging
 import os
 import subprocess
 import sys
 from collections.abc import Generator
 from importlib.metadata import entry_points
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import reflex_otel
+from opentelemetry import trace
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -21,6 +24,8 @@ from opentelemetry.util.http import ExcludeList
 from reflex_base import otel
 from reflex_base.environment import environment
 from reflex_otel import ReflexInstrumentor
+from reflex_otel import instrumentor as instrumentor_module
+from reflex_otel._logs_api import NoOpLoggerProvider
 
 from tests.units.conftest import metric_points
 
@@ -171,6 +176,142 @@ def test_instrument_configures_sdk_from_environment():
         env=env,
     )
     assert out.stdout.split() == ["ProxyTracerProvider", "True"]
+
+
+_EXPORTERS_SET_BUT = (
+    "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER are set but "
+)
+_HALTED = "import of opentelemetry.sdk._configuration halted; None in sys.modules"
+
+
+def _sdk_version_module(version: str) -> ModuleType:
+    """Build an ``opentelemetry.sdk.version`` module.
+
+    Args:
+        version: Its ``__version__``.
+
+    Returns:
+        The module.
+    """
+    module = ModuleType("opentelemetry.sdk.version")
+    module.__version__ = version  # pyright: ignore[reportAttributeAccessIssue]
+    return module
+
+
+@pytest.fixture
+def unset_logs_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ask for traces and logs from a process with no tracer or logger provider set.
+
+    Args:
+        monkeypatch: The fixture.
+    """
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "otlp")
+    monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
+    monkeypatch.setattr(trace, "get_tracer_provider", trace.ProxyTracerProvider)
+    monkeypatch.setattr(instrumentor_module, "get_logger_provider", NoOpLoggerProvider)
+
+
+@pytest.mark.usefixtures("unset_logs_pipeline")
+@pytest.mark.parametrize(
+    ("modules", "expected"),
+    [
+        (
+            {"opentelemetry.sdk": None},
+            "opentelemetry-sdk is not installed; nothing is exported.",
+        ),
+        (
+            {"opentelemetry.sdk.version": _sdk_version_module("1.36.0")},
+            (
+                "opentelemetry-sdk 1.36.0 does not load with opentelemetry-api "
+                f"1.46.1 ({_HALTED}); nothing is exported. Install the "
+                "opentelemetry-sdk release matching the API together with its "
+                "exporters, e.g. pip install -U opentelemetry-sdk "
+                "opentelemetry-exporter-otlp."
+            ),
+        ),
+        (
+            {"opentelemetry.sdk.version": _sdk_version_module("1.46.1")},
+            (
+                f"opentelemetry-sdk 1.46.1 is present but does not load ({_HALTED}); "
+                "nothing is exported. Reinstall it at the version of "
+                "opentelemetry-api, e.g. pip install --force-reinstall "
+                "opentelemetry-sdk==1.46.1."
+            ),
+        ),
+        (
+            {"opentelemetry.sdk.version": None},
+            (
+                f"opentelemetry-sdk is present but does not load ({_HALTED}); "
+                "nothing is exported. Reinstall it at the version of "
+                "opentelemetry-api, e.g. pip install --force-reinstall "
+                "opentelemetry-sdk==1.46.1."
+            ),
+        ),
+    ],
+    ids=["absent", "older", "same-version", "no-version-module"],
+)
+def test_an_sdk_that_does_not_load_is_not_reported_missing(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    modules: dict[str, ModuleType | None],
+    expected: str,
+):
+    """Only an absent SDK is called missing; upgrade advice is for an older one.
+
+    Upgrading reflex-otel alone upgrades the API past an SDK pinned to an older
+    one, whose configurator then fails to import. An SDK at the API's version,
+    or one whose version is unknown (a distribution of another name, or
+    vendored), that fails to import is reported with its import error and
+    advice to reinstall it. Either way the logs bridge adds no warning of its
+    own: the reason nothing is exported was already given.
+    """
+    monkeypatch.setattr(instrumentor_module, "_api_version", "1.46.1")
+    monkeypatch.setitem(sys.modules, "opentelemetry.sdk._configuration", None)
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    with caplog.at_level(logging.WARNING, logger="reflex_otel.instrumentor"):
+        instrumentor.instrument()
+    assert [r.getMessage() for r in caplog.records] == [_EXPORTERS_SET_BUT + expected]
+
+
+@pytest.mark.usefixtures("unset_logs_pipeline")
+def test_a_failed_sdk_setup_that_installed_a_tracer_provider_is_not_blamed_on_the_app(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A configurator that fails after setting the tracer provider is one failure.
+
+    The SDK sets its tracer provider before it builds the span processor, so
+    an invalid OTEL_BSP_* value fails it with a tracer provider set and no
+    logger provider. That is the failure already logged, not a tracer
+    provider the app set up.
+    """
+    from opentelemetry.sdk._configuration import _OTelSDKConfigurator
+
+    tracer_provider = TracerProvider()
+    error = ValueError(
+        "max_export_batch_size must be less than or equal to max_queue_size."
+    )
+
+    def configure(self: _OTelSDKConfigurator) -> None:
+        monkeypatch.setattr(trace, "get_tracer_provider", lambda: tracer_provider)
+        raise error
+
+    monkeypatch.setattr(_OTelSDKConfigurator, "configure", configure)
+    with caplog.at_level(logging.WARNING, logger="reflex_otel.instrumentor"):
+        instrumentor.instrument()
+    assert [
+        (r.levelname, r.getMessage(), r.exc_info[1] if r.exc_info else None)
+        for r in caplog.records
+    ] == [
+        (
+            "ERROR",
+            "Configuring the OpenTelemetry SDK from the environment failed:",
+            error,
+        )
+    ]
 
 
 _LOGS_EXPORTER_PROBE = """

@@ -621,6 +621,83 @@ def test_defaults_without_an_untyped_sql_literal(
     assert len(_versions(project)) == 2
 
 
+def test_default_raising_for_the_migration(
+    project: Path, caplog: pytest.LogCaptureFixture
+):
+    """A default that raises when the migration evaluates it gives no value for existing rows.
+
+    Like one reading the inserted row from the INSERT's context, which it does
+    not get there. A NOT NULL column with such a default is refused, and a
+    nullable one is added without a server default, as for a default with no
+    SQL literal form.
+    """
+    t1 = "    t1: Mapped[str] = mapped_column()"
+    _write_app(project, "sqlalchemy", t1)
+    _db("init")
+    with get_engine().begin() as connection:
+        connection.execute(sa.text("INSERT INTO thing (t1) VALUES ('existing')"))
+    code = (
+        "    code: Mapped[{}] = mapped_column(\n"
+        "        default=lambda context: context.get_current_parameters()['t1'].upper()\n"
+        "    )"
+    )
+    failure = (
+        "AttributeError: 'NoneType' object has no attribute 'get_current_parameters'"
+    )
+    caplog.clear()
+
+    _write_app(project, "sqlalchemy", f"{t1}\n{code.format('str')}")
+    _db("makemigrations", "--message", "required", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.code' with a default that raised "
+            f"when evaluated for the migration ({failure}): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
+        )
+    ]
+    assert len(_versions(project)) == 1
+    caplog.clear()
+
+    _write_app(
+        project,
+        "sqlalchemy",
+        f"{t1}\n    score: Mapped[int] = mapped_column(default=lambda: dict()['no'])",
+    )
+    _db("makemigrations", "--message", "raising", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.score' with a default that raised "
+            "when evaluated for the migration (KeyError: 'no'): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
+        )
+    ]
+    assert len(_versions(project)) == 1
+    caplog.clear()
+
+    _write_app(project, "sqlalchemy", f"{t1}\n{code.format('str | None')}")
+    _db("makemigrations", "--message", "optional")
+    assert _warnings(caplog, "") == [
+        (
+            "The column 'thing.code' is added without a server default, since its "
+            f"default raised when evaluated for the migration ({failure}): existing "
+            "rows will hold NULL. Review the revision before running reflex db "
+            "migrate."
+        )
+    ]
+    assert [
+        line.strip()
+        for line in _versions(project)[-1].read_text().splitlines()
+        if "'code'" in line
+    ] == [
+        "batch_op.add_column(sa.Column('code', sa.String(), nullable=True))",
+        "batch_op.drop_column('code')",
+    ]
+    _db("migrate")
+    assert _rows() == [(1, "existing", None)]
+
+
 DATACLASS_APP = SQLALCHEMY_APP.replace(
     "from sqlalchemy.orm import DeclarativeBase,",
     "from sqlalchemy.orm import DeclarativeBase, MappedAsDataclass,",

@@ -300,3 +300,17 @@ def test_send_toast_fallback_alert_text(
         f"""(() => (isTrue(refs['__toast']) ? ({toast_call}) : """
         f"""(window.alert({alert_arg}.replaceAll("<br/>", ((value) => () => value)("\\n"))))))"""
     )
+
+
+@pytest.mark.parametrize("alias", [None, "AppToaster"])
+def test_toaster_portal_uses_imported_component(alias: str | None):
+    """Compile the portal with the same identifier used by the Sonner import.
+
+    Args:
+        alias: Optional name for the imported provider.
+    """
+    provider = rx.toast.provider(alias=alias) if alias else rx.toast.provider()
+    assert str(provider) == (
+        f"jsx(ReflexBodyPortal,{{closeButton:false,component:{alias or 'Toaster'},"
+        'expand:true,position:"bottom-right",richColors:true,theme:resolvedColorMode},)'
+    )

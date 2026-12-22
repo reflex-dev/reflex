@@ -1,18 +1,18 @@
 ---
-tags: AI Builder
-description: Use a public URL as visual reference material or extract specific public content for a Reflex Build app.
+tags: Platform
+description: Use a public URL as visual reference material or extract specific public content for a Reflex app.
 ---
 
 # URLs
 
-Paste a public URL into the chat when the agent needs a page as a visual reference or a source of content. State which result you want instead of sending the URL by itself.
+Paste a public URL into a thread when the agent needs a page as a visual reference or a source of content. State which result you want instead of sending the URL by itself.
 
 ## Use a page as a visual reference
 
-Tell the agent which visual qualities to reproduce and what must remain unchanged:
+Replace the URL with the public page you want to reference. Describe which details to reuse and which to keep.
 
-```text
-Use https://example.com as a layout reference for the pricing page. Match its
+```text prompt
+Use https://example.com/pricing as a layout reference for the pricing page. Match its
 section order and card hierarchy, but keep our current colors and copy.
 ```
 
@@ -20,14 +20,18 @@ The agent captures the public page and uses it as context. Review the result for
 
 ## Extract public content
 
-Ask for the specific information and output shape you need:
+Replace the example URL with a product listing. Specify which fields to extract and how to present them.
 
-```text
-Extract the product names, prices, and detail-page links from this public page.
+```text prompt
+Extract the product names, prices, and detail-page links from https://example.com/products.
 Return a table and flag any item without a price.
 ```
 
-Only public pages that the Builder can reach are supported. It cannot use your signed-in browser session to read private pages. Make sure you have permission to reuse extracted content.
+````md guide-callout note
+### Pages that require sign-in
+
+The agent can only reach public pages. Your signed-in browser session stays private. For a private page, attach an approved screenshot or file and confirm that you have permission to reuse its contents.
+````
 
 ## Related
 

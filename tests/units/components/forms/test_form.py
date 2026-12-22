@@ -9,7 +9,7 @@ from reflex_base.utils.exceptions import (
     EventHandlerValueError,
 )
 from reflex_base.utils.form import FormData
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_core.el.elements.forms import (
@@ -19,7 +19,7 @@ from reflex_components_core.el.elements.forms import (
     Textarea,
 )
 from reflex_components_core.el.elements.forms import Form as HTMLForm
-from reflex_components_radix.primitives.form import Form, FormMessage
+from reflex_components_radix.primitives.form import Form, FormField, FormMessage
 
 import reflex as rx
 from reflex.compiler.utils import _root_only_custom_code
@@ -152,6 +152,148 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     assert [record.getMessage() for record in caplog.records] == [
         _id_only_warning("only_id_input"),
         _id_only_warning("only_id_checkbox"),
+    ]
+
+
+def test_select_root_id_fallback(caplog):
+    """Use a static root ID only when the trigger supplies no static ID."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select.root(rx.select.trigger(), id="rootid"),
+            rx.select.root(rx.select.trigger(), custom_attrs={"id": "attrid"}),
+            rx.select.root(rx.select.trigger(id="visible"), id="ignored"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert caplog.messages == [
+        _id_only_warning(key) for key in ("rootid", "attrid", "visible")
+    ]
+
+
+def test_select_interpolated_id(caplog):
+    """An interpolated ID cannot serve as a static name suggestion."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["a"], id=f"s-{_SubmitState.router.page.path}"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert not caplog.messages
+
+
+def test_select_empty_id(caplog):
+    """An empty ID cannot supply a submission name."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(rx.select(["a"], id=""), on_submit=_SubmitState.on_submit)
+    assert not caplog.messages
+
+
+def test_select_submission_names(caplog):
+    """Only the root names a select, even when fields or triggers have names."""
+    shared = rx.select(["US"], id="country")
+    with caplog.at_level(logging.WARNING):
+        for field_name in ("shipping", "billing"):
+            caplog.clear()
+            Form.create(
+                rx.form.field(
+                    rx.form.label("Country"),
+                    rx.box(shared),
+                    rx.form.control(rx.el.select(id="native")),
+                    rx.form.field(
+                        rx.select(["US"], name="override"),
+                        rx.select(["US"], name="inner", id="named"),
+                        name="inner",
+                    ),
+                    name=field_name,
+                ),
+                on_submit=_SubmitState.on_submit,
+            )
+            assert caplog.messages == [_id_only_warning("country")]
+
+        caplog.clear()
+        Form.create(
+            shared,
+            rx.select(["US"]),
+            rx.select(["US"], id="empty", name=""),
+            rx.select(["US"], id="dynamic", name=_SubmitState.router.page.path),
+            rx.select(["US"], id="disabled", disabled=True),
+            rx.select.root(
+                rx.select.trigger(id="disabled_attr"), custom_attrs={"disabled": True}
+            ),
+            rx.select.root(
+                rx.select.trigger(id="trigger"),
+                name="ignored",
+                custom_attrs={"name": ""},
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+        assert caplog.messages == [
+            _id_only_warning(control_id)
+            for control_id in ("country", "empty", "trigger")
+        ]
+
+
+def test_select_without_form_data_handler(caplog):
+    """An id alone needs no warning when no handler reads the data."""
+    with caplog.at_level(logging.WARNING):
+        control = rx.select(["US"], id="unsubmitted")
+        Form.create(control)
+        Form.create(control, on_submit=rx.console_log("submitted"))
+    assert caplog.records == []
+
+
+def test_on_submit_warns_for_select_with_only_an_id(caplog):
+    """rx.select moves its id onto the trigger, but the select is still unnamed."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["apple", "grape"], id="only_id_select"),
+            rx.select(["apple", "grape"], id="named_select", name="named_select"),
+            rx.select(["apple", "grape"], custom_attrs={"id": "attrs_id_select"}),
+            rx.select(["apple"], id="original", custom_attrs={"id": "rendered"}),
+            rx.select(
+                ["apple"],
+                id="hidden",
+                custom_attrs={"id": _SubmitState.router.page.path},
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id="nested_trigger_select"),
+                ),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(),
+                    rx.select.trigger(id="fallback_select"),
+                ),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id=_SubmitState.router.page.path),
+                    rx.select.trigger(custom_attrs={"id": "static_select"}),
+                ),
+            ),
+            rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
+            rx.select.root(
+                rx.select.content(
+                    rx.select(["apple"], id="inner_select", name="inner_select")
+                ),
+            ),
+            rx.select.root(
+                rx.box(rx.select(["apple"], id="boxed_select")),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert [record.getMessage() for record in caplog.records] == [
+        _id_only_warning("only_id_select"),
+        _id_only_warning("attrs_id_select"),
+        _id_only_warning("rendered"),
+        _id_only_warning("nested_trigger_select"),
+        _id_only_warning("fallback_select"),
+        _id_only_warning("static_select"),
+        _id_only_warning("boxed_select"),
     ]
 
 
@@ -298,12 +440,6 @@ def test_on_submit_does_not_warn_for_controls_named_by_form_field(control, caplo
             lambda: rx.form.field(rx.checkbox(id="stray_checkbox"), name="field"),
             "stray_checkbox",
         ),
-        (
-            lambda: rx.form.field(
-                rx.form.control(rx.input(id="unnamed_field_input"), as_child=True)
-            ),
-            "unnamed_field_input",
-        ),
         (lambda: rx.form.control(id="bare_control"), "bare_control"),
         # The form control names the input it renders, not one nested in it.
         (
@@ -398,6 +534,146 @@ def test_form_control_name_is_passed_to_radix_and_names_its_child():
     )
 
 
+@pytest.mark.parametrize(
+    "field_props",
+    [
+        {},
+        {"name": None},
+        {"name": ""},
+        {"name": "email", "custom_attrs": {"name": ""}},
+    ],
+)
+@pytest.mark.parametrize(
+    ("part", "part_name"),
+    [
+        (lambda: rx.form.label("Email"), "label"),
+        (lambda: rx.form.control(rx.input()), "control"),
+        # Radix does not look at the name of the child it renders.
+        (lambda: rx.form.control(rx.input(name="email")), "control"),
+        (lambda: rx.form.message("Required"), "message"),
+        (lambda: rx.form.validity_state(), "validity_state"),
+        (lambda: rx.flex(rx.form.label("Email")), "label"),
+        (
+            lambda: rx.cond(Var(_js_expr="shown"), rx.form.message("Required")),
+            "message",
+        ),
+    ],
+)
+def test_form_field_without_name_rejects_parts_needing_one(
+    part, part_name, field_props
+):
+    """Radix throws in the browser for an unnamed part, so fail at compile time."""
+    with pytest.raises(ValueError) as excinfo:
+        rx.form.field(part(), **field_props)
+    assert str(excinfo.value) == (
+        f"rx.form.{part_name} takes its `name` from the enclosing rx.form.field, "
+        'which has none. Set one, such as `rx.form.field(..., name="email")`.'
+    )
+
+
+@pytest.mark.parametrize(
+    ("part", "part_name"),
+    [
+        (rx.form.label, "label"),
+        (rx.form.message, "message"),
+        (rx.form.validity_state, "validity_state"),
+    ],
+)
+@pytest.mark.parametrize(
+    "props",
+    [
+        {"name": ""},
+        {"name": LiteralVar.create("")},
+        {"name": "email", "custom_attrs": {"name": ""}},
+    ],
+)
+def test_empty_part_name_overrides_field_name(part, part_name, props):
+    """An empty name prevents Radix from inheriting even a named field."""
+    with pytest.raises(ValueError) as excinfo:
+        rx.form.field(part(**props), name="email")
+    assert str(excinfo.value) == (
+        f"rx.form.{part_name} received an empty `name`. "
+        "Omit it to inherit the field name or pass a non-empty name."
+    )
+
+
+def test_empty_control_name_falls_back_to_field_name():
+    """Only FormControl falls back to its field for an empty string."""
+    control = rx.form.control(rx.input(), name="")
+    assert isinstance(rx.form.field(control, name="email"), FormField)
+    with pytest.raises(ValueError) as excinfo:
+        rx.form.field(control)
+    assert str(excinfo.value) == (
+        "rx.form.control takes its `name` from the enclosing rx.form.field, "
+        'which has none. Set one, such as `rx.form.field(..., name="email")`.'
+    )
+
+
+@pytest.mark.parametrize(
+    "create_field",
+    [
+        lambda: rx.form.field(),
+        lambda: rx.form.field(rx.form.label(name=None), name="email"),
+        lambda: rx.form.field(
+            rx.form.message(name=Var(_js_expr="field", _var_type=str))
+        ),
+        lambda: rx.form.field(rx.form.label(name="", custom_attrs={"name": "email"})),
+        lambda: rx.form.field(rx.input(name="email")),
+        lambda: rx.form.field(
+            rx.form.label("Email", name="email"),
+            rx.form.control(rx.input(), name="email"),
+            rx.form.message("Required", name="email"),
+            rx.form.validity_state(name="email"),
+        ),
+        lambda: rx.form.field(
+            rx.form.label("Email"), name=Var(_js_expr="dynamic_name", _var_type=str)
+        ),
+        lambda: rx.form.field(rx.form.label("Email"), custom_attrs={"name": "email"}),
+        lambda: rx.form.field(
+            rx.form.validity_state(custom_attrs={"name": "email"}),
+        ),
+        # Custom attributes override the prop.
+        lambda: rx.form.field(
+            rx.form.label("Email"), name="", custom_attrs={"name": "email"}
+        ),
+        # The nested field names its own parts.
+        lambda: rx.form.field(rx.form.field(rx.form.label("Email"), name="email")),
+    ],
+)
+def test_form_field_accepts_parts_with_a_name(create_field):
+    """A field needs no name when every part in it has one, or may at runtime."""
+    assert isinstance(create_field(), FormField)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_form_field_without_name_accepts_parts_passed_to_a_memo():
+    """A memo's body may render its children in a named field, so do not reject."""
+
+    @rx.memo
+    def memoized_form_field(children: rx.Var[rx.Component]) -> rx.Component:
+        return rx.form.field(children, name="email")
+
+    form_field = rx.form.field(memoized_form_field(rx.form.label("Email")))
+    assert isinstance(form_field, FormField)
+
+
+@pytest.mark.parametrize(
+    ("create_part", "class_name"),
+    [
+        (rx.form.field, "Field "),
+        (rx.form.label, "Label "),
+        (rx.form.control, "Control "),
+        (rx.form.message, "Message "),
+        (rx.form.validity_state, "Validitystate "),
+    ],
+)
+def test_form_part_name_is_passed_to_radix(create_part, class_name):
+    """Every part reads its name from a prop, not from its style."""
+    part = create_part(name="email")
+    assert part.render()["props"] == [f'className:"{class_name}"', 'name:"email"']
+    assert part.style == {}
+
+
 def test_on_submit_typed_dict_accepts_form_field_name():
     """A form field's name fills a TypedDict field for the control it names."""
 
@@ -409,20 +685,34 @@ def test_on_submit_typed_dict_accepts_form_field_name():
         def on_submit(self, form_data: EmailData):
             pass
 
-    def email_form(field_name: str | Var) -> Component:
+    def email_form(field_name: str | Var, **control_props) -> Component:
         return Form.create(
             rx.form.field(
-                rx.form.control(rx.input(type="email"), as_child=True),
+                rx.form.control(rx.input(type="email"), as_child=True, **control_props),
                 name=field_name,
             ),
             on_submit=EmailState.on_submit,
         )
 
     email_form("email")
+    email_form("email", name="")
+    email_form("wrong_field", name="wrong_control", custom_attrs={"name": "email"})
+    email_form("email", name="wrong_control", custom_attrs={"name": ""})
+    Form.create(
+        rx.form.field(
+            rx.form.control(),
+            name="wrong_field",
+            custom_attrs={"name": "email"},
+        ),
+        on_submit=EmailState.on_submit,
+    )
     # A dynamic field name could resolve to "email" at runtime.
     email_form(Var(_js_expr="dynamic_name", _var_type=str))
+    with pytest.raises(EventHandlerValueError) as overridden:
+        email_form("email", name="email", custom_attrs={"name": "wrong_field"})
     with pytest.raises(EventHandlerValueError) as excinfo:
         email_form("wrong_field")
+    assert str(overridden.value) == str(excinfo.value)
     assert str(excinfo.value) == (
         "Form field mismatch for on_submit handler "
         "`test_on_submit_typed_dict_accepts_form_field_name.<locals>.EmailState"

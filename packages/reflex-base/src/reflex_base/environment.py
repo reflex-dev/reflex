@@ -8,7 +8,8 @@ import importlib
 import logging
 import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -614,7 +615,7 @@ class EnvVar(Generic[T]):
             value: The value to set.
         """
         if value is None:
-            _ = os.environ.pop(self.name, None)
+            str_value = None
         else:
             if isinstance(value, enum.Enum):
                 value = value.value
@@ -630,7 +631,39 @@ class EnvVar(Generic[T]):
                 ).join(_serialize_env_value(v) for v in value)
             else:
                 str_value = _serialize_env_value(value)
-            os.environ[self.name] = str_value
+        self._set_raw(str_value)
+
+    @contextmanager
+    def override(self, value: T | None) -> Iterator[None]:
+        """Set the environment variable for the duration of a ``with`` block.
+
+        The value is written like ``set`` writes it, so None unsets the variable.
+        On exit the variable gets back its previous raw value, or is unset again,
+        even when the block raises.
+
+        Args:
+            value: The value to set.
+
+        Yields:
+            None.
+        """
+        previous = os.environ.get(self.name)
+        try:
+            self.set(value)
+            yield
+        finally:
+            self._set_raw(previous)
+
+    def _set_raw(self, value: str | None) -> None:
+        """Write the raw environment variable value and run its set callbacks.
+
+        Args:
+            value: The raw value to write. None unsets the variable.
+        """
+        if value is None:
+            _ = os.environ.pop(self.name, None)
+        else:
+            os.environ[self.name] = value
         for callback in _SET_CALLBACKS.get(self.name, ()):
             callback()
 
@@ -743,6 +776,12 @@ class EnvironmentVariables:
     # Whether to use the system installed bun. If set to false, bun will be bundled with the app.
     REFLEX_USE_SYSTEM_BUN: EnvVar[bool] = env_var(False)
 
+    # Whether to write the lockfiles of a frontend install back to the app's
+    # reflex.lock/ directory. They are always read from it. Disable when the app
+    # runs from a checkout that must stay unchanged, e.g. under a test harness.
+    # Generated lockfiles stay in .web and can be reused across compiles.
+    REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
+
     # The working directory for the frontend directory.
     REFLEX_WEB_WORKDIR: EnvVar[Path] = env_var(Path(constants.Dirs.WEB))
 
@@ -833,6 +872,23 @@ class EnvironmentVariables:
 
     # If this env var is set to "yes", App.compile will be a no-op
     REFLEX_SKIP_COMPILE: EnvVar[bool] = env_var(False, internal=True)
+
+    # Experimental: incremental compile cache. A fresh compile process (e.g. a
+    # reflex-run hot-reload worker) reuses each page's compiled output from an
+    # on-disk manifest and recompiles only the pages whose source changed.
+    # See reflex/compiler/disk_cache.py and reflex/compiler/page_cache.py.
+    REFLEX_COMPILE_CACHE: EnvVar[bool] = env_var(False)
+
+    # Set only in the compile daemon's own process (and its forked children):
+    # marks the process that owns .web while a daemon runs, so backend reload
+    # workers of the same `reflex run` skip frontend compilation.
+    REFLEX_COMPILE_DAEMON: EnvVar[bool] = env_var(False, internal=True)
+
+    # Set by the compile daemon for its compile children: a file the child
+    # appends its telemetry events to instead of sending them, which the
+    # daemon sends once the child exited (a forked child must not start the
+    # telemetry thread, nor touch macOS's proxy lookup after fork).
+    REFLEX_TELEMETRY_SPOOL: EnvVar[Path | None] = env_var(None, internal=True)
 
     # Inherited by uvicorn/granian reload workers so the backend can distinguish
     # dev reload-capable worker boots from other backend starts. Never set in prod.

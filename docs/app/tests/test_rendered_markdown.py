@@ -29,7 +29,7 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
         page = root / route / "index.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(
-            f"<html><head><title>Docs</title></head><body><nav>Global navigation</nav><main><article>{body}<footer>Copyright</footer></article></main></body></html>"
+            f"<html><head><title>Docs</title><meta name='description' content='Apps &amp; data.'></head><body><nav>Global navigation</nav><main><article>{body}<footer>Copyright</footer></article></main></body></html>"
         )
     authored = '# Guide\n\n```python\nprint("keep original code")\n```\n'
     (root / "ai/guide.md").write_text(authored)
@@ -57,7 +57,11 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
     assert "python eval" not in generated and "from example" not in generated
     assert (root / "ai/guide.md").read_text() == authored
     assert "https://reflex.dev/docs/index.md" in (root / "llms.txt").read_text()
-    assert "https://reflex.dev/docs/ai.md" in (root / "llms.txt").read_text()
+    assert [
+        line
+        for line in (root / "llms.txt").read_text().splitlines()
+        if line.startswith("- [Build with AI]")
+    ] == ["- [Build with AI](https://reflex.dev/docs/ai.md): Apps & data."]
     combined = (root / "llms-full.txt").read_text()
     assert (
         "Recommended workflow." in combined
@@ -100,3 +104,20 @@ def test_linked_cards_keep_their_content_and_destination():
     assert "## Use Build" in content and "Recommended workflow." in content
     assert "[Use Build](https://reflex.dev/docs/build/)" in content
     assert "[Agent Toolkit](https://reflex.dev/docs/agents/)" in content
+
+
+def test_starting_points_export_without_global_navigation():
+    """Preserve the homepage's task links while skipping global menus."""
+    from agent_files._rendered import rendered_content
+
+    assert rendered_content(
+        '<main><h1>Docs</h1><nav><a href="/">Home</a></nav>'
+        '<nav data-docs-export="true"><h2>Find your next step</h2>'
+        '<a href="/docs/platform/connect-data/"><div><span>Connect your data</span>'
+        "<p>Upload sample orders.</p></div></a></nav></main>",
+        "https://reflex.dev/docs/",
+    ) == (
+        "Docs",
+        "# Docs\n\n## Find your next step\n\n"
+        "[Connect your data Upload sample orders.](https://reflex.dev/docs/platform/connect-data/)\n",
+    )

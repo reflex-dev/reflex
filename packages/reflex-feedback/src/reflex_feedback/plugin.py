@@ -42,12 +42,16 @@ from .metadata import (
     FeedbackMetadata,
     FeedbackRecording,
 )
-from .recorder import _FeedbackRoot
+from .recorder import Refusal, _FeedbackRoot
 from .ui import feedback_ui
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
-    from reflex_base.plugins.base import CommonContext, PostCompileContext
+    from reflex_base.plugins.base import (
+        CommonContext,
+        PostCompileContext,
+        PreCompileContext,
+    )
     from reflex_base.plugins.compiler import PageContext
     from starlette.datastructures import FormData
     from starlette.requests import Request
@@ -61,6 +65,14 @@ if TYPE_CHECKING:
 FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
 HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
+# The environment variables Reflex Build sets in every app it deploys or
+# previews: the app's id and its own access token.
+APP_ID_ENV_VAR = "REFLEX_APP_ID"
+ACCESS_TOKEN_ENV_VAR = "REFLEX_ACCESS_TOKEN"
+# The handler of an app Reflex Build runs that names none, which sends the
+# feedback to the app's owner on Reflex Build.
+_REFLEX_BUILD_MODULE = "reflex_feedback.reflex_build"
+REFLEX_BUILD_HANDLER = f"{_REFLEX_BUILD_MODULE}.ReflexBuildFeedback.receive"
 MAX_METADATA_SIZE = 1 << 20
 # The form fields: the metadata, each video, and each comment's frame.
 METADATA_FIELD = "metadata"
@@ -72,8 +84,26 @@ _MAX_FILES = 1000
 # priority of the one that holds the pages, and come after them.
 _WRAP_KEY = (0, "FeedbackUI")
 # The browser module, written into each app's .web directory.
-_BROWSER_MODULE = Path("utils/feedback.js")
-_BROWSER_MODULE_SOURCE = Path(__file__).with_name("feedback.js")
+_BROWSER_ASSETS = ("feedback.js", "feedback_controls.js", "feedback.css")
+# How the endpoint answers each refusal a handler returns: its status and detail.
+_REFUSALS: dict[Refusal, tuple[int, str]] = {
+    "not_accepting": (409, "The app is not accepting feedback now."),
+    "sign_in_required": (403, "Sending feedback requires signing in."),
+    "too_large": (413, "The feedback is too large."),
+    "refused": (422, "The feedback was refused."),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class _Refused:
+    """What a handler returns for a submission it refuses on purpose.
+
+    Raising would report an expected outcome to the app's exception handler.
+    The endpoint answers it with a status the browser does not retry.
+    """
+
+    # Why, which tells the browser what to show: a key of ``_REFUSALS``.
+    refusal: Refusal
 
 
 def _import_path(path: str) -> Any:
@@ -105,6 +135,15 @@ def _import_path(path: str) -> Any:
         return resolved
     msg = f"No module named {parts[0]!r}"
     raise ImportError(msg)
+
+
+def _in_reflex_build() -> bool:
+    """Check whether Reflex Build deploys or previews this app.
+
+    Returns:
+        Whether the app's id and its own access token are set.
+    """
+    return bool(os.environ.get(APP_ID_ENV_VAR) and os.environ.get(ACCESS_TOKEN_ENV_VAR))
 
 
 def _resolve_handler(
@@ -160,8 +199,9 @@ class FeedbackPlugin(Plugin):
 
     # The background event handler each submission is dispatched to, as an
     # event of the tab that sent it. When unset, REFLEX_FEEDBACK_HANDLER names
-    # it. A string is an import path, read when the backend starts, so the
-    # handler may live in the app's own module.
+    # it, else an app Reflex Build runs sends it to the app's owner there
+    # (``reflex_build``). A string is an import path, read when the backend
+    # starts, so the handler may live in the app's own module.
     on_feedback_received: EventHandler | EventCallback | str | None = None
     # Seconds after which a recording stops and is submitted on its own.
     max_duration: int = 600
@@ -198,15 +238,18 @@ class FeedbackPlugin(Plugin):
     def get_static_assets(
         self, **context: Unpack[CommonContext]
     ) -> list[tuple[Path, str]]:
-        """Get the browser module that records feedback.
+        """Get the recorder and the default controls.
 
         Args:
             context: The context for the plugin.
 
         Returns:
-            The module's path in ``.web`` and its source.
+            Each asset's path in ``.web`` and its source.
         """
-        return [(_BROWSER_MODULE, _BROWSER_MODULE_SOURCE.read_text())]
+        return [
+            (Path("utils") / name, Path(__file__).with_name(name).read_text())
+            for name in _BROWSER_ASSETS
+        ]
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:
         """Render the feedback UI beside the pages, so it survives navigation.
@@ -250,6 +293,49 @@ class FeedbackPlugin(Plugin):
             }
         }
 
+    def _named_handler(self) -> EventHandler | EventCallback | str | None:
+        """Get the handler the app names, or its import path.
+
+        Returns:
+            ``on_feedback_received``, else the one ``REFLEX_FEEDBACK_HANDLER``
+            names, else None.
+        """
+        return self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
+
+    def _handler(self) -> EventHandler | EventCallback | str:
+        """Get the handler to dispatch submissions to, or its import path.
+
+        Returns:
+            The handler the app names, else Reflex Build's in an app Reflex
+            Build runs.
+
+        Raises:
+            ConfigError: When there is none.
+        """
+        if handler := self._named_handler():
+            return handler
+        if _in_reflex_build():
+            return REFLEX_BUILD_HANDLER
+        msg = (
+            "FeedbackPlugin needs an event handler to send feedback to: pass "
+            f"on_feedback_received or set {HANDLER_ENV_VAR}."
+        )
+        raise ConfigError(msg)
+
+    def pre_compile(self, **context: Unpack[PreCompileContext]) -> None:
+        """Import the feedback handler, so the frontend is compiled for its state.
+
+        The compiler writes a hash of the state tree into the frontend after
+        this hook, and the backend tells a tab compiled for another tree to
+        reload. The backend imports the handler when it starts, so the compile
+        imports it first. With no handler named, that is Reflex Build's: a
+        build may run without the variables only its backend needs.
+
+        Args:
+            context: The context for the plugin.
+        """
+        _resolve_handler(self._named_handler() or REFLEX_BUILD_HANDLER)
+
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the feedback endpoint to the backend.
 
@@ -266,14 +352,14 @@ class FeedbackPlugin(Plugin):
         if app._api is None:
             return
         _ = self._root
-        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
-        if not handler:
+        resolved, metadata_type = _resolve_handler(self._handler())
+        if resolved.fn.__module__ == _REFLEX_BUILD_MODULE and not _in_reflex_build():
             msg = (
-                "FeedbackPlugin needs an event handler to send feedback to: pass "
-                f"on_feedback_received or set {HANDLER_ENV_VAR}."
+                f"The feedback handler {format_event_handler(resolved)} sends "
+                f"feedback to Reflex Build, which needs {APP_ID_ENV_VAR} and "
+                f"{ACCESS_TOKEN_ENV_VAR} set."
             )
             raise ConfigError(msg)
-        resolved, metadata_type = _resolve_handler(handler)
         event_name = format_event_handler(resolved)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),
@@ -355,9 +441,26 @@ def _parse_metadata(
         return None
 
 
+def _refuse(status: int, detail: str, refusal: Refusal = "refused") -> Response:
+    """Answer a submission the app refuses, which the browser keeps rather than retries.
+
+    Args:
+        status: The status code, a 4xx.
+        detail: What went wrong, for the app's developers.
+        refusal: What the browser tells the user.
+
+    Returns:
+        The response.
+    """
+    # Starlette comes with reflex, which runs the backend.
+    from starlette.responses import JSONResponse
+
+    return JSONResponse({"detail": detail, "refusal": refusal}, status_code=status)
+
+
 def _match_artifacts(
     form: FormData, metadata: FeedbackMetadata
-) -> list[FeedbackArtifact] | tuple[int, str]:
+) -> list[FeedbackArtifact] | Response:
     """Pair each file of the form with its record in the metadata.
 
     Args:
@@ -365,7 +468,7 @@ def _match_artifacts(
         metadata: The submission's metadata, naming the files it has.
 
     Returns:
-        The artifacts, or the status and reason to refuse the submission with.
+        The artifacts, or the response refusing the submission.
     """
     # Starlette comes with reflex, which runs the backend.
     from starlette.datastructures import UploadFile
@@ -380,7 +483,7 @@ def _match_artifacts(
             expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (FRAME_TYPES, comment.frame)
     files = [item for item in form.multi_items() if item[0] != METADATA_FIELD]
     if sorted(name for name, _ in files) != sorted(expected):
-        return 400, f"Expected the files {sorted(expected)}."
+        return _refuse(400, f"Expected the files {sorted(expected)}.")
     artifacts = []
     for name, file in files:
         types, record = expected[name]
@@ -389,10 +492,10 @@ def _match_artifacts(
             or (content_type := (file.content_type or "").partition(";")[0])
             not in types
         ):
-            return 415, f"{name} must be one of {sorted(types)}."
+            return _refuse(415, f"{name} must be one of {sorted(types)}.")
         # The metadata checked the name, so only its extension can differ.
         if record.filename.partition(".")[2] != types[content_type]:
-            return 415, f"{name} must have the type of {record.filename}."
+            return _refuse(415, f"{name} must have the type of {record.filename}.")
         artifacts.append(FeedbackArtifact(record.filename, file.file, content_type))
     return artifacts
 
@@ -418,18 +521,6 @@ def _endpoint(
     # Starlette comes with reflex, which runs the backend.
     from starlette.responses import JSONResponse
 
-    def error(status: int, detail: str) -> JSONResponse:
-        """An error response.
-
-        Args:
-            status: The status code.
-            detail: What went wrong.
-
-        Returns:
-            The response.
-        """
-        return JSONResponse({"detail": detail}, status_code=status)
-
     async def receive_feedback(request: Request) -> Response:
         """Receive a submission and dispatch it to the feedback event handler.
 
@@ -443,22 +534,22 @@ def _endpoint(
         session = request.scope.get("reflex.session")
         token = request.headers.get("reflex-client-token", "")
         if session is None or not session.authorizes(token):
-            return error(403, "Sending feedback requires a session of this app.")
+            return _refuse(403, "Sending feedback requires a session of this app.")
         length = request.headers.get("content-length", "")
         if not length.isdigit():
-            return error(411, "The feedback needs a Content-Length.")
+            return _refuse(411, "The feedback needs a Content-Length.")
         if int(length) > max_upload_size:
-            return error(413, "The feedback is too large.")
+            return _refuse(*_REFUSALS["too_large"], "too_large")
         # Closing the form closes its files, which deletes them.
         async with request.form(
             max_files=_MAX_FILES, max_fields=1, max_part_size=MAX_METADATA_SIZE
         ) as form:
             metadata = _parse_metadata(form.get(METADATA_FIELD), metadata_type)
             if metadata is None:
-                return error(400, "The feedback metadata is malformed.")
+                return _refuse(400, "The feedback metadata is malformed.")
             artifacts = _match_artifacts(form, metadata)
-            if isinstance(artifacts, tuple):
-                return error(*artifacts)
+            if not isinstance(artifacts, list):
+                return artifacts
             event = Event(
                 name=event_name,
                 payload={"metadata": metadata, "artifacts": artifacts},
@@ -469,9 +560,13 @@ def _endpoint(
             # Within the form, so the files outlive the handler. The event
             # processor reports a failure to the app's exception handler.
             try:
-                await future
+                result = await future
             except Exception:
-                return error(500, "The feedback could not be stored.")
+                return JSONResponse(
+                    {"detail": "The feedback could not be stored."}, status_code=500
+                )
+        if isinstance(result, _Refused):
+            return _refuse(*_REFUSALS[result.refusal], result.refusal)
         return JSONResponse({"id": metadata.id})
 
     return receive_feedback

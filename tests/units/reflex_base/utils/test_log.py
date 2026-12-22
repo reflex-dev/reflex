@@ -1,10 +1,14 @@
 """Tests for the standard logging pipeline in reflex_base.utils.log."""
 
+import importlib
+import inspect
 import json
 import logging
 import os
 import subprocess
 import sys
+import zipfile
+import zipimport
 from pathlib import Path
 from unittest import mock
 
@@ -538,6 +542,90 @@ def test_component_packages_are_framework_code():
     """A file in a split-out ``reflex_components_*`` package is not a user call site."""
     assert log._is_framework_filename(forms.__file__)
     assert log._is_framework_filename(reflex_components_lucide.__file__)
+
+
+def _put_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, path: Path, files: dict[str, str]
+) -> None:
+    """Write a zip archive of the files and put it on sys.path with its importer cached.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        path: Where to write the archive.
+        files: The content of each archive member, by name.
+    """
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    monkeypatch.syspath_prepend(str(path))
+    # The scan caches an importer for the archive; caching it here makes teardown drop it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
+    )
+
+
+def test_framework_roots_survive_invalidated_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Framework roots are listed past a zip archive on sys.path after cache invalidation.
+
+    A Windows console-script launcher is such an archive. From Python 3.13,
+    invalidating the import caches drops zipimport's cached directory of it,
+    which pkgutil reads without refilling.
+    """
+    _put_zip_on_sys_path(monkeypatch, tmp_path / "launcher.exe", {"__main__.py": ""})
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    roots = compute_roots()
+    importlib.invalidate_caches()
+
+    assert compute_roots() == roots
+
+
+def test_component_package_in_zip_on_sys_path_is_framework_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A ``reflex_components_*`` package in a zip archive on sys.path is a framework root.
+
+    It stays one after cache invalidation, and an archive that can no longer be
+    read is skipped.
+    """
+    archive = tmp_path / "components.zip"
+    _put_zip_on_sys_path(
+        monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    archive_root = archive.resolve()
+
+    def roots_in_archive() -> list[Path]:
+        return [root for root in compute_roots() if root.is_relative_to(archive_root)]
+
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    importlib.invalidate_caches()
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+
+    # Simulate an unreadable archive without deleting it on disk (avoids Windows WinError 32).
+    original_read_directory = zipimport._read_directory  # pyright: ignore[reportAttributeAccessIssue]
+
+    def fail_for_archive(path: str) -> object:
+        """Raise `ZipImportError` when reloading the temporary test archive.
+
+        Args:
+            path: Archive path passed to `zipimport._read_directory`.
+
+        Returns:
+            Parsed directory mapping for any other archive path.
+
+        Raises:
+            ZipImportError: Always raised for `archive_root`.
+        """
+        if Path(path).resolve() == archive_root:
+            msg = f"can't open Zip file: {path!r}"
+            raise zipimport.ZipImportError(msg, path=path)
+        return original_read_directory(path)
+
+    monkeypatch.setattr(zipimport, "_read_directory", fail_for_archive)
+    importlib.invalidate_caches()
+    assert roots_in_archive() == []
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):

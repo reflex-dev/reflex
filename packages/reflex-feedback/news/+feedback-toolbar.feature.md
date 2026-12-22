@@ -1,0 +1,1 @@
+The feedback toolbar puts Pause on the left, combines the microphone and audio meter, and warns you 30 seconds before automatic submission. Annotations are blue, and clicking a pin expands its preview into an editor. Cancel restores the saved note immediately.

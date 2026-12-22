@@ -1,41 +1,40 @@
 ---
 tags: Authentication
-description: Add Clerk sign-in to your Reflex Build apps, using Clerk as an OpenID Connect provider.
+description: Add Clerk sign-in to your Reflex apps, using Clerk as an OpenID Connect provider.
 ---
 # Clerk Integration
 
-The **Clerk Integration** adds user sign-in with Clerk, including its social logins and multi-factor authentication to your app over OpenID Connect (OIDC). Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user, and the login button reads "Continue with Clerk".
+Use Clerk as the OpenID Connect (OIDC) provider for a Reflex app. Existing **Clerk (legacy)** connections keep their original configuration.
 
-This card replaces the legacy Clerk (legacy) integration. Projects that already have a Clerk (legacy) connection keep it.
+## Step 1: Find the redirect URI
 
-## Step 1: Copy Your Redirect URIs
+In your project, open **Data & integrations → Explore** and choose **Clerk**. Keep the form open while you register your app.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Clerk** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with Clerk: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
-
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Create a Clerk OAuth Application
 
 1. In the Clerk Dashboard, go to **OAuth applications** and select **Add application → Create OAuth application**.
 2. Enter a name, select the `openid`, `profile`, and `email` scopes, then select **Add**.
 3. Copy the **Client Secret** from the dialog that opens. Clerk does not store it and cannot show it again.
-4. On the application's settings page, copy the **Client ID** under **Application credentials**, and add each redirect URI from Step 1 under **Redirect URIs**.
-5. On the **API keys** page, copy your **Frontend API URL**.
+4. On the application's settings page, copy the **Client ID** under **Application credentials**, and add any redirect URIs from Step 1 under **Redirect URIs**.
+5. Under **Developers → API keys**, copy your **Frontend API URL**.
 
-## Step 3: Connect in Reflex Build
+## Step 3: Connect in Reflex
 
-Fill in the form you opened in Step 1:
+Return to **Clerk**. Enter credentials in the connection form only. Keep them out of the thread.
 
-- **OIDC_ISSUER_URI**: your Frontend API URL, for example `https://your-slug.clerk.accounts.dev`. With a custom domain, use `https://clerk.your-domain.com`.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. `offline_access` keeps users signed in after their access token expires, up to the 7-day session limit; select it on the Clerk OAuth application as well.
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — your Frontend API URL, for example `https://your-slug.clerk.accounts.dev`. With a custom domain, use `https://clerk.your-domain.com`.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. To request refresh tokens, enable `offline_access` on the Clerk OAuth application and enter it here.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-## Notes
+## Test sign-in
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+1. Open your app's thread and ask the agent to use the saved **Clerk** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.

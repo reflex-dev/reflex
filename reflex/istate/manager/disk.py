@@ -339,6 +339,7 @@ class StateManagerDisk(StateManager):
         session_files = self._session_files(token)
         writes: list[tuple[Path, bytes]] = []
         dirty: list[BaseState] = []
+        written: list[BaseState] = []
         try:
             try:
                 for state in _iter_saved_states(token, substate):
@@ -350,12 +351,17 @@ class StateManagerDisk(StateManager):
                                 self.token_path(token.with_cls(type(state))),
                                 pickle_state,
                             ))
+                            if isinstance(state, BaseState):
+                                written.append(state)
             finally:
                 # Keep the successfully serialized prefix if a later state fails.
                 if writes or session_files:
                     await run_in_thread(
                         functools.partial(self._save_state_files, writes, session_files)
                     )
+                    # The disk manager reuses these instances without deserializing them.
+                    for state in written:
+                        state._was_persisted = True
         except BaseException:
             # A later save must retry any state whose write may not have landed.
             for state in dirty:
