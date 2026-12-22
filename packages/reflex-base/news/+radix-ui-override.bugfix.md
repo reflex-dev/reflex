@@ -1,0 +1,1 @@
+Apps now override `radix-ui`, which `@radix-ui/themes` depends on, to 1.9.1, the release whose primitives Reflex pins. An app whose lockfile kept an older `radix-ui` bundled a second copy of Radix internals, which broke the focus trap of a dialog that contains another Radix overlay.

@@ -1140,6 +1140,50 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+/**
+ * Round a binary64 value to the nearest decimal multiple, breaking ties to even.
+ * @param {number} x
+ * @param {number} [ndigits]
+ * @returns {number}
+ */
+export const pyRound = (x, ndigits = 0) => {
+  if (!Number.isFinite(x) || x === 0) return x;
+  ndigits = Math.trunc(ndigits);
+  if (ndigits > 323 || (Number.isInteger(x) && ndigits >= 0)) return x;
+  if (ndigits < -308) return Math.sign(x) * 0;
+  if (ndigits === 0) {
+    const nearest = Math.round(x);
+    return nearest - x === 0.5 && nearest % 2 !== 0 ? nearest - 1 : nearest;
+  }
+
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+  const shift = (biasedExponent || 1) - 1023 - 52;
+  let numerator = bits & ((1n << 52n) - 1n);
+  if (biasedExponent !== 0) numerator |= 1n << 52n;
+  let denominator = 1n;
+  if (shift < 0) denominator <<= BigInt(-shift);
+  else numerator <<= BigInt(shift);
+  if (ndigits < 0) denominator *= 10n ** BigInt(-ndigits);
+  else numerator *= 10n ** BigInt(ndigits);
+
+  let quotient = numerator / denominator;
+  const twiceRemainder = 2n * (numerator % denominator);
+  if (
+    twiceRemainder > denominator ||
+    (twiceRemainder === denominator && quotient % 2n !== 0n)
+  ) {
+    quotient += 1n;
+  }
+  const result = Number(`${quotient}e${-ndigits}`);
+  if (!Number.isFinite(result)) {
+    throw new RangeError("rounded value too large to represent");
+  }
+  return Math.sign(x) * result;
+};
+
 // The characters Python's str.strip() removes when given no argument.
 // JavaScript's trim() differs in both directions: it keeps the file, group,
 // record and unit separators and NEL, and it removes the zero width no-break

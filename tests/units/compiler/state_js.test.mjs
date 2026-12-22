@@ -277,10 +277,14 @@ async function setup({
   // What compiled code imports; its calls reach the connection once loaded.
   const module = modules["$/utils/state"];
   const connection = modules["$/utils/socket"];
+  // Node before 22.21 and 24.6 lets go of a linked module once linking is done
+  // and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+  // keep every one alive.
+  const linked = [];
   await connection.link((name) => {
     if (modules[name]) return modules[name];
     assert.ok(imports[name], `unexpected import: ${name}`);
-    return new vm.SyntheticModule(
+    const dependency = new vm.SyntheticModule(
       Object.keys(imports[name]),
       function () {
         for (const [key, value] of Object.entries(imports[name]))
@@ -288,6 +292,8 @@ async function setup({
       },
       { context },
     );
+    linked.push(dependency);
+    return dependency;
   });
   await connection.evaluate();
   const socket = { current: null };
