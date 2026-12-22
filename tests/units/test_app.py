@@ -3091,6 +3091,65 @@ def test_compile_resets_postcss_config_when_tailwind_is_removed(
     assert postcss_config.read_text(encoding="utf-8") == template
 
 
+@pytest.mark.parametrize("provider", ["save", "asset", "both"])
+def test_postcss_plugin_replacements(
+    provider, compilable_app, mocker, clean_registration_context
+):
+    """Only competing plugin outputs should warn when replacing PostCSS.
+
+    Args:
+        provider: Which plugin output hooks supply the file.
+        compilable_app: App and web directory for the compile.
+        mocker: Mock fixture.
+        clean_registration_context: Isolate the plugin configuration.
+    """
+
+    class PostCSSPlugin(rx.plugins.Plugin):
+        """Replace the config before applying a final edit."""
+
+        def pre_compile(self, **context):
+            """Schedule a replacement and a modifier.
+
+            Args:
+                context: Compiler hooks.
+            """
+            if provider in ("save", "both"):
+                context["add_save_task"](lambda: (constants.Dirs.POSTCSS_JS, "saved"))
+            context["add_modify_task"](
+                constants.Dirs.POSTCSS_JS, lambda source: source + "!"
+            )
+
+        def get_static_assets(self, **context):
+            """Supply a whole file through the static asset hook.
+
+            Args:
+                context: Compiler hooks.
+
+            Returns:
+                The requested static asset, if any.
+            """
+            if provider in ("asset", "both"):
+                return [(Path(constants.Dirs.POSTCSS_JS), b"static")]
+            return []
+
+    conf = rx.Config(app_name="testing", plugins=[PostCSSPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    warn = mocker.patch("reflex.compiler.compiler.logger.warning")
+    path = web_dir / constants.Dirs.POSTCSS_JS
+    app._compile()
+    assert path.read_text(encoding="utf-8") == (
+        "saved!" if provider == "save" else "static!"
+    )
+    if provider == "both":
+        warn.assert_called_once_with(
+            f"Plugin PostCSSPlugin is overwriting existing files at {path}."
+        )
+    else:
+        warn.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "react_strict_mode",
     [True, False],
