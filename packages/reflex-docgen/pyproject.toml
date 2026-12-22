@@ -23,6 +23,9 @@ dependencies = [
     "typing-inspection>=0.4.2",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.uv.sources]
 reflex = { workspace = true }
 

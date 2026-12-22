@@ -1,6 +1,9 @@
 import asyncio
 import json
-from importlib.util import find_spec
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
@@ -110,11 +113,6 @@ async def test_failed_health_redis_close_evicts_client(mocker, error):
     fresh.ping.assert_awaited_once()
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantici"),
-    reason="sqlmodel not installed or pydantic is not installed",
-)
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("mock_engine", "execute_side_effect", "expected_status"),
     [
@@ -152,10 +150,56 @@ def test_get_db_status(
     mock_get_engine.assert_called_once()
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantic"),
-    reason="sqlmodel not installed or pydantic is not installed",
+_GET_DB_STATUS_SCRIPT = """
+import sys
+
+# None in sys.modules makes find_spec report the module as not installed.
+sys.modules[sys.argv[1]] = None
+
+from reflex.model import get_db_status
+
+try:
+    print(get_db_status())
+except ImportError as exc:
+    print(f"ImportError: {exc}")
+"""
+
+
+@pytest.mark.parametrize(
+    ("missing_module", "expected_output"),
+    [
+        pytest.param("sqlmodel", "{'db': True}\n", id="without_sqlmodel"),
+        pytest.param(
+            "sqlalchemy",
+            "ImportError: Database is not available. Please install the required"
+            " packages: `pip install reflex[db]`.\n",
+            id="without_sqlalchemy",
+        ),
+    ],
 )
+def test_get_db_status_detection(
+    tmp_path: Path, missing_module: str, expected_output: str
+):
+    """The database health check needs sqlalchemy, but not sqlmodel.
+
+    Args:
+        tmp_path: Working directory for the subprocess.
+        missing_module: The module the subprocess hides.
+        expected_output: What the subprocess prints.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _GET_DB_STATUS_SCRIPT, missing_module],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "REFLEX_DB_URL": "sqlite:///reflex.db"},
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected_output
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     (

@@ -68,6 +68,11 @@ def FormSubmitName(
             """
             self.clicked.append(label)
 
+    @rx.memo
+    def memo_button(label: rx.Var[str], on_click: rx.EventHandler) -> rx.Component:
+        # The memo calls its on_click prop without the click event.
+        return rx.button(label, type="button", on_click=on_click)
+
     def dialog_form(namespace, close_component):
         # A submit button wrapped in the dialog's close control.
         return namespace.root(
@@ -106,6 +111,12 @@ def FormSubmitName(
                     # Radix adds type="button" to a direct child.
                     getattr(namespace, close_component)(
                         rx.button(f"Dismiss {close_component}"),
+                    ),
+                    getattr(namespace, close_component)(
+                        memo_button(
+                            label=f"Memo {close_component}",
+                            on_click=FormState.click("memo"),
+                        ),
                     ),
                     on_submit=FormState.dialog_submit,
                 ),
@@ -438,6 +449,41 @@ def test_button_typed_dialog_close(
         assert not page.evaluate("window.submitted")
     expect(page.locator("#dialog-data")).to_have_text("{}")
     assert warnings == []
+
+
+@pytest.mark.parametrize("close_component", ["close", "action"])
+def test_dialog_close_child_calls_on_click_without_event(
+    page: Page, form_submit: AppHarness, close_component: str
+):
+    """A close control closes without submitting when its child calls onClick without the event.
+
+    Radix merges the control's click handler into its child's onClick, and a
+    memo calls the on_click prop it declares without the click event.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+        close_component: The dialog namespace's close control.
+    """
+    assert form_submit.frontend_url is not None
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    page.evaluate(
+        "document.addEventListener('submit', () => window.submitted = true, true)"
+    )
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    for count, value in enumerate(("", "valid"), 1):
+        page.get_by_role("button", name=f"Open {close_component}").click()
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name=f"Memo {close_component}").click()
+        expect(dialog).not_to_be_attached()
+        expect(page.locator("#clicked")).to_have_text(
+            json.dumps(["memo"] * count, separators=(",", ":"))
+        )
+        assert not page.evaluate("window.submitted")
+    expect(page.locator("#dialog-data")).to_have_text("{}")
 
 
 @pytest.mark.ignore_console_error
