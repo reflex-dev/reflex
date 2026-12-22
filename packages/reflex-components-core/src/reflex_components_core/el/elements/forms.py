@@ -207,6 +207,23 @@ def _is_form_control_component(component: BaseComponent) -> bool:
     )
 
 
+def _can_submit_value(control: Component) -> bool:
+    """Check whether a control can contribute a value to form data.
+
+    Args:
+        control: The form control to inspect.
+
+    Returns:
+        False for statically disabled controls and valueless input types.
+    """
+    disabled = _get_control_prop(control, "disabled")
+    return not (
+        disabled is True
+        or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
+        or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
+    )
+
+
 def _iter_form_controls(
     component: BaseComponent,
     field_name: Any = None,
@@ -256,26 +273,30 @@ def _iter_form_controls(
 
 
 def _form_fills_field(
-    name: str, field_types: dict[str, Any], form_keys: set[str]
+    name: str, field_types: dict[str, Any], form_keys: dict[str, bool]
 ) -> bool:
     """Check whether a form's static field names fill a TypedDict field.
 
     Args:
         name: The TypedDict field.
         field_types: The TypedDict's field types.
-        form_keys: The form's static field names.
+        form_keys: Each static name and whether any control can submit it.
 
     Returns:
-        Whether a field of that name is submitted or, for a list field, one
-        named ``name[]``, unless the TypedDict declares ``name[]`` itself.
+        Whether a control supplies the key or the backend supplies a default
+        for a declared list or boolean whose controls submit nothing.
     """
-    if name in form_keys:
+    if form_keys.get(name):
         return True
-    bracketed = f"{name}[]"
-    if bracketed not in form_keys or bracketed in field_types:
-        return False
     field_type = value_inside_optional(field_types[name])
-    return (get_origin(field_type) or field_type) is list
+    if field_type is bool:
+        return name in form_keys
+    if (get_origin(field_type) or field_type) is not list:
+        return False
+    bracketed = f"{name}[]"
+    return name in form_keys or (
+        bracketed in form_keys and bracketed not in field_types
+    )
 
 
 def _format_field_list(fields: tuple[str, ...]) -> str:
@@ -470,21 +491,27 @@ class Form(BaseHTML):
             })
         return render_tag
 
-    def _get_static_form_field_names(self) -> tuple[set[str], bool]:
-        """Collect statically known form-data keys and whether any are dynamic.
+    def _get_static_form_field_names(self) -> tuple[dict[str, bool], bool]:
+        """Collect named controls and whether each key can be submitted.
 
         Returns:
-            The known field names and whether any names are dynamic.
+            Each static name and its submission eligibility, plus whether
+            a control can submit under a dynamic name.
         """
-        form_keys: set[str] = set()
+        form_keys: dict[str, bool] = {}
         has_dynamic_names = False
-
-        for _, name in _iter_form_controls(self):
+        for control, name in _iter_form_controls(self):
             name = _resolve_static_string(name)
-            if name is _DYNAMIC_FORM_FIELD:
+            if not name:
+                continue
+            if not _can_submit_value(control):
+                # Keep the name for boolean and list defaults.
+                if isinstance(name, str):
+                    form_keys.setdefault(name, False)
+            elif name is _DYNAMIC_FORM_FIELD:
                 has_dynamic_names = True
             elif isinstance(name, str):
-                form_keys.add(name)
+                form_keys[name] = True
 
         return form_keys, has_dynamic_names
 
@@ -501,18 +528,7 @@ class Form(BaseHTML):
         ):
             return
         for control, name in _iter_form_controls(self):
-            if (
-                _resolve_static_string(name) is not None
-                or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
-                # A disabled control is never submitted, named or not.
-                or (
-                    isinstance(
-                        disabled := _get_control_prop(control, "disabled"),
-                        LiteralVar,
-                    )
-                    and disabled._decode() is True
-                )
-            ):
+            if _resolve_static_string(name) or not _can_submit_value(control):
                 continue
             control_id = _get_static_string_prop(control, "id")
             if isinstance(control_id, str):
