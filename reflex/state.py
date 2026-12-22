@@ -63,6 +63,7 @@ from reflex_base.utils.exceptions import (
     DynamicRouteArgNotFoundError,
     DynamicRouteArgShadowsStateVarError,
     ReflexRuntimeError,
+    RouteValueError,
     StateMismatchError,
     UnretrievableVarValueError,
 )
@@ -1406,18 +1407,29 @@ class BaseState(StateNode, state_root=True):
 
         Raises:
             DynamicRouteArgShadowsStateVarError: If an arg would replace a var of the state.
+            RouteValueError: If routes disagree on the type of a shared argument.
         """
-        # Skip dynamic args that have already been registered by a previous route.
-        installed = cls._dynamic_route_arg_types()
-        args = {k: v for k, v in args.items() if k not in installed}
-        if not args:
-            return
-
-        for name in args:
+        # All pages share one var per name. Validate the entire page before
+        # binding any variables so a rejected route leaves the root untouched.
+        new_args = {}
+        for name, arg_type in args.items():
+            installed = cls.computed_vars.get(name)
+            if isinstance(installed, DynamicRouteVar):
+                if _route_arg_type(installed) != arg_type:
+                    msg = (
+                        f"Dynamic route argument `{name}` cannot be both a regular "
+                        f"argument `[{name}]` and a catch-all `[[...{name}]]`. "
+                        "Rename the regular argument so each has its own state variable."
+                    )
+                    raise RouteValueError(msg)
+                continue
             _validate_state_name(cls._reflex_state_root, name)
             if name in cls.vars or name in cls.get_fields():
                 msg = f"Dynamic route arg '{name}' is shadowing an existing var in {cls.__module__}.{cls.__name__}"
                 raise DynamicRouteArgShadowsStateVarError(msg)
+            new_args[name] = arg_type
+        if not new_args:
+            return
 
         def argsingle_factory(param: str):
             def inner_func(self: BaseState) -> str:
@@ -1436,7 +1448,7 @@ class BaseState(StateNode, state_root=True):
             return inner_func
 
         dynamic_vars = {}
-        for param, value in args.items():
+        for param, value in new_args.items():
             if value == constants.RouteArgType.SINGLE:
                 func = argsingle_factory(param)
             elif value == constants.RouteArgType.LIST:

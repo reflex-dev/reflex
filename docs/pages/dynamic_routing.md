@@ -102,6 +102,8 @@ def files():
 # Catch-all routes must be named `splat` and be placed at the end of the URL pattern to ensure proper route matching.
 ```
 
+Pages share one state variable for each argument name. If your app uses `/docs/[[...splat]]`, use a different name for regular arguments, such as `/post/[slug]`. Registering `/post/[splat]` or `/post/[[splat]]` alongside that catch-all raises `RouteValueError` in either order.
+
 ### Routes Validation Table
 
 | Route Pattern                                    | Example URl                                     |   valid |

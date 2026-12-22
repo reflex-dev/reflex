@@ -54,6 +54,7 @@ from reflex_base.utils.exceptions import (
     InvalidLockWarningThresholdError,
     LockExpiredError,
     ReflexRuntimeError,
+    RouteValueError,
     SetUndefinedStateVarError,
     StateSchemaMismatchError,
     StateSerializationError,
@@ -4823,6 +4824,60 @@ def test_route_arg(route_arg_root: type[BaseState]):
         assert isinstance(var, StringVar)
         assert var.equals(getattr(route_arg_root, name))
         assert var.equals(getattr(RouteArgSubState, name))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("/docs/[[...splat]]", "/post/[pid]/[splat]"),
+        ("/post/[splat]", "/docs/[pid]/[[...splat]]"),
+        ("/post/[[splat]]", "/docs/[pid]/[[...splat]]"),
+    ],
+)
+def test_mixed_splat_kinds_rejected_before_page_commit(
+    route_arg_root: type[BaseState], first: str, second: str
+):
+    """A conflicting page cannot install its other args or change the first page.
+
+    Args:
+        route_arg_root: Isolated root for the app.
+        first: Route that establishes the type.
+        second: Route asking for the opposite type.
+    """
+    app = App(_state=route_arg_root)
+    app.add_page(lambda: rx.text("first"), route=first)
+    pages = app._unevaluated_pages.copy()
+    events = app._load_events.copy()
+    with pytest.raises(RouteValueError) as exc:
+        app.add_page(lambda: rx.text("second"), route=second)
+
+    assert str(exc.value) == (
+        "Dynamic route argument `splat` cannot be both a regular argument "
+        "`[splat]` and a catch-all `[[...splat]]`. Rename the regular argument "
+        "so each has its own state variable."
+    )
+    assert app._unevaluated_pages == pages
+    assert app._load_events == events
+    assert "pid" not in route_arg_root.vars
+    if "..." in first:
+        assert isinstance(rx.route_catch_all(), ArrayVar)
+    else:
+        assert isinstance(rx.route_arg("splat"), StringVar)
+
+
+@pytest.mark.parametrize("pattern", ["[splat]", "[[...splat]]"])
+def test_repeated_splat_kind_reuses_var(route_arg_root: type[BaseState], pattern: str):
+    """Pages sharing the same kind reuse one root variable.
+
+    Args:
+        route_arg_root: Isolated root for the app.
+        pattern: Regular or catch-all route segment.
+    """
+    app = App(_state=route_arg_root)
+    app.add_page(lambda: rx.text("first"), route=f"/one/{pattern}")
+    installed = route_arg_root.computed_vars["splat"]
+    app.add_page(lambda: rx.text("second"), route=f"/two/{pattern}")
+    assert route_arg_root.computed_vars["splat"] is installed
 
 
 def test_route_catch_all(route_arg_root: type[BaseState]):
