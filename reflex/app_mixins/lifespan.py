@@ -417,18 +417,21 @@ class LifespanMixin(AppMixin):
             manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
         except (AttributeError, ValueError):
             manager = None
-        async with (
-            shutdown.step(
-                prerequisites.close_health_redis,
-                "closing the health-check redis client",
-            ),
-            shutdown.step(
-                manager.close,
-                "flushing state",
-                durable=isinstance(manager, StateManagerDisk),
-            )
+        health = shutdown.step(
+            prerequisites.close_health_redis, "closing the health-check redis client"
+        )
+        disk = isinstance(manager, StateManagerDisk)
+        state = (
+            shutdown.step(manager.close, "flushing state", durable=disk)
             if manager is not None
-            else contextlib.nullcontext(),
+            else contextlib.nullcontext()
+        )
+        # Exit in reverse order. Release the independent health client before
+        # waiting for a disk drain, which intentionally has no deadline.
+        outer, inner = (state, health) if disk else (health, state)
+        async with (
+            outer,
+            inner,
             shutdown.step(
                 self._close_tokens, "closing the token manager", best_effort=True
             ),

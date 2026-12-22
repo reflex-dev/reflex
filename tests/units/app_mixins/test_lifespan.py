@@ -957,3 +957,44 @@ async def test_forced_child_cancellation_preserves_original(mocker, caplog):
             msg = "shutdown"
             raise asyncio.CancelledError(msg)
     assert any(r.exc_info and r.exc_info[1] is child_error for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_forced_shutdown_releases_health_redis_before_disk_drain(
+    mocker, tmp_path
+):
+    """A stalled disk flush must not keep the health client open.
+
+    Args:
+        mocker: Mock fixture.
+        tmp_path: Isolated state directory.
+    """
+    mocker.patch("reflex.utils.prerequisites.get_states_dir", return_value=tmp_path)
+    mixin = LifespanMixin()
+    manager = StateManagerDisk()
+    mixin.state_manager = manager  # pyright: ignore[reportAttributeAccessIssue]
+    blocked = asyncio.Event()
+    draining = asyncio.Event()
+
+    async def drain():
+        """Hold disk cleanup until the test releases it."""
+        draining.set()
+        await blocked.wait()
+
+    mocker.patch.object(manager, "close", side_effect=drain)
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+
+    async def run():
+        """Request forced cleanup."""
+        async with mixin._run_lifespan_tasks(Starlette()):
+            raise asyncio.CancelledError
+
+    task = asyncio.create_task(run())
+    try:
+        await asyncio.wait_for(draining.wait(), timeout=2)
+        assert not task.done()
+        release.assert_awaited_once()
+    finally:
+        blocked.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
