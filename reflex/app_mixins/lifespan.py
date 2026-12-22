@@ -389,9 +389,14 @@ class LifespanMixin(AppMixin):
                 pass
             else:
                 await state_manager.close()
-        finally:
-            # A failed flush is still raised, after the client is released.
-            await prerequisites.close_health_redis()
+        except BaseException:
+            # The flush error is the one to raise, so a failed release is only logged.
+            try:
+                await prerequisites.close_health_redis()
+            except Exception:
+                logger.exception("Error closing the health-check redis client")
+            raise
+        await prerequisites.close_health_redis()
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(
