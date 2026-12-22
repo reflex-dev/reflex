@@ -85,7 +85,7 @@ here. See the CI section of `CLAUDE.md` for the job to copy.
   `r/hotfix/**` would reintroduce exactly the never-reports deadlock this
   replaces. Only `changelog` and `performance-tests` run on pull requests to the
   release branches as well.
-- PRs compare CodSpeed simulations in each benchmark shard's job summary. The deltas are advisory, but a missing comparable profile fails the required `performance-tests-gate`.
+- PRs labeled `run-benchmarks` compare CodSpeed simulations in each benchmark shard's job summary; unlabeled PRs skip the performance jobs and the gate passes. The deltas are advisory, but a missing comparable profile fails the required `performance-tests-gate`.
   Pushes still upload to CodSpeed for branch history.
 - **`strict_required_status_checks_policy` is `false`.** Turning it on requires
   every pull request to be up to date with `main` before merging, which on a repo

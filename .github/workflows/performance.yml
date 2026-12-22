@@ -8,8 +8,17 @@ on:
       - "main" # or "master"
     paths-ignore:
       - "**/*.md"
+  # Pull requests run the jobs below only while labeled run-benchmarks. Adding
+  # the label starts a run, and every push after it runs again until the label
+  # is removed. Unlabeled, the jobs skip and the gate still reports a pass.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+
+# A newer push or label on the same pull request supersedes the running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REFLEX_TELEMETRY_ENABLED: false
@@ -26,6 +35,12 @@ jobs:
   # leave, so a new benchmark file is never skipped.
   benchmarks:
     name: Run benchmarks (${{ matrix.shard }})
+    # Every label event checks for run-benchmarks, not only the event that adds
+    # it: if another label's run skipped these jobs, its passing gate would
+    # replace a failing one on the same commit.
+    if: &wanted >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'run-benchmarks')
     runs-on: ubuntu-24.04
     env:
       REFLEX_CLI_BENCHMARK_TIMEOUT_SECONDS: "120"
@@ -125,6 +140,7 @@ jobs:
 
   performance-smoke:
     name: Run event-loop and wire-size smoke
+    if: *wanted
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -163,6 +179,7 @@ jobs:
 
   browser-performance:
     name: Run browser performance smoke
+    if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -198,6 +215,7 @@ jobs:
 
   lighthouse:
     name: Run Lighthouse benchmark
+    if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
