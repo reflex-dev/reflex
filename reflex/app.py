@@ -106,6 +106,7 @@ from typing_extensions import Unpack, evaluate_forward_ref
 
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
+from reflex.app_mixins.lifespan import _transformer_lifespans
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
 from reflex.compiler.utils import installable_libraries
@@ -1332,7 +1333,10 @@ class App(MiddlewareMixin, LifespanMixin):
             wrapped_transformer: Starlette | None = None
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
-                    if api_transformer.router.lifespan_context in self._lifespan_tasks:
+                    if any(
+                        self._is_lifespan_task_registered(lifespan)
+                        for lifespan in _transformer_lifespans(api_transformer)
+                    ):
                         logger.warning(
                             f"The lifespan of api_transformer {api_transformer!r} is "
                             "also registered with register_lifespan_task, so it runs "

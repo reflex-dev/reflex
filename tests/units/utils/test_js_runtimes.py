@@ -27,6 +27,7 @@ def install_mocks(monkeypatch):
         "drop": [],
         "sync_to_root": [],
     }
+    monkeypatch.setattr(js_runtimes.frontend_skeleton, "repair_web_package_json", dict)
     monkeypatch.setattr(
         js_runtimes,
         "_sync_root_lockfiles_for_frontend_install",

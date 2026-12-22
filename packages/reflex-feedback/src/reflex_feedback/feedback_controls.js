@@ -10,9 +10,7 @@ import {
 import "./feedback.css";
 
 const TOOLS = ".rxfb-tools";
-const PALETTE = ".rxfb-palette";
-const PALETTE_BUTTON = ".tool-palette";
-const COMMENT = ".rxfb-comment";
+const COMMENT = ".rxfb-comment:not([inert])";
 const OPEN_COMMENT = `${COMMENT}[data-open]`;
 const PIN = ".rxfb-pin";
 const DRAW = ".rxfb-draw";
@@ -56,24 +54,10 @@ function bindToolbar(root, panel, on) {
   const toggle = panel.querySelector(".tool-toggle");
   const controls = panel.querySelector(".tool-row");
   const progress = panel.querySelector(".tool-progress");
-  const palette = panel.querySelector(PALETTE);
   const notice = panel.querySelector(".tool-notice");
-  const swatches = [...palette.querySelectorAll("[data-color]")];
   const confirmation = panel.querySelector(".tool-discard");
   const keep = confirmation.querySelector(".discard-keep");
-  const prefix = "reflex-feedback:";
-  const read = (key) => {
-    try {
-      return localStorage.getItem(prefix + key);
-    } catch {
-      return null;
-    }
-  };
-  const write = (key, value) => {
-    try {
-      localStorage.setItem(prefix + key, value);
-    } catch {}
-  };
+  const positionKey = "reflex-feedback:position";
   const open = () => panel.hasAttribute("data-open");
   const recording = () => panel.dataset.status === "recording";
   let noticeTimer, noticeStart, noticeRemaining;
@@ -114,44 +98,10 @@ function bindToolbar(root, panel, on) {
     resumeNotice();
   }
 
-  function color(choice, persist = true) {
-    if (!choice) return;
-    const hex = choice.dataset.color;
-    root.style.setProperty("--note-color", hex);
-    root.style.setProperty(
-      "--note-ink",
-      ["Indigo", "Blue", "Red"].includes(choice.getAttribute("aria-label"))
-        ? "white"
-        : "#121212",
-    );
-    for (const swatch of swatches)
-      swatch.setAttribute("aria-pressed", String(choice === swatch));
-    if (persist) write("color", hex);
-  }
-  const storedColor = read("color");
-  color(
-    swatches.find((b) => b.dataset.color === storedColor) ??
-      palette.querySelector('[aria-label="Blue"]'),
-    false,
-  );
-  function colors(visible) {
-    dismissTip(true);
-    palette.hidden = !visible;
-    palette.inert = !visible;
-    panel
-      .querySelector(PALETTE_BUTTON)
-      ?.setAttribute("aria-expanded", String(visible));
-    if (visible) {
-      notice.hidden = true;
-      palette
-        .querySelector('[aria-pressed="true"]')
-        .focus({ preventScroll: true });
-    }
-  }
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
   let saved;
   try {
-    saved = JSON.parse(read("position"));
+    saved = JSON.parse(localStorage.getItem(positionKey));
   } catch {}
   if (!Number.isFinite(saved?.x) || !Number.isFinite(saved?.y)) saved = null;
   let drag;
@@ -171,7 +121,6 @@ function bindToolbar(root, panel, on) {
     return (
       open() &&
       !suppressed &&
-      palette.hidden &&
       confirmation.hidden &&
       !drag?.moving &&
       notice.hidden
@@ -197,12 +146,10 @@ function bindToolbar(root, panel, on) {
     const frame = panel.getBoundingClientRect();
     const rect = button.getBoundingClientRect();
     const center = rect.left + rect.width / 2;
-    const left = clamp(
-      center - tooltip.offsetWidth / 2,
-      8,
-      innerWidth - tooltip.offsetWidth - 8,
-    );
-    tooltip.style.left = left - frame.left + "px";
+    const width = tooltip.offsetWidth;
+    const left = clamp(center - width / 2, 8, innerWidth - width - 8);
+    // The controls stay anchored to the right as the toolbar changes width.
+    tooltip.style.right = frame.right - left - width + "px";
     tooltip.style.setProperty("--arrow", center - left + "px");
     button.setAttribute("aria-describedby", tooltip.id);
   }
@@ -218,13 +165,13 @@ function bindToolbar(root, panel, on) {
     dismissTip();
   });
   on(panel, "pointerover", (e) => {
-    const button = e.target.closest("button");
+    const button = e.target.closest("button, [data-tip]");
     if (
       e.pointerType !== "mouse" ||
-      e.relatedTarget?.closest?.(DRAW) ||
+      // A drag ending over the toolbar can open a comment under the pointer.
+      (e.relatedTarget?.closest?.(DRAW) && root.querySelector(OPEN_COMMENT)) ||
       button === lastButton ||
-      !button ||
-      button.closest(PALETTE)
+      !button
     )
       return;
     dismissTip();
@@ -239,8 +186,7 @@ function bindToolbar(root, panel, on) {
   on(panel, "pointerdown", () => dismissTip(true), true);
   on(panel, "click", () => dismissTip(true), true);
   on(panel, "focusin", (e) => {
-    if (!e.target.matches("button:focus-visible") || e.target.closest(PALETTE))
-      return;
+    if (!e.target.matches("button:focus-visible")) return;
     dismissTip();
     lastButton = e.target;
     suppressed = false;
@@ -273,7 +219,10 @@ function bindToolbar(root, panel, on) {
   }
 
   function layoutPanel() {
-    const expanded = Math.min(innerWidth - 24, controls.offsetWidth + 50);
+    const expanded = Math.min(
+      innerWidth - 24,
+      Math.max(controls.offsetWidth + 50, confirmation.offsetWidth),
+    );
     const width = open()
       ? expanded
       : Math.ceil(parseFloat(getComputedStyle(progress).width));
@@ -301,9 +250,10 @@ function bindToolbar(root, panel, on) {
     layoutFrame = requestAnimationFrame(layout);
   }
   on(window, "resize", scheduleLayout);
-  const resize = new ResizeObserver(layout);
+  const resize = new ResizeObserver(scheduleLayout);
   resize.observe(controls);
   resize.observe(progress);
+  resize.observe(confirmation);
 
   on(
     root,
@@ -312,8 +262,7 @@ function bindToolbar(root, panel, on) {
       if (!e.isPrimary || e.button !== 0 || drag) return;
       swallowed = null;
       const el = e.target.closest(selector);
-      if (!el || e.target.closest(`${PALETTE},.tool-notice,input,textarea`))
-        return;
+      if (!el || e.target.closest(".tool-notice,input,textarea")) return;
       const rect = el.getBoundingClientRect();
       drag = {
         id: e.pointerId,
@@ -339,7 +288,6 @@ function bindToolbar(root, panel, on) {
         drag.moving = true;
         el.setPointerCapture(e.pointerId);
         el.setAttribute("data-dragging", "");
-        colors(false);
       }
       place(el, right - dx, top + dy);
     },
@@ -360,10 +308,14 @@ function bindToolbar(root, panel, on) {
       return;
     }
     saved = { x: parseFloat(el.style.right), y: parseFloat(el.style.top) };
-    write("position", JSON.stringify(saved));
+    try {
+      localStorage.setItem(positionKey, JSON.stringify(saved));
+    } catch {}
   }
   function finish(commit, e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
+    // A child losing capture to the toolbar is part of the drag.
+    if (e?.type === "lostpointercapture" && e.target !== drag.el) return;
     const { el, moving, id } = drag;
     drag = null;
     if (!moving) return;
@@ -405,7 +357,6 @@ function bindToolbar(root, panel, on) {
     controls.inert = !value;
     controls.setAttribute("aria-hidden", String(!value));
     if (!value) {
-      colors(false);
       cancelDrawing(panel);
       if (panel.dataset.status !== "idle") notice.hidden = true;
     }
@@ -426,7 +377,6 @@ function bindToolbar(root, panel, on) {
     // Only the idle launcher should forward its click to Reflex's recorder.start.
     event.stopPropagation();
     if (open() && recording()) {
-      colors(false);
       show("");
       confirmFeedbackDiscard();
       confirmation.hidden = false;
@@ -436,21 +386,6 @@ function bindToolbar(root, panel, on) {
     expand(!open());
     if (open()) suppressed = false;
   });
-  on(
-    document,
-    "pointerdown",
-    (e) => {
-      if (e.target.closest("dialog")) return;
-      if (palette.hidden || e.target.closest(`${PALETTE},${PALETTE_BUTTON}`))
-        return;
-      colors(false);
-      if (!panel.contains(e.target) && root.contains(e.target)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    },
-    true,
-  );
   function handleEscape(e) {
     if (drag) return finish(false);
     const drawing = panel.dataset.drawing === "true";
@@ -458,11 +393,6 @@ function bindToolbar(root, panel, on) {
     if (!confirmation.hidden) {
       e.stopPropagation();
       keepRecording();
-    } else if (!palette.hidden) {
-      colors(false);
-      panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
-      dismissTip(true);
-      if (!drawing) e.stopPropagation();
     } else if (open() && !drawing) expand(false);
   }
   on(
@@ -480,20 +410,8 @@ function bindToolbar(root, panel, on) {
     },
     true,
   );
-  on(panel, "click", (e) => {
-    const swatch = e.target.closest("[data-color]");
-    if (swatch) {
-      color(swatch);
-      return;
-    }
-    const tool = e.target.closest("[data-tool]")?.dataset.tool;
-    if (tool === "palette") colors(palette.hidden);
-    if (tool === "minimize") {
-      expand(false);
-      toggle.focus({ preventScroll: true });
-    }
-  });
   let prior;
+  let warned = false;
   function updatePanel(status) {
     if (status === "recording" || status === "starting") {
       expand(true);
@@ -507,7 +425,6 @@ function bindToolbar(root, panel, on) {
     if (prior !== status) {
       confirmation.hidden = true;
       dismissTip(true);
-      colors(false);
       updatePanel(status);
       if (prior === "starting" && status === "idle" && !panel.dataset.problem)
         show(
@@ -515,6 +432,9 @@ function bindToolbar(root, panel, on) {
         );
       prior = status;
     }
+    const warning = panel.dataset.warning;
+    if (warning && !warned) show(warning);
+    warned = !!warning;
     layout();
   }
   const observer = new MutationObserver(sync);
@@ -522,7 +442,12 @@ function bindToolbar(root, panel, on) {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-status", "data-count", "data-drawing"],
+    attributeFilter: [
+      "data-status",
+      "data-count",
+      "data-drawing",
+      "data-warning",
+    ],
   });
   expand(false);
   sync();
@@ -659,6 +584,9 @@ function bindPins(root, toolbar, on) {
     root,
     "pointerdown",
     (event) => {
+      // Avoid committing a note on blur just before Cancel or Delete.
+      if (event.target.closest(".rxfb-cancel, .rxfb-remove"))
+        event.preventDefault();
       if (event.target.closest(DRAW)) origin = [event.clientX, event.clientY];
     },
     true,
@@ -690,12 +618,17 @@ function bindPins(root, toolbar, on) {
     const editor = box.querySelector(".rxfb-editor");
     const width = editor.offsetWidth;
     const height = editor.offsetHeight;
-    const left = inset(px - width / 2, innerWidth - width, 12);
+    const preview = box.querySelector(".rxfb-preview");
+    const card = box.querySelector(".rxfb-card");
+    // Size from the contents, never the card while it is expanding.
+    const left = inset(px - preview.offsetWidth / 2, innerWidth - width, 12);
     const gap = 27;
     const above = py + gap + height > innerHeight - 12 && py > innerHeight / 2;
     const top = above ? py - gap - height : py + gap;
     const clamped = editorTop(left, top, width, height, py, bar);
-    editor.style.translate = "0 " + (clamped - top) + "px";
+    card.style.setProperty("--preview-height", preview.offsetHeight + "px");
+    card.style.setProperty("--editor-height", height + "px");
+    card.style.translate = "0 " + (clamped - top) + "px";
     box.style.setProperty("--pin-x", px - rect.left + "px");
     box.style.setProperty("--pin-y", py - rect.top + "px");
     box.style.setProperty("--editor-x", left - rect.left + "px");
@@ -747,11 +680,36 @@ function bindPins(root, toolbar, on) {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  function animateRemoval(box) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // React removes the real note on this click. Only its inert image lingers.
+    const exit = box.cloneNode(true);
+    exit.inert = true;
+    exit.setAttribute("aria-hidden", "true");
+    exit.removeAttribute("data-note-id");
+    exit.removeAttribute("data-morph");
+    box.after(exit);
+    exit
+      .querySelector(".rxfb-card")
+      .animate(
+        { opacity: [1, 0], scale: [1, 0.95] },
+        { duration: 150, easing: "ease-in", fill: "forwards" },
+      );
+    const shrink = exit
+      .querySelector(PIN)
+      .animate(
+        { opacity: [1, 0], scale: [1, 0.3] },
+        { duration: 200, easing: "ease-out" },
+      );
+    shrink.onfinish = shrink.oncancel = () => exit.remove();
+  }
+
   function cancel(box) {
     if (!box.dataset.saved) {
       box.querySelector(".rxfb-remove").click();
       return;
     }
+    box.setAttribute("data-cancelled", "");
     restoreNote(box);
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
@@ -762,8 +720,19 @@ function bindPins(root, toolbar, on) {
     if (!box || event.target.tagName !== "TEXTAREA" || event.target.readOnly)
       return;
     if (!box.dataset.corner) box.dataset.corner = corner;
-    if (!box.hasAttribute("data-open")) box.dataset.saved = event.target.value;
+    if (!box.hasAttribute("data-open")) {
+      box.dataset.saved = event.target.value;
+      const card = box.querySelector(".rxfb-card");
+      box.toggleAttribute(
+        "data-morph",
+        !box.hasAttribute("data-settling") &&
+          getComputedStyle(card).opacity !== "0",
+      );
+    }
     clearTimeout(box.closeTimer);
+    clearTimeout(box.saveTimer);
+    box.removeAttribute("data-saved-now");
+    box.removeAttribute("data-cancelled");
     box.removeAttribute("data-settling");
     box.setAttribute("data-open", "");
     box.querySelector(PIN).setAttribute("aria-expanded", "true");
@@ -774,11 +743,14 @@ function bindPins(root, toolbar, on) {
     if (!box || box.contains(event.relatedTarget)) return;
     if (box.dataset.saved && !box.querySelector("textarea").value.trim())
       restoreNote(box);
+    // A longer edit can wrap onto more preview lines.
+    place(box);
     box.removeAttribute("data-open");
     box.querySelector(PIN).setAttribute("aria-expanded", "false");
-    keepNoteForFrame(box);
+    if (!box.hasAttribute("data-cancelled")) keepNoteForFrame(box);
   });
   function keepNoteForFrame(box) {
+    box.removeAttribute("data-cancelled");
     clearTimeout(box.closeTimer);
     box.setAttribute("data-settling", "");
     box.closeTimer = setTimeout(
@@ -791,6 +763,7 @@ function bindPins(root, toolbar, on) {
     if (!box) return;
     if (event.target.closest(PIN) && !box.querySelector("textarea").readOnly)
       box.querySelector("textarea").focus({ preventScroll: true });
+    if (event.target.closest(".rxfb-remove")) animateRemoval(box);
     if (event.target.closest(".rxfb-save")) saveNote(box);
     if (event.target.closest(".rxfb-cancel")) cancel(box);
   });

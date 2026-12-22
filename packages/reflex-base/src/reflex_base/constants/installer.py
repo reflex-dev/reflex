@@ -144,7 +144,7 @@ class PackageJson(SimpleNamespace):
             "react": cls._react_version,
             "react-helmet": "6.1.0",
             "react-dom": cls._react_version,
-            "isbot": "5.2.2",
+            "isbot": "5.2.6",
             # Deep prop merging in $/utils/state's mergeSlotProps. This is
             # the single owner of the pin — components (e.g. plotly) import
             # "mergician" unversioned and collapse onto this version.
@@ -155,12 +155,12 @@ class PackageJson(SimpleNamespace):
 
     DEV_DEPENDENCIES = {
         "@emotion/react": "11.14.0",
-        "autoprefixer": "10.6.1",
+        "autoprefixer": "10.7.1",
         "postcss": "8.5.35",
         "postcss-import": "17.0.1",
         "@react-router/dev": _react_router_version,
         "@react-router/fs-routes": _react_router_version,
-        "vite": "8.3.8",
+        "vite": "8.4.4",
     }
 
     # Installed when the app's frontend_css_minifier is "esbuild".
@@ -183,4 +183,9 @@ class PackageJson(SimpleNamespace):
         # socket.io-client 4.8.4 pulls in ws ~8.21.0 (via engine.io-client),
         # which is affected by GHSA-37g9-w4hg-h9qr; 8.23.0 is the patched release.
         "ws": "8.23.0",
+        # @radix-ui/themes takes any radix-ui ^1.1.3, and bun keeps the release
+        # an app's lockfile first resolved for it, even beside a newer top-level
+        # pin. Force the release that bundles the primitive versions
+        # reflex-components-radix pins, so an app loads one copy of each.
+        "radix-ui": "1.9.1",
     }

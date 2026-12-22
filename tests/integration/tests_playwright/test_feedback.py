@@ -551,31 +551,63 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     page.emulate_media(reduced_motion="reduce")
     _open_app(feedback_app, page)
     launcher = page.get_by_role("button", name="Feedback", exact=True)
-    launcher.hover()
+    # The button can hold pointer capture before the toolbar takes over the drag.
+    launcher.evaluate(
+        """button => button.addEventListener("pointerdown", event => {
+            button.setPointerCapture(event.pointerId);
+        }, {once: true})"""
+    )
+    launcher.hover(position={"x": 20, "y": 20})
     page.mouse.down()
     page.mouse.move(670, 420, steps=4)
     page.mouse.up()
     position = launcher.bounding_box()
     assert position is not None
-    assert position["x"] < 670
+    assert (position["x"], position["y"]) == (650, 400)
+    page.mouse.down()
+    page.mouse.move(350, 240, steps=4)
+    assert launcher.bounding_box() == {**position, "x": 330, "y": 220}
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert launcher.bounding_box() == position
+    page.evaluate("localStorage.setItem('reflex-feedback:color', '#ff8d28')")
     page.reload()
     expect(launcher).to_be_visible()
     assert launcher.bounding_box() == position
     launcher.click()
     toolbar = page.get_by_role("toolbar", name="Feedback recording")
     draw = page.get_by_role("button", name="Add comment")
-    page.get_by_role("button", name="Pause recording").click()
+    buttons = toolbar.get_by_role("button")
+    pause = buttons.first
+    expect(pause).to_have_accessible_name("Pause recording")
+    expect(pause).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(pause).to_have_css("border-radius", "999px")
+    expect(pause).to_have_css("width", "34px")
+    expect(pause).to_have_css("height", "34px")
+    expect(buttons.last).to_have_accessible_name("Stop & send")
+    expect(buttons.last).to_have_css("background-color", "rgb(0, 136, 255)")
+    pause.click()
     expect(draw).to_be_disabled()
-    page.get_by_role("button", name="Resume recording").click()
-    page.get_by_role("button", name="Annotation color").click()
-    expect(page.get_by_role("button", name="Blue")).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    orange = page.get_by_role("button", name="Orange")
-    orange.click()
-    expect(orange).to_have_attribute("aria-pressed", "true")
-    page.keyboard.press("Escape")
+    resume = toolbar.get_by_role("button", name="Resume recording")
+    expect(resume).to_have_css("color", "rgb(255, 194, 105)")
+    expect(resume).to_have_css("border-radius", "999px")
+    resume.click()
+    expect(page.get_by_role("button", name="Annotation color")).to_have_count(0)
+    mic = toolbar.get_by_role("button", name="Mute microphone", exact=True)
+    expect(mic).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    mic.locator(".rxfb-meter").click()
+    unmute = toolbar.get_by_role("button", name="Unmute microphone", exact=True)
+    expect(unmute.locator(".rxfb-meter")).to_have_count(0)
+    page.mouse.move(0, 0)
+    expect(unmute).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(unmute).to_have_css("color", "rgb(237, 85, 93)")
+    unmute.click()
+    expect(mic.locator(".rxfb-meter")).to_be_visible()
     draw.click()
+    page.mouse.move(0, 0)
+    expect(draw).to_have_css("background-color", "rgba(0, 136, 255, 0.2)")
+    expect(draw).to_have_css("color", "rgb(128, 196, 255)")
+    expect(buttons.last).to_have_css("background-color", "rgb(0, 136, 255)")
     hint = page.locator(".tool-draw-hint")
     expect(hint).to_have_text("Drag to mark an areaEsc")
     expect(hint).to_be_visible()
@@ -597,14 +629,14 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     pin = page.get_by_role("button", name="Edit comment 1")
     expect(pin).to_be_visible()
     expect(draw).to_have_attribute("aria-pressed", "true")
-    expect(hint).to_be_visible()
+    expect(hint).to_have_count(0)
+    page.mouse.move(0, 0)
+    draw.hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Exit comment mode")
 
     draw.click()
     expect(page.locator(".rxfb-draw")).to_have_count(0)
-    page.get_by_role("button", name="Annotation color").click()
-    palette = page.get_by_role("group", name="Annotation color")
-    expect(palette.get_by_role("button")).to_have_count(7)
-    page.keyboard.press("Escape")
+    expect(pin).to_have_css("background-color", "rgb(0, 136, 255)")
     pin.click()
     expect(note).to_have_value("Move this")
     note.fill("   ")
@@ -619,6 +651,8 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
 
     draw.click()
     box = page.locator(".rxfb-comment")
+    expect(page.locator(".rxfb-draw")).to_be_visible()
+    expect(hint).to_have_count(0)
     before = box.bounding_box()
     assert before is not None
     pin.hover()
@@ -633,16 +667,19 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     pin.click()
     note.fill("Ignore this")
     note.press("Escape")
+    expect(box.locator(".rxfb-editor")).to_have_css("opacity", "0")
+    expect(box.locator(".rxfb-card")).to_have_css("width", "200px")
     expect(note).to_have_value("Move this")
     expect(draw).to_have_attribute("aria-pressed", "false")
     draw.click()
-    timer = page.get_by_role("button", name="Minimize recording toolbar")
-    timer.hover()
-    expect(page.get_by_role("tooltip")).to_have_text(
-        "Minimize toolbar\nSends automatically at 0:00"
-    )
-    timer.click()
+    expect(
+        toolbar.get_by_role("button", name="Minimize recording toolbar")
+    ).to_have_count(0)
+    expect(toolbar.get_by_role("img", name="Recording", exact=True)).to_have_count(0)
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
     expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.keyboard.press("Escape")
     expect(toolbar).to_be_hidden()
     launcher.click()
     expect(toolbar).to_be_visible()
@@ -686,7 +723,12 @@ def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
     expect(comments).to_have_count(2)
     expect(page.locator(".rxfb-draw")).to_have_css("cursor", "crosshair")
     page.get_by_role("button", name="Edit comment 3").click()
-    page.get_by_role("button", name="Remove comment 3").click()
+    remove = page.get_by_role("button", name="Remove comment 3")
+    remove.hover()
+    page.mouse.down()
+    expect(remove).to_have_css("transform", "matrix(0.92, 0, 0, 0.92, 0, 0)")
+    page.mouse.up()
+    expect(page.get_by_role("button", name="Edit comment 3")).to_have_count(0)
     expect(comments).to_have_count(1)
     expect(page.get_by_role("button", name="Edit comment 1")).to_be_visible()
     expect(draw).to_have_attribute("aria-pressed", "true")
@@ -722,6 +764,30 @@ def test_pause_flushes_last_note(feedback_app: AppHarness, capture_page: Page):
     note.fill("Last note")
     note.press("Enter")
     _wait_for_saved(page, frames=1)
+    pin = page.get_by_role("button", name="Edit comment 1")
+    page.mouse.move(0, 0)
+    card = page.locator(".rxfb-card")
+    expect(card).to_have_css("opacity", "0")
+    pin.hover()
+    expect(card).to_have_css("opacity", "1")
+    expect(card).to_have_css("width", "200px")
+    card.evaluate("""card => {
+        window.expansion = [];
+        card.addEventListener("transitionrun", event => {
+            if (event.target === card) window.expansion.push(event.propertyName);
+        });
+    }""")
+    pin.click()
+    expect(note).to_be_focused()
+    expect(card).to_have_css("width", "264px")
+    assert page.evaluate("window.expansion.sort()") == ["height", "width"]
+    note.fill("Discard this edit")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    # Cancel releases the editor immediately, even while the card fades out.
+    assert card.evaluate("el => getComputedStyle(el).pointerEvents") == "none"
+    expect(card).to_have_css("opacity", "0")
+    expect(pin).to_have_attribute("aria-expanded", "false")
+    expect(note).to_have_value("Last note")
     page.get_by_role("button", name="Pause recording").click()
     _wait_for_saved(page, chunks=1)
     page.on("dialog", lambda dialog: dialog.accept())
@@ -897,6 +963,8 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     resume = page.get_by_role("button", name="Resume recording")
     expect(pause).to_be_visible()
     page.get_by_role("button", name="Add comment").click()
+    close.hover()
+    expect(close).to_have_css("color", "rgb(255, 144, 151)")
     close.click()
     expect(confirm).to_be_visible()
     expect(confirm.get_by_role("button", name="Keep")).to_be_focused()
@@ -908,8 +976,26 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     expect(close).to_be_focused()
     expect(pause).to_be_visible()
     pause.click()
+    # Keep replaces the wider confirmation with the toolbar under the mouse.
+    page.emulate_media(reduced_motion="no-preference")
+    tooltip = page.get_by_role("tooltip")
+    close.hover()
+    expect(tooltip).to_have_text("Discard recording")
     close.click()
     confirm.get_by_role("button", name="Keep").click()
+    close.hover()
+    expect(tooltip).to_have_text("Discard recording")
+    panel = page.locator(".rxfb-tools")
+    panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    arrow_offset = close.evaluate("""button => {
+        const rect = button.getBoundingClientRect();
+        const tip = document.getElementById(button.getAttribute("aria-describedby"));
+        const arrow = parseFloat(getComputedStyle(tip, "::after").left);
+        const center = rect.left + rect.width / 2;
+        return Math.round(tip.getBoundingClientRect().left + arrow - center);
+    }""")
+    assert arrow_offset == 0
+    page.emulate_media(reduced_motion="reduce")
     expect(resume).to_be_visible()
     resume.click()
     _wait_for_saved(page, chunks=1)
@@ -918,6 +1004,8 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     expect(confirm).to_be_in_viewport(ratio=1)
     confirm.get_by_role("button", name="Discard", exact=True).click()
     expect(launcher).to_be_visible()
+    launcher.hover()
+    expect(launcher).to_have_css("color", "rgb(248, 248, 250)")
     expect(confirm).to_be_hidden()
     assert page.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
     assert uploads == []
@@ -1006,8 +1094,59 @@ def test_refused_upload_kept(feedback_app: AppHarness, capture_page: Page):
     assert len(received) == sent + 1
 
 
+def test_feedback_countdown(feedback_app: AppHarness, capture_page: Page):
+    """Warn in the last 30 seconds, then confirm the automatic submission.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    start = datetime.now(UTC).replace(microsecond=0)
+    page.clock.install(time=start)
+    page.clock.pause_at(start + timedelta(seconds=2))
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    expect(page.get_by_role("toolbar", name="Feedback recording")).to_be_visible()
+    countdown = page.get_by_role("timer")
+    expect(countdown).to_have_count(0)
+    # The media encoder runs in real time even when the page clock jumps.
+    _wait_for_saved(page, chunks=1)
+    page.clock.fast_forward(569_000)
+    expect(countdown).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(launcher).to_have_text("Feedback")
+    page.clock.fast_forward(1_000)
+    expect(launcher).to_have_text("0:30")
+    notice = page.locator(".tool-notice")
+    expect(notice).to_be_visible()
+    expect(notice).to_have_text(
+        "Recording ends soon. Feedback will be sent automatically."
+    )
+    launcher.click()
+    expect(countdown).to_have_text("0:30")
+    page.get_by_role("button", name="Pause recording").click()
+    page.clock.fast_forward(15_000)
+    expect(countdown).to_have_text("0:30")
+    page.get_by_role("button", name="Resume recording").click()
+    countdown.hover()
+    page.clock.fast_forward(1_000)
+    expect(page.get_by_role("tooltip")).to_have_text(
+        "Recording ends soon. Feedback will be sent automatically."
+    )
+    page.clock.fast_forward(28_000)
+    expect(countdown).to_have_text("0:01")
+    page.clock.fast_forward(1_000)
+    expect(page.get_by_text("Time's up. Feedback sent!", exact=True)).to_be_visible(
+        timeout=20_000
+    )
+    expect(page.locator("#submissions")).to_have_text("1")
+
+
 def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
-    """Keep the palette and recording controls usable in a narrow window.
+    """Keep the recording controls usable in a narrow window.
 
     Args:
         feedback_app: The running app.
@@ -1019,19 +1158,42 @@ def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     _open_app(feedback_app, page)
     launcher = page.get_by_role("button", name="Feedback", exact=True)
     launcher.click()
-    palette = page.get_by_role("button", name="Annotation color")
-    expect(palette).to_be_in_viewport(ratio=1)
-    palette.click()
-    expect(page.get_by_role("tooltip")).to_have_count(0)
-    page.get_by_role("button", name="Cyan").click()
-    page.keyboard.press("Escape")
-    expect(palette).to_be_focused()
-    expect(page.get_by_role("button", name="Cyan")).to_be_hidden()
+    expect(page.get_by_role("button", name="Add comment")).to_be_in_viewport(ratio=1)
     send = page.get_by_role("button", name="Stop & send")
+    expect(page.get_by_role("button", name="Pause recording")).to_be_in_viewport(
+        ratio=1
+    )
     expect(send).to_be_in_viewport(ratio=1)
     bounds = send.bounding_box()
     assert bounds is not None
     assert bounds["width"] == bounds["height"]
+
+    # Keep both the compact preview and the wider editor next to a right-edge pin.
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(160, 295)
+    page.mouse.down()
+    page.mouse.move(306, 380, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Near the edge")
+    page.mouse.move(10, 10)
+    note.press("Enter")
+    card = page.locator(".rxfb-card")
+    expect(card).to_have_css("opacity", "0")
+    pin = page.get_by_role("button", name="Edit comment 1")
+    page.emulate_media(reduced_motion="no-preference")
+    pin.hover()
+    expect(card).to_have_css("opacity", "1")
+    expect(card).to_have_css("width", "200px")
+    preview = card.bounding_box()
+    assert preview is not None
+    assert (preview["x"], preview["width"]) == (108, 200)
+    pin.click()
+    expect(note).to_be_focused()
+    expect(card).to_have_css("width", "264px")
+    editor = card.bounding_box()
+    assert editor is not None
+    assert (editor["x"], editor["width"]) == (44, 264)
 
 
 def test_feedback_unavailable(feedback_app: AppHarness, capture_page: Page):

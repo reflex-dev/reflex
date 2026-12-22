@@ -304,6 +304,8 @@
   margin-top: 16px;
 }
 .docs-guide .docs-article > ol + :is(img, p, div, figure, aside) { margin-top: 20px; }
+/* A demo's wrapper takes no part in layout, so space what it holds. */
+.docs-guide .docs-article > ol + [data-docs-demo] > * { margin-top: 20px; }
 .docs-guide .docs-article pre.shiki { white-space: pre-wrap; overflow-wrap: anywhere; }
 .docs-article .code-block {
   border-color: var(--border);

@@ -369,6 +369,7 @@ def test_plain_code_block():
     doc = parse_document(source)
     assert len(doc.code_blocks) == 1
     cb = doc.code_blocks[0]
+    assert cb.content_line == 2
     assert cb.language == "python"
     assert cb.flags == ()
     assert cb.content == "x = 1"

@@ -322,7 +322,9 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
     Returns:
         The generated markdown content.
     """
-    source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    from reflex_site_shared.docs.markdown import strip_doc_tests
+
+    source = strip_doc_tests(entry.source_path.read_text(encoding="utf-8")).lstrip()
     if entry.url_path == Path("changelog.md") or entry.url_path.parent == Path(
         "changelog"
     ):

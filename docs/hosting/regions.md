@@ -66,7 +66,7 @@ The table lists regions for new deployments on Reflex-managed hosting. Mumbai (`
 
 For [Google Cloud](/docs/hosting/cloud-providers/), the selected connection determines the region. Check the region under **Organization settings → Cloud providers** or run `reflex cloud providers connections`.
 
-```python eval
+```python eval notest
 rx.el.table(
     rx.el.thead(
         rx.el.tr(

@@ -26,6 +26,9 @@ dependencies = [
 [project.optional-dependencies]
 pydantic = ["pydantic >=2.12.0,<3.0"]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
@@ -34,7 +37,7 @@ pattern-prefix = "reflex-base-"
 # strict makes a checkout without tags, such as Dependabot's shallow clone, use
 # the fallback instead of 0.0.1.devN. reflex requires reflex-base at its own next
 # version, so keep this in step with the root fallback-version.
-fallback-version = "0.12.1.dev0"
+fallback-version = "0.12.2.dev0"
 strict = true
 bump = true
 

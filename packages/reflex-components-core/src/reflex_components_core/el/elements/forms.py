@@ -131,10 +131,10 @@ def _get_control_prop(component: BaseComponent, prop_name: str) -> Any:
     Returns:
         The prop's value, or None when it is not set.
     """
-    value = getattr(component, prop_name, None)
-    if value is None:
-        return getattr(component, "custom_attrs", {}).get(prop_name)
-    return value
+    # Component._render applies custom attributes last.
+    if isinstance(component, Component) and prop_name in component.custom_attrs:
+        return component.custom_attrs[prop_name]
+    return getattr(component, prop_name, None)
 
 
 def _resolve_static_string(value: Any) -> str | object | None:
@@ -236,7 +236,8 @@ def _iter_form_controls(
             field_name = _get_control_prop(component, "name")
         if _has_form_role(component, "_is_form_field_control"):
             child_control_name = _get_control_prop(component, "name")
-            if child_control_name is None:
+            # Radix FormControl falls back for both missing and empty names.
+            if not _resolve_static_string(child_control_name):
                 child_control_name = field_name
             # Without a child to render as the control, it renders an input.
             if not component.children:

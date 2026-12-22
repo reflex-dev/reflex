@@ -1385,3 +1385,215 @@ def test_shared_state_token_rejects_an_empty_token():
     with pytest.raises(ReflexRuntimeError) as error:
         SharedState.shared_state_token("")
     assert str(error.value) == "A shared state token cannot be empty."
+
+
+@pytest.mark.asyncio
+async def test_link_to_substate_of_linked_ancestor_raises(
+    shared_state_classes: RegistrationContext,
+    state_manager: StateManager,
+    mock_base_state_event_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """Linking a substate of an already linked shared state raises ReflexRuntimeError.
+
+    Args:
+        shared_state_classes: Isolate the temporary shared state classes.
+        state_manager: The state manager under test.
+        mock_base_state_event_processor: Processes the client's events.
+        token: The client token.
+    """
+    outcomes: list[str] = []
+
+    class Room(rx.SharedState):
+        x: int = 0
+
+        @rx.event
+        async def link(self, link_token: str):
+            """Link the room.
+
+            Args:
+                link_token: The token to link to.
+            """
+            await self._link_to(link_token)
+
+        @rx.event
+        async def unlink(self):
+            """Unlink the room."""
+            await self._unlink()
+
+        @rx.event
+        async def try_link(self, link_token: str):
+            """Attempt to link the room and record the outcome.
+
+            Args:
+                link_token: The token to link to.
+            """
+            try:
+                await self._link_to(link_token)
+            except ReflexRuntimeError as err:
+                outcomes.append(str(err))
+            else:
+                outcomes.append("ok")
+
+        @rx.event
+        async def link_child_via_get_state(self, link_token: str):
+            """Fetch the substate via get_state and attempt to link it.
+
+            Args:
+                link_token: The token to link to.
+            """
+            child = await self.get_state(RoomChild)
+            try:
+                await child._link_to(link_token)
+            except ReflexRuntimeError as err:
+                outcomes.append(str(err))
+            else:
+                outcomes.append("ok")
+
+    class RoomChild(Room):
+        z: int = 0
+
+        @rx.event
+        async def link(self, link_token: str):
+            """Link the child state.
+
+            Args:
+                link_token: The token to link to.
+            """
+            try:
+                await self._link_to(link_token)
+            except ReflexRuntimeError as err:
+                outcomes.append(str(err))
+            else:
+                outcomes.append("ok")
+
+        @rx.event
+        async def unlink(self):
+            """Unlink the child state."""
+            await self._unlink()
+
+    def make_event(state_cls: type[BaseState], handler: str, **payload: Any) -> Event:
+        """Build a client event targeting a state handler.
+
+        Args:
+            state_cls: The state class owning the handler.
+            handler: The event handler name.
+            **payload: Keyword arguments forwarded in the event payload.
+
+        Returns:
+            An Event addressed to the current test client token.
+        """
+        return Event(
+            name=f"{state_cls.get_full_name()}.{handler}",
+            payload=payload,
+            router_data={RouteVar.CLIENT_TOKEN: token, RouteVar.PATH: "/"},
+        )
+
+    async def run_event(
+        state_cls: type[BaseState], handler: str, **payload: Any
+    ) -> None:
+        """Enqueue and process a single event for the test client.
+
+        Args:
+            state_cls: The state class owning the handler.
+            handler: The event handler name.
+            **payload: Keyword arguments forwarded in the event payload.
+        """
+        async with mock_base_state_event_processor as processor:
+            await processor.enqueue(token, make_event(state_cls, handler, **payload))
+
+    room_token = f"room-{token}"
+    other_token = f"other-{token}"
+    relink_token = f"relink-{token}"
+    expected_error = (
+        f"Cannot link {RoomChild.__name__} because its ancestor "
+        f"{Room.__name__} is already linked."
+    )
+
+    await run_event(Room, "link", link_token=room_token)
+    await run_event(Room, "link_child_via_get_state", link_token=other_token)
+    await run_event(RoomChild, "link", link_token=other_token)
+
+    assert outcomes == [expected_error, expected_error]
+
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {Room.get_full_name(): room_token}
+
+    # Relinking the linked ancestor itself still succeeds.
+    await run_event(Room, "link", link_token=relink_token)
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {Room.get_full_name(): relink_token}
+
+    # Linking the substate succeeds once the ancestor is unlinked.
+    await run_event(Room, "unlink")
+    await run_event(RoomChild, "link", link_token=other_token)
+    assert outcomes == [expected_error, expected_error, "ok"]
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {RoomChild.get_full_name(): other_token}
+
+    # Linking the ancestor fails while its substate is linked, and succeeds once unlinked.
+    expected_substate_error = (
+        f"Cannot link {Room.__name__} because its substate "
+        f"{RoomChild.__name__} is already linked."
+    )
+    await run_event(Room, "try_link", link_token=room_token)
+    assert outcomes == [expected_error, expected_error, "ok", expected_substate_error]
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {RoomChild.get_full_name(): other_token}
+
+    await run_event(RoomChild, "unlink")
+    await run_event(Room, "try_link", link_token=room_token)
+    assert outcomes == [
+        expected_error,
+        expected_error,
+        "ok",
+        expected_substate_error,
+        "ok",
+    ]
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {Room.get_full_name(): room_token}
+
+
+@pytest.mark.asyncio
+async def test_linked_leaf_does_not_scan_other_links(
+    shared_state_classes: RegistrationContext,
+):
+    """A leaf can check its ancestors without visiting unrelated links.
+
+    Args:
+        shared_state_classes: Isolate the temporary shared state classes.
+    """
+
+    class Leaf(rx.SharedState):
+        count: int = 0
+
+    class Links(dict[str, str]):
+        def __iter__(self):
+            """Fail if linking a leaf tries to enumerate the link table.
+
+            Raises:
+                AssertionError: Whenever the link table is iterated.
+            """
+            msg = "A leaf has no descendants to check"
+            raise AssertionError(msg)
+
+    root = cast(State, State.get_root_state()(_reflex_internal_init=True))
+    leaf = cast(Leaf, root.get_substate(Leaf.get_full_name().split(".")))
+    leaf._linked_to = "room"
+    root._reflex_internal_links = Links({Leaf.get_full_name(): "room"})
+    assert await leaf._link_to("room") is leaf

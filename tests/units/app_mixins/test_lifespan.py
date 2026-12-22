@@ -12,7 +12,7 @@ from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import Receive, Scope, Send
 from starlette.applications import Starlette
 
-from reflex.app_mixins.lifespan import LifespanMixin
+from reflex.app_mixins.lifespan import LifespanMixin, _transformer_lifespans
 
 
 def test_register_lifespan_task_can_be_used_as_decorator():
@@ -530,6 +530,37 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
         "failing shutdown",
         "first shutdown",
     ]
+
+
+def test_transformer_lifespans_look_through_fastapi_merges():
+    """List the lifespans FastAPI merged into an app's, outermost first."""
+    fastapi = pytest.importorskip("fastapi")
+
+    @contextlib.asynccontextmanager
+    async def app_lifespan(app):
+        """Stand in for the app's own lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def first_lifespan(app):
+        """Stand in for the first included router's lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def second_lifespan(app):
+        """Stand in for the second included router's lifespan."""
+        yield
+
+    app = fastapi.FastAPI(lifespan=app_lifespan)
+    app.include_router(fastapi.APIRouter(lifespan=first_lifespan))
+    app.include_router(fastapi.APIRouter(lifespan=second_lifespan))
+
+    assert _transformer_lifespans(app) == [
+        app_lifespan,
+        first_lifespan,
+        second_lifespan,
+    ]
+    assert _transformer_lifespans(Starlette(lifespan=app_lifespan)) == [app_lifespan]
 
 
 @pytest.mark.parametrize(

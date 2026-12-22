@@ -97,7 +97,7 @@ After the next push to `main`, check the run under **Actions** in GitHub. In Ref
 
 ### Inputs
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(

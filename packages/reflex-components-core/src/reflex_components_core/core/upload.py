@@ -258,6 +258,10 @@ class GhostUpload(Fragment):
 class Upload(MemoizationLeaf):
     """A file upload component."""
 
+    # Held at 17.0.0: 18.x removes the bundled MIME fallback table; 19.x partially
+    # accepts batches over max_files instead of rejecting them. Preserve rx.upload
+    # behavior until these changes have a compatibility path. The outdated check
+    # cannot see this pin (the docs app does not install react-dropzone).
     library = "react-dropzone@17.0.0"
 
     tag = ""
