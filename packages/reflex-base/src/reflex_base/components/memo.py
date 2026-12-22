@@ -46,15 +46,7 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import (
-    EventChain,
-    EventHandler,
-    no_args_event_spec,
-    parse_args_spec,
-    passthrough_event_spec,
-    run_script,
-    unwrap_var_annotation,
-)
+from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1008,89 +1000,6 @@ def _var_placeholder(
     ).guess_type()
 
 
-def _unannotated_passthrough_spec(
-    *arg_types: Any,
-) -> Callable[..., tuple[Var[Any], ...]]:
-    """Build a passthrough args spec with parameter types and no return annotation.
-
-    Args:
-        *arg_types: Output Var types produced by the unannotated spec callable.
-
-    Returns:
-        A passthrough callable matching ``arg_types`` without a return annotation.
-    """
-
-    def inner(*values: Var[Any]):
-        return values
-
-    inner.__signature__ = inspect.signature(inner).replace(  # pyright: ignore[reportFunctionMemberAccess]
-        parameters=[
-            inspect.Parameter(
-                f"ev_{i}",
-                kind=inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                annotation=Var[arg_type],
-            )
-            for i, arg_type in enumerate(arg_types)
-        ],
-    )
-    for i, arg_type in enumerate(arg_types):
-        inner.__annotations__[f"ev_{i}"] = Var[arg_type]
-    return inner
-
-
-@cache
-def _forwarded_single_event_spec(spec: Callable[..., Any]) -> Callable[..., Any]:
-    """Convert one memo EventHandler args spec to its call-site passthrough form.
-
-    Args:
-        spec: The user-declared args spec callable.
-
-    Returns:
-        A passthrough args spec matching the arity and types produced by ``spec``.
-    """
-    if spec is no_args_event_spec:
-        return no_args_event_spec
-    parsed_args, annotations = parse_args_spec(spec)
-    if not parsed_args:
-        return no_args_event_spec
-    parsed_arg_types = [
-        arg._var_type if isinstance(arg, Var) else LiteralVar.create(arg)._var_type
-        for arg in parsed_args
-    ]
-    ret_ann = annotations[0].get("return") if annotations else None
-    if (
-        ret_ann is not None
-        and get_origin(ret_ann) is tuple
-        and len(ret_items := get_args(ret_ann)) == len(parsed_args)
-    ):
-        arg_types = []
-        for item, parsed_type in zip(ret_items, parsed_arg_types, strict=True):
-            unwrapped = unwrap_var_annotation(item)
-            unwrapped_origin = get_origin(unwrapped) or unwrapped
-            arg_types.append(
-                parsed_type
-                if isinstance(unwrapped_origin, type)
-                and safe_issubclass(unwrapped_origin, Var)
-                else unwrapped
-            )
-        return passthrough_event_spec(*arg_types)
-    return _unannotated_passthrough_spec(*parsed_arg_types)
-
-
-def _forwarded_event_spec(args_spec: Any) -> Any:
-    """Convert a memo EventHandler args spec (or tuple of specs) to passthrough form.
-
-    Args:
-        args_spec: A single args spec callable or sequence of args spec callables.
-
-    Returns:
-        The passthrough args spec (or tuple of passthrough args specs).
-    """
-    if isinstance(args_spec, Sequence):
-        return tuple(_forwarded_single_event_spec(spec) for spec in args_spec)
-    return _forwarded_single_event_spec(args_spec)
-
-
 def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callable:
     """Placeholder callable that compiles calls to the destructured JS prop.
 
@@ -1111,13 +1020,13 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     prop_callback = Var(
         _js_expr=placeholder_name, _var_data=scoped_var_data(placeholder_name)
     ).to(FunctionVar)
-    primary_spec = _forwarded_single_event_spec(
-        args_spec[0] if isinstance(args_spec, tuple) else args_spec
-    )
+    primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
     def _placeholder(*args: Any) -> Any:
         return run_script(prop_callback.call(*args))
 
+    # The memo caller already binds this spec, including prebuilt chains.
+    _placeholder._rx_memo_spec = primary_spec  # pyright: ignore[reportFunctionMemberAccess]
     _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
 
@@ -1320,9 +1229,7 @@ class _MemoCallBinding:
 
     def add_event_trigger(self, js_prop_name: str, value: Any, args_spec: Any) -> None:
         self._event_triggers[js_prop_name] = EventChain.create(
-            value=value,
-            args_spec=_forwarded_event_spec(args_spec),
-            key=js_prop_name,
+            value=value, args_spec=args_spec, key=js_prop_name
         )
 
     def take_rest(

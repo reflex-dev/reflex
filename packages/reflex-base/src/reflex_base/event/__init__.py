@@ -3046,9 +3046,21 @@ def call_event_fn(
 
     _check_not_undecorated_state_method(fn, key)
 
-    parsed_args, _ = parse_args_spec(arg_spec)
-
     parameters = inspect.signature(fn).parameters
+    # If a memo prop and its inner trigger share a spec, forward the raw
+    # trigger inputs. The bound prop applies the transformation once. Different
+    # specs still compose in order, as for an ordinary callback.
+    primary = arg_spec[0] if isinstance(arg_spec, Sequence) else arg_spec
+    if (
+        isinstance(fn, types.FunctionType)
+        and getattr(fn, "_rx_memo_spec", None) is primary
+    ):
+        signature = tuple(f"_{name}" for name in parameters)
+        parsed_args = [
+            EventArgVar(_js_expr=name, _signature=signature) for name in signature
+        ]
+    else:
+        parsed_args, _ = parse_args_spec(arg_spec)
 
     # Check that fn signature matches arg_spec
     _check_no_required_keyword_only(fn, parameters, key)
