@@ -35,6 +35,9 @@ dependencies = [
     "rich >=13,<16",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
