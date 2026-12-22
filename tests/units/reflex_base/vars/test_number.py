@@ -29,12 +29,37 @@ def test_group_float_var_keeps_fraction_digits():
     """
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{x:,}")) == (
-        """(x.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((x).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{x:_}")) == (
-        """(x.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((x).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
         """.replaceAll(',', "_"))"""
+    )
+
+
+def test_group_negative_var_parenthesizes_the_value():
+    """Grouping a negated or literal var must not negate the formatted string.
+
+    Member access binds tighter than unary minus in JavaScript, so
+    ``-(x).toLocaleString(...)`` negates the resulting string and renders
+    ``NaN``, and a bare int literal (``1234.toLocaleString()``) is a
+    SyntaxError. The value is parenthesized before ``.toLocaleString``,
+    in the precision form (``:.2f``) as well as the grouping form.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{-x:,}")) == (
+        """((-(x)).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{Var.create(1234):,}")) == (
+        """((1234).toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{-x:,.2f}")) == (
+        """((-(x)).toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
     )
 
 
@@ -59,3 +84,22 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(LiteralNumberVar.create(Decimal(-7)) % 3) == "(-7 % 3)"
     assert str(d % Var(_js_expr="x").to(int)) == "(d % x)"
     assert str(7 % d) == "(7 % d)"
+
+
+def test_round_uses_python_semantics():
+    """`round` rounds half to even and accepts negative digits, unlike Math.round and toFixed."""
+    x = Var(_js_expr="x").to(float)
+    assert str(round(x)) == "pyRound(x, 0)"
+    assert str(round(x, 2)) == "pyRound(x, 2)"
+    assert str(round(x, -1)) == "pyRound(x, -1)"
+    assert round(x)._var_type is int
+    assert round(x, 0)._var_type is float
+    flag = Var(_js_expr="flag").to(bool)
+    assert str(round(flag, 0)) == "pyRound(Number(flag), 0)"
+    assert round(flag, 0)._var_type is int
+    rounded = round(x)
+    var_data = rounded._get_all_var_data()
+    assert var_data is not None
+    assert [
+        import_var.tag for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
+    ] == ["pyRound"]
