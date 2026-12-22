@@ -253,23 +253,33 @@ async def _run_asgi_lifespan(
 
 
 @contextlib.asynccontextmanager
-async def _on_shutdown(cleanup: Callable[[], Awaitable[None]], action: str):
+async def _on_shutdown(
+    cleanup: Callable[[], Awaitable[None]],
+    action: str,
+    *,
+    cancel_timeout: float | None = None,
+):
     """Keep the first error, allowing cancellation and exit signals to propagate.
 
     Args:
         cleanup: Operation to run on exit.
         action: Description for logging a secondary failure.
+        cancel_timeout: Seconds allowed for cleanup after cancellation.
 
     Yields:
         None until shutdown.
     """
     try:
         yield
-    except BaseException:
+    except BaseException as exc:
         # Run inside the handler so Python chains a new cancellation or
         # exit signal to the original failure.
         try:
-            await cleanup()
+            if cancel_timeout is not None and isinstance(exc, asyncio.CancelledError):
+                async with asyncio.timeout(cancel_timeout):
+                    await cleanup()
+            else:
+                await cleanup()
         except Exception:
             logger.exception("Error %s", action)
         raise
@@ -350,7 +360,11 @@ class LifespanMixin(AppMixin):
                 "closing the health-check redis client",
             ),
             _on_shutdown(self._flush_state, "flushing state"),
-            _on_shutdown(self._disconnect_tokens, "disconnecting tokens"),
+            # One budget for all serial Redis deletes on forced shutdown.
+            # Normal shutdown still removes every socket record.
+            _on_shutdown(
+                self._disconnect_tokens, "disconnecting tokens", cancel_timeout=1.0
+            ),
             self._run_registered_tasks(starlette_app),
         ):
             yield

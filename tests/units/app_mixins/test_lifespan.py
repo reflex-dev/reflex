@@ -13,6 +13,7 @@ from reflex_base.utils.types import Receive, Scope, Send
 from starlette.applications import Starlette
 
 from reflex.app_mixins.lifespan import LifespanMixin, _transformer_lifespans
+from reflex.utils.token_manager import RedisTokenManager, SocketRecord
 
 
 def test_register_lifespan_task_can_be_used_as_decorator():
@@ -744,4 +745,56 @@ async def test_flush_failure_preserves_shutdown_error(mocker, caplog, first):
             pass
     assert raised.value is first
     assert any(r.exc_info and r.exc_info[1] is failure for r in caplog.records)
+    release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("forced", [True, False])
+async def test_shutdown_token_deletes_share_cancellation_budget(mocker, forced):
+    """Only forced shutdown bounds the entire batch of Redis token deletes."""
+    mixin = LifespanMixin()
+    redis = mocker.AsyncMock()
+    tokens = RedisTokenManager(redis)
+    for sid in ("a", "b"):
+        tokens.token_to_socket[sid] = SocketRecord(
+            instance_id=tokens.instance_id, sid=sid
+        )
+        tokens.sid_to_token[sid] = sid
+    mixin.event_namespace = mocker.Mock(_token_manager=tokens)  # pyright: ignore[reportAttributeAccessIssue]
+    flush = mocker.AsyncMock()
+    mixin.state_manager = mocker.Mock(close=flush)  # pyright: ignore[reportAttributeAccessIssue]
+    release = mocker.patch("reflex.utils.prerequisites.close_health_redis")
+    started = asyncio.Event()
+    unblock = asyncio.Event()
+
+    async def delete(_key):
+        await unblock.wait()
+
+    redis.delete.side_effect = delete
+
+    async def run():
+        async with mixin._run_lifespan_tasks(Starlette()):
+            started.set()
+            if forced:
+                await asyncio.Event().wait()
+
+    task = asyncio.create_task(run())
+    await started.wait()
+    try:
+        if forced:
+            task.cancel()
+            done, _ = await asyncio.wait([task], timeout=3)
+            assert task in done
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            redis.delete.assert_awaited_once()
+        else:
+            unblock.set()
+            await task
+            assert redis.delete.await_count == 2
+    finally:
+        unblock.set()
+        await asyncio.gather(task, return_exceptions=True)
+    redis.aclose.assert_awaited_once()
+    flush.assert_awaited_once()
     release.assert_awaited_once()
