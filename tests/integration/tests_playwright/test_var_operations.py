@@ -912,6 +912,18 @@ def VarOperations():
                 rx.text.span(f"{rx.Var.create(13212312312.1231231):_.2f}"),
                 id="float_format_underscore_2f",
             ),
+            rx.box(
+                rx.text.span(f"{rx.Var.create(0.125):.2f}"),
+                id="float_format_2f_half_even",
+            ),
+            rx.box(
+                rx.text.span(f"{rx.Var.create(1.005):.2f}"),
+                id="float_format_2f_below_half",
+            ),
+            rx.box(
+                rx.text.span(f"{-rx.Var.create(1234.5):,.2f}"),
+                id="float_format_comma_2f_negated",
+            ),
             # ObjectVar
             rx.box(
                 rx.text.span(VarOperationState.obj.name),
@@ -1193,6 +1205,9 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("float_format_underscore_0f", "13_212_312_312"),
         ("float_format_underscore_1f", "13_212_312_312.1"),
         ("float_format_underscore_2f", "13_212_312_312.12"),
+        ("float_format_2f_half_even", "0.12"),
+        ("float_format_2f_below_half", "1.00"),
+        ("float_format_comma_2f_negated", "-1,234.50"),
         ("obj_name", "hello"),
         ("obj_optional_none", ""),
         ("obj_optional_str", "hello"),

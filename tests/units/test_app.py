@@ -120,11 +120,11 @@ from reflex.utils.token_manager import (
     LocalTokenManager,
     RedisTokenManager,
     SocketRecord,
-    TokenManager,
 )
 from tests.units.exception_handler_helpers import logged
 from tests.units.field_errors import backend_var_error
 from tests.units.reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
+from tests.units.token_manager_helpers import managed_tokens
 
 from .conftest import active_tracer, chdir, metric_points
 from .mock_redis import mock_redis
@@ -3029,6 +3029,125 @@ def compile_app_root_from_page_wraps(
         CompileContext(pages=[], hooks=CompilerHooks()),
     )
     return _compile_app(app_root)
+
+
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    ("plugin_cls", "tailwind_entries"),
+    [
+        (
+            rx.plugins.TailwindV3Plugin,
+            (
+                '    "postcss-import": {},\n'
+                "tailwindcss: {},\n"
+                "    autoprefixer: noVendorPrefix ? false : {},\n"
+            ),
+        ),
+        (rx.plugins.TailwindV4Plugin, '  "@tailwindcss/postcss": {},\n'),
+    ],
+)
+def test_compile_resets_postcss_config_when_tailwind_is_removed(
+    plugin_cls: type[rx.plugins.Plugin],
+    tailwind_entries: str,
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A removed Tailwind plugin leaves nothing behind in postcss.config.js.
+
+    Args:
+        plugin_cls: The Tailwind plugin that the first compile is configured with.
+        tailwind_entries: The postcss plugin entries that the plugin compiles to.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(app_name="testing", plugins=[plugin_cls()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    postcss_config = web_dir / constants.Dirs.POSTCSS_JS
+    template = (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
+
+    template_entries = (
+        '    "postcss-import": {},\n    autoprefixer: noVendorPrefix ? false : {},\n'
+    )
+
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template.replace(
+        template_entries, tailwind_entries
+    ).removesuffix("\n")
+
+    conf.plugins = []
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template
+
+
+@pytest.mark.parametrize("provider", ["save", "asset", "both"])
+def test_postcss_plugin_replacements(
+    provider, compilable_app, mocker, clean_registration_context
+):
+    """Only competing plugin outputs should warn when replacing PostCSS.
+
+    Args:
+        provider: Which plugin output hooks supply the file.
+        compilable_app: App and web directory for the compile.
+        mocker: Mock fixture.
+        clean_registration_context: Isolate the plugin configuration.
+    """
+
+    class PostCSSPlugin(rx.plugins.Plugin):
+        """Replace the config before applying a final edit."""
+
+        def pre_compile(self, **context):
+            """Schedule a replacement and a modifier.
+
+            Args:
+                context: Compiler hooks.
+            """
+            if provider in ("save", "both"):
+                context["add_save_task"](lambda: (constants.Dirs.POSTCSS_JS, "saved"))
+            context["add_modify_task"](
+                constants.Dirs.POSTCSS_JS, lambda source: source + "!"
+            )
+
+        def get_static_assets(self, **context):
+            """Supply a whole file through the static asset hook.
+
+            Args:
+                context: Compiler hooks.
+
+            Returns:
+                The requested static asset, if any.
+            """
+            if provider in ("asset", "both"):
+                return [(Path(constants.Dirs.POSTCSS_JS), b"static")]
+            return []
+
+    conf = rx.Config(app_name="testing", plugins=[PostCSSPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    warn = mocker.patch("reflex.compiler.compiler.logger.warning")
+    path = web_dir / constants.Dirs.POSTCSS_JS
+    app._compile()
+    assert path.read_text(encoding="utf-8") == (
+        "saved!" if provider == "save" else "static!"
+    )
+    if provider == "both":
+        warn.assert_called_once_with(
+            f"Plugin PostCSSPlugin is overwriting existing files at {path}."
+        )
+    else:
+        warn.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -6406,22 +6525,6 @@ def test_client_error_constants_match_frontend():
     )
 
 
-@contextlib.asynccontextmanager
-async def _managed_tokens(manager: TokenManager) -> AsyncGenerator[None, None]:
-    """Remove shared tokens and stop Redis subscriptions on the test's loop.
-
-    Args:
-        manager: The original manager, even if the test replaces it.
-
-    Yields:
-        Control to the namespace test.
-    """
-    async with contextlib.AsyncExitStack() as stack:
-        stack.push_async_callback(manager.close)
-        stack.push_async_callback(manager.disconnect_all)
-        yield
-
-
 @pytest_asyncio.fixture
 async def event_namespace_with_processor_mock(
     attached_mock_event_context: EventContext,
@@ -6449,7 +6552,7 @@ async def event_namespace_with_processor_mock(
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
-    async with _managed_tokens(event_namespace._token_manager):
+    async with managed_tokens(event_namespace._token_manager):
         yield event_namespace
 
 
@@ -7682,7 +7785,7 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
     future = Mock()
     app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
     event_namespace = EventNamespace("/event", app)
-    async with _managed_tokens(event_namespace._token_manager):
+    async with managed_tokens(event_namespace._token_manager):
         await event_namespace._token_manager.link_token_to_sid(token, "sid1")
         event_namespace.app.sio = Mock(
             get_environ=Mock(return_value=_connect_environ())
@@ -8303,7 +8406,7 @@ async def test_connect_disconnect_counts_connections(otel_metrics):
     )
     ns = EventNamespace(namespace="/", app=mock_app)
     ns.emit = unittest.mock.AsyncMock()
-    async with _managed_tokens(ns._token_manager):
+    async with managed_tokens(ns._token_manager):
         await ns.on_connect("sid1", {}, {"token": "t1"})
         await ns.on_connect("sid2", {}, {"token": "t2"})
         task = ns.on_disconnect("sid1")

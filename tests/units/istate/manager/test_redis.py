@@ -29,6 +29,7 @@ from reflex.istate.manager.redis import (
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
+from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis, real_redis
@@ -73,6 +74,35 @@ class RedisAppObjectState(BaseState):
     """A root state holding an instance of an app-defined class."""
 
     _value: Any = None
+
+
+class StorageRoot(BaseState):
+    """The root of a tree whose substates each hold a browser storage var."""
+
+
+class CookieStorageState(StorageRoot):
+    """A substate holding a cookie."""
+
+    value: str = Cookie("")
+
+
+class LocalStorageState(StorageRoot):
+    """A substate holding a localStorage var."""
+
+    value: str = LocalStorage("")
+
+
+class CartStorageState(StorageRoot):
+    """A storage preference and persisted data sharing one expiry."""
+
+    sort: str = LocalStorage("")
+    items: int = 0
+
+
+class SessionStorageState(StorageRoot):
+    """A substate holding a sessionStorage var."""
+
+    value: str = SessionStorage("")
 
 
 @pytest.mark.asyncio
@@ -1418,6 +1448,49 @@ async def test_set_state_saves_tree_in_one_round_trip(
     saved = await state_manager_redis.get_state(token)
     assert isinstance(saved, root_state)
     assert saved.count == 1
+
+
+async def test_reset_client_storage_writes_only_the_states_it_changes(
+    state_manager_redis: StateManagerRedis,
+):
+    """Hydrating a token writes only the states whose browser storage vars it reset.
+
+    A state holding its defaults stays untouched, so it is neither written again
+    nor created for a token that never stored it.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+    """
+    state_manager_redis._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    redis = state_manager_redis.redis
+    keys = [
+        token._state_key(state_cls)
+        for state_cls in (
+            StorageRoot,
+            CookieStorageState,
+            LocalStorageState,
+            SessionStorageState,
+        )
+    ]
+    local_key = token._state_key(LocalStorageState)
+
+    # A value the browser cleared since, which the next hydrate has to reset.
+    async with state_manager_redis.modify_state(token) as root:
+        (await root.get_state(LocalStorageState)).value = "dark"
+    stored = dict(zip(keys, await redis.mget(keys), strict=True))
+    assert [key for key, data in stored.items() if data] == [local_key]
+
+    async with state_manager_redis.modify_state(token) as root:
+        root._reset_client_storage()
+
+    stored = dict(zip(keys, await redis.mget(keys), strict=True))
+    assert [key for key, data in stored.items() if data] == [local_key]
+    local_state = await state_manager_redis.get_state(
+        BaseStateToken(ident=token.ident, cls=LocalStorageState), top_level=False
+    )
+    assert isinstance(local_state, LocalStorageState)
+    assert local_state.value == ""
 
 
 async def test_set_state_discards_writes_when_lock_changes_hands(
@@ -2845,6 +2918,32 @@ async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
         await manager.close()
 
 
+@pytest.mark.asyncio
+async def test_hydrate_renews_existing_cart_without_creating_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """An unchanged preference must not let an active cart expire.
+
+    Args:
+        state_manager_redis: Redis manager with per-substate expiration.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    key = token._state_key(CartStorageState)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+    assert await manager.redis.get(key) is None
+    async with manager.modify_state(token) as root:
+        (await root.get_state(CartStorageState)).items = 3
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        cart = await root.get_state(CartStorageState)
+        assert cart.items == 3
+        assert not cart.dirty_vars
+        assert [name for name, _ in manager._collect_state_writes(token, root)] == [key]
+
+
 @pytest.mark.parametrize(
     ("other_instances", "broken"), [((), False), (("other-instance",), True)]
 )
@@ -2953,3 +3052,33 @@ async def test_contention_during_lease_creation(remote: bool):
         lease.cancel()
         await asyncio.gather(lease, return_exceptions=True)
         await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_repeated_hydration_does_not_persist_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """Reading defaults into a snapshot must not create a cart on reconnect.
+
+    Args:
+        state_manager_redis: Manager reusing the same tree during a lease.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    manager.oplock_hold_time_ms = 100
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        root._clean()
+        root.dict()
+        lease = manager._local_leases[token.lock_key]
+
+    async with manager.modify_state(token) as reused:
+        assert reused is root
+        reused._reset_client_storage()
+        reused._clean()
+        reused.dict()
+
+    await lease
+    assert await manager.redis.get(token._state_key(CartStorageState)) is None

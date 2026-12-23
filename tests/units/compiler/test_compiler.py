@@ -2928,7 +2928,13 @@ def test_incremental_compile_runs_plugin_outputs(
         compile_daemon, "compiled_in_predicting_child", return_value=False
     )
     (tmp_path / "page.txt").write_text("base!")
+    # Older manifests can omit PostCSS even when a removed plugin edited it.
+    postcss = tmp_path / constants.Dirs.POSTCSS_JS
+    postcss.write_text("stale")
     assert compiler.compile_app(app, use_rich=False)
+    assert postcss.read_text() == (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
     assert (tmp_path / "asset.txt").read_text() == "asset"
     assert (tmp_path / "task.txt").read_text() == "task"
     assert (tmp_path / "page.txt").read_text() == ("new!" if fresh_page else "base!")
