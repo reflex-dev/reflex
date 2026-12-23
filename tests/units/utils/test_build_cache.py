@@ -313,18 +313,19 @@ def test_miss_names_changed_inputs(
 ):
     """A miss against an existing snapshot says which inputs changed."""
     web, _, process = cached_build
+    monkeypatch.delenv("APP_CHANNEL", raising=False)
     monkeypatch.setenv("APP_RELEASE", "first")
     build.build()
     monkeypatch.setenv("APP_RELEASE", "second")
-    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("APP_CHANNEL", "beta")
     (web / "app/page.js").write_text("changed")
     with caplog.at_level(logging.INFO, logger=build_cache.logger.name):
         build.build()
     assert process.call_count == 2
     assert [record.getMessage() for record in caplog.records] == [
         (
-            "Not reusing the cached frontend build: environment (APP_RELEASE, CI), "
-            "sources changed."
+            "Not reusing the cached frontend build: "
+            "environment (APP_CHANNEL, APP_RELEASE), sources changed."
         )
     ]
 
