@@ -1913,7 +1913,7 @@ def test_managed_logging_does_not_leak_into_the_next_test():
     reflex_logger = logging.getLogger("reflex")
 
     assert os.environ.get(log._MANAGED_ENV_VAR) is None
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+    assert reflex_logger.handlers == []
     assert reflex_logger.propagate is True
 
 

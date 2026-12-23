@@ -14,11 +14,11 @@ environment). The sinks are: a rich-rendering console handler (colored, same
 look as the legacy ``console`` helpers), a JSON-lines handler for machine
 consumption (``REFLEX_LOG_JSON`` / ``--json``), and an optional file handler
 (``REFLEX_ENABLE_FULL_LOGGING`` / ``REFLEX_LOG_FILE``). Outside the CLI no
-sink is attached: records propagate to the root logger and the application's
-own logging configuration (or ``logging.lastResort``) applies. Only the rich
-console sink renders markup, so until the sinks attach a
-:class:`_PlainTextHandler` on the ``reflex`` logger strips it from the records
-that opted into it (``extra={"rich": True}``) on their way to the application.
+handler is attached at all: records propagate to the root logger and the
+application's own logging configuration (or ``logging.lastResort``) applies.
+Only the rich console sink renders markup, so until the sinks attach, a record
+that opted into it (``extra={"rich": True}``) gives its message as plain text
+(:class:`_ReflexLogRecord`).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ import shutil
 import sys
 import time
 import zipimport
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import FrameType, ModuleType
 from typing import TYPE_CHECKING, Any, cast
@@ -186,94 +186,64 @@ def strip_markup(msg: str) -> str:
         return msg
 
 
-class _PlainTextHandler(logging.Handler):
-    """Hand markup-enabled records to the application as plain text.
+class _ReflexLogRecord(logging.LogRecord):
+    """A record of one of Reflex's loggers, plain text until the sinks attach.
 
-    Attached to the ``reflex`` logger while the reflex sinks are not. It
-    prints nothing: it rewrites a record that opted into rich markup
-    (``extra={"rich": True}``) to its plain-text message, with the opt-in
-    cleared, before the record propagates to the handlers of the root logger.
-    Those cannot render markup, and would print its tags and backslash escapes
-    literally.
-
-    It goes ahead of the handlers the ``reflex`` logger already has, so one an
-    application attached before importing reflex gets plain text too. Handlers
-    on a logger below ``reflex`` run before this one and still see the markup.
-    A ``logging.config.dictConfig`` that configures the ``reflex`` logger
-    itself removes this handler along with the logger's others.
+    Only the rich console sink renders markup. Any other handler, the
+    application's own or ``logging.lastResort``, would print the tags and the
+    backslash escapes of a record that opted into markup
+    (``extra={"rich": True}``) literally. A record that did not opt in is never
+    touched: nothing says its brackets were escaped, so they are data.
     """
 
-    def handle(self, record: logging.LogRecord) -> bool:
-        """Strip a record's markup, then let it carry on to other handlers.
-
-        Args:
-            record: The log record, rewritten in place.
+    def getMessage(self) -> str:  # noqa: N802
+        """Format the message, without its markup when nothing will render it.
 
         Returns:
-            False, since nothing is emitted here.
+            The message.
         """
-        # Logger.callHandlers does not guard this call, and the handler is
-        # attached in every process outside the CLI, so nothing here may raise
-        # into the caller's logging call.
-        try:
-            if getattr(record, "rich", False):
-                try:
-                    message = record.getMessage()
-                except Exception:
-                    # The args do not fit the message. The handler that formats
-                    # the record reports that through its own handleError, as
-                    # it does for a record without markup, so reporting it here
-                    # as well would print the error twice.
-                    pass
-                else:
-                    record.msg = strip_markup(message)
-                    record.args = ()
-                    record.rich = False
-            self._fall_back_to_last_resort(record)
-        except Exception:
-            self.handleError(record)
-        return False
+        message = super().getMessage()
+        if self.__dict__.get("rich") and not _configured:
+            # Rewritten in place with the opt-in cleared, so a copy of the
+            # formatted record (a QueueHandler makes one) is not stripped again.
+            self.msg = message = strip_markup(message)
+            self.args = None
+            self.__dict__["rich"] = False
+        return message
 
-    def _fall_back_to_last_resort(self, record: logging.LogRecord):
-        """Print a record the way Python would if this handler were not attached.
 
-        A logger hierarchy with any handler skips ``logging.lastResort``, so
-        this handler would otherwise swallow the warnings an app without
-        logging set up sees on stderr. A handler that declares it is standing
-        aside (``emitting`` is False, as on the reflex-otel log bridge outside
-        the CLI) prints nothing either, and leaves the fallback to this one.
+class _RecordFactory:
+    """Make the records of Reflex's loggers :class:`_ReflexLogRecord` instances.
+
+    Stripping in the record covers every handler the application has, wherever
+    and whenever it was attached, and leaves the ``reflex`` logger without a
+    handler of its own outside the CLI.
+    """
+
+    def __init__(self, previous: Callable[..., logging.LogRecord]):
+        """Wrap the factory that was installed before this one.
 
         Args:
-            record: The log record.
+            previous: The factory that creates each record.
         """
-        logger: logging.Logger | None = logging.getLogger(record.name)
-        while logger is not None:
-            for handler in logger.handlers:
-                if handler is not self and getattr(handler, "emitting", True):
-                    return
-            logger = logger.parent if logger.propagate else None
-        last_resort = logging.lastResort
-        if last_resort is not None and record.levelno >= last_resort.level:
-            last_resort.handle(record)
+        self.reflex_previous = previous
 
+    def __call__(self, name: str | None, *args: Any, **kwargs: Any):
+        """Create a record.
 
-# Attached to the ``reflex`` logger whenever the reflex sinks are not.
-_PLAIN_TEXT_HANDLER = _PlainTextHandler()
+        Args:
+            name: The logger's name, None from ``logging.makeLogRecord``.
+            *args: The other positional arguments of ``logging.LogRecord``.
+            **kwargs: The keyword arguments of ``logging.LogRecord``.
 
-
-def _attach_plain_text_handler():
-    """Put the plain-text handler first among the ``reflex`` logger's handlers.
-
-    A logger calls its handlers in order, and an application may have attached
-    its own to the ``reflex`` logger before this module loaded (a server's
-    ``--log-config``, or logging set up at the top of its entry point).
-    ``Logger.addHandler`` only appends, which would leave those ahead of the
-    handler and reading the markup.
-    """
-    handlers = _REFLEX_LOGGER.handlers
-    if handlers[:1] != [_PLAIN_TEXT_HANDLER]:
-        _REFLEX_LOGGER.removeHandler(_PLAIN_TEXT_HANDLER)
-        handlers.insert(0, _PLAIN_TEXT_HANDLER)
+        Returns:
+            The record the previous factory created. A record of a custom class
+            is returned as it is.
+        """
+        record = self.reflex_previous(name, *args, **kwargs)
+        if type(record) is logging.LogRecord and name and is_reflex_logger(name):
+            record.__class__ = _ReflexLogRecord
+        return record
 
 
 class DedupeFilter(logging.Filter):
@@ -794,10 +764,14 @@ def bootstrap():
     (and with it the component tree), which is not safe to import from
     within this module's own import. Managed processes attach them through
     :func:`enable_managed_logging` (the CLI) or :func:`ensure_configured`
-    (workers, from ``get_config``). Until then the :class:`_PlainTextHandler`
-    attached here keeps rich markup out of the application's handlers.
+    (workers, from ``get_config``). Until then :class:`_ReflexLogRecord`,
+    installed here, keeps rich markup out of the application's handlers.
     """
-    _attach_plain_text_handler()
+    factory = logging.getLogRecordFactory()
+    # Wrap what an earlier run of this function wrapped, not its wrapper.
+    logging.setLogRecordFactory(
+        _RecordFactory(getattr(factory, "reflex_previous", factory))
+    )
     for name in PACKAGE_LOGGER_NAMES:
         child = logging.getLogger(name)
         child.parent = _REFLEX_LOGGER
@@ -813,9 +787,7 @@ def configure():
     Idempotent: handler instances are cached and re-attached, never stacked.
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
-    break the ``--json`` only-JSON output contract. The
-    :class:`_PlainTextHandler` is detached, since the sinks handle markup
-    themselves.
+    break the ``--json`` only-JSON output contract.
 
     The terminal sink filters at the CLI log level itself, and the logger
     passes the lowest level any of its handlers sets, so a handler attached
@@ -844,7 +816,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.removeHandler(_PLAIN_TEXT_HANDLER)
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -866,7 +837,7 @@ def configure():
 def ensure_configured():
     """Attach the sinks in managed mode if that has not happened yet.
 
-    Outside the CLI this is a no-op: no sink is attached and records
+    Outside the CLI this is a no-op: no handler is attached and records
     propagate to the root logger for the application to handle.
     """
     if not is_managed_mode():
@@ -886,7 +857,7 @@ def ensure_configured():
 
 
 def _reset():
-    """Detach the sinks and restore library mode (test teardown helper)."""
+    """Detach the sinks and restore propagation (test teardown helper)."""
     global \
         _configured, \
         _configured_full_logging, \
@@ -896,7 +867,6 @@ def _reset():
     for handler in (_console_handler(), _json_handler(), _active_file_handler):
         if handler is not None:
             _REFLEX_LOGGER.removeHandler(handler)
-    _attach_plain_text_handler()
     _REFLEX_LOGGER.propagate = True
     _REFLEX_LOGGER.setLevel(logging.NOTSET)
     _configured = False

@@ -4,7 +4,9 @@ import importlib
 import inspect
 import json
 import logging
+import logging.handlers
 import os
+import queue
 import subprocess
 import sys
 import zipfile
@@ -450,12 +452,12 @@ def test_set_log_level_none_is_noop():
     assert log.get_log_level() is LogLevel.INFO
 
 
-def test_set_log_level_in_library_mode_attaches_no_sink(library_mode):
+def test_set_log_level_in_library_mode_attaches_nothing(library_mode):
     """Library-mode level tuning adjusts the logger but never adds sinks."""
     log.set_log_level(LogLevel.DEBUG)
     reflex_logger = logging.getLogger("reflex")
     assert reflex_logger.level == logging.DEBUG
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+    assert reflex_logger.handlers == []
     assert reflex_logger.propagate is True
 
 
@@ -1076,7 +1078,7 @@ def test_bootstrap_parents_package_loggers_under_reflex(library_mode):
     """Every package logger chains to root through the ``reflex`` logger."""
     log.bootstrap()
     reflex_logger = logging.getLogger("reflex")
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
+    assert reflex_logger.handlers == []
     assert reflex_logger.propagate is True
     for name in log.PACKAGE_LOGGER_NAMES:
         package_logger = logging.getLogger(name)
@@ -1151,19 +1153,19 @@ def test_library_mode_strips_markup_from_opted_in_records(library_mode, caplog):
         )
         logger.info("got [red]%s[/red] of type dict[str, str]", "x")
     assert [
-        (record.msg, record.args, record.getMessage(), getattr(record, "rich", None))
+        (record.getMessage(), record.msg, record.args, getattr(record, "rich", None))
         for record in caplog.records
     ] == [
         (
             "Delete the /tmp/a[1] directory [now]",
-            (),
             "Delete the /tmp/a[1] directory [now]",
+            None,
             False,
         ),
         (
+            "got [red]x[/red] of type dict[str, str]",
             "got [red]%s[/red] of type dict[str, str]",
             ("x",),
-            "got [red]x[/red] of type dict[str, str]",
             None,
         ),
     ]
@@ -1210,7 +1212,7 @@ def test_deprecate_keeps_bracketed_text_in_library_mode(
     """A deprecation's name and call site are text; only its reason is markup.
 
     Read as markup, ``list[str]`` or a ``[slug]`` path segment would be taken
-    for a tag and dropped by the plain-text handler.
+    for a tag and dropped.
     """
     with caplog.at_level(logging.WARNING, logger="reflex"):
         expected = _deprecate_with_bracketed_text(monkeypatch)
@@ -1227,220 +1229,159 @@ def test_deprecate_keeps_bracketed_text_on_the_terminal(
     assert out == f"DeprecationWarning: {expected}\n"
 
 
-def test_managed_mode_detaches_the_plain_text_handler(library_mode, monkeypatch):
-    """The sinks render markup themselves, so the stripper leaves with library mode."""
-    reflex_logger = logging.getLogger("reflex")
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
-    monkeypatch.setenv(log._MANAGED_ENV_VAR, "true")
-    log.configure()
-    assert reflex_logger.handlers == [log._console_handler()]
-    log._reset()
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER]
-
-
-def test_plain_text_handler_goes_ahead_of_earlier_handlers(
-    library_mode, monkeypatch: pytest.MonkeyPatch
-):
-    """A handler on the ``reflex`` logger before reflex loads still gets plain text.
-
-    An application sets up logging before it imports reflex (a server's
-    ``--log-config``, the top of its entry point), and a logger calls its
-    handlers in order, so the stripper has to be the first of them.
-    """
-    reflex_logger = logging.getLogger("reflex")
-    earlier = _Capture()
-    monkeypatch.setattr(reflex_logger, "handlers", [earlier])
-    log.bootstrap()
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER, earlier]
-    log.bootstrap()
-    assert reflex_logger.handlers == [log._PLAIN_TEXT_HANDLER, earlier]
-    logging.getLogger("reflex.utils.somewhere").warning(
-        "run [bold]reflex db init[/bold]", extra={"rich": True}
-    )
-    assert earlier.messages == ["run reflex db init"]
-
-
-class _Capture(logging.Handler):
-    """Keep the messages of the records handed to it."""
+class _Records(logging.Handler):
+    """Keep the records handed to it, formatting nothing."""
 
     def __init__(self, level: int = logging.NOTSET):
-        """Create the handler with nothing captured.
+        """Create the handler with nothing kept.
 
         Args:
             level: The lowest level handled.
         """
         super().__init__(level)
-        self.messages: list[str] = []
+        self.records: list[logging.LogRecord] = []
 
     def emit(self, record: logging.LogRecord):
-        """Capture a record's message.
+        """Keep a record.
 
         Args:
             record: The log record.
         """
-        self.messages.append(record.getMessage())
+        self.records.append(record)
 
 
-class _Silent(_Capture):
-    """A handler that declares it stands aside, as the reflex-otel bridge does."""
-
-    emitting = False
-
-    def handle(self, record: logging.LogRecord) -> bool:
-        """Drop a record.
-
-        Args:
-            record: The log record.
-
-        Returns:
-            False, since nothing is emitted.
-        """
-        return False
-
-
-@pytest.mark.parametrize(
-    ("attach_to", "handler_type", "last_resort_prints"),
-    [
-        (None, None, True),
-        ("reflex", _Silent, True),
-        ("", _Capture, False),
-        ("reflex", _Capture, False),
-        ("reflex.utils", _Capture, False),
-    ],
-)
-def test_plain_text_handler_leaves_last_resort_output(
-    library_mode,
-    monkeypatch: pytest.MonkeyPatch,
-    attach_to: str | None,
-    handler_type: type[_Capture] | None,
-    last_resort_prints: bool,
+@pytest.mark.parametrize("attach_to", ["", "reflex", "reflex.utils"])
+def test_library_mode_gives_plain_text_to_a_handler_anywhere(
+    library_mode, monkeypatch: pytest.MonkeyPatch, attach_to: str
 ):
-    """With no other handler, lastResort still prints, once and without markup.
+    """A handler gets plain text on whichever logger the application put it.
 
-    A logger hierarchy with any handler skips ``logging.lastResort``, so the
-    plain-text handler stands in for it unless some other handler, on any
-    logger the record passes, takes the record.
+    That includes one attached before reflex was imported, and reflex adds no
+    handler of its own to arrange it.
     """
-    last_resort = _Capture(logging.WARNING)
+    handler = _Records()
+    monkeypatch.setattr(logging.getLogger(attach_to), "handlers", [handler])
+    log.bootstrap()
+    assert logging.getLogger(attach_to).handlers == [handler]
+    logging.getLogger("reflex.utils.somewhere").warning(
+        "run [bold]reflex db init[/bold]", extra={"rich": True}
+    )
+    assert [record.getMessage() for record in handler.records] == ["run reflex db init"]
+
+
+def test_library_mode_leaves_the_reflex_logger_without_handlers(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """With no logging set up, ``logging.lastResort`` prints the plain text itself.
+
+    The ``reflex`` logger has no handler outside the CLI, so an application
+    that checks before attaching its own still finds none.
+    """
+    last_resort = _Records(logging.WARNING)
     monkeypatch.setattr(logging, "lastResort", last_resort)
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
-    other = None
-    if attach_to is not None and handler_type is not None:
-        other = handler_type()
-        target = logging.getLogger(attach_to)
-        monkeypatch.setattr(target, "handlers", [*target.handlers, other])
+    reflex_logger = logging.getLogger("reflex")
+    assert (reflex_logger.handlers, reflex_logger.hasHandlers()) == ([], False)
     source = logging.getLogger("reflex.utils.somewhere")
     source.warning("run [bold]reflex db init[/bold]", extra={"rich": True})
     source.info("below last resort")
-    plain = ["run reflex db init"]
-    assert last_resort.messages == (plain if last_resort_prints else [])
-    if other is not None:
-        # A handler below the reflex logger runs ahead of the stripper.
-        expected = (
-            ["run [bold]reflex db init[/bold]"]
-            if attach_to == "reflex.utils"
-            else plain
-        )
-        assert other.messages == ([] if handler_type is _Silent else expected)
+    assert [record.getMessage() for record in last_resort.records] == [
+        "run reflex db init"
+    ]
 
 
-class _Formatting(logging.Handler):
-    """Format each record as a stream handler does, counting the failures."""
-
-    def __init__(self, level: int = logging.NOTSET):
-        """Create the handler with nothing formatted.
-
-        Args:
-            level: The lowest level handled.
-        """
-        super().__init__(level)
-        self.messages: list[str] = []
-        self.errors: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord):
-        """Format a record, reporting a failure through handleError.
-
-        Args:
-            record: The log record.
-        """
-        try:
-            self.messages.append(self.format(record))
-        except Exception:
-            self.handleError(record)
-
-    def handleError(self, record: logging.LogRecord):
-        """Keep a record that failed to format.
-
-        Args:
-            record: The log record.
-        """
-        self.errors.append(record)
-
-
-@pytest.mark.parametrize("on_root", [True, False])
-def test_plain_text_handler_leaves_a_format_error_to_the_printing_handler(
-    library_mode, monkeypatch: pytest.MonkeyPatch, on_root: bool
-):
-    """A markup record whose args do not fit its message never raises in the caller.
-
-    The handler that prints the record reports the failure, once, as it does
-    for a record without markup; the record reaches it unchanged.
-    """
-    printer = _Formatting(logging.WARNING)
-    unused = _Formatting(logging.WARNING)
-    own_errors: list[logging.LogRecord] = []
-    monkeypatch.setattr(log._PLAIN_TEXT_HANDLER, "handleError", own_errors.append)
-    monkeypatch.setattr(logging, "lastResort", unused if on_root else printer)
-    monkeypatch.setattr(logging.getLogger(), "handlers", [printer] if on_root else [])
-    args = ("only one",)
-    logging.getLogger("reflex.utils.somewhere").error(
-        "[bold]%s[/bold] and %s", *args, extra={"rich": True}
+def test_managed_mode_leaves_markup_to_the_sinks(monkeypatch: pytest.MonkeyPatch):
+    """Under the CLI the record keeps its markup for the console sink to render."""
+    handler = _Records()
+    reflex_logger = logging.getLogger("reflex")
+    monkeypatch.setattr(reflex_logger, "handlers", [handler])
+    logger.warning(
+        r"run [bold]%s[/bold] \[now]", "reflex db init", extra={"rich": True}
     )
     assert [
-        (record.msg, record.args, getattr(record, "rich", None))
-        for record in printer.errors
-    ] == [("[bold]%s[/bold] and %s", args, True)]
-    assert (printer.messages, unused.messages, unused.errors) == ([], [], [])
-    # Reporting it in the plain-text handler too would print the error twice.
-    assert own_errors == []
+        (record.getMessage(), record.msg, record.args, getattr(record, "rich", None))
+        for record in handler.records
+    ] == [
+        (
+            r"run [bold]reflex db init[/bold] \[now]",
+            r"run [bold]%s[/bold] \[now]",
+            ("reflex db init",),
+            True,
+        )
+    ]
 
 
-class _Broken(_Capture):
-    """A handler whose ``emitting`` cannot be read."""
-
-    @property
-    def emitting(self) -> bool:
-        """Fail, as a handler's own property might.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        msg = "emitting is broken"
-        raise RuntimeError(msg)
-
-
-def test_plain_text_handler_never_raises_into_the_caller(
+def test_library_mode_strips_a_queued_record_once(
     library_mode, monkeypatch: pytest.MonkeyPatch
 ):
-    """A failure inside the plain-text handler is reported, not raised.
+    """A record a QueueHandler formatted and copied is not stripped a second time.
 
-    It goes through the handler's own handleError, once, and the record still
-    carries on, stripped, to the other handlers.
+    The copy's message is already plain, so its brackets are data.
     """
-    last_resort = _Capture(logging.WARNING)
-    broken = _Broken()
-    own_errors: list[logging.LogRecord] = []
-    monkeypatch.setattr(logging, "lastResort", last_resort)
-    monkeypatch.setattr(logging.getLogger(), "handlers", [broken])
-    monkeypatch.setattr(log._PLAIN_TEXT_HANDLER, "handleError", own_errors.append)
-    logging.getLogger("reflex.utils.somewhere").warning(
-        "run [bold]reflex db init[/bold]", extra={"rich": True}
+    records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    handler = logging.handlers.QueueHandler(records)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+    logger.warning(r"Use [bold]list\[str][/bold] instead", extra={"rich": True})
+    assert records.get_nowait().getMessage() == "Use list[str] instead"
+
+
+def test_library_mode_leaves_a_format_error_to_the_handler(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """A markup record whose args do not fit its message fails where any record does.
+
+    That is in the handler formatting it, which reports it through its own
+    ``handleError``. The logging call does not raise and the record is intact.
+    """
+    handler = _Records()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+    logger.error("[bold]%s[/bold] and %s", "only one", extra={"rich": True})
+    (record,) = handler.records
+    with pytest.raises(TypeError, match=r"^not enough arguments for format string$"):
+        record.getMessage()
+    assert (record.msg, record.args, getattr(record, "rich", None)) == (
+        "[bold]%s[/bold] and %s",
+        ("only one",),
+        True,
     )
+
+
+def test_only_records_of_reflex_loggers_are_stripped(library_mode, caplog):
+    """Another library's record is left alone even if it carries ``rich``."""
+    with caplog.at_level(logging.WARNING):
+        logging.getLogger("somelib").warning("[bold]hi[/bold]", extra={"rich": True})
     assert [
-        (record.msg, record.args, getattr(record, "rich", None))
-        for record in own_errors
-    ] == [("run reflex db init", (), False)]
-    assert (broken.messages, last_resort.messages) == (["run reflex db init"], [])
+        (type(record), record.getMessage(), getattr(record, "rich", None))
+        for record in caplog.records
+    ] == [(logging.LogRecord, "[bold]hi[/bold]", True)]
+    # logging.makeLogRecord, as a socket receiver uses, creates it with no name.
+    record = logging.makeLogRecord({"name": "reflex.app", "msg": "[bold]hi[/bold]"})
+    assert (type(record), record.getMessage()) == (logging.LogRecord, "[bold]hi[/bold]")
+
+
+def test_bootstrap_chains_the_record_factory_once(
+    library_mode, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """The factory installed before reflex still creates every record.
+
+    Bootstrapping again wraps that same factory instead of stacking wrappers.
+    """
+
+    def tagging(*args, **kwargs) -> logging.LogRecord:
+        record = logging.LogRecord(*args, **kwargs)
+        record.tagged = True
+        return record
+
+    monkeypatch.setattr(logging, "_logRecordFactory", tagging)
+    log.bootstrap()
+    log.bootstrap()
+    assert getattr(logging.getLogRecordFactory(), "reflex_previous", None) is tagging
+    with caplog.at_level(logging.WARNING, logger="reflex"):
+        logger.warning("run [bold]reflex db init[/bold]", extra={"rich": True})
+    assert [
+        (record.getMessage(), getattr(record, "tagged", None))
+        for record in caplog.records
+    ] == [("run reflex db init", True)]
 
 
 def test_import_reflex_stays_light():
