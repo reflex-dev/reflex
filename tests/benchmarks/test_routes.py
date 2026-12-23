@@ -78,7 +78,9 @@ def test_route_matching(count: int, benchmark: BenchmarkFixture):
     assert benchmark(match_paths) == [route for _, route in lookups]
 
 
-@pytest.mark.parametrize("count", [10, 100, 1000])
+# Building the router runs once at app start; ten routes build in well under
+# the ~100 us a measured call needs to be stable.
+@pytest.mark.parametrize("count", [100, 1000])
 def test_route_table_construction(count: int, benchmark: BenchmarkFixture):
     """Benchmark ranking the routes and building the route trie.
 

@@ -310,6 +310,12 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         ValueError: If a ``[[...splat]]`` segment is not the last segment of a
             route.
     """
+    for route in routes:
+        # Checked before deduplicating: a literal route with the same keywords
+        # would otherwise replace it.
+        if constants.RouteRegex.SPLAT_CATCHALL in route.split("/")[:-1]:
+            msg = f"Catchall pattern `{constants.RouteRegex.SPLAT_CATCHALL}` must be at the end of the route."
+            raise ValueError(msg)
     keyworded_routes = {
         replace_brackets_with_keywords(route): route for route in routes
     }
@@ -320,7 +326,7 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
     no_rank = len(ranked_routes)
     root = _RouteNode(no_rank)
     index_rank = no_rank
-    for rank, (keyworded_route, route) in enumerate(ranked_routes):
+    for rank, (keyworded_route, _) in enumerate(ranked_routes):
         if keyworded_route == constants.PageNames.INDEX_ROUTE:
             # The index route matches the root path only.
             index_rank = min(index_rank, rank)
@@ -328,11 +334,9 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         node = root
         node.min_rank = min(node.min_rank, rank)
         *parts, last = keyworded_route.split("/")
-        for part, original in zip(parts, route.split("/"), strict=False):
-            if original == constants.RouteRegex.SPLAT_CATCHALL:
-                msg = f"Catchall pattern `{original}` must be at the end of the route."
-                raise ValueError(msg)
-            # A static segment spelled like the catch-all keyword is a literal here.
+        for part in parts:
+            # Only a static segment spelled like the catch-all keyword is left
+            # before the last segment, and it is matched as a literal.
             node = node.child(part, no_rank)
             node.min_rank = min(node.min_rank, rank)
         if last == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:

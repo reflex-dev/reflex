@@ -365,13 +365,28 @@ def test_get_router_segment_edge_cases(path: str, expected: str | None):
     assert get_router(["docs/[[...splat]]", "posts/[id]"])(path) == expected
 
 
-def test_get_router_rejects_catchall_before_the_last_segment():
-    """A catch-all that is not the last segment cannot be matched by segment."""
+@pytest.mark.parametrize(
+    "routes",
+    [
+        ["docs/[[...splat]]/edit"],
+        ["docs/[[...splat]]/edit", "docs/__DOUBLE_CATCHALL_SEGMENT__/edit"],
+        ["docs/__DOUBLE_CATCHALL_SEGMENT__/edit", "docs/[[...splat]]/edit"],
+    ],
+)
+def test_get_router_rejects_catchall_before_the_last_segment(routes: list[str]):
+    """A catch-all that is not the last segment cannot be matched by segment.
+
+    The route is rejected even beside a literal route that replaces it with the
+    same keywords, whichever comes first.
+
+    Args:
+        routes: The routes, in registration order.
+    """
     with pytest.raises(
         ValueError,
         match=r"^Catchall pattern `\[\[\.\.\.splat\]\]` must be at the end of the route\.$",
     ):
-        get_router(["docs/[[...splat]]/edit"])
+        get_router(routes)
 
 
 def test_get_router_keeps_a_static_segment_spelled_like_the_catchall_keyword():
