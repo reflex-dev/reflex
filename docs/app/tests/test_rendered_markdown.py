@@ -219,7 +219,8 @@ def test_samples_can_open_on_a_list_marker():
     from agent_files._markdown import absolute_links
     from agent_files._rendered import fill_site_widgets
 
-    sample = "- ```python\n  # Run\n  ```\n\n"
+    # The blank line keeps the sample from also reading as an inline code span.
+    sample = "- ```python\n  # Run\n\n  ```\n\n"
     source = (
         f"{sample}# Integrations\n\n```python\nfrom reflex_docs.gallery import gallery\n```\n\n"
         "```python\ngallery()\n```\n\n## FAQ\n\nYes.\n"
