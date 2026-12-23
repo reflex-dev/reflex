@@ -66,6 +66,7 @@ from reflex.state import (
     StateUpdate,
     _initial_snapshot_cache,
     _override_base_method,
+    is_building_initial_state,
     state_snapshot_hashes,
 )
 from reflex.utils import telemetry
@@ -3309,6 +3310,105 @@ async def test_hydrate_and_load_survives_var_raising_on_uncached_defaults(
     assert _initial_snapshot_cache[State].hashes == dict(
         zip(sorted(compile_state(State)), hashes[1:], strict=True)
     )
+
+
+async def test_hydrate_diffs_against_placeholder_defaults_built_by_the_backend(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A backend that did not compile the frontend builds the same placeholder defaults.
+
+    So the state's hash matches the compiled one, and only the var whose
+    client got a fresh value is sent.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    def item_id() -> str:
+        return "placeholder" if is_building_initial_state() else "fresh"
+
+    class ItemState(State):
+        item: rx.Field[str] = rx.field(default_factory=item_id)
+        loads: int = 0
+
+    wired_app.add_page(lambda: rx.text(ItemState.item), route="/")
+    wired_app._compile_page("index")
+    compiled = compile_state(State)
+    assert compiled[ItemState.get_full_name()] == {
+        "item" + FIELD_MARKER: "placeholder",
+        "loads" + FIELD_MARKER: 0,
+    }
+    # The backend runs in a process that did not compile the frontend.
+    monkeypatch.delitem(_initial_snapshot_cache, State)
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"hashes": state_snapshot_hashes(compiled)},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert emitted_deltas[0][1][ItemState.get_full_name()] == {
+        "item" + FIELD_MARKER: "fresh"
+    }
+
+
+async def test_hydrate_diffs_against_async_computed_vars_built_by_the_backend(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A backend that did not compile resolves async computed vars while it builds the defaults.
+
+    So a placeholder the computed var reads matches the compiled one.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    def item_id() -> str:
+        return "placeholder" if is_building_initial_state() else "fresh"
+
+    class AsyncItemState(State):
+        _item: rx.Field[str] = rx.field(default_factory=item_id)
+        loads: int = 0
+
+        @rx.var
+        async def item(self) -> str:
+            return self._item
+
+    wired_app.add_page(lambda: rx.text(AsyncItemState.item), route="/")
+    wired_app._compile_page("index")
+    compiled = compile_state(State)
+    assert compiled[AsyncItemState.get_full_name()] == {
+        "item" + FIELD_MARKER: "placeholder",
+        "loads" + FIELD_MARKER: 0,
+    }
+    # The backend runs in a process that did not compile the frontend.
+    monkeypatch.delitem(_initial_snapshot_cache, State)
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"hashes": state_snapshot_hashes(compiled)},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert emitted_deltas[0][1][AsyncItemState.get_full_name()] == {
+        "item" + FIELD_MARKER: "fresh"
+    }
 
 
 async def test_hydrate_keeps_storage_write_guard_for_mismatched_substate(

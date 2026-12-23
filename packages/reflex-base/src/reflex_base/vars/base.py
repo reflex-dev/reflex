@@ -2697,6 +2697,12 @@ _initial_dict_cache: contextvars.ContextVar[dict[tuple[int, str], Any] | None] =
     contextvars.ContextVar("_initial_dict_cache", default=None)
 )
 
+# Set while the defaults of the initial state are created, where a field with an
+# initial value yields a copy of it instead of its default.
+_building_initial_state: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_building_initial_state", default=False
+)
+
 
 @dataclasses.dataclass(
     eq=False,
@@ -4611,6 +4617,7 @@ class Field(Generic[FIELD_TYPE]):
         annotated_type: GenericType  # pyright: ignore [reportRedeclaration]
         | MISSING_TYPE = MISSING,
         source_field: Field | None = None,
+        initial_value: FIELD_TYPE | types.Unset = types.Unset(),
     ) -> None:
         """Initialize the field.
 
@@ -4622,10 +4629,13 @@ class Field(Generic[FIELD_TYPE]):
             source_field: If given, carry custom (non-reserved) attributes
                 from this field that the new field did not compute itself,
                 by reference.
+            initial_value: The value of the field in the initial state, in
+                place of its default.
         """
         self.default = default
         self.default_factory = default_factory
         self.is_var = is_var
+        self._initial_value = initial_value
         if annotated_type is not MISSING:
             type_origin = get_origin(annotated_type) or annotated_type
             if (
@@ -4702,6 +4712,7 @@ class Field(Generic[FIELD_TYPE]):
             "is_var": self.is_var,
             "annotated_type": self.annotated_type,
             "source_field": self,
+            "initial_value": self._initial_value,
             **kwargs,
         })
 
@@ -4757,11 +4768,17 @@ class Field(Generic[FIELD_TYPE]):
         """Get the default value for the field.
 
         Returns:
-            The default value for the field.
+            The default value for the field, or a copy of its initial value
+            while the initial state is built.
 
         Raises:
             ValueError: If no default value or factory is provided.
         """
+        if _building_initial_state.get() and not isinstance(
+            initial_value := self._initial_value, types.Unset
+        ):
+            # A copy, so a build that mutates it leaves the initial value intact.
+            return copy.deepcopy(cast("FIELD_TYPE", initial_value))
         if self.default is not MISSING:
             return self.default
         if self.default_factory is not None:
@@ -5093,6 +5110,7 @@ def field(
     *,
     is_var: Literal[False],
     default_factory: Callable[[], FIELD_TYPE] | None = None,
+    initial_value: FIELD_TYPE | types.Unset = types.Unset(),
 ) -> FIELD_TYPE: ...
 
 
@@ -5102,6 +5120,7 @@ def field(
     *,
     default_factory: Callable[[], FIELD_TYPE] | None = None,
     is_var: Literal[True] = True,
+    initial_value: FIELD_TYPE | types.Unset = types.Unset(),
 ) -> Field[FIELD_TYPE]: ...
 
 
@@ -5110,6 +5129,7 @@ def field(
     *,
     default_factory: Callable[[], FIELD_TYPE] | None = None,
     is_var: bool = True,
+    initial_value: FIELD_TYPE | types.Unset = types.Unset(),
 ) -> Field[FIELD_TYPE] | FIELD_TYPE:
     """Create a field for a state.
 
@@ -5117,6 +5137,9 @@ def field(
         default: The default value for the field.
         default_factory: The default factory for the field.
         is_var: Whether the field is a Var.
+        initial_value: The value compiled into the frontend and used for the
+            initial state in place of the default, for a default that differs
+            per call, such as a random id or the current time.
 
     Returns:
         The field for the state.
@@ -5135,11 +5158,13 @@ def field(
         return Field(
             default_factory=functools.partial(copy.deepcopy, default),
             is_var=is_var,
+            initial_value=initial_value,
         )
     return Field(
         default=default,
         default_factory=default_factory,
         is_var=is_var,
+        initial_value=initial_value,
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
 import dataclasses
@@ -74,6 +75,7 @@ from reflex_base.vars.base import (
     DynamicRouteVar,
     ToOperation,
     Var,
+    _building_initial_state,
     _declared_value,
     _inherited_value,
     _initial_dict_cache,
@@ -1877,7 +1879,12 @@ class BaseState(StateNode, state_root=True):
             d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
             }
-            for v in self.substates.values():
+            substates = self.substates
+            if initial:
+                # A default is created when it is first read: read them in the same
+                # order in every process, for default factories that count their calls.
+                substates = dict(sorted(substates.items()))
+            for v in substates.values():
                 d.update(
                     v.dict(include_computed=include_computed, initial=initial, **kwargs)
                 )
@@ -2290,6 +2297,47 @@ async def _get_client_storage_delta(
 T = TypeVar("T", bound=BaseState)
 
 
+def is_building_initial_state() -> bool:
+    """Whether the state defaults being created are the app's initial state.
+
+    The initial state is compiled into the frontend, and the backend compares a
+    client's first hydrate against it. A default factory can return a stable
+    placeholder here instead of a value that differs per call, such as a random
+    id or the current time, which would change the frontend on every build and
+    never match the backend's own defaults. Each build reads the defaults in the
+    same order, in a copy of the current context, so a counter that a default
+    factory keeps in a context variable, e.g. for placeholder ids, numbers them
+    alike in every build.
+
+    Returns:
+        Whether the initial state is being built.
+    """
+    return _building_initial_state.get()
+
+
+async def _initial_state(root_cls: type[BaseState]) -> dict[str, Any]:
+    """Create the defaults of a new state tree, as the frontend is compiled with them.
+
+    Async computed vars resolve within the build, so the fields they read get
+    their initial values too.
+
+    Args:
+        root_cls: The root state class.
+
+    Returns:
+        The tree's ``dict(initial=True)``, with async computed vars resolved.
+    """
+
+    async def build() -> dict[str, Any]:
+        _building_initial_state.set(True)
+        return await _resolve_delta(
+            root_cls(_reflex_internal_init=True).dict(initial=True)
+        )
+
+    # A task runs in a copy of the current context, which keeps the flag in it.
+    return await asyncio.create_task(build())
+
+
 def _short_digest(text: str) -> str:
     """Digest text into a short hex string.
 
@@ -2411,9 +2459,7 @@ async def _diff_against_initial_state(
         errors: list[Exception] = []
         errors_token = _snapshot_errors.set(errors)
         try:
-            defaults = await _resolve_delta(
-                root_cls(_reflex_internal_init=True).dict(initial=True)
-            )
+            defaults = await _initial_state(root_cls)
         finally:
             _snapshot_errors.reset(errors_token)
         if errors:

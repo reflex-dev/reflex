@@ -10,6 +10,7 @@ import functools
 import gc
 import inspect
 import io
+import itertools
 import json
 import logging
 import math
@@ -87,6 +88,7 @@ from reflex.state import (
     _apply_client_storage_vars,
     _frontend_schema,
     _get_client_storage_delta,
+    _initial_state,
     _load_events_for_page,
     _override_base_method,
     _shared_storage_groups,
@@ -1682,6 +1684,41 @@ def test_initial_dict_raises_when_a_getter_cannot_handle_an_initial_value() -> N
     with pytest.raises(AttributeError) as err:
         PlaceholderInitialValueState().dict(initial=True)
     assert str(err.value) == "'NoneType' object has no attribute 'upper'"
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_initial_dict_reads_substate_defaults_in_name_order() -> None:
+    """Whatever order the substates were created in, so a counting factory numbers them alike."""
+    calls = itertools.count()
+
+    class OrderRoot(BaseState):
+        pass
+
+    class Zeta(OrderRoot):
+        n: rx.Field[int] = rx.field(default_factory=calls.__next__)
+
+    class Alpha(OrderRoot):
+        n: rx.Field[int] = rx.field(default_factory=calls.__next__)
+
+    root = OrderRoot()
+    root.substates = dict(sorted(root.substates.items(), reverse=True))
+    d = root.dict(initial=True)
+    assert (d[Alpha.get_full_name()], d[Zeta.get_full_name()]) == (
+        {"n" + FIELD_MARKER: 0},
+        {"n" + FIELD_MARKER: 1},
+    )
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+async def test_initial_state_gets_a_copy_of_a_field_initial_value() -> None:
+    """So a build that changes it leaves the next build's value intact."""
+
+    class CopyRoot(BaseState):
+        tags: rx.Field[list[str]] = rx.field(default_factory=list, initial_value=["a"])
+
+    key = "tags" + FIELD_MARKER
+    (await _initial_state(CopyRoot))[CopyRoot.get_full_name()][key].append("b")
+    assert (await _initial_state(CopyRoot))[CopyRoot.get_full_name()][key] == ["a"]
 
 
 def test_not_dirty_computed_var_from_var(
