@@ -177,16 +177,23 @@ class DataTable(Gridjs):
             *children,
             **props,
         )
-        if isinstance(component.columns, ArrayVar):
+        if isinstance(columns := component.columns, ArrayVar):
             # Grid.js turns a string column into an id like "route" for
             # "Route" and reads rows by that id, so dict rows keyed by the
             # column name show blank cells. Give string columns their name as id.
-            component.columns = component.columns.map(
+            named_columns = columns.map(
                 lambda col: ternary_operation(
                     col.js_type() == "string",
                     LiteralVar.create({"id": col, "name": col}),
                     col,
                 )
+            )
+            # Columns that are missing at runtime are passed on as they are, so
+            # Grid.js still takes them from the rows.
+            component.columns = (
+                named_columns
+                if isinstance(columns, LiteralVar)
+                else ternary_operation(columns.bool(), named_columns, columns)
             )
         return component
 

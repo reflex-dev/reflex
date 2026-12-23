@@ -27,6 +27,19 @@ def _with_column_ids(columns: str) -> str:
     )
 
 
+def _with_runtime_column_ids(columns: str, guarded: str | None = None) -> str:
+    """The columns prop of a state var: mapped only when it has a value.
+
+    Args:
+        columns: The JS expression of the columns as given.
+        guarded: The JS expression that is mapped, if it differs from the columns.
+
+    Returns:
+        The expected columns expression, with the map argument named ``col``.
+    """
+    return f"(isTrue({columns}) ? {_with_column_ids(guarded or columns)} : {columns})"
+
+
 def _name_map_arg(prop: str) -> str:
     """Rename the random argument of the columns map to ``col``.
 
@@ -91,7 +104,9 @@ def test_validate_data_table(data_table_state: rx.State, expected):
     assert [_name_map_arg(prop) for prop in data_table_dict["props"]] == [
         # Dataframe rows are lists, which Grid.js reads by position.
         "columns:"
-        + (expected_columns if expected else _with_column_ids(expected_columns)),
+        + (
+            expected_columns if expected else _with_runtime_column_ids(expected_columns)
+        ),
         "data:" + expected_data,
     ]
 
@@ -267,3 +282,26 @@ def test_columns_are_mapped_once():
     assert _name_map_arg(table.render()["props"][0]) == "columns:" + _with_column_ids(
         '["Route"]'
     )
+
+
+def test_columns_missing_at_runtime_are_passed_on():
+    """Grid.js takes the columns from the rows when it gets none. Mapping an
+    empty value would give it an empty list, or crash on a missing key.
+    """
+
+    class ColumnsState(rx.State):
+        optional: list[str] | None = None
+        by_name: dict[str, list[str]] = {}
+
+    rows = [{"Route": "1"}]
+    optional = str(ColumnsState.optional)
+    table = DataTable.create(data=rows, columns=ColumnsState.optional)
+    assert _name_map_arg(
+        table.render()["props"][0]
+    ) == "columns:" + _with_runtime_column_ids(optional, f"({optional} ?? [])")
+
+    missing = ColumnsState.by_name["missing"]
+    table = DataTable.create(data=rows, columns=missing)
+    assert _name_map_arg(
+        table.render()["props"][0]
+    ) == "columns:" + _with_runtime_column_ids(str(missing))
