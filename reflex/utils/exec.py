@@ -105,6 +105,34 @@ def get_package_json_and_hash(package_json_path: Path) -> tuple[PackageJson, str
     return (json_data, hash_object.hexdigest())
 
 
+def _read_package_json_and_hash(
+    package_json_path: Path,
+) -> tuple[PackageJson, str] | None:
+    """Get the content of package.json and its hash, if it can be read.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so a running
+    frontend can find it missing or partly written.
+
+    Args:
+        package_json_path: The path to the package.json file.
+
+    Returns:
+        The content and hash as from get_package_json_and_hash, or None when the
+        file cannot be read or its dependency sections cannot be compared.
+    """
+    try:
+        content, digest = get_package_json_and_hash(package_json_path)
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(content, dict) or not all(
+        isinstance(content.get(section, {}), dict)
+        for section in ("dependencies", "devDependencies")
+    ):
+        return None
+    return content, digest
+
+
 class PackageJson(TypedDict):
     """package.json content."""
 
@@ -293,7 +321,7 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
     from reflex.utils import processes
 
     json_file_path = get_web_dir() / constants.PackageJson.PATH
-    last_content, last_hash = get_package_json_and_hash(json_file_path)
+    last = _read_package_json_and_hash(json_file_path)
     process = None
     first_run = True
 
@@ -322,17 +350,18 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
                 process,
                 expected_exit=lambda: _frontend_shutting_down,
             ):
-                new_content, new_hash = get_package_json_and_hash(json_file_path)
-                if new_hash != last_hash:
-                    dependencies_change, dev_dependencies_change = (
-                        get_different_packages(last_content, new_content)
-                    )
-                    last_content, last_hash = new_content, new_hash
-                    logger.info(
-                        f"Detected changes in package.json.\n"
-                        f"{format_change('Dependencies', dependencies_change)}"
-                        f"{format_change('Dev Dependencies', dev_dependencies_change)}"
-                    )
+                new = _read_package_json_and_hash(json_file_path)
+                if new is not None and (last is None or new[1] != last[1]):
+                    if last is not None:
+                        dependencies_change, dev_dependencies_change = (
+                            get_different_packages(last[0], new[0])
+                        )
+                        logger.info(
+                            f"Detected changes in package.json.\n"
+                            f"{format_change('Dependencies', dependencies_change)}"
+                            f"{format_change('Dev Dependencies', dev_dependencies_change)}"
+                        )
+                    last = new
 
                 match = re.search(constants.ReactRouter.FRONTEND_LISTENING_REGEX, line)
                 if match:
@@ -766,9 +795,18 @@ def run_uvicorn_backend(host: str, port: int, loglevel: LogLevel):
         log_level=loglevel.value,
         reload=True,
         reload_dirs=list(map(str, get_reload_paths())),
-        # Besides Python files, the files the compile reads for the exports and
-        # npm imports of the app's JavaScript modules, as Granian reloads for.
-        reload_includes=["*.js", "*.jsx", "*.mjs", "*.ts", "*.tsx", "*.mts", "*.css"],
+        # uvicorn's reload filter defaults to *.py only: include the content
+        # suffixes the compile cache reads, and the files the compile reads for
+        # the exports and npm imports of the app's JavaScript modules, as
+        # Granian reloads for.
+        reload_includes=[
+            *(
+                ["*.py", "*.md", "*.mdx"]
+                if environment.REFLEX_COMPILE_CACHE.get()
+                else ["*.py"]
+            ),
+            *["*.js", "*.jsx", "*.mjs", "*.ts", "*.tsx", "*.mts", "*.css"],
+        ],
         reload_delay=0.1,
     )
 
@@ -1221,6 +1259,11 @@ def run_granian_backend_prod(
             Args:
                 exit_code: The exit code to terminate with.
             """
+            # A signal sent to the process group stops the workers directly.
+            # Granian counts a worker that exits before it terminates it as a
+            # crash, which the time on_shutdown takes would otherwise allow.
+            for wrk in self.wrks:
+                wrk.interrupt_by_parent = True
             if on_shutdown is not None:
                 on_shutdown()
             super().shutdown(exit_code)

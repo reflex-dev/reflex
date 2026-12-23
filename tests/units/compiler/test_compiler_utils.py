@@ -29,7 +29,7 @@ from reflex.compiler import utils
 from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
 from reflex.constants.state import FIELD_MARKER
-from reflex.state import State, state_snapshot_hashes
+from reflex.state import BaseState, State, state_snapshot_hashes
 from reflex.utils.exceptions import VarTypeError
 from reflex.utils.path_ops import write_file
 from reflex.vars.base import computed_var
@@ -680,6 +680,34 @@ async def test_compile_state_resolves_async_computed_vars_with_running_event_loo
     assert values[f"async_value{FIELD_MARKER}"] == "resolved"
 
 
+def test_write_file_creates_and_updates(tmp_path):
+    path = tmp_path / "sub" / "page.jsx"
+    write_file(path, "v1")
+    assert path.read_text() == "v1"
+    write_file(path, "v2")
+    assert path.read_text() == "v2"
+
+
+def test_write_file_atomic_leaves_no_temp_files(tmp_path):
+    path = tmp_path / "page.jsx"
+    write_file(path, "content")
+    # The temp file used for the atomic replace must not linger.
+    assert [p.name for p in tmp_path.iterdir()] == ["page.jsx"]
+
+
+def test_write_file_skips_byte_identical_write(tmp_path):
+    """An identical write must not touch the file (so vite isn't told to HMR)."""
+    path = tmp_path / "page.jsx"
+    write_file(path, "same")
+    before = path.stat().st_mtime_ns
+    import os
+
+    os.utime(path, ns=(before + 1_000_000_000, before + 1_000_000_000))
+    bumped = path.stat().st_mtime_ns
+    write_file(path, "same")  # identical -> no rewrite
+    assert path.stat().st_mtime_ns == bumped
+
+
 def test_compile_state_hashes_dict_with_mixed_key_types(
     forked_registration_context: RegistrationContext,
 ):
@@ -846,6 +874,85 @@ def test_compile_client_storage_skips_plain_factories(
     }
     assert compiled[constants.COOKIES] == compiled[constants.SESSION_STORAGE] == {}
     assert calls == [1]
+
+
+def test_compile_client_storage_orders_substates_by_name(
+    forked_registration_context: RegistrationContext,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Substates are compiled in the order of their names, not of their set.
+
+    ``get_substates`` returns a set of classes, which hash by id, so the set's
+    order changes between processes and so did the compiled ``context.js``.
+
+    Args:
+        forked_registration_context: Keeps the test's states out of other tests.
+        monkeypatch: Makes ``get_substates`` return the substates in reverse.
+    """
+
+    class StorageRoot(State):
+        root: str = rx.LocalStorage(name="root")
+
+    class StorageA(StorageRoot):
+        a: str = rx.LocalStorage(name="a")
+        a_cookie: str = rx.Cookie(name="a_cookie")
+
+    class StorageAChild(StorageA):
+        a_child: str = rx.LocalStorage(name="a_child")
+
+    class StorageB(StorageRoot):
+        b: str = rx.LocalStorage(name="b")
+        b_cookie: str = rx.Cookie(name="b_cookie")
+
+    def substates_in_reverse(cls: type[BaseState]) -> list[type[BaseState]]:
+        """Return the substates of a state in reverse name order.
+
+        Args:
+            cls: The state whose substates to return.
+
+        Returns:
+            The substates sorted by full name, last name first.
+        """
+        return sorted(
+            forked_registration_context.get_substates(cls),
+            key=lambda substate: substate.get_full_name(),
+            reverse=True,
+        )
+
+    monkeypatch.setattr(State, "get_substates", classmethod(substates_in_reverse))
+
+    compiled = utils.compile_client_storage(StorageRoot)
+    assert {kind: list(entries.items()) for kind, entries in compiled.items()} == {
+        constants.COOKIES: [
+            (
+                f"{StorageA.get_full_name()}.a_cookie{FIELD_MARKER}",
+                {"name": "a_cookie", "path": "/", "sameSite": "lax"},
+            ),
+            (
+                f"{StorageB.get_full_name()}.b_cookie{FIELD_MARKER}",
+                {"name": "b_cookie", "path": "/", "sameSite": "lax"},
+            ),
+        ],
+        constants.LOCAL_STORAGE: [
+            (
+                f"{StorageRoot.get_full_name()}.root{FIELD_MARKER}",
+                {"name": "root", "sync": False},
+            ),
+            (
+                f"{StorageA.get_full_name()}.a{FIELD_MARKER}",
+                {"name": "a", "sync": False},
+            ),
+            (
+                f"{StorageAChild.get_full_name()}.a_child{FIELD_MARKER}",
+                {"name": "a_child", "sync": False},
+            ),
+            (
+                f"{StorageB.get_full_name()}.b{FIELD_MARKER}",
+                {"name": "b", "sync": False},
+            ),
+        ],
+        constants.SESSION_STORAGE: [],
+    }
 
 
 def test_document_root_allows_static_id_on_head_script():
@@ -1653,3 +1760,49 @@ def test_link_directory_makes_a_junction_on_windows(
     utils._link_directory(link, tmp_path / "app")
     assert junctions == [(str(tmp_path / "app"), str(link))]
     assert link.parent.is_dir()
+
+
+def test_compile_state_default_component_names_do_not_depend_on_state_order(
+    monkeypatch,
+):
+    """A default component's generated names are a function of its state.
+
+    Substates are a set, whose order varies by process; the compile cache
+    merges initial values recorded by different processes, which must agree.
+    """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    from reflex_base.vars.base import reset_unique_variable_names
+
+    with RegistrationContext():
+
+        class _OrderRoot(rx.State):
+            pass
+
+        class _OrderOne(_OrderRoot):
+            comp: rx.Field[rx.Component] = rx.field(
+                default_factory=lambda: rx.auto_scroll()
+            )
+
+        class _OrderTwo(_OrderRoot):
+            comp: rx.Field[rx.Component] = rx.field(
+                default_factory=lambda: rx.auto_scroll()
+            )
+
+        def serialized(substates: list[type[rx.State]]) -> str:
+            reset_unique_variable_names()
+            _OrderRoot.get_substates = classmethod(  # type: ignore[method-assign]
+                lambda cls: substates if cls is _OrderRoot else set()
+            )
+            try:
+                return utils._serialize_initial_state(compile_state(_OrderRoot))
+            finally:
+                del _OrderRoot.get_substates
+
+        first = serialized([_OrderOne, _OrderTwo])
+        second = serialized([_OrderTwo, _OrderOne])
+    assert first == second
+    one, two = (
+        first.index(_OrderOne.get_full_name()),
+        first.index(_OrderTwo.get_full_name()),
+    )
+    assert one != two

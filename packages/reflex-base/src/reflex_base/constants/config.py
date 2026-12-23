@@ -58,8 +58,10 @@ class AgentsMd(SimpleNamespace):
     CLAUDE_FILE = Path("CLAUDE.md")
     # Import line that pulls AGENTS.md into CLAUDE.md.
     CLAUDE_IMPORT = "@AGENTS.md"
-    # The canonical AGENTS.md maintained in the reflex-dev/agent-skills repo.
-    CANONICAL_URL = "https://raw.githubusercontent.com/reflex-dev/agent-skills/aditya/agentsmd/AGENTS.md"
+    # The canonical AGENTS.md, pinned to the v1 tag of the reflex-dev/agent-skills repo.
+    CANONICAL_URL = (
+        "https://raw.githubusercontent.com/reflex-dev/agent-skills/v1/AGENTS.md"
+    )
     # Markers delimiting the Reflex-managed section; user content outside them is preserved.
     BEGIN_MARKER = "<!-- reflex managed begin (do not edit inside this block; add custom content outside the markers) -->"
     END_MARKER = "<!-- reflex managed end -->"

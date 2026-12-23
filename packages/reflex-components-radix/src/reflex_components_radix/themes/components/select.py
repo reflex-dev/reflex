@@ -3,10 +3,17 @@
 from collections.abc import Sequence
 from typing import ClassVar, Literal
 
-from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentNamespace,
+    field,
+)
+from reflex_base.constants.base import REFLEX_VAR_OPENING_TAG
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
+from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 
@@ -129,6 +136,38 @@ class SelectRoot(RadixThemesComponent):
             "(like a sidebar or tooltip) when the menu appears."
         )
     )
+
+    def _get_form_control_id(self) -> str | None:
+        """Get the id of the trigger, where rx.select puts its id.
+
+        Returns:
+            The first usable trigger ID, falling back to the root's own ID.
+        """
+
+        def static_id(component: Component) -> str | None:
+            value = component.custom_attrs.get("id", component.id)
+            if isinstance(value, LiteralStringVar):
+                value = value._var_value
+            if isinstance(value, str) and value and REFLEX_VAR_OPENING_TAG not in value:
+                return value
+            return None
+
+        components = self.children
+        while components:
+            nested: list[BaseComponent] | None = None
+            for component in components:
+                if isinstance(component, SelectTrigger):
+                    if trigger_id := static_id(component):
+                        return trigger_id
+                elif isinstance(component, Component) and not isinstance(
+                    component, (SelectContent, SelectRoot)
+                ):
+                    if nested is None:
+                        nested = []
+                    nested.extend(component.children)
+                    nested.extend(component._get_components_in_props())
+            components = nested
+        return static_id(self)
 
 
 class SelectTrigger(RadixThemesComponent):

@@ -3,7 +3,6 @@
 from .ahrefs import get_ahrefs_trackers
 from .clearbit import get_clearbit_trackers
 from .common_room import get_common_room_trackers, identify_common_room_user
-from .default import get_default_telemetry_script
 from .google import get_google_analytics_trackers, gtag_report_conversion
 from .koala import get_koala_trackers
 from .leadpipe import get_leadpipe_trackers
@@ -15,7 +14,6 @@ __all__ = [
     "get_ahrefs_trackers",
     "get_clearbit_trackers",
     "get_common_room_trackers",
-    "get_default_telemetry_script",
     "get_google_analytics_trackers",
     "get_koala_trackers",
     "get_leadpipe_trackers",

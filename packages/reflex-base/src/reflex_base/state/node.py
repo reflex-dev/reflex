@@ -372,6 +372,7 @@ class StateNode(EvenMoreBasicBaseState):
     __slots__ = (
         "_mutations",
         "_tree_lock",
+        "_was_persisted",
         "_was_touched",
         "dirty_substates",
         "dirty_vars",
@@ -389,6 +390,8 @@ class StateNode(EvenMoreBasicBaseState):
         dirty_vars: set[str] = field(default_factory=set, is_var=False)
         # The set of dirty substates.
         dirty_substates: set[str] = field(default_factory=set, is_var=False)
+        # Whether this instance was loaded from storage or saved to disk.
+        _was_persisted: bool = field(default=False, is_var=False)
         # Whether the state was modified since it was last persisted.
         _was_touched: bool = field(default=False, is_var=False)
         # The lock of the tree the state is in, once it was looked up; the
@@ -417,6 +420,7 @@ class StateNode(EvenMoreBasicBaseState):
         setattr_(self, "substates", {})
         setattr_(self, "dirty_vars", set())
         setattr_(self, "dirty_substates", set())
+        setattr_(self, "_was_persisted", False)
         setattr_(self, "_was_touched", False)
         setattr_(self, "_mutations", 0)
 
@@ -1152,4 +1156,5 @@ class StateNode(EvenMoreBasicBaseState):
             and substate_schema != _legacy_state_schema(type(state))
         ):
             raise StateSchemaMismatchError
+        state._was_persisted = True
         return state

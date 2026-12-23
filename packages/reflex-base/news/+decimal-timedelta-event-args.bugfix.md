@@ -1,0 +1,1 @@
+Event handler arguments annotated `decimal.Decimal`, `datetime.timedelta` or `pathlib.Path` are now converted to that type, like `date` and `UUID` arguments, instead of arriving as a `float` or `str`.

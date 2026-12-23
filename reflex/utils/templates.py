@@ -167,7 +167,10 @@ def create_config_init_app_from_remote_template(app_name: str, template_url: str
     zip_file_path: Path = Path(temp_dir) / "template.zip"
     try:
         # Note: following redirects can be risky. We only allow this for reflex built templates at the moment.
-        response = net.get(template_url, follow_redirects=True)
+        # GitHub may need more than five seconds to prepare the archive.
+        response = net.get(
+            template_url, follow_redirects=True, timeout=httpx2.Timeout(5.0, read=30.0)
+        )
         logger.debug(f"Server responded download request: {response}")
         response.raise_for_status()
     except httpx2.HTTPError as he:

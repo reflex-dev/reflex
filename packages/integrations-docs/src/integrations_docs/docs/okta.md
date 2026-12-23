@@ -1,19 +1,16 @@
 ---
 tags: Authentication
-description: Add Okta sign-in and enterprise single sign-on to your Reflex Build apps with OpenID Connect.
+description: Add Okta sign-in and enterprise single sign-on to your Reflex apps with OpenID Connect.
 ---
 # Okta Integration
 
-The **Okta Integration** adds user sign-in with Okta to your app over OpenID Connect (OIDC). Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user, and the login button reads "Continue with Okta".
+Use Okta as the OpenID Connect (OIDC) provider for a Reflex app. If your app uses an existing [Okta Auth connection](/docs/ai/integrations/okta-auth/), it has a different callback path.
 
-This card replaces the legacy Okta Auth integration. Projects that already have an Okta Auth connection keep it.
+## Step 1: Find the redirect URI
 
-## Step 1: Copy Your Redirect URIs
+In your project, open **Data & integrations → Explore** and choose **Okta**. Keep the form open while you register your app.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Okta** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with Okta: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
-
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Create an Okta App Integration
 
@@ -22,10 +19,7 @@ Keep the form open; you will fill it in after the next step.
 
    ![Choosing OIDC and Web Application in Okta](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_1.webp)
 
-3. Name the app integration, select **Use Okta-generated client ID**, and under **Sign-in redirect URIs**, add each redirect URI from Step 1.
-
-   ![Adding sign-in redirect URIs in Okta](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_2.webp)
-
+3. Name the app integration, select **Use Okta-generated client ID**, and under **Sign-in redirect URIs**, add any redirect URIs from Step 1.
 4. Under **Assignments**, choose who can sign in, then save.
 5. Copy the **Client ID** and **Client secret** from the **Client Credentials** section of the app's **General** tab.
 
@@ -35,19 +29,21 @@ Keep the form open; you will fill it in after the next step.
 
    ![The Authorization Servers tab with the default issuer URI](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/okta_4.webp)
 
-## Step 3: Connect in Reflex Build
+## Step 3: Connect in Reflex
 
-Fill in the form you opened in Step 1:
+Return to **Okta**. Enter credentials in the connection form only. Keep them out of the thread.
 
-- **OIDC_ISSUER_URI**: the Issuer URI from Step 2, including the authorization server path, for example `https://your-org.okta.com/oauth2/default`.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. `offline_access` keeps users signed in after their access token expires, up to the 7-day session limit; `groups` adds the user's Okta groups once you add a `groups` claim to the authorization server under **Security → API → Authorization Servers → Claims**.
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — the Issuer URI from Step 2, including the authorization server path, for example `https://your-org.okta.com/oauth2/default`.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. Use `offline_access` to request refresh tokens. For `groups`, add a groups claim under **Security → API → Authorization Servers → Claims** in Okta.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-## Notes
+## Test sign-in
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+1. Open your app's thread and ask the agent to use the saved **Okta** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.

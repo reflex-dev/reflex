@@ -6,10 +6,11 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 from unittest import mock
 
@@ -17,13 +18,16 @@ import pytest
 from click.testing import CliRunner
 from pytest_mock import MockerFixture
 from reflex_base import constants
+from reflex_base.compiler.templates import vite_config_template
 from reflex_base.config import Config
 from reflex_base.environment import environment
+from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
+import reflex as rx
 from reflex.app import App
 from reflex.compiler import compiler
 from reflex.reflex import cli
@@ -345,18 +349,12 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     and `reflex run`, `reflex export` and `reflex compile` all compile through
     `get_compiled_app`.
     """
-    app_name = "stale_marker_app"
-    (tmp_working_dir / "rxconfig.py").write_text(
-        "import reflex as rx\n\nconfig = rx.Config(\n"
-        f'    app_name="{app_name}", plugins=[rx.plugins.SitemapPlugin()]\n)\n'
+    clean_registration_context._set_config(
+        Config(app_name="stale_marker_app", plugins=[SitemapPlugin()])
     )
-    (tmp_working_dir / app_name).mkdir()
-    (tmp_working_dir / app_name / "__init__.py").touch()
-    (tmp_working_dir / app_name / f"{app_name}.py").write_text(
-        "import reflex as rx\n\n\n"
-        'def index():\n    return rx.text("index")\n\n\n'
-        "app = rx.App(theme=None)\napp.add_page(index)\n"
-    )
+    app = App(theme=None)
+    app.add_page(lambda: rx.text("index"), route="/")
+    mocker.patch.object(prerequisites, "get_app", return_value=SimpleNamespace(app=app))
     web_dir = tmp_working_dir / constants.Dirs.WEB
     web_dir.mkdir()
     (web_dir / constants.PackageJson.PATH).touch()
@@ -364,20 +362,9 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     marker.touch()
     monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
     monkeypatch.setattr(App, "_get_frontend_packages", lambda self, imports: None)
-    # Importing the app puts the working directory on sys.path; restore it after.
-    monkeypatch.syspath_prepend(tmp_working_dir)
     compile_app = mocker.spy(compiler, "compile_app")
 
-    def forget_app_modules() -> None:
-        """Clear the temporary config and app modules from the import cache."""
-        for name in ("rxconfig", app_name, f"{app_name}.{app_name}"):
-            sys.modules.pop(name, None)
-
-    forget_app_modules()
-    try:
-        prerequisites.get_compiled_app(dry_run=dry_run)
-    finally:
-        forget_app_modules()
+    prerequisites.get_compiled_app(dry_run=dry_run)
 
     # True is a real compile; False is the path that only evaluates the pages.
     assert compile_app.spy_return is True
@@ -475,6 +462,7 @@ def install_packages_env(
     web_dir.mkdir()
     _patch_web_dir(monkeypatch, web_dir)
     _stub_framework_packages(monkeypatch)
+    (web_dir / "node_modules").mkdir()
     config = Config(app_name="test")
 
     def patch_pm(package_managers: list[str], run_package_manager: Callable) -> None:
@@ -604,6 +592,35 @@ def test_update_react_router_config(config, export, expected_output):
 def test_initialise_vite_config(config, expected_output):
     output = _compile_vite_config(config)
     assert expected_output in output
+
+
+def test_css_minifier_vite_config():
+    """The build's CSS goes through esbuild only when selected, and only when minifying."""
+    default_output = _compile_vite_config(Config(app_name="test"))
+    esbuild_output = _compile_vite_config(
+        Config(app_name="test", frontend_css_minifier="esbuild")
+    )
+    kwargs = {
+        "base": "/",
+        "hmr": True,
+        "force_full_reload": False,
+        "experimental_hmr": False,
+        "sourcemap": False,
+        "css_minifier": "esbuild",
+    }
+
+    assert [line for line in default_output.splitlines() if "cssMinify" in line] == [
+        "    cssMinify: true,"
+    ]
+    assert esbuild_output == default_output.replace(
+        "    cssMinify: true,", '    cssMinify: "esbuild",'
+    )
+    assert vite_config_template(**kwargs, minify=False) == vite_config_template(
+        **kwargs
+    ).replace(
+        '    minify: true,\n    cssMinify: "esbuild",',
+        "    minify: false,\n    cssMinify: false,",
+    )
 
 
 def test_react_compiler_vite_config():
@@ -1030,6 +1047,9 @@ def test_install_frontend_packages_cache_ignores_package_json_formatting(
             **kwargs: Package manager invocation options.
         """
         calls.append(list(args))
+        package = env.web_dir / "node_modules" / "some-pkg"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").touch()
         package_json = json.loads(env.web_package_json.read_text())
         package_json["dependencies"] = {"some-pkg": "1.0.0"}
         env.web_package_json.write_text(
@@ -1211,8 +1231,49 @@ def test_react_compiler_dependencies_toggle(install_packages_env: InstallPackage
     assert "remove" in calls[1]
     assert set(compiler_deps) <= set(calls[1])
 
+    # Model the manifest after the mocked remove command.
+    manifest = json.loads(env.web_package_json.read_text())
+    manifest["devDependencies"] = {}
+    env.web_package_json.write_text(json.dumps(manifest))
+    frontend_skeleton.sync_web_lockfiles_to_root()
     env.install()
     assert len(calls) == 2
+
+
+def test_esbuild_css_minifier_dependency_toggle(
+    install_packages_env: InstallPackagesEnv,
+):
+    """The esbuild package is installed while it minifies the CSS, and removed after.
+
+    Args:
+        install_packages_env: The isolated install environment.
+    """
+    env = install_packages_env
+    esbuild_deps = constants.PackageJson.ESBUILD_CSS_MINIFIER_DEV_DEPENDENCIES
+    calls = _record_calls(env)
+    env.install()
+    assert calls == []
+
+    env.config.frontend_css_minifier = "esbuild"
+    env.install()
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("add") :] == [
+        "add",
+        "--legacy-peer-deps",
+        "-D",
+        *(f"{name}@{version}" for name, version in esbuild_deps.items()),
+    ]
+
+    env.web_package_json.write_text(json.dumps({"devDependencies": esbuild_deps}))
+    frontend_skeleton.sync_web_lockfiles_to_root()
+    env.config.frontend_css_minifier = "lightningcss"
+    env.install()
+    assert len(calls) == 2
+    assert calls[1][calls[1].index("remove") :] == [
+        "remove",
+        "--legacy-peer-deps",
+        *esbuild_deps,
+    ]
 
 
 def test_react_compiler_dependency_versions_invalidate_cache(
@@ -2441,6 +2502,280 @@ def test_bun_install_drops_stale_npm_lock_instead_of_persisting_both(
     assert implies_npm is False
 
 
+@pytest.mark.parametrize("manager", ["bun", "npm"])
+@pytest.mark.parametrize("root_content", [None, "committed"])
+def test_read_only_install_reuses_generated_lockfiles(
+    install_packages_env: InstallPackagesEnv, monkeypatch, manager, root_content
+):
+    """Reuse generated files until the root inputs or local output change."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    name = (
+        constants.Bun.LOCKFILE_PATH
+        if manager == "bun"
+        else constants.Node.LOCKFILE_PATH
+    )
+    root = env.root_lock.parent / name
+    web = env.web_dir / name
+    if root_content:
+        root.write_text(root_content)
+        env.root_package_json.write_text('{"dependencies": {}}')
+    inputs = []
+
+    def run_manager(args, **kwargs):
+        """Record the lock used for resolution and simulate an updated lock."""
+        inputs.append((args[1], web.read_text() if web.exists() else None))
+        web.write_text("generated")
+        manifest = json.loads(env.web_package_json.read_text())
+        manifest["dependencies"] = {"pkg": "1.0.0"}
+        env.web_package_json.write_text(json.dumps(manifest))
+        package = env.web_dir / "node_modules" / "pkg"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").touch()
+
+    env.patch_pm([manager], run_manager)
+    packages = {"pkg@1.0.0"}
+    env.install(packages)
+    assert inputs[0][1] == root_content
+    inputs.clear()
+    env.install(packages)
+    assert inputs == []
+    assert web.read_text() == "generated"
+    assert (root.read_text() if root.exists() else None) == root_content
+
+    root.write_text("updated")
+    env.install(packages)
+    assert inputs[0] == ("install", "updated")
+    inputs.clear()
+    env.install(packages)
+    assert inputs == []
+
+    web.unlink()
+    env.install(packages)
+    assert inputs[0] == ("install", "updated")
+    inputs.clear()
+    root.unlink()
+    env.install(packages)
+    assert inputs[0] == ("add", None)
+    assert not root.exists()
+
+
+def test_read_only_install_invalidates_on_manifest_and_dependency_changes(
+    install_packages_env: InstallPackagesEnv, monkeypatch
+):
+    """Reinstall on changed inputs, missing modules, or a damaged local manifest."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    modules = env.web_dir / "node_modules"
+    calls = _record_calls(env)
+    packages = {"pkg@1.0.0"}
+    env.root_package_json.write_text('{"dependencies": {}}')
+    env.install(packages)
+    calls.clear()
+
+    env.root_package_json.write_text('{"dependencies": {"pkg": "1.0.0"}}')
+    env.install(packages)
+    assert len(calls) == 1
+    calls.clear()
+    env.web_package_json.write_text("{}")
+    env.install(packages)
+    assert len(calls) == 1
+    calls.clear()
+    modules.rmdir()
+    env.install(packages)
+    assert len(calls) == 1
+    modules.mkdir()
+    calls.clear()
+    env.install({"pkg@2.0.0"})
+    assert len(calls) == 1
+
+    calls.clear()
+    monkeypatch.delenv(environment.REFLEX_PERSIST_LOCKFILES.name)
+    env.install({"pkg@2.0.0"})
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+@pytest.mark.parametrize("missing", ["react-router/package.json", ".bin/react-router"])
+def test_install_repairs_incomplete_modules(
+    install_packages_env, monkeypatch, persist, missing
+):
+    """An existing node_modules directory can be missing a package or CLI."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    modules = env.web_dir / "node_modules"
+    env.root_package_json.write_text(
+        json.dumps({
+            "dependencies": {"react-router": "1"},
+            "devDependencies": {"@react-router/dev": "1"},
+        })
+    )
+    monkeypatch.setattr(
+        constants.PackageJson, "DEV_DEPENDENCIES", {"@react-router/dev": "1"}
+    )
+    calls = _record_calls(env)
+    for name in (
+        "react-router/package.json",
+        "@react-router/dev/package.json",
+        ".bin/react-router",
+    ):
+        path = modules / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    packages = {"react-router@1"}
+    env.install(packages)
+    calls.clear()
+    env.install(packages)
+    assert calls == []
+    (modules / missing).unlink()
+    env.install(packages)
+    assert [args[1] for args in calls] == ["add", "add"]
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+def test_failed_install_discards_previous_cache(
+    install_packages_env, monkeypatch, persist
+):
+    """An interrupted install must invalidate the old result across mode changes."""
+    env = install_packages_env
+    env.root_package_json.write_text("{}")
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    _record_calls(env)
+    env.install({"pkg@1"})
+
+    def fail(*args, **kwargs):
+        msg = "interrupted"
+        raise RuntimeError(msg)
+
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    env.patch_pm(["bun"], fail)
+    with pytest.raises(RuntimeError, match=r"^interrupted$"):
+        env.install({"pkg@2"})
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("content", [None, "{invalid", '{"dependencies": {}}'])
+def test_install_restores_scripts_without_root_manifest(
+    install_packages_env, monkeypatch, content
+):
+    """Recover the framework scripts even without a persisted package.json."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    if content is not None:
+        env.web_package_json.write_text(content)
+    _record_calls(env)
+    env.install()
+    assert json.loads(env.web_package_json.read_text())["scripts"] == {
+        "dev": constants.PackageJson.Commands.DEV,
+        "export": constants.PackageJson.Commands.EXPORT,
+    }
+    assert not env.root_package_json.exists()
+
+
+@pytest.mark.parametrize("command", ["dev", "export"])
+def test_install_repairs_stale_scripts(install_packages_env, monkeypatch, command):
+    """Repair stale commands on a warm cache and preserve unrelated scripts."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    env.web_package_json.write_text('{"scripts": {"lint": "eslint ."}}')
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    manifest = json.loads(env.web_package_json.read_text())
+    manifest["scripts"][command] = "obsolete"
+    env.web_package_json.write_text(json.dumps(manifest))
+    calls.clear()
+    env.install({"pkg@1"})
+    assert json.loads(env.web_package_json.read_text())["scripts"] == {
+        "dev": constants.PackageJson.Commands.DEV,
+        "export": constants.PackageJson.Commands.EXPORT,
+        "lint": "eslint .",
+    }
+    assert calls == []
+    assert not env.root_package_json.exists()
+
+
+@pytest.mark.parametrize("persist", ["true", "false"])
+@pytest.mark.parametrize("with_root", [True, False])
+def test_install_recovers_invalid_local_dependencies(
+    install_packages_env, monkeypatch, persist, with_root
+):
+    """Restore damaged generated metadata with or without root pins."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, persist)
+    if with_root:
+        env.root_package_json.write_text('{"description":"keep me"}')
+    _record_calls(env)
+    env.install()
+    original = json.loads(env.web_package_json.read_text())
+    env.web_package_json.write_text(json.dumps({**original, "dependencies": True}))
+    env.install()
+    assert json.loads(env.web_package_json.read_text()) == original
+
+
+def test_install_recovers_truncated_cache(install_packages_env, monkeypatch):
+    """An incomplete install cache triggers one fresh install."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    cache = js_runtimes._frontend_packages_cache_path()
+    cache.write_bytes(cache.read_bytes()[:8])
+    calls.clear()
+    env.install({"pkg@1"})
+    env.install({"pkg@1"})
+    assert len(calls) == 1
+
+
+def test_read_only_cache_ignores_manifest_formatting(install_packages_env, monkeypatch):
+    """Whitespace and key order in either manifest do not change resolution."""
+    env = install_packages_env
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    env.root_package_json.write_text('{"name":"reflex","dependencies":{}}')
+    calls = _record_calls(env)
+    env.install({"pkg@1"})
+    calls.clear()
+    for path in (env.root_package_json, env.web_package_json):
+        path.write_text(json.dumps(json.loads(path.read_text()), sort_keys=True))
+        env.install({"pkg@1"})
+        assert calls == []
+
+
+def test_install_leaves_root_lockfiles_alone_when_not_persisting(
+    install_packages_env: InstallPackagesEnv, monkeypatch
+):
+    """An install does not write or prune reflex.lock/ when persistence is off.
+
+    Args:
+        install_packages_env: The isolated install environment.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    env = install_packages_env
+    monkeypatch.setattr(js_runtimes.constants, "IS_WINDOWS", False)
+    monkeypatch.setenv(environment.REFLEX_PERSIST_LOCKFILES.name, "false")
+    env.root_lock.write_text("committed bun lock")
+    env.root_package_json.write_text('{"dependencies": {"react": "19.0.0"}}')
+    root_npm_lock = env.root_lock.parent / constants.Node.LOCKFILE_PATH
+    root_npm_lock.write_text('{"lockfileVersion": 3}')
+    root_files = {path: path.read_bytes() for path in env.root_lock.parent.iterdir()}
+
+    def run_bun(args, **kwargs):
+        env.web_lock.write_text("pruned bun lock")
+        env.web_package_json.write_text('{"dependencies": {}}')
+
+    env.patch_pm(["bun"], run_bun)
+
+    with chdir(env.tmp_path):
+        env.install()
+
+    assert env.web_lock.read_text() == "pruned bun lock"
+    assert {
+        path: path.read_bytes() for path in env.root_lock.parent.iterdir()
+    } == root_files
+
+
 def test_install_keeps_the_running_managers_lockfile_untouched(
     install_packages_env: InstallPackagesEnv, monkeypatch
 ):
@@ -2497,7 +2832,7 @@ def test_install_drops_nothing_for_a_custom_named_bun_binary(
 
 @pytest.mark.usefixtures("install_packages_env")
 def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, caplog):
-    """A frozen-lockfile mismatch surfaces a 'delete reflex.lock/package.json' hint."""
+    """A frozen-lockfile mismatch surfaces a markup-free 'delete reflex.lock' hint."""
 
     class _FakeProcess:
         returncode = 1
@@ -2518,8 +2853,16 @@ def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, 
     with pytest.raises(SystemExit):
         js_runtimes._run_initial_install("bun", env={}, frozen_lockfile=True)
 
-    assert "out of sync" in caplog.text
-    assert constants.Bun.ROOT_LOCKFILE_DIR in caplog.text
+    message = (
+        "The persisted lockfile is out of sync with the recovered package.json. "
+        f"Delete the {Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR} directory "
+        "and rerun so Reflex regenerates it from scratch."
+    )
+    # Plain text: a backend outside the reflex CLI has no handler to render markup.
+    assert [
+        (record.getMessage(), getattr(record, "rich", False))
+        for record in caplog.records
+    ] == [(message, False)]
 
 
 @pytest.mark.usefixtures("install_packages_env")
@@ -2555,14 +2898,12 @@ def test_extract_package_name():
     assert js_runtimes._extract_package_name("@scope/pkg@1.2.3") == "@scope/pkg"
 
 
-def test_cached_procedure():
+def test_cached_procedure(tmp_path: Path):
     call_count = 0
 
-    temp_file = tempfile.mktemp()
+    temp_file = tmp_path / "no_args_cache"
 
-    @cached_procedure(
-        cache_file_path=lambda: Path(temp_file), payload_fn=lambda: "constant"
-    )
+    @cached_procedure(cache_file_path=lambda: temp_file, payload_fn=lambda: "constant")
     def _function_with_no_args():
         nonlocal call_count
         call_count += 1
@@ -2574,10 +2915,10 @@ def test_cached_procedure():
 
     call_count = 0
 
-    another_temp_file = tempfile.mktemp()
+    another_temp_file = tmp_path / "some_args_cache"
 
     @cached_procedure(
-        cache_file_path=lambda: Path(another_temp_file),
+        cache_file_path=lambda: another_temp_file,
         payload_fn=lambda *args, **kwargs: f"{repr(args), repr(kwargs)}",
     )
     def _function_with_some_args(*args, **kwargs):
@@ -2596,7 +2937,8 @@ def test_cached_procedure():
     call_count = 0
 
     @cached_procedure(
-        cache_file_path=lambda: Path(tempfile.mktemp()), payload_fn=lambda: "constant"
+        cache_file_path=lambda: tmp_path / f"fresh_{uuid.uuid4().hex}",
+        payload_fn=lambda: "constant",
     )
     def _function_with_no_args_fn():
         nonlocal call_count
@@ -3118,6 +3460,85 @@ def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
     return url
 
 
+@dataclass
+class _FakeRedis:
+    """A redis server that answers +OK and fails SET commands with queued faults.
+
+    A fault is an error reply, or None to close the connection unanswered.
+    An auth_error, if set, is the reply to every AUTH and HELLO command.
+    """
+
+    faults: list[bytes | None]
+    port: int = 0
+    auth_error: bytes | None = None
+    connections: int = 0
+    sets: int = 0
+
+    async def serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Answer the commands of one client connection.
+
+        Args:
+            reader: The connection's reader.
+            writer: The connection's writer.
+        """
+        self.connections += 1
+        try:
+            while header := await reader.readline():
+                args = []
+                for _ in range(int(header[1:])):
+                    length = int((await reader.readline())[1:])
+                    args.append((await reader.readexactly(length + 2))[:-2])
+                reply = b"+OK\r\n"
+                if self.auth_error and args[0].upper() in (b"AUTH", b"HELLO"):
+                    reply = self.auth_error
+                elif args[0].upper() == b"HELLO":
+                    # redis-py 8 opens each connection with HELLO 3.
+                    reply = b"%1\r\n+proto\r\n:3\r\n"
+                elif args[0].upper() == b"SET":
+                    self.sets += 1
+                    if self.faults:
+                        reply = self.faults.pop(0)
+                        if reply is None:
+                            return
+                writer.write(reply)
+                await writer.drain()
+        finally:
+            writer.close()
+
+
+@pytest.fixture
+async def fake_redis(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[_FakeRedis]:
+    """Point get_redis and get_redis_sync at a fake redis server.
+
+    The clients a test builds must be closed before it ends.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The fake server.
+    """
+    fake = _FakeRedis(faults=[])
+    server = await asyncio.start_server(fake.serve, "127.0.0.1", 0)
+    fake.port = port = server.sockets[0].getsockname()[1]
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: f"redis://127.0.0.1:{port}"
+    )
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
+    monkeypatch.delenv("REFLEX_REDIS_POOL_TIMEOUT", raising=False)
+    async with server:
+        yield fake
+
+
+_FAILOVER_FAULTS = {
+    "connection-closed": None,
+    "loading": b"-LOADING Redis is loading the dataset in memory\r\n",
+    "readonly": b"-READONLY You can't write against a read only replica.\r\n",
+}
+
+
 def test_redis_clients_have_no_socket_timeout(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
@@ -3128,6 +3549,134 @@ def test_redis_clients_have_no_socket_timeout(
     for client in (default, capped, prerequisites.get_redis_sync()):
         assert client is not None
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
+
+
+@pytest.mark.parametrize(
+    "error_name",
+    ["ConnectionError", "BusyLoadingError", "ReadOnlyError", "TimeoutError"],
+)
+async def test_redis_client_retries_failover_errors(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch, error_name: str
+):
+    """Errors of a failover or a restarting server are retried with a backoff."""
+    import redis.asyncio.retry
+    from redis import exceptions
+
+    sleep = mock.AsyncMock()
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    monkeypatch.setattr("redis.backoff.random.uniform", lambda *_: 0)
+    client = prerequisites.get_redis()
+    assert client is not None
+    retry = client.connection_pool.connection_kwargs["retry"]
+    error = getattr(exceptions, error_name)
+    command = mock.AsyncMock(side_effect=[error, error, error, "OK"])
+
+    assert await retry.call_with_retry(command, mock.AsyncMock()) == "OK"
+    assert command.await_count == 4
+    delays = [call.args[0] for call in sleep.await_args_list]
+    assert delays == [0.1, 0.2, 0.4]
+
+
+@pytest.mark.parametrize(
+    "fault", _FAILOVER_FAULTS.values(), ids=_FAILOVER_FAULTS.keys()
+)
+async def test_redis_client_command_reconnects_through_a_failover(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch, fault: bytes | None
+):
+    """A command that hits a failover reconnects after a backoff and succeeds."""
+    import redis.asyncio.retry
+
+    sleep = mock.AsyncMock()
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    fake_redis.faults = [fault] * 5
+    client = prerequisites.get_redis()
+    assert client is not None
+    try:
+        assert await client.set("key", "value")
+    finally:
+        await client.aclose()
+
+    assert fake_redis.sets == 6
+    assert fake_redis.connections == 6
+    assert sleep.await_count == 5
+
+
+@pytest.mark.parametrize(
+    "fault", _FAILOVER_FAULTS.values(), ids=_FAILOVER_FAULTS.keys()
+)
+async def test_redis_sync_client_command_reconnects_through_a_failover(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch, fault: bytes | None
+):
+    """The sync client rides out a failover the same way."""
+    import redis.retry
+
+    sleep = mock.Mock()
+    monkeypatch.setattr(redis.retry, "sleep", sleep)
+    fake_redis.faults = [fault] * 5
+    client = prerequisites.get_redis_sync()
+    assert client is not None
+    try:
+        assert await asyncio.to_thread(client.set, "key", "value")
+    finally:
+        client.close()
+
+    assert fake_redis.sets == 6
+    assert fake_redis.connections == 6
+    assert sleep.call_count == 5
+
+
+async def test_redis_clients_raise_other_errors_at_once(fake_redis: _FakeRedis):
+    """A deterministic error such as a ResponseError is raised without a retry."""
+    from redis.exceptions import ResponseError
+
+    fake_redis.faults = [b"-ERR unknown command 'SET'\r\n"] * 2
+    client = prerequisites.get_redis()
+    sync_client = prerequisites.get_redis_sync()
+    assert client is not None
+    assert sync_client is not None
+    try:
+        with pytest.raises(ResponseError):
+            await client.set("key", "value")
+        with pytest.raises(ResponseError):
+            await asyncio.to_thread(sync_client.set, "key", "value")
+    finally:
+        await client.aclose()
+        sync_client.close()
+
+    assert fake_redis.sets == 2
+    assert fake_redis.connections == 2
+
+
+async def test_redis_clients_raise_authentication_errors_at_once(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
+):
+    """A wrong password is raised on the first connection instead of retried."""
+    from redis.exceptions import AuthenticationError
+
+    fake_redis.auth_error = b"-WRONGPASS invalid username-password pair\r\n"
+    monkeypatch.setattr(
+        prerequisites,
+        "parse_redis_url",
+        lambda: f"redis://:wrong@127.0.0.1:{fake_redis.port}",
+    )
+    client = prerequisites.get_redis()
+    sync_client = prerequisites.get_redis_sync()
+    assert client is not None
+    assert sync_client is not None
+    try:
+        with pytest.raises(AuthenticationError) as excinfo:
+            await client.set("key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 1
+        with pytest.raises(AuthenticationError) as excinfo:
+            await asyncio.to_thread(sync_client.set, "key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 2
+    finally:
+        await client.aclose()
+        sync_client.close()
+
+    assert fake_redis.sets == 0
 
 
 async def test_redis_client_cancel_mid_send_always_ends_task():
@@ -3234,7 +3783,6 @@ def test_get_redis_explicit_pool_timeout_is_not_shrunk(
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
     """REFLEX_REDIS_MAX_CONNECTIONS caps the pool and makes it wait instead of raise."""
     from redis.asyncio import BlockingConnectionPool
-    from redis.exceptions import RedisError
 
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
@@ -3246,7 +3794,7 @@ def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPat
     assert isinstance(pool, BlockingConnectionPool)
     assert pool.max_connections == 3
     assert pool.timeout == 5
-    assert pool.connection_kwargs["retry_on_error"] == [RedisError]
+    assert pool.connection_kwargs["retry"].get_retries() == 8
     assert redis.auto_close_connection_pool
 
 
@@ -3291,3 +3839,16 @@ async def test_get_redis_max_connections_waits_for_release(
     for connection in connections[1:]:
         await pool.release(connection)
     await pool.disconnect()
+
+
+async def test_health_probe_does_not_retry(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """A failing probe returns before the failover retry budget elapses."""
+    monkeypatch.setattr(prerequisites, "_health_redis", None)
+    client = prerequisites._get_health_redis()
+    assert client is not None
+    try:
+        assert client.connection_pool.connection_kwargs["retry"].get_retries() == 0
+    finally:
+        await prerequisites.close_health_redis()

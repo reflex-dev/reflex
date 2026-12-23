@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from reflex_build_sdk._async.resources.connections import AsyncConnections
 from reflex_build_sdk._async.resources.databases import AsyncDatabase
 from reflex_build_sdk._async.resources.environments import AsyncEnvironments
+from reflex_build_sdk._async.resources.feedback import AsyncFeedback
 from reflex_build_sdk._async.resources.sign_in import AsyncSignIn
 from reflex_build_sdk._base import path_segment
 from reflex_build_sdk.types import (
@@ -294,6 +295,8 @@ class AsyncApps:
     sign_in: AsyncSignIn
     # Call third-party services an app is connected to.
     connections: AsyncConnections
+    # Send the feedback an app's users record in it to the app's owner.
+    feedback: AsyncFeedback
 
     def __init__(self, client: AsyncReflexBuild) -> None:
         """Bind the resource to a client.
@@ -308,6 +311,7 @@ class AsyncApps:
         self.database = AsyncDatabase(client)
         self.sign_in = AsyncSignIn(client)
         self.connections = AsyncConnections(client)
+        self.feedback = AsyncFeedback(client)
 
     async def list(
         self, *, project_id: uuid.UUID | str | None = None
