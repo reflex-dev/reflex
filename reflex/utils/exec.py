@@ -503,7 +503,9 @@ def _frontend_prod_app():
     return Starlette(routes=[get_frontend_mount()])
 
 
-def run_frontend_prod(host: str, port: int):
+def run_frontend_prod(
+    host: str, port: int, on_shutdown: Callable[[], None] | None = None
+):
     """Run the frontend in production mode by serving compiled static files.
 
     Uses the same granian/uvicorn infrastructure as the backend.
@@ -511,12 +513,18 @@ def run_frontend_prod(host: str, port: int):
     Args:
         host: The host to serve on.
         port: The port to serve on.
+        on_shutdown: Called when granian begins to shut down, before it waits
+            for its workers.
     """
     loglevel = get_config().loglevel.subprocess_level()
 
     if should_use_granian():
         run_granian_backend_prod(
-            host, port, loglevel, app_target=f"{__name__}:_frontend_prod_app"
+            host,
+            port,
+            loglevel,
+            app_target=f"{__name__}:_frontend_prod_app",
+            on_shutdown=on_shutdown,
         )
     else:
         run_uvicorn_backend_prod(
@@ -1035,9 +1043,9 @@ def run_backend_prod(
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
         on_shutdown: Called when granian, which runs in this process, begins
-            to shut down, before it waits for its workers. Not called for
-            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
-            to the CLI kills shortly after, without waiting for its cleanup.
+            to shut down, before it waits for its workers. Not forwarded to
+            gunicorn or uvicorn: that server runs as a subprocess, so the
+            parent's signal handlers stay installed.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
@@ -1063,6 +1071,9 @@ def run_uvicorn_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+
+    Raises:
+        SystemExit: If the server process exits with a non-zero failure code.
     """
     import os
     import shlex
@@ -1105,14 +1116,26 @@ def run_uvicorn_backend_prod(
         *("--log-level", loglevel.value),
     ]
 
-    processes.new_process(
+    process = processes.new_process(
         command,
-        run=True,
         show_logs=True,
         env={
             environment.REFLEX_SKIP_COMPILE.name: "true"
         },  # skip compile for prod backend
     )
+    with process:
+        while True:
+            try:
+                returncode = process.wait()
+                break
+            except (KeyboardInterrupt, SystemExit):
+                # Forward SIGTERM so gunicorn stops its workers gracefully and
+                # keep waiting; on Windows, console Ctrl-C already reached the
+                # subprocess, and Popen.terminate() would hard-kill it.
+                if not constants.IS_WINDOWS and process.poll() is None:
+                    process.terminate()
+    if returncode not in processes.accepted_return_codes():
+        raise SystemExit(returncode if returncode > 0 else 128 - returncode)
 
 
 def _backend_start_method() -> str | None:

@@ -482,3 +482,12 @@ def test_stub_build_uses_runtime_requirements(
     """Stub generation resolves every runtime dependency at its declared floor."""
     builder = builder_class(str(package))
     assert set(builder.metadata.core.dependencies) <= set(builder.config.dependencies)
+
+
+@BUILDERS
+def test_core_stub_build_uses_runtime_requirements(
+    builder_class: type[BuilderInterface],
+):
+    """Stub generation imports core modules against their declared version floors."""
+    core = builder_class(str(REPO_ROOT / "packages" / "reflex-components-core"))
+    assert set(core.config.dependencies) == {"ruff", *core.metadata.core.dependencies}
