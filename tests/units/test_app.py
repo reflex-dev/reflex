@@ -47,6 +47,7 @@ from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
+from reflex_base.plugins.base import PostCompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
@@ -72,6 +73,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from typing_extensions import Unpack
 
 import reflex as rx
 from reflex import constants
@@ -90,6 +92,7 @@ from reflex.app import (
     _sio_loads,
     _SocketSession,
     default_overlay_component,
+    ping,
 )
 from reflex.compiler.compiler import (
     _compile_app,
@@ -105,6 +108,7 @@ from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
+from reflex.middleware.middleware import Middleware
 from reflex.model import Model
 from reflex.session_middleware import SessionMiddleware
 from reflex.state import (
@@ -3031,6 +3035,125 @@ def compile_app_root_from_page_wraps(
     return _compile_app(app_root)
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    ("plugin_cls", "tailwind_entries"),
+    [
+        (
+            rx.plugins.TailwindV3Plugin,
+            (
+                '    "postcss-import": {},\n'
+                "tailwindcss: {},\n"
+                "    autoprefixer: noVendorPrefix ? false : {},\n"
+            ),
+        ),
+        (rx.plugins.TailwindV4Plugin, '  "@tailwindcss/postcss": {},\n'),
+    ],
+)
+def test_compile_resets_postcss_config_when_tailwind_is_removed(
+    plugin_cls: type[rx.plugins.Plugin],
+    tailwind_entries: str,
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A removed Tailwind plugin leaves nothing behind in postcss.config.js.
+
+    Args:
+        plugin_cls: The Tailwind plugin that the first compile is configured with.
+        tailwind_entries: The postcss plugin entries that the plugin compiles to.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(app_name="testing", plugins=[plugin_cls()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    postcss_config = web_dir / constants.Dirs.POSTCSS_JS
+    template = (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
+
+    template_entries = (
+        '    "postcss-import": {},\n    autoprefixer: noVendorPrefix ? false : {},\n'
+    )
+
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template.replace(
+        template_entries, tailwind_entries
+    ).removesuffix("\n")
+
+    conf.plugins = []
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template
+
+
+@pytest.mark.parametrize("provider", ["save", "asset", "both"])
+def test_postcss_plugin_replacements(
+    provider, compilable_app, mocker, clean_registration_context
+):
+    """Only competing plugin outputs should warn when replacing PostCSS.
+
+    Args:
+        provider: Which plugin output hooks supply the file.
+        compilable_app: App and web directory for the compile.
+        mocker: Mock fixture.
+        clean_registration_context: Isolate the plugin configuration.
+    """
+
+    class PostCSSPlugin(rx.plugins.Plugin):
+        """Replace the config before applying a final edit."""
+
+        def pre_compile(self, **context):
+            """Schedule a replacement and a modifier.
+
+            Args:
+                context: Compiler hooks.
+            """
+            if provider in ("save", "both"):
+                context["add_save_task"](lambda: (constants.Dirs.POSTCSS_JS, "saved"))
+            context["add_modify_task"](
+                constants.Dirs.POSTCSS_JS, lambda source: source + "!"
+            )
+
+        def get_static_assets(self, **context):
+            """Supply a whole file through the static asset hook.
+
+            Args:
+                context: Compiler hooks.
+
+            Returns:
+                The requested static asset, if any.
+            """
+            if provider in ("asset", "both"):
+                return [(Path(constants.Dirs.POSTCSS_JS), b"static")]
+            return []
+
+    conf = rx.Config(app_name="testing", plugins=[PostCSSPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    warn = mocker.patch("reflex.compiler.compiler.logger.warning")
+    path = web_dir / constants.Dirs.POSTCSS_JS
+    app._compile()
+    assert path.read_text(encoding="utf-8") == (
+        "saved!" if provider == "save" else "static!"
+    )
+    if provider == "both":
+        warn.assert_called_once_with(
+            f"Plugin PostCSSPlugin is overwriting existing files at {path}."
+        )
+    else:
+        warn.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "react_strict_mode",
     [True, False],
@@ -4197,6 +4320,129 @@ def test_call_app():
     assert isinstance(api.app, CORSMiddleware)
     assert isinstance(api.app.app, SessionMiddleware)
     assert api.app.app.app is app._api
+
+
+class _GateMiddleware(Middleware):
+    """A middleware a plugin installs from post_compile."""
+
+    async def preprocess(self, app: App, state: BaseState, event: Event) -> None:
+        """Let every event through.
+
+        Args:
+            app: The app.
+            state: The state.
+            event: The event.
+        """
+
+
+@dataclasses.dataclass
+class _GatePlugin(Plugin):
+    """Installs a middleware and a route from post_compile, failing its first calls."""
+
+    failures: int = 0
+    calls: int = 0
+
+    def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
+        """Install the gate, unless this call is one of the configured failures.
+
+        Args:
+            context: The hook context.
+
+        Raises:
+            ValueError: While ``failures`` calls have not yet been made.
+        """
+        self.calls += 1
+        if self.calls <= self.failures:
+            msg = "misconfigured"
+            raise ValueError(msg)
+        app = context["app"]
+        assert app._api is not None
+        app.add_middleware(_GateMiddleware())
+        app._api.add_route("/_gate", ping, methods=["GET"])
+
+
+def _app_with_plugins(mocker: MockerFixture, *plugins: Plugin) -> App:
+    """Create an app whose config lists the given plugins.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        plugins: The plugins to configure.
+
+    Returns:
+        An app with ``_compile`` mocked out.
+    """
+    conf = rx.Config(app_name="testing", plugins=list(plugins))
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app = App()
+    app._compile = unittest.mock.Mock()
+    return app
+
+
+def _plugin_mutations(app: App) -> tuple[int, list[tuple[str, str]]]:
+    """Summarize what plugin post_compile hooks added to the app.
+
+    Args:
+        app: The app.
+
+    Returns:
+        The number of gate middlewares, and the gate and upload routes in order.
+    """
+    assert app._api is not None
+    return (
+        sum(isinstance(middleware, _GateMiddleware) for middleware in app._middlewares),
+        [
+            (type(route).__name__, route.path)
+            for route in app._api.routes
+            if isinstance(route, (Mount, Route))
+            and route.path in ("/_gate", "/_upload")
+        ],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_builds_asgi_app_once(mocker: MockerFixture):
+    """A second call returns the first ASGI app, without compiling or running hooks.
+
+    Compiling again without the hooks would leave plugins unaware of what the
+    second compile found; running the hooks again would repeat what they add.
+    """
+    plugin = _GatePlugin()
+    app = _app_with_plugins(mocker, plugin)
+    compile_mock = mocker.patch.object(app, "_compile")
+
+    first = app()
+    second = app()
+
+    assert second is first
+    assert compile_mock.call_count == 1
+    assert plugin.calls == 1
+    assert _plugin_mutations(app) == (
+        1,
+        [("Route", "/_upload"), ("Mount", "/_upload"), ("Route", "/_gate")],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_resumes_post_compile_after_failure(mocker: MockerFixture):
+    """A hook that raised runs again; the hooks before it, the implicit one too, do not."""
+    first_plugin = _GatePlugin()
+    failing_plugin = _GatePlugin(failures=1)
+    app = _app_with_plugins(mocker, first_plugin, failing_plugin)
+
+    with pytest.raises(ValueError, match=r"^misconfigured$"):
+        app()
+    app()
+
+    assert (first_plugin.calls, failing_plugin.calls) == (1, 2)
+    assert _plugin_mutations(app) == (
+        2,
+        [
+            ("Route", "/_upload"),
+            ("Mount", "/_upload"),
+            ("Route", "/_gate"),
+            ("Route", "/_gate"),
+        ],
+    )
 
 
 def _probe_worker_token_identity(app: App, redis: AsyncMock, sender: Connection):

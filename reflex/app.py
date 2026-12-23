@@ -954,6 +954,16 @@ class App(MiddlewareMixin, LifespanMixin):
     # that already compiled and skips re-evaluation.
     _evaluated_pages: set[str] = dataclasses.field(default_factory=set)
 
+    # The ASGI app __call__ built. Building it runs the plugins' post_compile
+    # hooks and mounts onto the api and a Starlette api_transformer, none of
+    # which can be repeated, so an app instance builds it once.
+    _asgi_app: ASGIApp | None = None
+
+    # How many lifecycle plugins have completed post_compile. A hook that raises
+    # leaves the count, so the next call resumes at it rather than repeating
+    # the hooks before it.
+    _post_compiled_plugins: int = 0
+
     # The backend API object.
     _api: Starlette | None = None
 
@@ -1264,10 +1274,23 @@ class App(MiddlewareMixin, LifespanMixin):
         return f"<App state={self._state.__name__ if self._state else None}>"
 
     def __call__(self) -> ASGIApp:
-        """Run the backend api instance.
+        """Compile the app and build its ASGI app, once per app instance.
+
+        A later call returns the ASGI app the first one built, without
+        compiling again or running plugin hooks.
 
         Returns:
-            The backend api.
+            The backend ASGI app.
+        """
+        if self._asgi_app is None:
+            self._asgi_app = self._build_asgi_app()
+        return self._asgi_app
+
+    def _build_asgi_app(self) -> ASGIApp:
+        """Compile the app, run plugin post_compile hooks and wrap the backend api.
+
+        Returns:
+            The backend ASGI app.
 
         Raises:
             ValueError: If the app has not been initialized.
@@ -1301,8 +1324,9 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        for plugin in self._lifecycle_plugins():
+        for plugin in self._lifecycle_plugins()[self._post_compiled_plugins :]:
             plugin.post_compile(app=self)
+            self._post_compiled_plugins += 1
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
         GLOBAL_CACHE.clear()
