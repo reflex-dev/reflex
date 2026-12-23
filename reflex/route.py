@@ -166,6 +166,82 @@ def _get_route_regex(segments: tuple[str | _DynamicSegment, ...]) -> re.Pattern[
     return re.compile(f"^{regex_pattern}/?$", re.IGNORECASE | re.ASCII)
 
 
+# Preserve the keyword-based API for callers that already use encoded routes.
+# The router itself keeps literal segments separate from dynamic markers.
+def replace_brackets_with_keywords(input_string: str) -> str:
+    """Replace brackets and everything inside it in a string with a keyword.
+
+    Example:
+        >>> replace_brackets_with_keywords("/posts")
+        '/posts'
+        >>> replace_brackets_with_keywords("/posts/[slug]")
+        '/posts/__SINGLE_SEGMENT__'
+        >>> replace_brackets_with_keywords("/posts/[slug]/comments")
+        '/posts/__SINGLE_SEGMENT__/comments'
+        >>> replace_brackets_with_keywords("/posts/[[slug]]")
+        '/posts/__DOUBLE_SEGMENT__'
+        >>> replace_brackets_with_keywords("/posts/[[...splat]]")
+        '/posts/__DOUBLE_CATCHALL_SEGMENT__'
+
+    Args:
+        input_string: String to replace.
+
+    Returns:
+        new string containing keywords.
+    """
+    # Replace [<slug>] with __SINGLE_SEGMENT__
+    return constants.RouteRegex.ARG.sub(
+        constants.RouteRegex.SINGLE_SEGMENT,
+        # Replace [[slug]] with __DOUBLE_SEGMENT__
+        constants.RouteRegex.OPTIONAL_ARG.sub(
+            constants.RouteRegex.DOUBLE_SEGMENT,
+            # Replace [[...splat]] with __DOUBLE_CATCHALL_SEGMENT__
+            input_string.replace(
+                constants.RouteRegex.SPLAT_CATCHALL,
+                constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
+            ),
+        ),
+    )
+
+
+def route_specificity(keyworded_route: str) -> tuple[int, int, int]:
+    """Get the specificity of a route with keywords.
+
+    The smaller the number, the more specific the route is.
+
+    Args:
+        keyworded_route: The route with keywords.
+
+    Returns:
+        A tuple containing the counts of double catchall segments,
+        double segments, and single segments in the route.
+    """
+    return (
+        keyworded_route.count(constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT),
+        keyworded_route.count(constants.RouteRegex.DOUBLE_SEGMENT),
+        keyworded_route.count(constants.RouteRegex.SINGLE_SEGMENT),
+    )
+
+
+def get_route_regex(keyworded_route: str) -> re.Pattern[str]:
+    """Get the regex pattern for a route with keywords.
+
+    Args:
+        keyworded_route: The route with keywords.
+
+    Returns:
+        A compiled regex pattern for the route.
+    """
+    markers = {
+        constants.RouteRegex.SINGLE_SEGMENT: _DynamicSegment.REQUIRED,
+        constants.RouteRegex.DOUBLE_SEGMENT: _DynamicSegment.OPTIONAL,
+        constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT: _DynamicSegment.SPLAT,
+    }
+    return _get_route_regex(
+        tuple(markers.get(part, part) for part in keyworded_route.split("/"))
+    )
+
+
 def get_router(routes: list[str]) -> Callable[[str], str | None]:
     """Get a function that computes the route for a given path.
 

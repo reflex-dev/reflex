@@ -4,7 +4,25 @@ from reflex_base import constants
 
 import reflex as rx
 from reflex.app import App
-from reflex.route import get_route_args, get_router, verify_route_validity
+from reflex.route import (
+    get_route_args,
+    get_route_regex,
+    get_router,
+    replace_brackets_with_keywords,
+    route_specificity,
+    verify_route_validity,
+)
+
+
+def test_keyworded_route_helpers():
+    """The public helpers still accept and produce legacy route markers."""
+    encoded = replace_brackets_with_keywords("posts/[id]/[[tab]]")
+    assert encoded == "posts/__SINGLE_SEGMENT__/__DOUBLE_SEGMENT__"
+    assert route_specificity(encoded) == (0, 1, 1)
+    pattern = get_route_regex(encoded)
+    assert pattern.fullmatch("/posts/42")
+    assert pattern.fullmatch("/posts/42/comments")
+    assert not pattern.fullmatch("/posts")
 
 
 @pytest.mark.parametrize(
