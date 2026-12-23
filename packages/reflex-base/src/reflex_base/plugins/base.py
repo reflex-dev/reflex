@@ -238,10 +238,10 @@ class Plugin:
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Called when the app builds its backend, after compiling.
 
-        Completes at most once per app instance, however often the ASGI app is
-        requested, so the hook may add middleware or routes to the app without
-        a guard of its own. A hook that raises runs again on the next request,
-        so it should validate before it changes the app.
+        Completes at most once per app instance, however often the app is
+        called, so the hook may add middleware or routes to the app without a
+        guard of its own. A hook that raises runs again the next time the app
+        is called, so it should validate before it changes the app.
 
         Args:
             context: The context for the plugin.
