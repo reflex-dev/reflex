@@ -1,0 +1,1 @@
+With FastAPI 0.166 or later, warn again when an `api_transformer` lifespan is also registered with `register_lifespan_task`, so it would run twice, and name that lifespan again when middleware that raises on lifespan startup skips it.

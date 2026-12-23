@@ -38,7 +38,7 @@ from reflex_base.event import (
 from reflex_base.style import Style, format_as_emotion
 from reflex_base.utils import format, imports, types
 from reflex_base.utils.compat import MISSING_TYPE
-from reflex_base.utils.exceptions import BackendVarFormatError
+from reflex_base.utils.exceptions import BackendVarFormatError, ChildrenTypeError
 from reflex_base.utils.imports import ImportDict, ImportVar, ParsedImportDict
 from reflex_base.vars import VarData
 from reflex_base.vars.base import (
@@ -1284,8 +1284,6 @@ class Component(BaseComponent, ABC):
 
     @classmethod
     def _validate_children(cls, children: tuple | list):
-        from reflex_base.utils.exceptions import ChildrenTypeError
-
         for child in children:
             if isinstance(child, (tuple, list)):
                 cls._validate_children(child)
@@ -1314,29 +1312,27 @@ class Component(BaseComponent, ABC):
         Returns:
             The component.
         """
-        # Import here to avoid circular imports.
-        from reflex_components_core.base.bare import Bare
-        from reflex_components_core.base.fragment import Fragment
-
         # Filter out None props
         props = {key: value for key, value in props.items() if value is not None}
 
         # Validate all the children.
         cls._validate_children(children)
 
-        children_normalized = [
-            (
-                child
-                if isinstance(child, Component)
-                else (
-                    Fragment.create(*child)
-                    if isinstance(child, tuple)
-                    else Bare.create(contents=LiteralVar.create(child))
-                )
-            )
-            for child in children
-        ]
+        # Resolve these circular imports only for children that need wrapping.
+        children_normalized = []
+        for child in children:
+            if isinstance(child, Component):
+                children_normalized.append(child)
+            elif isinstance(child, tuple):
+                from reflex_components_core.base.fragment import Fragment
 
+                children_normalized.append(Fragment.create(*child))
+            else:
+                from reflex_components_core.base.bare import Bare
+
+                children_normalized.append(
+                    Bare.create(contents=LiteralVar.create(child))
+                )
         return cls._create(children_normalized, **props)
 
     @classmethod
@@ -1528,11 +1524,6 @@ class Component(BaseComponent, ABC):
             children: The children of the component.
 
         """
-        from reflex_components_core.base.fragment import Fragment
-        from reflex_components_core.core.cond import Cond
-        from reflex_components_core.core.foreach import Foreach
-        from reflex_components_core.core.match import Match
-
         no_valid_parents_defined = all(child._valid_parents == [] for child in children)
         if (
             not self._invalid_children
@@ -1540,6 +1531,11 @@ class Component(BaseComponent, ABC):
             and no_valid_parents_defined
         ):
             return
+
+        from reflex_components_core.base.fragment import Fragment
+        from reflex_components_core.core.cond import Cond
+        from reflex_components_core.core.foreach import Foreach
+        from reflex_components_core.core.match import Match
 
         comp_name = type(self).__name__
         allowed_components = [

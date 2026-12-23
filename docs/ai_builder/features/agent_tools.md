@@ -1,30 +1,29 @@
 ---
-tags: AI Builder
-description: How the Reflex Build agent uses web search, Python, and image generation while building an app.
+tags: Platform
+description: Use a thread to check information, analyze company data with Python, or generate a visual for an app.
 ---
 
 # Agent Tools
 
-Inside an app's Build conversation, the agent can search the web, run Python, and generate images. These tools appear in generation progress so you can see how the agent is working.
+In a [thread](/docs/ai/features/apps-and-threads/), the agent can search the web, run Python, and generate images. Watch the activity in the thread to see which tools it uses. You can ask for an analysis and then decide whether to turn it into an app or [automation](/docs/ai/features/workflows/).
 
-For MCP and Reflex Agent Skills used by local coding assistants outside the Builder, see [Agent Toolkit](/docs/ai/features/agent-toolkit/).
+For MCP and Reflex Agent Skills used by local coding assistants outside the thread, see [Agent Toolkit](/docs/ai/features/agent-toolkit/).
 
 ## Web Search
 
-The agent can search the web when a request needs current information, package documentation, or external implementation details. The workspace shows the search queries it uses.
+The agent can search the web when a request needs current information, package documentation, or external implementation details. Follow the search activity in the thread.
 
-Tell the agent what kind of source or information to prioritize:
+Tell the agent which sources to check.
 
-```text
-Check the current Stripe Python SDK documentation and use the supported
-Checkout Session flow. Do not use an unofficial package.
+```text prompt
+Check the current Stripe Python SDK documentation and use the supported Checkout Session flow. Do not use an unofficial package.
 ```
 
-Review important facts before shipping. Search results provide context for the build, but they do not replace validation against an authoritative source.
+Open the official documentation and check that the example matches the SDK version listed in the app's `pyproject.toml`.
 
 ## Run Python
 
-The agent can run Python on demand while building or debugging. It can use the output to:
+The agent can run Python to answer a question or check an implementation.
 
 - Check a script or calculation before adding it to the app.
 - Inspect and transform sample data.
@@ -32,14 +31,13 @@ The agent can run Python on demand while building or debugging. It can use the o
 - Reproduce an error or validate a proposed fix.
 - Run tests and other project commands.
 
-Ask for the result you want verified rather than prescribing every command:
+For example, ask the agent to check a calculation against your [sample delivery data](/docs/platform/connect-data/).
 
-```text
-Test the CSV transformation with the attached sample before wiring it into
-the upload workflow. Show empty rows and malformed dates as validation errors.
+```text prompt
+Use Python to count late orders by supplier. Apply the Delivery target rule from project knowledge and show the IDs you counted. List open orders separately.
 ```
 
-Code run during generation is part of the build process. It does not automatically become a user-facing app feature unless the agent adds the corresponding code to the project.
+With the sample rule, only PO-102 counts as late. If you need that calculation in a dashboard, ask the agent to add it to the app and test PO-103, which arrived within the one-day allowance.
 
 ## Generate Images
 
@@ -47,10 +45,8 @@ Ask the agent to generate an image when the app needs an original illustration, 
 
 Describe the intended use, composition, and constraints:
 
-```text
-Generate a wide, abstract hero background for a financial dashboard. Use navy
-and teal, leave the left third visually quiet for heading text, and do not add
-words, logos, or interface elements.
+```text prompt
+Generate a wide, abstract hero background for a financial dashboard. Use navy and teal, leave the left third visually quiet for heading text, and do not add words, logos, or interface elements.
 ```
 
 After generation:
@@ -66,7 +62,7 @@ To provide an existing image as design context instead, see [Images and Attachme
 
 - Do not put passwords, API keys, private tokens, or production credentials in a prompt.
 - Use [Secrets](/docs/ai/features/secrets/) or an integration form for credentials.
-- Do not ask the agent to search for or reproduce private data.
+- Keep private company data out of web search queries.
 - Review generated assets and third-party information before publishing them.
 
 ## Related

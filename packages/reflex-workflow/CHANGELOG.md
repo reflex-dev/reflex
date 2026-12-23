@@ -1,3 +1,19 @@
+## v0.2.1 (2026-12-16)
+
+### Features
+
+- `Workflow.by(...)` logs a warning, once per process, when it looks up runs by a column the model declares no index on, naming the column to give `index=True`. ([#8207](https://github.com/reflex-dev/reflex/issues/8207))
+
+### Performance
+
+- Claiming work no longer slows down as a backlog builds: a claim reads about as many rows as it takes instead of sorting everything that is due, and a worker running all the steps it may no longer queries the database each time it is woken. With tens of thousands of runs waiting, workers put a small fraction of the previous load on the database. Each workflow table gains two indexes, `ix_<table>_held_due` for runs holding a delivered event and `ix_<table>_on_time` for runs due on a schedule; generate and apply a migration to create them. ([#8201](https://github.com/reflex-dev/reflex/issues/8201))
+- A step now costs the database three round trips instead of seven: the claim reads the runs it took, so a step no longer opens a transaction of its own to load its row, and a step that returns the next one announces it in the statement that commits it. A claim costs two more round trips than before for all the runs it takes together, or two more for each group it takes from under a `Limit`. A workflow with a relationship loaded along with its rows, such as `lazy="joined"`, is not read back: its claims cost what they did, and each step still reads its own run. ([#8204](https://github.com/reflex-dev/reflex/issues/8204))
+
+### Miscellaneous
+
+- With telemetry on, a worker running all the steps it may refreshes the `reflex.workflow.next_due` gauge once per `poll_interval`, so work that arrives while its steps run still reads as due. ([#8206](https://github.com/reflex-dev/reflex/issues/8206))
+
+
 ## v0.2.0 (2026-12-07)
 
 ### Features

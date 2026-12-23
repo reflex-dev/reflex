@@ -13,8 +13,8 @@ restyle others and replace the rest::
             ui.launcher("Report a problem", background="crimson"),
         )
 
-Nothing here moves on its own: an animation in the recorded tab would have
-every frame encoded.
+The default pill keeps its position across pages. The individual helpers also
+remain available to apps that supply their own layout.
 """
 
 from __future__ import annotations
@@ -170,6 +170,24 @@ def microphone_button(**props: Any) -> rx.Component:
     Returns:
         The button.
     """
+    return _microphone_button(
+        rx.icon("mic", size=16), rx.icon("mic-off", size=16), props
+    )
+
+
+def _microphone_button(
+    on: rx.Component, off: rx.Component, props: dict[str, Any]
+) -> rx.Component:
+    """Share microphone states and labels across both layouts.
+
+    Args:
+        on: Icon when recording audio.
+        off: Icon when muted.
+        props: Overrides for the button.
+
+    Returns:
+        The microphone control.
+    """
     heard = recorder.microphone == "on"
     label = rx.match(
         recorder.microphone,
@@ -195,8 +213,8 @@ def microphone_button(**props: Any) -> rx.Component:
         button(
             rx.cond(
                 heard,
-                rx.icon("mic", size=16),
-                rx.fragment(rx.icon("mic-off", size=16), rx.el.span("Muted")),
+                on,
+                rx.fragment(off, rx.el.span("Muted")),
             ),
             **_with_defaults(
                 props,
@@ -218,6 +236,45 @@ def microphone_button(**props: Any) -> rx.Component:
             ),
         ),
     )
+
+
+def _failure(failed: str) -> rx.Var[str]:
+    """Get what to tell the user once the upload failed, or the app refused it.
+
+    Args:
+        failed: What to tell them when it failed, and sending it again may work.
+
+    Returns:
+        The message for ``recorder.refusal``.
+    """
+    return rx.match(
+        recorder.refusal,
+        (
+            "not_accepting",
+            (
+                "This app isn't accepting feedback right now. Your recording "
+                "is saved here, so you can send it later."
+            ),
+        ),
+        (
+            "sign_in_required",
+            "Sign in to send feedback. Your recording is saved here.",
+        ),
+        ("too_large", "This recording is too large to send. Download it to keep it."),
+        ("refused", "This app refused the recording. Your recording is saved here."),
+        failed,
+    ).to(str)
+
+
+def _send_again_label() -> rx.Var[str]:
+    """Get the label of the button that sends a recording again after it failed.
+
+    The button is left out for a recording too large to send.
+
+    Returns:
+        "Retry" when sending it again may work, else "Send".
+    """
+    return rx.cond(recorder.refusal == "", "Retry", "Send").to(str)
 
 
 def message() -> rx.Var[str]:
@@ -257,11 +314,11 @@ def message() -> rx.Var[str]:
             ("resuming", "Pick this tab to continue…"),
             (
                 "unsent",
-                f"Your feedback was not sent before the page reloaded.{lost}",
+                f"Recording stopped. Your feedback has not been sent.{lost}",
             ),
             ("finishing", "Finishing…"),
             ("uploading", "Uploading…"),
-            ("failed", "Upload failed."),
+            ("failed", _failure("Upload failed.")),
             ("empty", "Nothing was recorded."),
             ("sent", "Thanks! Your feedback was sent."),
             "",
@@ -323,7 +380,10 @@ def _controls() -> rx.Component:
         (
             "failed",
             rx.fragment(
-                button("Retry", on_click=recorder.send),
+                rx.cond(
+                    recorder.refusal != "too_large",
+                    button(_send_again_label(), on_click=recorder.send),
+                ),
                 button("Save video", on_click=recorder.save_videos),
                 discard,
             ),
@@ -407,7 +467,7 @@ def note_input(draft: ObjectVar[recorder.DraftComment], **props: Any) -> rx.Comp
         **_with_defaults(
             props,
             default_value=draft.text,
-            read_only=recorder.status != "recording",
+            read_only=(recorder.status != "recording") | recorder.paused,
             placeholder="What should we know about this?",
             aria_label=f"Comment {draft.id}",
             on_change=recorder.edit(draft),
@@ -537,4 +597,6 @@ def feedback_ui() -> rx.Component:
     Returns:
         The UI.
     """
-    return rx.fragment(comments(), drawing_surface(), toolbar(), launcher())
+    from ._controls import controls
+
+    return controls()

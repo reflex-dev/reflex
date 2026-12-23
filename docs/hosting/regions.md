@@ -5,7 +5,6 @@ import reflex as rx
 REGIONS_DICT = {
     "ams": "Amsterdam, Netherlands",
     "arn": "Stockholm, Sweden",
-    "bom": "Mumbai, India",
     "cdg": "Paris, France",
     "dfw": "Dallas, Texas (US)",
     "ewr": "Secaucus, NJ (US)",
@@ -13,7 +12,6 @@ REGIONS_DICT = {
     "gru": "Sao Paulo, Brazil",
     "iad": "Ashburn, Virginia (US)",
     "jnb": "Johannesburg, South Africa",
-    "lax": "Los Angeles, California (US)",
     "lhr": "London, United Kingdom",
     "nrt": "Tokyo, Japan",
     "ord": "Chicago, Illinois (US)",
@@ -26,7 +24,6 @@ REGIONS_DICT = {
 COUNTRIES_CODES = {
     "ams": "NL",
     "arn": "SE",
-    "bom": "IN",
     "cdg": "FR",
     "dfw": "US",
     "ewr": "US",
@@ -34,7 +31,6 @@ COUNTRIES_CODES = {
     "gru": "BR",
     "iad": "US",
     "jnb": "ZA",
-    "lax": "US",
     "lhr": "GB",
     "nrt": "JP",
     "ord": "US",
@@ -49,27 +45,28 @@ COUNTRIES_CODES = {
 
 Regions are the locations where Reflex runs your app. Add regions closer to your users to improve latency and availability.
 
-## Manage regions in Reflex Build
+## Manage regions
 
-1. Open **Deployments** and select the app.
-2. Open **Settings > Regions**.
-3. Select **Add new region**.
-4. Choose the region and number of instances, then review the resource change before confirming.
+Open **Apps** and select the app.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/settings_regions.webp",
-    alt="Region settings with the current and available deployment regions",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+- For an app built in a thread, open **Production**. In **Live now**, select **Manage** beside **Regions**, choose a region, and select **Add**.
+- For a CLI deployment, open **Settings → Regions → Add new region**. Choose a region and number of instances, then select **Add region**.
+
+````md guide-frame
+![The Regions page for a CLI deployment shows the current region and Add new region.](/docs/platform-guides/regions.png)
+
+Check the current region before adding another location.
+````
+
+Your organization can restrict which regions you can select. See [Policies and Limits](/docs/ai/organization/policies-and-limits/).
 
 You can remove a region when the app has more than one. Removing it makes the app unavailable in that region.
 
-The table below lists the Reflex Cloud region codes. A connected Google Cloud account uses the region chosen in the organization's Cloud Provider settings.
+The table lists regions for new deployments on Reflex-managed hosting. Mumbai (`bom`) and Los Angeles (`lax`) can serve existing machines but no longer accept new ones. For new machines, choose Singapore (`sin`) or San Jose (`sjc`), respectively.
 
-```python eval
+For [Google Cloud](/docs/hosting/cloud-providers/), the selected connection determines the region. Check the region under **Organization settings → Cloud providers** or run `reflex cloud providers connections`.
+
+```python eval notest
 rx.el.table(
     rx.el.thead(
         rx.el.tr(
@@ -77,13 +74,13 @@ rx.el.table(
                 rx.el.div(
                     "Region",
                 ),
-                class_name="px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
+                class_name="w-24 sm:w-1/3 px-3 sm:px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
             ),
             rx.el.th(
                 rx.el.div(
-                    "Country",
+                    "Location",
                 ),
-                class_name="px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
+                class_name="px-3 sm:px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
             ),
         ),
         class_name="bg-muted",
@@ -96,19 +93,22 @@ rx.el.table(
                         region,
                         class_name="h-5 rounded-md border justify-start items-center inline-flex bg-background text-xs font-medium shrink-0 px-1.5 w-fit text-foreground border-border",
                     ),
-                    class_name="px-6 py-3",
+                    class_name="px-3 sm:px-6 py-3",
                 ),
                 rx.el.td(
                     rx.el.div(
-                        rx.image(
+                        rx.el.img(
                             src=f"https://build.reflex.dev/flags/{COUNTRIES_CODES[region]}.svg",
-                            alt="Region country flag",
-                            class_name="rounded-[2px] mr-2 w-5 h-4",
+                            alt="",
+                            class_name="w-5 h-4 shrink-0 rounded-[2px]",
                         ),
-                        REGIONS_DICT[region],
+                        rx.el.span(
+                            REGIONS_DICT[region],
+                            class_name="min-w-0 [overflow-wrap:anywhere]",
+                        ),
                         class_name="flex flex-row items-center gap-2",
                     ),
-                    class_name="px-6 py-3 text-sm font-medium text-subtle-foreground",
+                    class_name="px-3 sm:px-6 py-3 text-sm font-medium text-subtle-foreground",
                 ),
                 class_name="even:bg-muted odd:bg-background hover:bg-accent",
             )
@@ -122,7 +122,7 @@ rx.el.table(
 
 ## Select regions from the CLI
 
-Repeat `--region` to deploy to more than one Reflex Cloud region:
+Run `reflex cloud regions` to list regions, then repeat `--region` to select more than one for a Reflex-managed deployment.
 
 ```bash
 reflex deploy --project <PROJECT_ID> --region sjc --region iad

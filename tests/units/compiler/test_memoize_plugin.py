@@ -1250,10 +1250,11 @@ def test_passthrough_memo_definitions_are_not_shared_globally(monkeypatch) -> No
         fake_create_passthrough_component_memo,
     )
 
-    first_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
-    second_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
+    first_compile = CompileContext(pages=[])
+    second_compile = CompileContext(pages=[])
     page_context = cast(
-        PageContext, SimpleNamespace(source_module=None, client_state_names=set())
+        PageContext,
+        SimpleNamespace(source_module=None, memo_uses={}, client_state_names=set()),
     )
 
     MemoizeStatefulPlugin._build_wrapper(
@@ -1295,19 +1296,17 @@ def test_shared_subtree_across_pages_uses_same_tag() -> None:
         assert f"jsx({tag}," in output
 
 
-def test_shared_subtree_in_distinct_source_modules_emits_per_module() -> None:
-    """Identical subtrees in different user modules emit one memo per module.
+@pytest.mark.parametrize("incremental", [False, True])
+def test_shared_subtree_in_distinct_source_modules(incremental: bool) -> None:
+    """Only incremental compiles share a content-addressed auto memo.
 
-    Regression: the auto-memo registry was keyed by tag only, so when two
-    pages from different user modules produced the same memoizable subtree
-    (and therefore the same tag), the second registration overwrote the
-    first. Only the surviving definition's source module got a mirrored
-    memo file, leaving the other page importing a tag from a file that
-    never exported it.
+    Args:
+        incremental: Whether to isolate auto memos from source modules.
     """
     from reflex.compiler.compiler import compile_memo_components
 
     ctx = CompileContext(
+        separate_page_memos=incremental,
         pages=[
             FakePage(
                 route="/a",
@@ -1327,43 +1326,25 @@ def test_shared_subtree_in_distinct_source_modules_emits_per_module() -> None:
 
     assert len(ctx.memoize_wrappers) == 1
     tag = next(iter(ctx.memoize_wrappers))
-    # Both source modules survive registration as distinct entries.
-    assert set(ctx.auto_memo_components) == {
-        (tag, "memo_collision_test.module_a"),
-        (tag, "memo_collision_test.module_b"),
+    expected = {
+        route: f"memo_collision_test.module_{route[-1]}" if not incremental else None
+        for route in ("/a", "/b")
     }
-
-    # Each module emits and imports the tag under a per-module symbol so the
-    # two pages never collide on a shared JS identifier.
-    symbol_a = memo_paths.mirrored_symbol(tag, "memo_collision_test.module_a")
-    symbol_b = memo_paths.mirrored_symbol(tag, "memo_collision_test.module_b")
-    page_a_output = ctx.compiled_pages["/a"].output_code or ""
-    page_b_output = ctx.compiled_pages["/b"].output_code or ""
-    assert (
-        f'import {{{symbol_a}}} from "$/app_components/memo_collision_test/module_a"'
-        in page_a_output
-    )
-    assert (
-        f'import {{{symbol_b}}} from "$/app_components/memo_collision_test/module_b"'
-        in page_b_output
-    )
-
+    assert set(ctx.auto_memo_components) == {
+        (tag, module) for module in expected.values()
+    }
+    for route, module in expected.items():
+        assert set(ctx.compiled_pages[route].memo_uses) == {(tag, module)}
+        library, symbol = memo_paths.library_and_symbol(module, tag)
+        assert [
+            imp.tag for imp in ctx.compiled_pages[route].frontend_imports[library]
+        ] == [symbol]
     output_files, _ = compile_memo_components(
         memos=tuple(ctx.auto_memo_components.values()),
     )
-    emitted = {Path(path).as_posix(): code for path, code in output_files}
-
-    def find_emitted(suffix: str) -> str | None:
-        return next(
-            (code for path, code in emitted.items() if path.endswith(suffix)), None
-        )
-
-    matched_a = find_emitted("memo_collision_test/module_a.jsx")
-    matched_b = find_emitted("memo_collision_test/module_b.jsx")
-    assert matched_a is not None, f"missing module_a memo file in {sorted(emitted)}"
-    assert matched_b is not None, f"missing module_b memo file in {sorted(emitted)}"
-    assert f"const {symbol_a} = memo" in matched_a
-    assert f"const {symbol_b} = memo" in matched_b
+    assert {Path(path).name for path, _ in output_files} == (
+        {f"{tag}.jsx"} if incremental else {"module_a.jsx", "module_b.jsx"}
+    )
 
 
 def test_shared_parent_instance_across_pages_preserves_original() -> None:

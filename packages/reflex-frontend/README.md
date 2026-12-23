@@ -81,6 +81,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
   importing it keeps working. TypeScript takes that assignment as declaring a
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
+- **Component refs**: `useRegisteredRef` creates a ref per instance.
+  `getRegisteredRef` caches a read-only handle per id for the life of the module.
+  Its `current` getter reads the existing registry each time.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.

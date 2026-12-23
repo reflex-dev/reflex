@@ -202,7 +202,8 @@ def test_docs_layout_rejects_conflicting_footer_factories() -> None:
 def test_bannerless_sidebars_use_static_navbar_offsets() -> None:
     """Do not consult banner state when a site has no banner."""
     left = str(docs_left_sidebar(rx.text("Navigation"), show_banner=False))
-    right = str(docs_right_sidebar([(2, "Overview")], show_banner=False))
+    toc = docs_right_sidebar([(2, "Overview")], show_banner=False)
+    right = str(toc)
 
     assert "hosting_banner_state" not in left
     assert "hosting_banner_state" not in right
@@ -210,7 +211,18 @@ def test_bannerless_sidebars_use_static_navbar_offsets() -> None:
         "top-[var(--docs-header-height)] h-[calc(100vh-var(--docs-header-height))]"
         in left
     )
-    assert "mt-[calc(var(--docs-header-height)+2rem)]" in right
+    nav = toc.children[0]
+    assert isinstance(nav, rx.Component)
+    scroll_area = nav.children[0]
+    assert isinstance(scroll_area, rx.Component)
+    assert (
+        nav.class_name
+        == "box-border h-full w-full pt-[calc(var(--docs-header-height)+2rem)]"
+    )
+    assert (
+        scroll_area.class_name
+        == "flex max-h-full flex-col justify-start gap-y-4 overflow-y-auto"
+    )
 
 
 def test_bannerless_layout_uses_navbar_only_content_offset() -> None:
