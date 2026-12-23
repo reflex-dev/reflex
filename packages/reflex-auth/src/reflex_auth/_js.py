@@ -89,6 +89,13 @@ def fetch(
     ``credentials: "include"``. That is the default here; ``options`` can
     override it.
 
+    On a browser's first visit the page hydrates while the exchange that sets
+    that cookie is still in flight, so the request waits for it, and only then
+    reads the client token, which the exchange may replace. If the socket
+    closes first, or Reflex stops holding requests after repeated failures, the
+    request is sent anyway and the backend decides. A request made before the
+    socket delivers the session credential has no exchange to wait for.
+
     Args:
         url: The URL to fetch.
         options: The options to use for the fetch.
@@ -96,12 +103,16 @@ def fetch(
     Returns:
         A PromiseVar representing the eventual result of the fetch.
     """
+    # Cookie sync runs this through ``rx.call_script``, where only the names
+    # ``$/utils/state`` exports are in scope: refer to them by their own names.
     call_result = ArgsFunctionOperation.create(
         args_names=("url", "options"),
         return_expr=Var(
-            "fetch(url, {credentials: 'include', ...options, headers: {...options.headers, 'X-Reflex-Client-Token': getToken()}})"
+            "waitForSession().catch(() => {}).then(() => "
+            "fetch(url, {credentials: 'include', ...options, headers: "
+            "{...options.headers, 'X-Reflex-Client-Token': getToken()}}))"
         ),
-        _var_data=VarData(imports={"$/utils/state": ["getToken"]}),
+        _var_data=VarData(imports={"$/utils/state": ["getToken", "waitForSession"]}),
     )(url, options or {})
     return PromiseVar(
         _js_expr=call_result._js_expr,
