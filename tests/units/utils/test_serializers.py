@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from reflex_base.constants.base import LogLevel
 from reflex_base.constants.colors import Color
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import LiteralVar
@@ -568,6 +569,27 @@ def test_sorted_set_is_deterministic_and_serialize_set_is_not_sorted():
     assert serializers.serialize_set(_ReversedSet({1, 2, 3})) == [3, 2, 1]
     assert str(LiteralVar.create({"b", "c", "a"})) == '["a", "b", "c"]'
     assert str(LiteralVar.create({3, 1, 2})) == "[1, 2, 3]"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ({LogLevel.DEBUG, "custom"}, '["custom", "debug"]'),
+        ({LogLevel.WARNING, "error", "zz"}, '["error", "warning", "zz"]'),
+        ({LogLevel.DEBUG, 1}, '["debug", 1]'),
+        (frozenset({1, "a", "b", "c"}), '["a", "b", "c", 1]'),
+    ],
+)
+def test_mixed_literal_set_var_compiles_in_stable_order(
+    value: set | frozenset, expected: str
+):
+    """Mixed elements sort by text, not by an enum's own comparison or set order.
+
+    Args:
+        value: The set to create the var from.
+        expected: The expected JS expression.
+    """
+    assert str(LiteralVar.create(value)) == expected
 
 
 @pytest.mark.parametrize(

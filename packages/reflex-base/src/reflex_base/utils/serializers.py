@@ -469,7 +469,12 @@ def sorted_set(value: set | frozenset) -> list:
         serialized form.
     """
     try:
-        return sorted(value)
+        # A str enum may override comparison (LogLevel ranks by verbosity and
+        # raises KeyError on other strings), so compare the text itself.
+        return sorted(
+            value,
+            key=lambda item: str.__str__(item) if isinstance(item, str) else item,
+        )
     except TypeError:
         return sorted(
             value, key=lambda item: json.dumps(item, default=serialize, sort_keys=True)
