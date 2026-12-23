@@ -67,6 +67,17 @@ end
 return 0
 """
 
+# A retry after a lost reply already owns the lock. Refresh its full TTL
+# without a second round trip or changing another owner's expiration.
+_ACQUIRE_LOCK_SCRIPT = """
+local owner = redis.call("get", KEYS[1])
+if owner and owner ~= ARGV[1] then
+    return 0
+end
+redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+return 1
+"""
+
 # Counts the instances in a lock's contender set (KEYS[1]) other than ARGV[1].
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
@@ -1010,16 +1021,12 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        if await self.redis.set(
-            lock_key,
-            lock_id,
-            px=self.lock_expiration,
-            nx=True,  # only set if it doesn't exist
-        ):
-            return True
-        # redis-py retries a SET whose reply got lost, and the retry fails on the
-        # lock the first one set, so check whether this caller already holds it.
-        return await self._extend_lock(lock_key, lock_id, self.lock_expiration)
+        acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+        return bool(
+            await acquire(
+                _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+            )
+        )
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.
