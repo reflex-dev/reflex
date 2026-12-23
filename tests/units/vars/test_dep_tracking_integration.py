@@ -490,26 +490,30 @@ def test_zero_argument_super_invalidates(forked_registration_context):
 async def test_other_state_read_out_of_sight_invalidates(forked_registration_context):
     """A state fetched with ``get_state`` is depended on as a whole once it is passed on."""
 
+    def add_up(state: Any) -> int:
+        return state.base + state.extra
+
     class Root(BaseState):
         pass
 
     class Other(Root):
         base: int = 1
+        extra: int = 1
 
     class Reader(Root):
         @rx.var
         async def stored(self) -> int:
             other = await self.get_state(Other)
-            return _read_total(other)
+            return add_up(other)
 
         @rx.var
         async def inline(self) -> int:
-            return _read_total(await self.get_state(Other))
+            return add_up(await self.get_state(Other))
 
         @rx.var
         async def captured(self) -> int:
             other = await self.get_state(Other)
-            return (lambda: _read_total(other))()
+            return (lambda: add_up(other))()
 
     root = Root(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
     reader = cast(Reader, root.get_substate(Reader.get_full_name().split(".")))
@@ -517,6 +521,8 @@ async def test_other_state_read_out_of_sight_invalidates(forked_registration_con
     names = ("stored", "inline", "captured")
     assert [await getattr(reader, name) for name in names] == [2, 2, 2]
     other.base = 5
+    assert [await getattr(reader, name) for name in names] == [6, 6, 6]
+    other.extra = 5
     assert [await getattr(reader, name) for name in names] == [10, 10, 10]
 
 
