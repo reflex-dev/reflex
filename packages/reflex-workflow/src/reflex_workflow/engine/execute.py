@@ -597,6 +597,7 @@ async def commit_attempt(
     values: dict[str, Any],
     attempt: dict[str, Any],
     releasing: dict[str, Any] | None,
+    announcing: bool = False,
 ) -> bool | None:
     """Write a finished attempt: the row, its history, and the parent it releases.
 
@@ -612,18 +613,23 @@ async def commit_attempt(
         attempt: The history row to record for it.
         releasing: The parent to count this run against, when it is over and was
             fanned out by one.
+        announcing: Whether to tell the workers this table has work ready. Said
+            by the statement that writes the row rather than one after it, which
+            would be a round trip of its own for every step: it is said only if
+            the row is written, and heard only if that commits.
 
     Returns:
         None when another worker's claim fenced the commit; otherwise whether
         the row it left holds an event, which for a wait it armed means the
         event that wait was for has already arrived.
     """
+    told = (func.pg_notify(notify.CHANNEL, cls.__tablename__),) if announcing else ()
     committed = (
         await tx.execute(
             update(cls)
             .where(*rows.pk_filter(cls, pk), cls.wf_version == version)
             .values(**values, claimed_until=None, wf_version=version + 1)
-            .returning(cls.pending_event.is_not(None))
+            .returning(cls.pending_event.is_not(None), *told)
             .execution_options(synchronize_session=False)
         )
     ).first()
@@ -731,6 +737,7 @@ async def execute(
     *,
     late: datetime.timedelta | None = None,
     reclaimed: bool = False,
+    row: Workflow | None = None,
 ) -> str:
     """Run a claimed row's step and commit its result if the row hasn't moved.
 
@@ -747,6 +754,9 @@ async def execute(
             attempt's span.
         reclaimed: Whether the claim took the row over from a lease whose step
             did not finish under it, for the attempt's span.
+        row: The run as the claim read it back, detached with every column
+            loaded. Without it the row is loaded here, and a claim found to
+            have been moved on since is not run.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
@@ -754,32 +764,30 @@ async def execute(
     table = cls.__tablename__
     until = held.until if held is not None else None
     held = held if held is not None else Lease(None)
-    async with runtime.store.reading() as tx:
-        # Every column, deferred ones too: the step runs on a detached row, which
-        # cannot load one it reads later.
-        loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
+    if row is None:
+        async with runtime.store.reading() as tx:
+            # Every column, deferred ones too: the step runs on a detached row,
+            # which cannot load one it reads later.
+            loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
         if not loaded:
             otel.record_claim(table, otel.CLAIM_MISSING)
             return "missing"
         row = loaded[0]
-        moved_on = row.wf_version != version
-        columns = rows.user_columns(cls)
-        # Nothing for the step's changes to be diffed against where no step of
-        # this claim will run, so the row is not copied for one.
-        before: dict[str, Any] = {} if moved_on else rows.snapshot(row, columns)
-        if not moved_on and until is None:
+        if row.wf_version != version:
+            # Moved on before the step started, so nothing of this claim will
+            # run and nothing will come back to give its lease up. Given back
+            # out here, once the connection that read the row is back in the
+            # pool: a pool that can only ever hand out one would otherwise be
+            # waiting on itself. Only its own lease: a worker that took the row
+            # over has written one of its own, which this leaves alone.
+            if until is not None:
+                await release(runtime, cls, pk, held)
+            otel.record_claim(table, otel.CLAIM_STALE)
+            return "stale"
+        if until is None:
             held.until = row.claimed_until
-    if moved_on:
-        # Moved on before the step started, so nothing of this claim will run
-        # and nothing will come back to give its lease up. Given back out here,
-        # once the connection that read the row is back in the pool: a pool that
-        # can only ever hand out one would otherwise be waiting on itself. Only
-        # its own lease: a worker that took the row over has written one of its
-        # own, which this leaves alone.
-        if until is not None:
-            await release(runtime, cls, pk, held)
-        otel.record_claim(table, otel.CLAIM_STALE)
-        return "stale"
+    columns = rows.user_columns(cls)
+    before = rows.snapshot(row, columns)
 
     # An event held for the row's wait was moved into next_step by the claim.
     current = row.next_step
@@ -958,13 +966,13 @@ async def run_attempt(
                         "took_ms": int((time.monotonic() - began) * 1000),
                     },
                     parent if joining and done else None,
+                    # A step that asked for the next one now leaves work
+                    # another worker could take; one scheduled for later waits
+                    # for a timer.
+                    announcing=scheduled is not None and scheduled.delay == NO_DELAY,
                 )
                 # A fenced commit rolls back the children started for it too.
                 _fence_unless(holding is not None)
-                # A step that asked for the next one now leaves work another
-                # worker could take; one scheduled for later waits for a timer.
-                if scheduled is not None and scheduled.delay == NO_DELAY:
-                    await notify.announce(tx, cls.__tablename__)
         except _Fenced:
             await release(runtime, cls, pk, held)
             return "fenced"

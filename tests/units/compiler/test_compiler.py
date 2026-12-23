@@ -6,28 +6,36 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import field as component_field
 from reflex_base.components.dynamic import bundle_library, reset_bundled_libraries
 from reflex_base.components.memo import MEMOS
 from reflex_base.constants.base import LiteralColorMode
-from reflex_base.constants.compiler import PageNames
+from reflex_base.constants.compiler import (
+    MemoizationDisposition,
+    MemoizationMode,
+    PageNames,
+)
 from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils import memo_paths
 from reflex_base.utils.console import PoorProgress
 from reflex_base.utils.exceptions import (
     DynamicRouteArgShadowsStateVarError,
     PageValueError,
+    ReflexRuntimeError,
     RouteValueError,
 )
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base import Description, Image, document
 from reflex_components_core.base.document import Links, Scripts
@@ -171,6 +179,74 @@ def test_read_stateful_pages_marker_sharing_violation(mocker, windows):
             compiler._read_stateful_pages_marker()
 
 
+@pytest.mark.parametrize(
+    ("skip", "outcome"),
+    [
+        ("none", "exit"),
+        ("none", "timeout"),
+        ("env", "exit"),
+        ("marker", "exit"),
+        ("none", "ready"),
+    ],
+)
+def test_backend_worker_waits_for_current_build(
+    tmp_path, mocker, monkeypatch, skip, outcome
+):
+    """A daemon exit or timeout never licenses reuse of a stale page marker."""
+    from reflex.compiler import disk_cache
+    from reflex.utils import compile_daemon
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.fragment(), route="index")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    monkeypatch.setenv(environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, "1")
+    monkeypatch.delenv(environment.REFLEX_COMPILE_DAEMON.name, raising=False)
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    mocker.patch.object(prerequisites, "get_web_dir", return_value=tmp_path)
+    if skip == "env":
+        monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "1")
+    elif skip == "marker":
+        (tmp_path / constants.NOCOMPILE_FILE).touch()
+
+    active = mocker.patch.object(compile_daemon, "daemon_active", return_value=True)
+
+    def wait_for_build():
+        """Simulate the daemon's ownership at the end of the wait.
+
+        Returns:
+            Whether a current build was published.
+        """
+        active.return_value = outcome != "exit"
+        return outcome == "ready"
+
+    wait = mocker.patch.object(
+        compile_daemon, "wait_for_compile", side_effect=wait_for_build
+    )
+    mocker.patch.object(
+        disk_cache, "_manifest_path", return_value=tmp_path / "manifest"
+    )
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    read_marker = mocker.patch.object(
+        compiler, "_read_stateful_pages_marker", return_value=[]
+    )
+    write_marker = mocker.patch.object(app, "_write_stateful_pages_marker")
+    frontend = mocker.patch.object(compiler, "_compile_frontend", return_value=True)
+    evaluate = mocker.patch.object(app, "_compile_page")
+
+    takeover = skip == "none" and outcome == "exit"
+    assert compiler.compile_app(app, use_rich=False) is takeover
+    wait.assert_called_once_with()
+    assert read_marker.call_count == int(outcome == "ready")
+    write_marker.assert_not_called()
+    assert frontend.call_count == int(takeover)
+    assert {call.args[0] for call in evaluate.call_args_list} == (
+        set() if takeover or outcome == "ready" else {"index", constants.Page404.SLUG}
+    )
+    assert not (tmp_path / constants.NOCOMPILE_FILE).exists()
+
+
 def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, mocker):
     """Backend-only startup falls back to full evaluation when stateful_pages lists a removed route (#8198)."""
     from reflex.app import App
@@ -290,6 +366,46 @@ def test_compile_imports(import_dict: ParsedImportDict, test_dicts: list[dict]):
             )
             == test_dict["rest"]
         )
+
+
+def test_compile_stylesheets_skips_unchanged_copy(
+    tmp_path: Path, mocker: MockerFixture
+):
+    """An unchanged asset stylesheet is not rewritten into .web on recompile.
+
+    Vite watches .web/styles, so a rewrite with identical content still fires
+    an HMR update on every dev reload.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+    """
+    project = tmp_path / "test_project"
+    project.mkdir()
+    assets_dir = project / "assets"
+    assets_dir.mkdir()
+    (assets_dir / "style.css").write_text("button { color: blue }")
+
+    mocker.patch("reflex.compiler.compiler.Path.cwd", return_value=project)
+    mocker.patch(
+        "reflex.compiler.compiler.get_web_dir",
+        return_value=project / constants.Dirs.WEB,
+    )
+    mocker.patch(
+        "reflex.compiler.utils.get_web_dir", return_value=project / constants.Dirs.WEB
+    )
+
+    compiler.compile_root_stylesheet(["/style.css"])
+    target = project / constants.Dirs.WEB / "styles" / "style.css"
+    stat_before = target.stat()
+
+    compiler.compile_root_stylesheet(["/style.css"])
+    stat_after = target.stat()
+    assert stat_after.st_mtime_ns == stat_before.st_mtime_ns
+
+    (assets_dir / "style.css").write_text("button { color: red }")
+    compiler.compile_root_stylesheet(["/style.css"])
+    assert target.read_text() == "button { color: red }"
 
 
 def test_compile_stylesheets(tmp_path: Path, mocker: MockerFixture):
@@ -1014,6 +1130,157 @@ def test_compile_document_root_bakes_default_color_mode(mocker: MockerFixture):
     assert "|| 'dark'" in code
 
 
+class _HeadPlugin(rx.plugins.Plugin):
+    def __init__(self, *components: Component):
+        """Add fixed components to the head.
+
+        Args:
+            *components: The components to add.
+        """
+        self.components = components
+
+    def get_head_components(self, **context) -> tuple[Component, ...]:
+        """The fixed components.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The components.
+        """
+        return self.components
+
+
+def test_head_components_of_plugins_follow_the_app_head():
+    app_head = rx.el.meta(name="description", content="app")
+    first = rx.el.script(src="/first.js")
+    second = rx.el.script(src="/second.js")
+    plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
+    assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
+class _HeadMemoPlugin(rx.plugins.Plugin):
+    def get_head_components(self, **context) -> list[Component]:
+        """Define a memo component only when the head is collected.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The memo component.
+        """
+
+        @rx.memo
+        def plugin_head_memo() -> rx.Component:
+            return rx.el.script("window.pluginHead = true")
+
+        return [plugin_head_memo()]
+
+
+def _compile_document(
+    app_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    head_components: list[Component],
+    plugins: list[rx.plugins.Plugin],
+) -> str:
+    """Compile an app and read its document root.
+
+    Args:
+        app_dir: The application directory to compile in.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        head_components: The app's head components.
+        plugins: The configured plugins.
+
+    Returns:
+        The compiled document root.
+    """
+    app_dir.mkdir()
+    monkeypatch.chdir(app_dir)
+    config = rx.Config(app_name="head_test", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    with RegistrationContext():
+        app = rx.App(enable_state=False, head_components=head_components)
+        app.add_page(lambda: rx.el.div("hello"), route="index")
+        mocker.patch.object(app, "_get_frontend_packages")
+        compiler.compile_app(app, use_rich=False)
+    return (prerequisites.get_web_dir() / "app" / "_document.js").read_text()
+
+
+def test_compile_document_renders_plugin_head_components_after_the_app_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A plugin's head components land in the document right after the app's own.
+
+    Args:
+        tmp_path: The temporary directory holding both applications.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    app_head = rx.el.meta(name="description", content="app")
+    plugin_head = rx.el.script(src="/plugin.js")
+
+    from_plugin = _compile_document(
+        tmp_path / "plugin",
+        monkeypatch,
+        mocker,
+        [app_head],
+        [_HeadPlugin(plugin_head)],
+    )
+    from_app = _compile_document(
+        tmp_path / "app", monkeypatch, mocker, [app_head, plugin_head], []
+    )
+    without_plugin = _compile_document(
+        tmp_path / "bare", monkeypatch, mocker, [app_head], []
+    )
+
+    assert from_plugin == from_app
+    assert from_plugin != without_plugin
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_compile_emits_memos_registered_by_plugin_head_components(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A memo a plugin's head hook registers is compiled with the other memos.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    MEMOS.clear()
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="head_memo_test", plugins=[_HeadMemoPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+
+    compiler.compile_app(app, use_rich=False)
+
+    library, symbol = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
+    assert library == "$/app_components/tests/units/compiler/test_compiler"
+    module = prerequisites.get_web_dir() / f"{library.removeprefix('$/')}.jsx"
+    assert module.read_text() == (
+        '\nimport {isTrue} from "$/utils/state"\n'
+        'import {jsx} from "@emotion/react"\n'
+        'import {Fragment,memo,useEffect} from "react"\n'
+        "\n\n\n\n\n\n\n\n"
+        f"export const {symbol} = /*#__PURE__*/ (() => {{\n"
+        f"const {symbol} = memo(({{}}) => {{\n"
+        "    \n"
+        "    return(\n"
+        '        jsx("script",{},"window.pluginHead = true")\n'
+        "    )\n"
+        "});\n"
+        f'{symbol}.displayName = "PluginHeadMemo";\n'
+        f"return {symbol};\n"
+        "})();\n"
+    )
+
+
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):
     """Test that an error is thrown for non-existent stylesheets.
 
@@ -1072,15 +1339,61 @@ def test_create_document_root():
     assert isinstance(root.children[0].children[5], Links)
 
 
+def test_document_root_without_scroll_restoration():
+    """An app can leave React Router's ScrollRestoration out of the document."""
+    with_restoration = compiler._compile_document_root(utils.create_document_root())
+    without_restoration = compiler._compile_document_root(
+        utils.create_document_root(scroll_restoration=False)
+    )
+
+    assert without_restoration == with_restoration.replace(
+        'import {Links,Meta,Scripts,ScrollRestoration} from "react-router"',
+        'import {Links,Meta,Scripts} from "react-router"',
+    ).replace("jsx(ScrollRestoration,{},),", "")
+    assert with_restoration.count("jsx(ScrollRestoration,{},),") == 1
+
+
+@pytest.mark.parametrize("scroll_restoration", [True, False])
+def test_compile_app_passes_scroll_restoration(
+    scroll_restoration: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """compile_app renders the document with the app's scroll_restoration.
+
+    Args:
+        scroll_restoration: The app's option.
+        tmp_path: Directory for compiler output.
+        monkeypatch: Fixture for changing the app directory.
+        mocker: Pytest mocker object.
+    """
+    monkeypatch.chdir(tmp_path)
+    compile_document_root = mocker.patch(
+        "reflex.compiler.compiler.compile_document_root",
+        side_effect=compiler.compile_document_root,
+    )
+    with RegistrationContext():
+        config = rx.Config(app_name="scroll_test", plugins=[])
+        mocker.patch("reflex_base.config._get_config", return_value=config)
+        app = rx.App(scroll_restoration=scroll_restoration)
+        app.add_page(lambda: rx.el.div("page"), route="/")
+
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+
+    assert compile_document_root.call_args.kwargs["scroll_restoration"] is (
+        scroll_restoration
+    )
+
+
 def test_add_meta_accepts_dynamic_description():
     """Dynamic page descriptions should be represented as component Vars."""
 
     class PageState(rx.State):
         description: str = "Dynamic description"
 
-    page = rx.box()
-    utils.add_meta(
-        page,
+    page = utils.add_meta(
+        rx.box(),
         title="title",
         image="",
         meta=(),
@@ -1094,9 +1407,8 @@ def test_add_meta_accepts_dynamic_description():
 
 def test_add_meta_drops_empty_description():
     """An empty-string description keeps producing no description tag."""
-    page = rx.box()
-    utils.add_meta(
-        page,
+    page = utils.add_meta(
+        rx.box(),
         title="title",
         image="",
         meta=(),
@@ -1828,8 +2140,13 @@ def test_register_plugin_routes_hook_failure_is_atomic():
     assert "first-plugin-page" in app._unevaluated_pages
 
 
-def test_register_plugin_routes_rejects_app_route_conflict_atomically():
-    """An app-owned route cannot be replaced by a plugin contribution."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_app_route_conflict_atomically(route):
+    """An app-owned route cannot be replaced by a plugin contribution.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class ConflictingPlugin(rx.plugins.Plugin):
         """Plugin claiming an app-owned route."""
@@ -1841,7 +2158,7 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("plugin"), route="/shared")
+            add_page(lambda: rx.el.div("plugin"), route=route)
 
     app = rx.App()
     app.add_page(lambda: rx.el.div("app"), route="/shared")
@@ -1856,8 +2173,13 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
     assert len(app._unevaluated_pages) == 1
 
 
-def test_register_plugin_routes_rejects_plugin_conflict_atomically():
-    """Two plugins cannot silently claim the same route."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_plugin_conflict_atomically(route):
+    """Two plugins cannot silently claim the same route.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class FirstPlugin(rx.plugins.Plugin):
         """First owner of the shared route."""
@@ -1881,7 +2203,7 @@ def test_register_plugin_routes_rejects_plugin_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("second"), route="/shared")
+            add_page(lambda: rx.el.div("second"), route=route)
 
     app = rx.App()
 
@@ -1967,7 +2289,7 @@ def test_register_plugin_routes_rejects_structural_plugin_conflict_atomically():
 
 def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
     """The route probe sees app pages but not staged plugin pages."""
-    observed: list[tuple[bool, bool]] = []
+    observed: list[tuple[bool, bool, bool, bool]] = []
 
     class ContributingPlugin(rx.plugins.Plugin):
         """Plugin staging a route before the probing plugin runs."""
@@ -1992,11 +2314,17 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
                 _: Additional hook context.
             """
             observed.append((
-                has_app_page("/app-page/"),
-                has_app_page("/plugin-page"),
+                has_app_page("/App-Page/"),
+                has_app_page("/Plugin-Page"),
+                has_app_page("/Posts/[slug]/edit"),
+                has_app_page("/Posts/[slug]/view"),
             ))
 
-    app = rx.App()
+    class ProbeState(BaseState):
+        """Keep the dynamic argument local to this test."""
+
+    app = rx.App(_state=ProbeState)
+    app.add_page(lambda: rx.el.div(), route="/posts/[id]/edit")
     app.add_page(lambda: rx.el.div(), route="/app-page")
 
     compiler._register_plugin_routes(
@@ -2004,7 +2332,7 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
         [ContributingPlugin(), ProbingPlugin()],
     )
 
-    assert observed == [(True, False)]
+    assert observed == [(True, False, True, False)]
 
 
 def test_register_plugin_routes_invalidates_router_cache():
@@ -2537,6 +2865,239 @@ def test_no_ssr_dynamic_import_names_the_client_side_wrapper():
     assert Plotly.create()._get_dynamic_imports().endswith(', "Plot")')
 
 
+@pytest.mark.parametrize("fresh_page", [False, True])
+def test_incremental_compile_runs_plugin_outputs(
+    tmp_path, monkeypatch, mocker, fresh_page
+):
+    """Cache hits still refresh plugin assets and scheduled output tasks."""
+    from reflex.compiler import rebuild as incremental
+
+    class OutputPlugin(rx.plugins.Plugin):
+        """Contribute a task, static asset and non-idempotent modifier."""
+
+        def pre_compile(self, **context):
+            """Schedule outputs through the normal plugin lifecycle.
+
+            Args:
+                context: Compiler capabilities.
+            """
+            context["add_save_task"](lambda: ("task.txt", "task"))
+            context["add_modify_task"]("page.txt", lambda text: text + "!")
+
+        def get_static_assets(self, **context):
+            """Return a plugin asset.
+
+            Args:
+                context: Compiler capabilities.
+
+            Returns:
+                The static asset.
+            """
+            return [(Path("asset.txt"), "asset")]
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    app = rx.App()
+    app.add_page(lambda: rx.el.div("page"), route="index")
+    plugin = OutputPlugin()
+    config = rx.Config(app_name="testing", plugins=[plugin])
+    mocker.patch.object(compiler, "get_config", return_value=config)
+    mocker.patch.object(app, "_should_compile", return_value=True)
+
+    def rebuild(*args, pending, **kwargs):
+        """Stage a regenerated page when simulating a cache miss.
+
+        Args:
+            args: Application arguments.
+            pending: Staged compiler results.
+            kwargs: Rebuild options.
+
+        Returns:
+            Whether the incremental rebuild succeeded.
+        """
+        if fresh_page:
+            pending.files[tmp_path / "page.txt"] = "new"
+        pending.plugin_sources = {str(tmp_path / "page.txt"): "base"}
+        return True
+
+    mocker.patch.object(incremental, "try_incremental_rebuild", side_effect=rebuild)
+    # The attempt runs in this process, where the outputs can be observed.
+    from reflex.utils import compile_daemon
+
+    mocker.patch.object(
+        compile_daemon, "compiled_in_predicting_child", return_value=False
+    )
+    (tmp_path / "page.txt").write_text("base!")
+    assert compiler.compile_app(app, use_rich=False)
+    assert (tmp_path / "asset.txt").read_text() == "asset"
+    assert (tmp_path / "task.txt").read_text() == "task"
+    assert (tmp_path / "page.txt").read_text() == ("new!" if fresh_page else "base!")
+
+
+@pytest.mark.parametrize("write_fails", [False, True])
+def test_cached_compile_writes_the_manifest_last(
+    tmp_path, monkeypatch, mocker, write_fails
+):
+    """The refreshed manifest reaches disk only after every other output.
+
+    A manifest on disk vouches for the files it describes; it must never be
+    there while they are not (a kill between the two leaves pages stale).
+    """
+    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    app = rx.App()
+    app.add_page(lambda: rx.el.div("page"), route="index")
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    mocker.patch.object(app, "_should_compile", return_value=True)
+    # The attempt runs in this process, where the writes can be observed.
+    from reflex.utils import compile_daemon
+
+    mocker.patch.object(
+        compile_daemon, "compiled_in_predicting_child", return_value=False
+    )
+    manifest_path = disk_cache._manifest_path().absolute()
+    manifest_path.write_text(json.dumps({"schema": 0, "plugin_sources": {}}))
+    page = tmp_path / "page.txt"
+    written: list[Path] = []
+    original_write = compiler.utils.write_file
+
+    def write_file(path, code):
+        """Write an output, failing every write after the page when asked.
+
+        Args:
+            path: The output path.
+            code: The output content.
+
+        Raises:
+            OSError: When a write after the page is made to fail.
+        """
+        if write_fails and page in written:
+            msg = "disk full"
+            raise OSError(msg)
+        written.append(Path(path))
+        original_write(path, code)
+
+    mocker.patch.object(compiler.utils, "write_file", side_effect=write_file)
+    original_manifest_write = disk_cache._write
+
+    def write_manifest(manifest):
+        """Record when the manifest is written.
+
+        Args:
+            manifest: The manifest to write.
+        """
+        from reflex.utils import path_ops
+
+        assert path_ops.is_locked(path_ops._file_lock_path(manifest_path))
+        written.append(manifest_path)
+        original_manifest_write(manifest)
+
+    mocker.patch.object(disk_cache, "_write", side_effect=write_manifest)
+
+    def rebuild(*args, pending, **kwargs):
+        """Stage a page and the refreshed manifest, manifest first.
+
+        Args:
+            args: Application arguments.
+            pending: Staged compiler results.
+            kwargs: Rebuild options.
+
+        Returns:
+            Whether the incremental rebuild succeeded.
+        """
+        pending.manifest = {"schema": 1, "plugin_sources": {}, "outputs": {}}
+        pending.files[page] = "new"
+        return True
+
+    mocker.patch.object(incremental, "try_incremental_rebuild", side_effect=rebuild)
+    if write_fails:
+        with pytest.raises(OSError, match="disk full"):
+            compiler.compile_app(app, use_rich=False)
+        assert not manifest_path.exists()
+        return
+    assert compiler.compile_app(app, use_rich=False)
+    assert json.loads(manifest_path.read_text())["schema"] == 1
+    assert written[0] == page
+    assert len(written) > 2
+    assert written.index(manifest_path) == len(written) - 1
+
+
+def test_preloaded_app_skips_incremental_reuse(monkeypatch, mocker):
+    """Unobserved import-time reads require a full compile for preloaded apps."""
+    from reflex.compiler import rebuild as incremental
+
+    app = rx.App()
+    config = rx.Config(app_name="testing", app_module_import="testing")
+    mocker.patch.object(compiler, "get_config", return_value=config)
+    mocker.patch.object(app, "_should_compile", return_value=True)
+    reuse = mocker.patch.object(
+        incremental, "try_incremental_rebuild", return_value=True
+    )
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+
+    class FullCompileReached(Exception):
+        """Stop before full-compile side effects."""
+
+    mocker.patch.object(
+        compiler.console, "PoorProgress", side_effect=FullCompileReached
+    )
+    with pytest.raises(FullCompileReached):
+        compiler.compile_app(app, use_rich=False)
+    reuse.assert_not_called()
+
+
+def test_serving_app_compiles_every_page(monkeypatch, mocker):
+    """A process that serves the app registers every page's states.
+
+    The incremental cache evaluates only changed pages, so it is not used.
+    """
+    from reflex.compiler import rebuild as incremental
+
+    app = rx.App()
+    mocker.patch.object(app, "_should_compile", return_value=True)
+    reuse = mocker.patch.object(
+        incremental, "try_incremental_rebuild", return_value=True
+    )
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+
+    class FullCompileReached(Exception):
+        """Stop before full-compile side effects."""
+
+    mocker.patch.object(
+        compiler.console, "PoorProgress", side_effect=FullCompileReached
+    )
+    with pytest.raises(FullCompileReached):
+        compiler.compile_app(app, use_rich=False, serving=True)
+    reuse.assert_not_called()
+
+
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -2624,6 +3185,67 @@ def test_compile_app_resolves_show_built_with_reflex(
     )
 
 
+@pytest.mark.parametrize("plugins", [[], [rx.plugins.SitemapPlugin()]])
+def test_compile_app_progress_ends_at_its_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, plugins
+):
+    """The progress bar finishes exactly at the total it announced.
+
+    Args:
+        tmp_path: Directory for compiler output.
+        monkeypatch: Fixture for changing the app directory.
+        mocker: Fixture for configuring the test app.
+        plugins: The configured plugins.
+    """
+    monkeypatch.chdir(tmp_path)
+    poor_progress = compiler.console.PoorProgress
+    bars: list[compiler.console.PoorProgress] = []
+
+    def recording_progress() -> compiler.console.PoorProgress:
+        bar = poor_progress()
+        bars.append(bar)
+        return bar
+
+    mocker.patch.object(compiler.console, "PoorProgress", recording_progress)
+    with RegistrationContext():
+        config = rx.Config(app_name="progress_test", plugins=plugins)
+        mocker.patch("reflex_base.config._get_config", return_value=config)
+        app = rx.App()
+        app.add_page(lambda: rx.el.div("hello"), route="/")
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+    [bar] = bars
+    [task] = bar.tasks.values()
+    assert task["current"] == task["total"]
+
+
+def test_serving_compile_discards_the_manifest(tmp_path, monkeypatch, mocker):
+    """A compile that bypasses the cache leaves no manifest describing its output.
+
+    The manifest an earlier cached compile wrote would otherwise validate
+    files this compile overwrote.
+    """
+    from reflex.compiler import disk_cache
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    # A fresh registry: states other test modules left behind would otherwise
+    # join the compiled state tree.
+    with RegistrationContext():
+        app = rx.App()
+        app.add_page(lambda: rx.el.div("page"), route="index")
+        mocker.patch.object(
+            compiler,
+            "get_config",
+            return_value=rx.Config(app_name="testing", plugins=[]),
+        )
+        mocker.patch.object(app, "_should_compile", return_value=True)
+        mocker.patch.object(app, "_get_frontend_packages")
+        manifest = disk_cache._manifest_path()
+        manifest.write_text("{}")
+        assert compiler.compile_app(app, use_rich=False, serving=True)
+    assert not manifest.exists()
+
+
 class _RefsDecl(rx.Fragment):
     """A wrapped component whose custom code declares its own ``refs``."""
 
@@ -2690,3 +3312,219 @@ def test_custom_code_may_declare_refs(auto_memoize: bool):
     assert any("const refs = {};" in code for _, code in memo_files)
     for code in modules:
         assert not _IMPORTS_REFS.search(code), code
+
+
+class UnmemoizedLabel(Component):
+    """Component opted out of auto-memoization, so its state read stays in the page."""
+
+    tag = "UnmemoizedLabel"
+    library = "unmemoized-label-lib"
+    _memoization_mode = MemoizationMode(disposition=MemoizationDisposition.NEVER)
+
+    label: Var[str] = component_field(default=LiteralVar.create(""))
+
+
+def _read_in_memoized_page_component(app: rx.App, label: str) -> None:
+    """Read state in a page component that auto-memoization moves to a memo module."""
+    app.add_page(lambda: rx.text(label), route="/")
+
+
+def _read_in_unmemoized_page_component(app: rx.App, label: str) -> None:
+    """Read state in a page component that stays in the page module."""
+    app.add_page(lambda: UnmemoizedLabel.create(label=label), route="/")
+
+
+def _read_in_explicit_memo(app: rx.App, label: str) -> None:
+    """Read state in the body of an ``rx.memo`` component."""
+
+    @rx.memo
+    def label_card() -> Component:
+        return rx.text(label)
+
+    app.add_page(lambda: label_card(), route="/")
+
+
+def _read_in_nested_memo(app: rx.App, label: str) -> None:
+    """Read state in an ``rx.memo`` that only another memo renders."""
+
+    @rx.memo
+    def inner_label() -> Component:
+        return rx.text(label)
+
+    @rx.memo
+    def outer_card() -> Component:
+        return rx.box(inner_label())
+
+    app.add_page(lambda: outer_card(), route="/")
+
+
+def _read_in_app_wrap(app: rx.App, label: str) -> None:
+    """Read state in an app wrap."""
+    app.extra_app_wraps[50, "StatefulBanner"] = lambda _: rx.el.div(label)
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+def _read_in_unmemoized_app_wrap(app: rx.App, label: str) -> None:
+    """Read state in an app wrap that stays in the app root."""
+    app.extra_app_wraps[50, "UnmemoizedBanner"] = lambda _: UnmemoizedLabel.create(
+        label=label
+    )
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+def _read_in_hydrate_fallback(app: rx.App, label: str) -> None:
+    """Read state in the hydrate fallback."""
+    app.hydrate_fallback = rx.el.div(label)
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+state_read_locations = pytest.mark.parametrize(
+    "add_state_read",
+    [
+        pytest.param(_read_in_memoized_page_component, id="auto-memo"),
+        pytest.param(_read_in_unmemoized_page_component, id="page"),
+        pytest.param(_read_in_explicit_memo, id="explicit-memo"),
+        pytest.param(_read_in_nested_memo, id="nested-memo"),
+        pytest.param(_read_in_app_wrap, id="app-wrap-memo"),
+        pytest.param(_read_in_unmemoized_app_wrap, id="app-wrap-unmemoized"),
+        pytest.param(_read_in_hydrate_fallback, id="hydrate-fallback-memo"),
+    ],
+)
+
+
+@pytest.fixture
+def isolated_compile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+    preserve_memo_registries: None,
+) -> None:
+    """Compile in a private directory, registry and memo table without plugins."""
+    # Every registered memo is compiled, so leave out those other modules define.
+    MEMOS.clear()
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="state_guard_test", plugins=[])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+
+
+@pytest.fixture
+def state_label(isolated_compile: None) -> str:
+    """Define a state in the isolated registry.
+
+    Returns:
+        The Var of the state's field, typed as the field's value.
+    """
+
+    class DynState(rx.State):
+        label: str = "dynamic"
+
+    return DynState.label
+
+
+@state_read_locations
+def test_compile_app_without_state_rejects_state_reads(
+    add_state_read: Callable[[rx.App, str], None], state_label: str
+):
+    """A state read fails the compile wherever it lands in the emitted modules.
+
+    Auto-memoization, explicit memos, app-wrap memos and the hydrate fallback
+    all move the read out of the page module, into modules compiled after it.
+    """
+    app = rx.App(enable_state=False)
+    add_state_read(app, state_label)
+
+    with pytest.raises(ReflexRuntimeError) as err:
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+    assert str(err.value) == (
+        "To access rx.State in frontend components, the app must enable state: "
+        "remove enable_state=False from rx.App()."
+    )
+
+
+@state_read_locations
+def test_compile_app_with_state_accepts_state_reads(
+    add_state_read: Callable[[rx.App, str], None], state_label: str
+):
+    """The same state reads compile when the app has state."""
+    app = rx.App()
+    add_state_read(app, state_label)
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+@pytest.mark.parametrize("prod_mode", [False, True])
+def test_compile_app_without_state_accepts_stateless_memos(
+    isolated_compile: None, mocker: MockerFixture, prod_mode: bool
+):
+    """Memos that do not read state, such as event wrappers and the badge, compile."""
+    mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=prod_mode)
+    app = rx.App(enable_state=False)
+    app.hydrate_fallback = rx.el.div("Hydrating...")
+    app.add_page(
+        lambda: rx.fragment(
+            rx.button("ping", on_click=rx.console_log("ping")),
+            rx.text("useStateContext("),
+        ),
+        route="/",
+    )
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+    assert ((0, "StickyBadge") in app.app_wraps) is prod_mode
+
+
+def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: str):
+    """A registered memo that reads state but that no module renders compiles.
+
+    Every registered memo is compiled, as a library's are when the app imports
+    it. ``static_card`` lands in the same module as ``unused_label``.
+    """
+
+    @rx.memo
+    def unused_label() -> Component:
+        return rx.text(state_label)
+
+    @rx.memo
+    def static_card() -> Component:
+        return rx.box("static")
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: static_card(), route="/")
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+def test_into_component_plain_mapping_indexed_with_var():
+    """Indexing a plain mapping with a Var explains the State/Var requirement."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(data[key]["b"]),
+        )
+
+    with pytest.raises(TypeError) as err:
+        compiler.into_component(page)
+    assert str(err.value) == (
+        "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
+    )
+
+
+def test_into_component_var_mapping_indexed_with_var():
+    """A mapping wrapped in a Var can still be indexed with a Var inside foreach."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(rx.Var.create(data)[key]["b"]),
+        )
+
+    component = compiler.into_component(page)
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(component))
+    assert rendered == (
+        'Array.prototype.map.call(["a"] ?? [],((key_rx_state_,index_<hash>)=>'
+        '(jsx(RadixThemesText,{as:"p",key:index_<hash>},'
+        '({ ["a"] : ({ ["b"] : "hello" }) })?.[key_rx_state_]?.["b"]))))'
+    )

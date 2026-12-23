@@ -11,6 +11,16 @@ ReflexInstrumentor().instrument()
 Nothing in the app module needs guarding: a second `instrument()` is a silent
 no-op, so the line above can run every time the module is imported.
 
+`opentelemetry-sdk` and the exporters are not dependencies of this package:
+install them yourself, 1.37 or later. Each SDK release requires the
+`opentelemetry-api` release of the same version, and upgrading reflex-otel can
+upgrade the API, so upgrade them together:
+`pip install -U reflex-otel opentelemetry-sdk opentelemetry-exporter-otlp`.
+An SDK older than the API it runs against does not work with it. When an
+`OTEL_*_EXPORTER` variable makes `instrument()` configure the SDK and the SDK
+fails to load, `instrument()` logs a warning with the import error, naming both
+versions when they differ.
+
 Configure the SDK the way you prefer:
 
 - Set the standard variables and let `instrument()` do it. When
@@ -143,8 +153,9 @@ level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` (a level name such as `WARNING`, or
 a number) or pass `log_level=` to `instrument()`; the CLI lowers the `reflex`
 logger to that level when it is below the CLI log level, and the terminal
 keeps filtering at the CLI log level. Given a tracer or meter provider but no
-`logger_provider`, `instrument()` does not configure the SDK, so
-`OTEL_LOGS_EXPORTER` alone exports nothing; it logs a warning saying so. The
+`logger_provider`, or called after the app set a tracer provider itself,
+`instrument()` does not configure the SDK, so `OTEL_LOGS_EXPORTER` alone
+exports nothing; it logs a warning saying so. The
 handler is removed at interpreter exit, before the SDK shuts down. Under the CLI that logger does not propagate to
 the root logger, so the instrumentor attaches a handler to it directly; each
 record carries the current span's ids, its code location, Reflex's extras as
@@ -154,9 +165,15 @@ the CLI the handler stays silent and the application's logging applies: the
 root logger's handlers while the `reflex` logger propagates, or, with no
 handler anywhere, Python's last-resort stderr output.
 
-For the application's own loggers, enable a root handler
-(`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or
-`opentelemetry-instrumentation-logging`). The root logger defaults to
+For the application's own loggers, install
+`opentelemetry-instrumentation-logging` 0.61b0 or later, which adds a handler
+to the root logger when it is instrumented: by `opentelemetry-instrument`, or
+by `LoggingInstrumentor().instrument()` after `ReflexInstrumentor().instrument()`.
+Unset `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`, the SDK's older,
+deprecated switch for such a handler: while it is `true` the instrumentation
+skips its handler, so an SDK older than 1.46 installs its deprecated one
+instead, and 1.46, which no longer honors the variable, installs none. The
+root logger defaults to
 `WARNING`, so lower its level for `INFO` records, and once it has only an
 OpenTelemetry handler those records stop printing to the terminal; add a
 `logging.StreamHandler()` to keep both.

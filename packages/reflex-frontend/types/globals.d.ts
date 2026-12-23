@@ -18,6 +18,14 @@ declare module "$/env.json" {
     REFLEX_VERSION: string;
     /** Set by the embed plugin: the selector of the element to mount in. */
     MOUNT_TARGET?: string;
+    /** Set by reflex-feedback's plugin: where feedback goes and how it is recorded. */
+    FEEDBACK?: {
+      endpoint: string;
+      /** Seconds after which a recording stops on its own. */
+      max_duration: number;
+      /** Whether to ask for the microphone. */
+      microphone: boolean;
+    };
   };
   export default env;
 }
@@ -28,6 +36,8 @@ declare module "shiki";
 /** Hooks the reflex-otel plugin installs to trace events, uploads and the socket. */
 interface ReflexOtelHooks {
   onEventSend?: (event: object) => void;
+  /** Called in the same task as onEventSend when the event was not sent after all. */
+  onEventRejected?: (event: object, error: Error) => void;
   onUploadSend?: (handler: string, headers: Record<string, string>) => void;
   onSocketConnect?: () => void;
   onSocketDisconnect?: (reason: string) => void;

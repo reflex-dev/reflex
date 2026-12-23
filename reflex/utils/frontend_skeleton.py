@@ -411,7 +411,12 @@ def sync_web_lockfile_to_root(filename: str):
 
 
 def sync_web_lockfiles_to_root():
-    """Persist every ``.web`` lockfile back to the app root."""
+    """Persist every ``.web`` lockfile back to the app root.
+
+    Does nothing when ``REFLEX_PERSIST_LOCKFILES`` is disabled.
+    """
+    if not environment.REFLEX_PERSIST_LOCKFILES.get():
+        return
     for name in LOCKFILE_NAMES + NO_PRUNE_LOCKFILE_NAMES:
         sync_web_lockfile_to_root(name)
 
@@ -553,7 +558,7 @@ def _update_react_router_config(config: Config, prerender_routes: bool = False):
     return f"export default {json.dumps(react_router_config)};"
 
 
-def _compile_package_json():
+def _compile_package_json(*, source: dict | None = None):
     """Build package.json content for .web.
 
     Recovers ``dependencies`` and ``devDependencies`` from the persisted
@@ -571,12 +576,16 @@ def _compile_package_json():
     ``constants.PackageJson.OVERRIDES`` merged in by
     :func:`update_package_json_overrides` after the frozen install.
 
+    Args:
+        source: Local manifest to repair when no persisted manifest is available.
+
     Returns:
         Rendered package.json content as string.
     """
-    persisted = _read_persisted_package_json()
+    persisted = source.copy() if source is not None else _read_persisted_package_json()
+    extra_scripts = persisted.pop("scripts", None)
     scripts = {
-        **(persisted.pop("scripts", None) or {}),
+        **(extra_scripts if isinstance(extra_scripts, dict) else {}),
         "dev": constants.PackageJson.Commands.DEV,
         "export": constants.PackageJson.Commands.EXPORT,
     }
@@ -587,6 +596,32 @@ def _compile_package_json():
         overrides=persisted.pop("overrides", None) or {},
         **persisted,
     )
+
+
+def repair_web_package_json() -> dict:
+    """Restore framework commands and discard malformed local dependency sections.
+
+    Returns:
+        The local manifest with the current framework commands.
+    """
+    path = get_web_lockfile_path(constants.PackageJson.PATH)
+    manifest = _read_package_json_object(path)
+    damaged = False
+    for section in ("dependencies", "devDependencies"):
+        if section in manifest and not isinstance(manifest[section], dict):
+            del manifest[section]
+            damaged = True
+    scripts = manifest.get("scripts")
+    if (
+        damaged
+        or not isinstance(scripts, dict)
+        or scripts.get("dev") != constants.PackageJson.Commands.DEV
+        or scripts.get("export") != constants.PackageJson.Commands.EXPORT
+    ):
+        rendered = _compile_package_json(source=manifest)
+        _write_package_json(path, rendered)
+        return json.loads(rendered)
+    return manifest
 
 
 def update_package_json_overrides() -> bool:
@@ -658,16 +693,20 @@ def _compile_vite_config(config: Config):
         prod_react=environment.REFLEX_DEV_PROD_REACT.get(),
         warmup_routes=environment.REFLEX_VITE_WARMUP_ROUTES.get(),
         react_compiler=config.react_compiler,
+        css_minifier=config.frontend_css_minifier,
         sourcemap=environment.VITE_SOURCEMAP.get(),
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
+        react_vendor_chunk=environment.REFLEX_COMPILE_CACHE.get(),
     )
 
 
 def initialize_vite_config():
     """Render and write in .web the vite.config.js file using Reflex config."""
-    vite_config_file_path = get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE
-    vite_config_file_path.write_text(_compile_vite_config(get_config()))
+    write_file(
+        get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE,
+        _compile_vite_config(get_config()),
+    )
 
 
 def initialize_bun_config():

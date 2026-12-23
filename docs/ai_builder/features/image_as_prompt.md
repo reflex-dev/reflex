@@ -1,44 +1,41 @@
 ---
-tags: AI Builder
-description: Give the Reflex Build agent focused image, document, and data context with clear instructions about how to use each attachment.
+tags: Platform
+description: Give the agent focused image, document, and data context with clear instructions about how to use each attachment.
 ---
 
 # Images and Attachments
 
-```python exec
-import reflex as rx
-```
-
-Attach screenshots, documents, or sample data when the agent needs visual or file-based context. You can select the attachment control, drag a file into chat, or paste an image from the clipboard.
+Attach screenshots, documents, or sample data when the agent needs visual or file-based context. Open **Threads** and select **+** (**Prompt options**) beside the prompt, then **Upload**. You can also drag a file into the chat or paste an image from the clipboard.
 
 ## Use an Image as a Reference
 
-An image is often the clearest way to communicate a layout, visual hierarchy, or specific UI issue:
+By default, a message can include up to **5 images**, each no larger than **3.75 MB**. Images count toward the **20 attachments** allowed per message. Crop screenshots to the relevant area and make sure the text is legible.
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/image_prompt_attachment.webp",
-        alt="Using an image as a prompt in Reflex Build",
-        class_name="rounded-md h-auto mb-4",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
+Tell the agent what to copy and what to ignore.
+
+```text prompt
+Build a project access form with a role selector like the one in this screenshot. Match its spacing and selected state.
 ```
 
-Explain what the agent should copy and what it should ignore:
+In **Preview**, open the selector, choose a role, and check that the selected state and available options still match the role list.
 
-```text
-Use the attached screenshot as a layout reference. Match its navigation width,
-card hierarchy, and spacing, but keep the current brand colors and content.
-```
+````md guide-frame 960
+![A screenshot attached to a prompt for a project access form with a role selector.](/docs/platform-guides/attach-image.png)
 
-For a screenshot of an existing app, include the relevant route or page name. Tightly crop references when only one component matters.
+Name the part of the screenshot to use and the screen where it belongs.
+````
 
 ## Attach Files
 
-Attach no more data than the task requires; smaller, focused files are faster for the agent to interpret. Use the format-specific pages for current upload limits:
+To reuse a file from your project, choose **Prompt options** → **Use project data** when starting a thread. Select the uploaded source and file. The app can read all files in that source, and **Preview** uses the latest version. For a one-off example, attach just the relevant sample to the prompt.
+
+````md guide-frame 512
+![Use project data lists deliveries.csv and explains access to the other files in the source.](/docs/platform-guides/picker.png)
+
+Check which source contains the file. The app can read every file in that source.
+````
+
+Check the upload limits for your file type.
 
 - [Files](/docs/ai/files/) for supported document and data formats.
 - [Images](/docs/ai/images/) for supported image formats and app assets.

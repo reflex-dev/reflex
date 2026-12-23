@@ -502,12 +502,15 @@ class Browser:
         self._owner = threading.current_thread()
         with _LIVE_LOCK:
             _LIVE.add(self)
-        playwright = self._playwright = sync_playwright().start()
+        manager = sync_playwright()
+        playwright = self._playwright = manager.start()
         self._browser = playwright.chromium.launch(headless=self.headless)
         # The driver is the node process behind Playwright's pipe transport, a
         # child of the harness; Chromium's root is the driver's child.
+        # Playwright 1.65 moved the pipe transport from Connection to PlaywrightClient.
+        owner = getattr(manager, "_client", None) or playwright._impl_obj._connection
         driver = psutil.Process(
-            playwright._impl_obj._connection._transport._proc.pid  # pyright: ignore[reportAttributeAccessIssue]
+            owner._transport._proc.pid  # pyright: ignore[reportAttributeAccessIssue]
         )
         self._processes = (*driver.children(), driver)
         self.anchor = Anchor.take()

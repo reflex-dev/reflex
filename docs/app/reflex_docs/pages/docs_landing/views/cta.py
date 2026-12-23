@@ -17,13 +17,13 @@ def docs_cta() -> rx.Component:
         rx.el.div(
             rx.el.div(
                 rx.el.h2(
-                    "The platform to build and scale enterprise apps.",
+                    "What would you ask about your data?",
                     id="docs-cta-title",
                     class_name="max-w-3xl font-heading text-3xl font-normal leading-[1.08] tracking-[-0.04em] text-foreground text-balance sm:text-4xl lg:text-5xl",
                 ),
                 rx.el.p(
-                    "Describe your idea, and let AI transform it into a complete, "
-                    "production-ready Python web application.",
+                    "Start a thread with a question your team asks every week. "
+                    "Check the answer against your records. To repeat the check, schedule an agent from an app you can edit.",
                     class_name="docs-landing-copy max-w-xl text-base font-normal leading-7 text-muted-foreground",
                 ),
                 rx.el.div(
