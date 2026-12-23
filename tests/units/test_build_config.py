@@ -361,8 +361,9 @@ def stub_package_hook(root: Path, directory: Path):
 
 
 @pytest.mark.parametrize("hook_path", [BUILD_HOOK, STUB_PACKAGE_HOOK])
+@pytest.mark.parametrize("setting", [None, "", "after_opt_out"])
 def test_build_fails_when_a_module_cannot_be_imported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook_path: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook_path: str, setting: str | None
 ):
     """A stub that cannot be generated must not be silently left out of the build."""
     monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", raising=False)
@@ -390,10 +391,19 @@ def test_build_fails_when_a_module_cannot_be_imported(
     )
     monkeypatch.chdir(tmp_path)
 
+    attempted = package / "broken.attempted"
+    if setting == "after_opt_out":
+        monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "0")
+        hook.initialize("standard", {})
+        attempted.unlink()
+        monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS")
+    elif setting == "":
+        monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "")
+
     with pytest.raises(subprocess.CalledProcessError):
         hook.initialize("standard", {})
 
-    assert (package / "broken.attempted").exists()
+    assert attempted.exists()
     assert not marker.exists()
 
 

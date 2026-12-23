@@ -520,7 +520,7 @@ class CreateComp(Component):
     assert "CreateComp" in result
 
 
-@pytest.mark.parametrize("strict", [None, "0", "1"])
+@pytest.mark.parametrize("strict", [None, "", "0", "1"])
 def test_single_file_import_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: str | None
 ):

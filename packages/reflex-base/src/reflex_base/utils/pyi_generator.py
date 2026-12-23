@@ -1672,7 +1672,7 @@ class PyiGenerator:
         # Preserve the existing defaults for callers outside the build hooks.
         raise_if_failed_imports = (
             interpret_boolean_env(raise_on_failed_imports, raise_on_failed_imports_key)
-            if raise_on_failed_imports is not None
+            if raise_on_failed_imports
             else not use_parallel
         )
 

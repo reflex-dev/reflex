@@ -38,7 +38,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
         """
         return (
             pathlib.Path(self.directory)
-            / f".{self.metadata.name}-{self.metadata.version}.pyi_generated"
+            / f".{self.metadata.name}-{self.metadata.version}.strict.pyi_generated"
         )
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
@@ -48,7 +48,10 @@ class ReflexPyiBuildHook(BuildHookInterface):
             version: The version being built.
             build_data: Additional build data.
         """
-        if self._marker().exists():
+        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
+        strict = os.getenv(key) or "1"
+        marker = self._marker()
+        if strict == "1" and marker.exists():
             return
 
         src_dir = self._src_dir()
@@ -62,6 +65,8 @@ class ReflexPyiBuildHook(BuildHookInterface):
             # Pre-generated .pyi files in the sdist will be used.
             return
 
+        # Only a successful strict build can certify the current stubs.
+        marker.unlink(missing_ok=True)
         for file in src_dir.rglob("*.pyi"):
             file.unlink(missing_ok=True)
 
@@ -73,6 +78,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
             cwd=src_dir.parent,
             check=True,
             # Fail the build rather than ship it without a module's stub.
-            env={"PYI_GENERATOR_RAISE_FAILED_IMPORTS": "1", **os.environ},
+            env={**os.environ, key: strict},
         )
-        self._marker().touch()
+        if strict == "1":
+            marker.touch()
