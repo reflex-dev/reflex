@@ -567,8 +567,13 @@ def format_dataframe_values(df: _serializer_types.DataFrame) -> list[list[Any]]:
     Returns:
         The dataframe as a list of lists.
     """
+    # pandas is already loaded when a DataFrame exists. Its NA marker has no JSON form, so send null.
+    na = sys.modules["pandas"].NA
     return [
-        [str(d) if isinstance(d, (list, tuple)) else d for d in data]
+        [
+            str(d) if isinstance(d, (list, tuple)) else None if d is na else d
+            for d in data
+        ]
         for data in list(df.to_numpy().tolist())
     ]
 
