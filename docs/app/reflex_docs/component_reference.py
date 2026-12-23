@@ -17,7 +17,8 @@ from reflex_docgen import PropDocumentation, generate_documentation
 from reflex_docs.utils.component_types import type_label
 from reflex_docs.utils.library import prop_value_type
 
-_ENUM_MEMBER = re.compile(r"<(\w+\.\w+): .*>", re.DOTALL)
+# The repr of an enum member, or of flags that are combined with "|".
+_ENUM_MEMBER = re.compile(r"<(\w+\.\w+(?:\|\w+)*): .*>", re.DOTALL)
 # The repr of an object or an absolute path, which differs between computers.
 _MACHINE_VALUE = re.compile(r"""<|(?:Posix|Windows)Path\(['"](?:/|\w:)""")
 
@@ -36,6 +37,8 @@ def portable_default(default: object) -> str | None:
     text = repr(default) if isinstance(default, Enum) else str(default)
     if member := _ENUM_MEMBER.fullmatch(text):
         return member[1]
+    if isinstance(default, Enum):
+        return str(default)
     return None if _MACHINE_VALUE.match(text) else text
 
 

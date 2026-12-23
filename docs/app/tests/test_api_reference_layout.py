@@ -1,6 +1,7 @@
 """Tests for the shared API reference layout."""
 
 import re
+from enum import Flag
 from pathlib import Path
 
 import pytest
@@ -250,6 +251,12 @@ def test_defaults_do_not_describe_the_building_computer():
     assert portable_default(False) == "False"
     assert portable_default(LogLevel.DEFAULT) == "LogLevel.DEFAULT"
     assert portable_default("<LogLevel.DEFAULT: 'default'>") == "LogLevel.DEFAULT"
+    combined = re.IGNORECASE | re.MULTILINE
+    assert portable_default(combined) == "re.IGNORECASE|re.MULTILINE"
+    access = Flag("Access", ["READ", "WRITE"])
+    assert portable_default(access.READ | access.WRITE) == "Access.READ|WRITE"
+    assert portable_default("<Access.READ|WRITE: 3>") == "Access.READ|WRITE"
+    assert portable_default(access(0)) == "Access(0)"
 
 
 def test_toggle_heading_follows_the_requested_level():

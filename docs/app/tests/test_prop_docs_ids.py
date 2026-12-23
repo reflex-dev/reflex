@@ -147,12 +147,20 @@ def test_every_playground_sample_runs():
         meta = parse_document(path.read_text(encoding="utf-8")).frontmatter
         if meta is None:
             continue
-        previews = {preview.name: preview.source for preview in meta.component_previews}
+        preview_meta = meta
+        if path.name.endswith("-ll.md"):
+            # A low-level page shows the previews that its main page defines.
+            main = path.with_name(path.name.removesuffix("-ll.md") + ".md")
+            preview_meta = parse_document(main.read_text(encoding="utf-8")).frontmatter
+        previews = {
+            preview.name: preview.source
+            for preview in (preview_meta.component_previews if preview_meta else ())
+        }
         for name in meta.components:
             component = _component_from_frontmatter_ref(name)
             if isinstance(component, tuple):
                 component = component[0]
-            samples[name] = playground_code(
+            samples[path.name, name] = playground_code(
                 name,
                 component,
                 generate_documentation(component).props,
@@ -160,7 +168,7 @@ def test_every_playground_sample_runs():
             )
     for sample in filter(None, samples.values()):
         assert isinstance(eval(sample, {"rx": rx}), rx.Component), sample
-    assert samples["rx.code"].startswith('rx.code(\n    "Preview",\n')
+    assert samples["code.md", "rx.code"].startswith('rx.code(\n    "Preview",\n')
 
 
 def test_a_stack_opens_in_its_own_direction():
