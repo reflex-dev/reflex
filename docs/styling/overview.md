@@ -101,7 +101,7 @@ def test_gradient_text(demo):
     expect(text).to_have_css("font-weight", "700")
 ```
 
-Children components inherit inline styles unless they are overridden by their own inline styles.
+Child components inherit text styles such as `color` unless they set their own value. In this example, the first `rx.text` inherits blue from the box and the second sets its own color to red. A component such as `rx.button` sets its own text color by default, so it won't inherit the box's blue.
 
 ```python demo
 rx.box(
