@@ -505,7 +505,7 @@ def _redis_client_kwargs(
         retry_class: The client's Retry class, FailFastRetry or FailFastRetrySync.
 
     Returns:
-        The retry policy and no socket timeout.
+        The retry policy, no socket timeout and the pinned driver version.
     """
     from redis.backoff import EqualJitterBackoff
     from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
@@ -523,7 +523,7 @@ def _redis_client_kwargs(
     # A socket timeout makes redis-py send every command through
     # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
     # as the send completes, so a cancelled task can run on forever (#7026).
-    return {"retry": retry, "socket_timeout": None}
+    return {"retry": retry, "socket_timeout": None, **_redis_driver_kwargs()}
 
 
 def get_redis() -> Redis | None:
@@ -548,11 +548,7 @@ def get_redis() -> Redis | None:
     kwargs = _redis_client_kwargs(FailFastRetry)
     max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
-        redis_url,
-        max_connections=max_connections,
-        timeout=timeout,
-        **kwargs,
-        **_redis_driver_kwargs(),
+        redis_url, max_connections=max_connections, timeout=timeout, **kwargs
     )
     return Redis.from_pool(pool)
 
@@ -560,10 +556,11 @@ def get_redis() -> Redis | None:
 def _redis_driver_kwargs() -> dict[str, Any]:
     """Pin redis-py's own version so it is not resolved per connection.
 
-    redis-py >= 7 looks its version up through ``importlib.metadata`` every
-    time a connection object is created, which scans ``sys.path`` and reads
-    package metadata on the event loop. Passing the version up front skips
-    that lookup.
+    redis-py 7.2 to 8.1 look their version up through ``importlib.metadata``
+    every time a connection object is created, which scans ``sys.path`` and
+    reads package metadata on the event loop. Passing the version up front
+    skips that lookup. Earlier releases resolve it once at import and later
+    ones cache it.
 
     Returns:
         Keyword arguments for the redis client constructor.
@@ -571,11 +568,11 @@ def _redis_driver_kwargs() -> dict[str, Any]:
     import redis
 
     try:
-        # Imported dynamically: the module only exists in redis-py >= 7.
+        # Imported dynamically: the module only exists in redis-py >= 7.2.
         driver_info = importlib.import_module("redis.driver_info")
     except ImportError:
-        # redis-py < 7 takes lib_version directly.
-        return {"lib_version": redis.__version__}
+        # Releases without it resolve their version once, at import.
+        return {}
     return {"driver_info": driver_info.DriverInfo(lib_version=redis.__version__)}
 
 
