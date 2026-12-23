@@ -10,7 +10,6 @@ import inspect
 import io
 import json
 import logging
-import re
 import sys
 import uuid
 import warnings
@@ -51,12 +50,6 @@ _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 _TYPE_CACHE_SIZE = 4096
 
 
-# The output of str(timedelta): "[-D day[s], ]H:MM:SS[.ffffff]".
-_TIMEDELTA_PATTERN = re.compile(
-    r"(?:(-?\d+) days?, )?(\d+):(\d{2}):(\d{2})(?:\.(\d{6}))?"
-)
-
-
 def _deserialize_timedelta(value: str) -> timedelta:
     """Rebuild a timedelta from its serialized form, the output of str().
 
@@ -69,25 +62,22 @@ def _deserialize_timedelta(value: str) -> timedelta:
     Raises:
         ValueError: If the value is not the output of str() for a timedelta.
     """
-    if (match := _TIMEDELTA_PATTERN.fullmatch(value)) is not None:
-        try:
-            days, hours, minutes, seconds, microseconds = (
-                int(group or 0) for group in match.groups()
-            )
-            result = timedelta(
-                days=days,
-                hours=hours,
-                minutes=minutes,
-                seconds=seconds,
-                microseconds=microseconds,
-            )
-        except (OverflowError, ValueError):
-            # A day count beyond what a timedelta, or int() itself, takes.
-            pass
-        else:
-            # The pattern also matches clock fields out of range and other digits.
-            if str(result) == value:
-                return result
+    try:
+        prefix, _, clock = value.rpartition(", ")
+        days = int(prefix.partition(" ")[0]) if prefix else 0
+        hours, minutes, remainder = clock.split(":", 2)
+        seconds, _, micros = remainder.partition(".")
+        result = timedelta(
+            days,
+            int(hours) * 3600 + int(minutes) * 60 + int(seconds),
+            int(micros or 0),
+        )
+    except (ValueError, OverflowError):
+        pass
+    else:
+        # Reject noncanonical formats and fields normalized by timedelta.
+        if str(result) == value:
+            return result
     msg = f"Invalid timedelta format: {value!r}"
     raise ValueError(msg)
 
