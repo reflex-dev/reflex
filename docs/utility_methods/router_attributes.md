@@ -41,6 +41,10 @@ router_data = [
         "name": "rx.State.router.session.client_ip",
         "value": RouterState.router.session.client_ip,
     },
+    {
+        "name": "rx.State.router.session.backend_url",
+        "value": RouterState.router.session.backend_url,
+    },
     {"name": "rx.State.router.headers.host", "value": RouterState.router.headers.host},
     {
         "name": "rx.State.router.headers.origin",
@@ -108,7 +112,8 @@ The `self.router` attribute has several sub-attributes that provide various info
 - `router.session`: data about the current session
   - `client_token`: UUID associated with the current tab's token. Each tab has a unique token.
   - `session_id`: The ID associated with the client's websocket connection. Each tab has a unique session ID.
-  - `client_ip`: The IP address of the client. Many users may share the same IP address.
+  - `client_ip`: The client IP, taken from the connection peer by default. To use `X-Forwarded-For` behind trusted reverse proxies, configure `trusted_proxy_hops` in `rx.Config`; see [client IP configuration](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies).
+  - `backend_url`: The root URL of the backend the browser connected to, including any `backend_path`. When `api_url` names `localhost`, `0.0.0.0` or `[::]`, the browser replaces that host with the page's own host, so this is the URL the backend is actually reached at. The browser reports it when the websocket connects; only an absolute `http`/`https` URL without credentials is kept, and it is empty otherwise. A client can report any such URL for its own session, so use it only to answer that client, never for what other sessions see.
 
 - `router.headers`: headers associated with the websocket connection. These values can only change when the websocket is re-established (for example, during page refresh).
   - `host`: The hostname and port serving the websocket (backend).
@@ -188,7 +193,7 @@ The `self.router.page` namespace is deprecated as of Reflex 0.8.1 and will be re
 
 ### Example Values on this Page
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(

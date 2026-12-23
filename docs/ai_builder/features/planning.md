@@ -2,39 +2,47 @@
 
 The **Plan** view turns a large prompt into an implementation plan that can be reviewed and adjusted while the agent works.
 
-```python exec
-import reflex as rx
-```
-
 ## Choose When to Plan
 
-The create screen and chat controls let you set **Plan first** to:
+Beside the prompt, open the effort control. It shows **Auto** by default. Under **Plan first**, choose how the agent should start.
 
 - **Auto** — the agent decides whether the request needs a plan.
 - **Always** — create a plan before implementation.
 - **Never** — start implementing without a separate plan.
 
-Use a plan for work that affects several pages, integrations, or systems. Small, isolated edits usually do not need one.
+````md guide-frame 352
+![The effort menu with Auto, Always, and Never under Plan first.](/docs/platform-guides/editor-effort.png)
+
+Choose Always to ask for a plan before implementation starts.
+````
+
+Use a plan for work that affects several pages, integrations, or systems. Try this request in a thread with a supplier dashboard.
+
+```text prompt copy-only
+Plan a supplier filter for the dashboard. Show how it will affect the table, chart, and exported report. Include a test for clearing the filter. Wait for my review before editing files.
+```
+
+Check that the plan covers all three outputs and that clearing the filter restores the original totals.
 
 ## Review and Adjust the Plan
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/plan_mode.webp",
-    alt="A populated implementation plan in Reflex Build",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Open **+** → **Plan** in the app workspace. If you see **No plan yet**, ask the agent for a plan in chat or select **Add section** to write the first section yourself. Use **Add item** to break a section into tasks.
 
-Open **Plan** in the app workspace to review the current sections and tasks. You can:
+````md guide-frame 890
+![Plan opens with Add section when there is no plan yet.](/docs/platform-guides/editor-planning.png)
 
-- Add or reorganize plan sections.
-- Edit the plan before generation starts.
-- Comment on plan items or ask the agent to revise them.
-- Adjust the plan during generation; the agent picks up the latest changes.
+Add a section yourself or ask the agent to draft the plan in chat.
+````
+
+You can reorder sections, comment on a task, or ask the agent to revise the plan. If priorities change during generation, update the plan and explain the change in chat.
 
 For a multi-page or integration-heavy request, wait until the agent produces the plan. Confirm that each section describes a concrete outcome, dependencies appear in the right order, and validation is included before implementation begins. Keep manual edits focused so the plan remains useful as a progress record.
+
+## Review a wireframe
+
+For a plan that includes app screens, open **Wireframe** in the Plan view. If the option is available and the plan has no draft, choose **Generate wireframe**. Review the proposed layout, select a component to edit its type or description, and check the preview again. The approval card shows whether a wireframe is attached.
+
+Choose **Request changes** to revise the plan, or **Approve plan** to start building. Use **Detach wireframe** if you want to approve the plan without that layout. Under account settings, **Auto-accept questions and plans** lets the agent proceed with its recommendation after a short countdown unless you intervene.
 
 ## Move Between Plan and Implementation
 

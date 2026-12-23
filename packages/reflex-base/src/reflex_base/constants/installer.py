@@ -17,7 +17,7 @@ class Bun(SimpleNamespace):
     """Bun constants."""
 
     # The Bun version.
-    VERSION = "1.4.2"
+    VERSION = "1.4.4"
 
     # Min Bun Version. Bun 1.4 creates new lockfiles at `lockfileVersion: 2`,
     # which 1.3.x cannot parse at all, so a `reflex.lock/bun.lock` generated
@@ -25,7 +25,7 @@ class Bun(SimpleNamespace):
     # even across dependency changes, so already-initialized projects survive.)
     # Keep this in step with VERSION across the 1.4 boundary so a system bun
     # old enough to choke on a v2 lockfile is never preferred over the pinned one.
-    MIN_VERSION = "1.4.0"
+    MIN_VERSION = "1.4.4"
 
     # URL to bun install script.
     INSTALL_URL = "https://raw.githubusercontent.com/reflex-dev/reflex/main/scripts/bun_install.sh"
@@ -96,7 +96,7 @@ fetch-retries=0
 def _determine_react_router_version() -> str:
     # Requires Node >= 22.22.0 and React >= 19.2.7; keep Node.MIN_VERSION and
     # _determine_react_version in step when bumping.
-    default_version = "8.4.0"
+    default_version = "8.5.5"
     if (version := os.getenv("REACT_ROUTER_VERSION")) and version != default_version:
         logger.warning(
             f"You have requested react-router@{version} but the supported version is {default_version}, abandon all hope ye who enter here."
@@ -106,7 +106,7 @@ def _determine_react_router_version() -> str:
 
 
 def _determine_react_version() -> str:
-    default_version = "19.3.0"
+    default_version = "19.3.1"
     if (version := os.getenv("REACT_VERSION")) and version != default_version:
         logger.warning(
             f"You have requested react@{version} but the supported version is {default_version}, abandon all hope ye who enter here."
@@ -144,7 +144,7 @@ class PackageJson(SimpleNamespace):
             "react": cls._react_version,
             "react-helmet": "6.1.0",
             "react-dom": cls._react_version,
-            "isbot": "5.2.2",
+            "isbot": "5.2.6",
             # Deep prop merging in $/utils/state's mergeSlotProps. This is
             # the single owner of the pin — components (e.g. plotly) import
             # "mergician" unversioned and collapse onto this version.
@@ -155,17 +155,22 @@ class PackageJson(SimpleNamespace):
 
     DEV_DEPENDENCIES = {
         "@emotion/react": "11.14.0",
-        "autoprefixer": "10.6.1",
-        "postcss": "8.5.29",
-        "postcss-import": "17.0.0",
+        "autoprefixer": "10.7.1",
+        "postcss": "8.5.35",
+        "postcss-import": "17.0.1",
         "@react-router/dev": _react_router_version,
         "@react-router/fs-routes": _react_router_version,
-        "vite": "8.3.2",
+        "vite": "8.4.4",
+    }
+
+    # Installed when the app's frontend_css_minifier is "esbuild".
+    ESBUILD_CSS_MINIFIER_DEV_DEPENDENCIES = {
+        "esbuild": "0.28.2",
     }
 
     REACT_COMPILER_DEV_DEPENDENCIES = {
         "@babel/core": "7.29.7",
-        "babel-plugin-react-compiler": "1.0.0",
+        "babel-plugin-react-compiler": "0.0.0-experimental-a1856f3-20260507",
     }
 
     # Force specific transitive npm deps to a single resolved version when
@@ -174,4 +179,13 @@ class PackageJson(SimpleNamespace):
     # every transitive requirer, and unlike an override it is not persisted into
     # a project's `reflex.lock/package.json` (where a later removal here cannot
     # clean it up again). Reserve overrides for packages we do not declare.
-    OVERRIDES: dict[str, str] = {}
+    OVERRIDES: dict[str, str] = {
+        # socket.io-client 4.8.4 pulls in ws ~8.21.0 (via engine.io-client),
+        # which is affected by GHSA-37g9-w4hg-h9qr; 8.23.0 is the patched release.
+        "ws": "8.23.0",
+        # @radix-ui/themes takes any radix-ui ^1.1.3, and bun keeps the release
+        # an app's lockfile first resolved for it, even beside a newer top-level
+        # pin. Force the release that bundles the primitive versions
+        # reflex-components-radix pins, so an app loads one copy of each.
+        "radix-ui": "1.9.1",
+    }

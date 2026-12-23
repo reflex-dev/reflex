@@ -1,15 +1,20 @@
 """Integration tests for all routes in Reflex."""
 
+import os
 import re
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import reflex as rx
+from reflex_base.components.component import BaseComponent
+from reflex_site_shared.docs.markdown import render_docgen_document
 
-from reflex_docs.pages.docs.metadata import docs_metadata
+from reflex_docs import sections
+from reflex_docs.pages.docs.metadata import component_title_name, docs_metadata
 
 
 @pytest.mark.parametrize(
@@ -20,6 +25,67 @@ def test_metadata_preserves_acronyms_and_code_identifiers(title, expected):
     """Normalize standalone acronyms without rewriting component names."""
     seo_title, _ = docs_metadata("/api-reference/cli/", title, None)
     assert seo_title.startswith(expected + " · ")
+
+
+@pytest.mark.parametrize(
+    ("path", "title", "expected"),
+    [
+        (
+            "/enterprise/ag-grid/pivot-mode/",
+            "Pivot Mode",
+            "Pivot Mode · AG Grid · Enterprise · Reflex Docs",
+        ),
+        (
+            "/ai/integrations/github/",
+            "Github",
+            "GitHub · Integrations · Platform · Reflex Docs",
+        ),
+        ("/hosting/logs/", "Logs", "Logs · Platform · Reflex Docs"),
+        ("/platform/", "Platform Overview", "Platform Overview · Reflex Docs"),
+        (
+            "/workflows/overview/",
+            "Workflows Overview",
+            "Workflows Overview · Workflows · Reflex Docs",
+        ),
+        ("/ui/overview/", "Overview", "Overview · UI · Reflex Docs"),
+    ],
+)
+def test_metadata_title_uses_the_shared_acronyms(path, title, expected):
+    """Search titles spell acronyms like the breadcrumbs and sidebar."""
+    seo_title, _ = docs_metadata(path, title, None)
+    assert seo_title == expected
+
+
+@pytest.mark.parametrize(
+    ("components", "expected"),
+    [
+        (["rx.data_table"], "rx.data_table"),
+        (["rx.input.slot"], "rx.input.slot"),
+        (["rx.lucide.Icon"], "rx.icon"),
+        (["rx.toast.provider"], "rx.toast"),
+        (["rx.dialog.root", "rx.dialog.trigger", "rx.dialog.content"], "rx.dialog"),
+        (["rx.text", "rx.text.em"], "rx.text"),
+        (["rx.recharts.AreaChart", "rx.recharts.Area"], "rx.recharts.area_chart"),
+        (["rx.recharts.GraphingTooltip"], "rx.recharts.graphing_tooltip"),
+        (["rx.stack", "rx.hstack", "rx.vstack"], "rx.stack"),
+        (["pyplot"], "pyplot"),
+        (["rx.el.abbr", "rx.el.b"], None),
+        (["rx.el.svg.circle", "rx.el.svg.rect"], None),
+        ([], None),
+    ],
+)
+def test_component_title_name(components, expected):
+    """Library titles lead with the public name users call."""
+    assert component_title_name(components) == expected
+
+
+def test_metadata_component_title_keeps_breadcrumb_description():
+    """A component name leads the title, not the generic description."""
+    title, description = docs_metadata(
+        "/library/overlay/dialog/", "Dialog", None, component_name="rx.dialog"
+    )
+    assert title == "rx.dialog: Python Dialog Component · Reflex Docs"
+    assert description.startswith("Dialog · Overlay · Library: documentation")
 
 
 @pytest.fixture
@@ -80,6 +146,30 @@ def test_authentication_overview_moved_to_enterprise(routes_fixture):
     assert "/enterprise/auth/overview/" in paths
 
 
+def test_legacy_substate_redirects():
+    """Legacy substate routes redirect to their State Structure replacements."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from reflex_docs.reflex_docs import redirects\n"
+            "print(dict(redirects)['/substates/overview/'])\n"
+            "print(dict(redirects)['/substates/component-state/'])",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "CI": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.splitlines()[-2:] == [
+        "/state-structure/overview/",
+        "/state-structure/component-state/",
+    ]
+
+
 def test_custom_components_routes_are_freed_for_their_redirects(routes_fixture):
     """The removed custom components pages give way to redirects to wrapping React."""
     paths = {route.path for route in routes_fixture if route.path}
@@ -110,6 +200,79 @@ def test_custom_components_urls_redirect_to_wrapping_react():
     assert result.returncode == 0, result.stderr[-2000:]
 
 
+def test_unpublished_changelogs_redirect_to_the_changelog_index(routes_fixture):
+    """Tooling package changelogs get no page; their old URLs reach the index."""
+    paths = {route.path for route in routes_fixture if route.path}
+    assert "/changelog/" in paths
+    assert "/changelog/reflex-base/" in paths
+    for package in ("hatch-reflex-pyi", "reflex-docgen", "reflex-release"):
+        assert f"/changelog/{package}/" not in paths
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from reflex_docs.reflex_docs import redirects\n"
+            "print(sorted(r for r in redirects if r[0].startswith('/changelog/')))",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        # reflex-enterprise exits before the app is built when not logged in.
+        env={**os.environ, "CI": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.splitlines()[-1] == str([
+        ("/changelog/hatch-reflex-pyi/", "/changelog/"),
+        ("/changelog/reflex-docgen/", "/changelog/"),
+        ("/changelog/reflex-release/", "/changelog/"),
+    ])
+
+
+def test_build_with_ai_and_cloud_landing_pages_redirect_to_platform():
+    """The merged Platform section replaces the Build with AI and Cloud landing
+    pages and two pages folded into fuller ones; their old URLs redirect.
+    """
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from reflex_docs.reflex_docs import app, redirects\n"
+            "print('platform' in app._unevaluated_pages,"
+            " [r for r in redirects if r[0] in ("
+            "'/overview/', '/ai/', '/ai-builder/', '/hosting/overview/',"
+            " '/ai/features/security-scanner/',"
+            " '/ai-builder/features/security-scanner/',"
+            " '/hosting/project-members/', '/hosting/adding-members/',"
+            " '/hosting/projects/')])\n",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        # reflex-enterprise exits before the app is built when not logged in.
+        env={**os.environ, "CI": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.splitlines()[-1] == " ".join((
+        "True",
+        str([
+            ("/overview/", "/platform/"),
+            ("/ai/", "/platform/"),
+            ("/ai-builder/", "/platform/"),
+            ("/hosting/overview/", "/platform/"),
+            ("/ai/features/security-scanner/", "/hosting/security-scan/"),
+            ("/ai-builder/features/security-scanner/", "/hosting/security-scan/"),
+            ("/hosting/project-members/", "/ai/organization/project-access/"),
+            ("/hosting/adding-members/", "/ai/organization/project-access/"),
+            ("/hosting/projects/", "/ai/organization/project-access/"),
+        ]),
+    ))
+
+
 def test_docs_route_descriptions_fit_search_snippet_length(routes_fixture):
     """Generated docs meta descriptions should not exceed the SEO snippet cap."""
     overlong = {
@@ -121,30 +284,52 @@ def test_docs_route_descriptions_fit_search_snippet_length(routes_fixture):
     assert overlong == {}
 
 
-@pytest.mark.parametrize(
-    ("label", "href"),
-    [("Blog", "https://reflex.dev/blog/"), ("FAQ", "https://reflex.dev/faq/")],
-)
-def test_docpage_footer_uses_root_site_anchors(label: str, href: str):
-    """Root-site footer links should not inherit the /docs router basename."""
+def test_docpage_footer_keeps_page_actions_and_utilities():
+    """The article footer keeps page actions without duplicating site navigation."""
     from reflex_docs.templates.docpage.docpage import docpage_footer
 
-    rendered = docpage_footer.__wrapped__(
+    footer = docpage_footer.__wrapped__(
         rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
-    ).render()
+    )
+    pending: list[BaseComponent] = [footer]
+    links = []
+    cookie_buttons = []
+    mode_buttons = []
+    while pending:
+        component = pending.pop()
+        pending.extend(reversed(component.children))
+        if component.tag in {"Link", "a"}:
+            destination = component.to if component.tag == "Link" else component.href
+            labels = [
+                str(child.contents).strip('"')
+                for child in component.children
+                if child.tag is None
+            ]
+            links.append((str(destination).strip('"'), labels))
+        elif component.tag == "button":
+            attrs = component.custom_attrs
+            if "data-cookie-settings" in attrs:
+                cookie_buttons.append(str(component.children[0].contents).strip('"'))
+            if "aria-pressed" in attrs and "aria-label" in attrs:
+                mode_buttons.append(attrs["aria-label"])
 
-    def find_link(node: dict) -> dict | None:
-        if any(child.get("contents") == f'"{label}"' for child in node["children"]):
-            return node
-        for child in node["children"]:
-            if "children" in child and (link := find_link(child)) is not None:
-                return link
-        return None
-
-    link = find_link(rendered)
-    assert link is not None
-    assert link["name"] == '"a"'
-    assert f'href:"{href}"' in link["props"]
+    assert links == [
+        (
+            "https://github.com/reflex-dev/reflex/issues/new"
+            "?template=documentation.md&labels=documentation"
+            "&title=Issue%20with%20https://reflex.dev/docs/test"
+            "&body=Path:%20https://reflex.dev/docs/test%0A%0A",
+            ["Report an issue"],
+        ),
+        ("https://example.com/edit", ["Edit this page"]),
+        ("https://status.reflex.dev", []),
+    ]
+    assert cookie_buttons == ["Cookie Preferences"]
+    assert mode_buttons == [
+        "Toggle system color mode",
+        "Toggle light color mode",
+        "Toggle dark color mode",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -200,11 +385,9 @@ def test_github_edit_url_supports_preview_branch(monkeypatch):
     from reflex_docs.templates.docpage.docpage import REPO_ROOT, github_edit_url
 
     monkeypatch.setenv("DOCS_GITHUB_REF", "codex/docs-editorial-refresh")
-    assert github_edit_url(
-        str(REPO_ROOT / "docs/app/reflex_docs/pages/ai_landing.py")
-    ) == (
+    assert github_edit_url(str(REPO_ROOT / "docs/platform/index.md")) == (
         "https://github.com/reflex-dev/reflex/edit/codex%2Fdocs-editorial-refresh/"
-        "docs/app/reflex_docs/pages/ai_landing.py"
+        "docs/platform/index.md"
     )
 
 
@@ -292,7 +475,10 @@ def _doc_markdown_files():
 # ```python blocks are resolved by React Router, which prepends the `/docs`
 # basename. Writing `/docs/...` there produces `/docs/docs/...`, which 404s.
 _ROUTER_LINK_IN_PYTHON_BLOCK = re.compile(r"[\"'](/docs/[^\"']*)[\"']")
-_PYTHON_BLOCK = re.compile(r"^```python[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+# `python test` blocks are not rendered: their paths are expected URLs, not links.
+_PYTHON_BLOCK = re.compile(
+    r"^```python(?![^\n]*\btest\b)[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL
+)
 
 
 def test_python_block_links_do_not_repeat_docs_basename():
@@ -318,6 +504,46 @@ def test_python_block_links_do_not_repeat_docs_basename():
     )
 
 
+@pytest.mark.parametrize("frontend_path", ["", "/docs"])
+@pytest.mark.parametrize(
+    "asset_name", ["scaling-architecture.svg", "scaling-job-lifecycle.svg"]
+)
+def test_scaling_full_size_links_match_the_displayed_assets(
+    monkeypatch, frontend_path, asset_name
+):
+    """Full-size diagram links must not add the router basename a second time."""
+    docs_app = Path(__file__).resolve().parent.parent
+    monkeypatch.chdir(docs_app)
+    config = rx.Config(app_name="asset_links", frontend_path=frontend_path)
+    monkeypatch.setattr("reflex.assets.get_config", lambda: config)
+    body, _ = render_docgen_document(
+        "docs/hosting/scaling.md", docs_app.parent / "hosting/scaling.md"
+    )
+    pending: list[BaseComponent] = [body]
+    images = []
+    links = []
+    while pending:
+        component = pending.pop()
+        pending.extend(component.children)
+        if component.tag == "img" and asset_name in str(getattr(component, "src", "")):
+            images.append(component)
+        elif component.tag in {"a", "Link"} and asset_name in str(component):
+            links.append(component)
+
+    assert len(images) == len(links) == 1
+    image_url = str(getattr(images[0], "src", "")).strip('"')
+    link = links[0]
+    if link.tag == "Link":
+        destination = str(link.to).strip('"')
+        assert urlsplit(destination).path == f"/hosting/{asset_name}", (
+            "React Router adds frontend_path to the destination; "
+            f"an already-prefixed asset URL would repeat it: {destination}"
+        )
+    else:
+        assert urlsplit(str(link.href).strip('"')).path == urlsplit(image_url).path
+    assert urlsplit(image_url).path == f"{frontend_path}/hosting/{asset_name}"
+
+
 # Router links that survive the basename check still have to name a real page.
 # A path reached through `href=`, `to=` or `rx.redirect(...)` is navigation and is
 # always checked. Bare path literals are checked only when their first segment is a
@@ -328,19 +554,25 @@ _ANY_PATH_LITERAL = re.compile(r"""["'](/[^"'\s]*)["']""")
 
 
 def test_python_block_links_resolve_to_real_routes(routes_fixture):
-    """Router links inside ```python blocks must name a registered docs route.
+    """Python block links must name a registered docs route or an existing asset.
 
     `test_doc_links.py` validates prose links off the markdown AST, which ignores
     fenced code blocks by design — so links written in ```python blocks are checked
     here instead.
     """
     known = {route.path.rstrip("/") for route in routes_fixture if route.path}
+    asset_root = Path(__file__).resolve().parent.parent / "assets"
+    asset_paths = {
+        "/" + asset.relative_to(asset_root).as_posix()
+        for asset in asset_root.rglob("*")
+        if asset.is_file()
+    }
     sections = {path.split("/")[1] for path in known if path.count("/") > 1}
 
     def is_broken(link: str, navigation: bool) -> bool:
         path = link.split("#")[0].rstrip("/")
         segments = path.split("/")
-        if len(segments) < 3 or path in known:
+        if len(segments) < 3 or path in known or path in asset_paths:
             return False
         # A misspelled section (/enterprize/...) still has to fail, so navigation
         # is validated whatever its first segment says.
@@ -364,7 +596,7 @@ def test_python_block_links_resolve_to_real_routes(routes_fixture):
 
 
 def test_docpage_footer_issue_link_names_the_public_docs_url():
-    """The `Raise an issue` link must report the real page URL, not the app path."""
+    """The `Report an issue` link must report the real page URL, not the app path."""
     from reflex_docs.templates.docpage.docpage import DOCS_PROD_BASE, docpage_footer
 
     rendered = str(
@@ -384,7 +616,7 @@ _MARKDOWN_DOCS_LINK = re.compile(r"\]\((/docs/[^)\s#]*)")
 
 
 def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
-    """Every `](/docs/...)` link in the docs markdown must hit a registered route.
+    """Every `](/docs/...)` link in the docs markdown must hit a route or a packaged asset.
 
     `test_doc_links.py` checks prose links far more thoroughly, off the markdown
     AST — but only against a sitemap that has to be built first, so it is marked
@@ -396,6 +628,10 @@ def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
     """
     known = {route.path.rstrip("/") for route in routes_fixture if route.path}
 
+    assets = Path(__file__).parents[1] / "assets/platform-guides"
+    known.update(
+        f"/platform-guides/{file.name}" for file in assets.iterdir() if file.is_file()
+    )
     broken: dict[str, list[str]] = {}
     for virtual, actual in _doc_markdown_files():
         text = Path(actual).read_text(encoding="utf-8")
@@ -404,7 +640,8 @@ def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
         bad = [
             link
             for link in _MARKDOWN_DOCS_LINK.findall(prose)
-            if link.removeprefix("/docs").rstrip("/") not in known
+            if not link.startswith(sections.XY_DOCS_URL)
+            and link.removeprefix("/docs").rstrip("/") not in known
         ]
         if bad:
             broken[virtual] = sorted(set(bad))
@@ -462,3 +699,62 @@ def test_routes_have_specific_descriptions(routes_fixture):
         )
     ]
     assert not failures, failures
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/library/", "Python UI Component Library · Reflex Docs"),
+        (
+            "/library/tables-and-data-grids/",
+            "Tables And Data Grids Component Library · Reflex Docs",
+        ),
+        (
+            "/library/tables-and-data-grids/data-table/",
+            "rx.data_table: Python Data Table Component · Reflex Docs",
+        ),
+        (
+            "/library/overlay/dialog/",
+            "rx.dialog: Python Dialog Component · Reflex Docs",
+        ),
+        ("/library/data-display/icon/", "rx.icon: Python Icon Component · Reflex Docs"),
+        (
+            "/library/graphing/charts/areachart/",
+            "rx.recharts.area_chart: Python Area Chart Component · Reflex Docs",
+        ),
+        (
+            "/library/forms/select/low/",
+            "rx.select: Python Select (Low Level) Component · Reflex Docs",
+        ),
+        (
+            "/library/forms/input/low/",
+            "rx.input.slot: Python Input (Low Level) Component · Reflex Docs",
+        ),
+        ("/library/html/text/", "Text · HTML · Library · Reflex Docs"),
+        (
+            "/library/dynamic-rendering/foreach/",
+            "Foreach · Dynamic Rendering · Library · Reflex Docs",
+        ),
+    ],
+)
+def test_library_route_titles(routes_fixture, path, expected):
+    """Published library pages carry the final title search engines see."""
+    titles = {route.path: route.seo_title or route.title for route in routes_fixture}
+    assert titles[path] == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/api-reference/app/", "rx.App API Reference · Reflex Docs"),
+        ("/api-reference/state/", "rx.State API Reference · Reflex Docs"),
+        ("/api-reference/var/", "rx.Var API Reference · Reflex Docs"),
+        ("/api-reference/eventhandler/", "rx.EventHandler API Reference · Reflex Docs"),
+        ("/api-reference/eventspec/", "rx.event.EventSpec API Reference · Reflex Docs"),
+        ("/api-reference/statemanager/", "StateManager API Reference · Reflex Docs"),
+    ],
+)
+def test_api_reference_route_titles(routes_fixture, path, expected):
+    """API reference titles lead with the public name users type into search."""
+    titles = {route.path: route.seo_title or route.title for route in routes_fixture}
+    assert titles[path] == expected

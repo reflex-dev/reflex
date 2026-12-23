@@ -1,0 +1,1 @@
+A component-returning `@rx.memo` now raises a `TypeError` for a parameter that maps to `key`, including `key_`. React never passes `key` to a component as a prop, so the memo body always read it as undefined. Rename the parameter (for example `item_id`), and declare an `rx.RestProp` to keep passing `key=` at the call site under `rx.foreach`.

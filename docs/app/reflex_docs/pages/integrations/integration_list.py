@@ -2,8 +2,20 @@ import os
 
 import frontmatter
 
+from reflex_docs.utils.acronyms import uppercase_acronyms
+
 
 # Get the paths for our integrations from the source docs/
+def integration_logo_name(name: str) -> str:
+    """Use the provider or source category mark when a product has no dedicated logo."""
+    return {
+        "bigquery": "google",
+        "http_api": "database",
+        "outlook_calendar": "outlook_mail",
+        "private_http_api": "database",
+    }.get(name, name)
+
+
 def get_integration_path() -> list:
     from integrations_docs import DOCS_DIR
 
@@ -16,7 +28,6 @@ def get_integration_path() -> list:
         "mcp_overview",
         "overview",
         "skills",
-        "snowflake",
     ]  # without .md extension
 
     for filename in os.listdir(base_dir):
@@ -42,10 +53,7 @@ def get_integration_path() -> list:
                     tag = ""
 
                 description = post.get("description", "").strip()
-                title = key.replace("_", " ").title()
-
-                if title == "Open Ai":
-                    title = "Open AI"
+                title = uppercase_acronyms(key.replace("_", " ").title())
 
             result.append({
                 key: {

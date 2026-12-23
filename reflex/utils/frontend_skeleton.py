@@ -14,7 +14,12 @@ from reflex_base.plugins.embed import get_embed_plugin
 from reflex.compiler import templates
 from reflex.utils import net, path_ops
 from reflex.utils.path_ops import write_file
-from reflex.utils.prerequisites import get_project_hash, get_web_dir
+from reflex.utils.prerequisites import (
+    WEB_TEMPLATE_HASH_KEY,
+    get_project_hash,
+    get_web_dir,
+    get_web_template_hash,
+)
 from reflex.utils.registry import get_npm_registry
 
 logger = logging.getLogger(__name__)
@@ -35,7 +40,7 @@ def initialize_gitignore(
     if gitignore_file.exists():
         current_ignore = [ln.strip() for ln in gitignore_file.read_text().splitlines()]
 
-    if files_to_ignore == current_ignore:
+    if set(files_to_ignore).issubset(current_ignore):
         logger.debug(f"{gitignore_file} already up to date.")
         return
     files_to_ignore = [ln for ln in files_to_ignore if ln not in current_ignore]
@@ -141,13 +146,13 @@ def initialize_agents_md(
     """
     plan = _plan_agents_md(agents_file, claude_file)
 
-    import httpx
+    import httpx2
 
     logger.debug(f"Fetching {url}")
     try:
         response = net.get(url, timeout=5)
         response.raise_for_status()
-    except httpx.HTTPError as e:
+    except httpx2.HTTPError as e:
         logger.warning(f"Failed to fetch AGENTS.md from {url} due to {e}. Skipping.")
         return
 
@@ -373,7 +378,7 @@ def sync_root_package_json_to_web() -> bool:
 
     changed = output_path.exists()
     path_ops.mkdir(output_path.parent)
-    output_path.write_text(rendered)
+    _write_package_json(output_path, rendered)
     return changed
 
 
@@ -406,9 +411,24 @@ def sync_web_lockfile_to_root(filename: str):
 
 
 def sync_web_lockfiles_to_root():
-    """Persist every ``.web`` lockfile back to the app root."""
+    """Persist every ``.web`` lockfile back to the app root.
+
+    Does nothing when ``REFLEX_PERSIST_LOCKFILES`` is disabled.
+    """
+    if not environment.REFLEX_PERSIST_LOCKFILES.get():
+        return
     for name in LOCKFILE_NAMES + NO_PRUNE_LOCKFILE_NAMES:
         sync_web_lockfile_to_root(name)
+
+
+def _write_package_json(package_json_path: Path, content: str):
+    """Write package.json as UTF-8 with LF newlines, the way bun writes it.
+
+    Args:
+        package_json_path: The package.json file to write.
+        content: The rendered package.json content.
+    """
+    package_json_path.write_text(content, encoding="utf-8", newline="\n")
 
 
 def _read_package_json_object(package_json_path: Path) -> dict:
@@ -424,8 +444,8 @@ def _read_package_json_object(package_json_path: Path) -> dict:
     if not package_json_path.exists():
         return {}
     try:
-        parsed = json.loads(package_json_path.read_text())
-    except (json.JSONDecodeError, OSError) as e:
+        parsed = json.loads(package_json_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
         logger.warning(
             f"Failed to read {package_json_path}: {e}; treating it as empty."
         )
@@ -538,7 +558,7 @@ def _update_react_router_config(config: Config, prerender_routes: bool = False):
     return f"export default {json.dumps(react_router_config)};"
 
 
-def _compile_package_json():
+def _compile_package_json(*, source: dict | None = None):
     """Build package.json content for .web.
 
     Recovers ``dependencies`` and ``devDependencies`` from the persisted
@@ -556,12 +576,16 @@ def _compile_package_json():
     ``constants.PackageJson.OVERRIDES`` merged in by
     :func:`update_package_json_overrides` after the frozen install.
 
+    Args:
+        source: Local manifest to repair when no persisted manifest is available.
+
     Returns:
         Rendered package.json content as string.
     """
-    persisted = _read_persisted_package_json()
+    persisted = source.copy() if source is not None else _read_persisted_package_json()
+    extra_scripts = persisted.pop("scripts", None)
     scripts = {
-        **(persisted.pop("scripts", None) or {}),
+        **(extra_scripts if isinstance(extra_scripts, dict) else {}),
         "dev": constants.PackageJson.Commands.DEV,
         "export": constants.PackageJson.Commands.EXPORT,
     }
@@ -572,6 +596,32 @@ def _compile_package_json():
         overrides=persisted.pop("overrides", None) or {},
         **persisted,
     )
+
+
+def repair_web_package_json() -> dict:
+    """Restore framework commands and discard malformed local dependency sections.
+
+    Returns:
+        The local manifest with the current framework commands.
+    """
+    path = get_web_lockfile_path(constants.PackageJson.PATH)
+    manifest = _read_package_json_object(path)
+    damaged = False
+    for section in ("dependencies", "devDependencies"):
+        if section in manifest and not isinstance(manifest[section], dict):
+            del manifest[section]
+            damaged = True
+    scripts = manifest.get("scripts")
+    if (
+        damaged
+        or not isinstance(scripts, dict)
+        or scripts.get("dev") != constants.PackageJson.Commands.DEV
+        or scripts.get("export") != constants.PackageJson.Commands.EXPORT
+    ):
+        rendered = _compile_package_json(source=manifest)
+        _write_package_json(path, rendered)
+        return json.loads(rendered)
+    return manifest
 
 
 def update_package_json_overrides() -> bool:
@@ -598,6 +648,14 @@ def update_package_json_overrides() -> bool:
         return False
 
     overrides = package_json.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        # A hand-edited value; leave it for the package manager to report.
+        logger.warning(
+            f"Expected overrides in {package_json_path} to be a JSON object, "
+            f"got {type(overrides).__name__}; not applying framework overrides "
+            f"{sorted(constants.PackageJson.OVERRIDES)}."
+        )
+        return False
     if all(
         overrides.get(name) == version
         for name, version in constants.PackageJson.OVERRIDES.items()
@@ -606,14 +664,17 @@ def update_package_json_overrides() -> bool:
 
     package_json["overrides"] = {**overrides, **constants.PackageJson.OVERRIDES}
     logger.debug(f"Applying framework overrides to {package_json_path}")
-    package_json_path.write_text(json.dumps(package_json))
+    # Match bun's layout so its later rewrites leave the file unchanged.
+    _write_package_json(
+        package_json_path, json.dumps(package_json, indent=2, ensure_ascii=False) + "\n"
+    )
     return True
 
 
 def initialize_package_json():
     """Render and write in .web the package.json file."""
     output_path = get_web_dir() / constants.PackageJson.PATH
-    output_path.write_text(_compile_package_json())
+    _write_package_json(output_path, _compile_package_json())
 
 
 def _compile_vite_config(config: Config):
@@ -632,16 +693,31 @@ def _compile_vite_config(config: Config):
         prod_react=environment.REFLEX_DEV_PROD_REACT.get(),
         warmup_routes=environment.REFLEX_VITE_WARMUP_ROUTES.get(),
         react_compiler=config.react_compiler,
+        css_minifier=config.frontend_css_minifier,
         sourcemap=environment.VITE_SOURCEMAP.get(),
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
+        react_vendor_chunk=environment.REFLEX_COMPILE_CACHE.get(),
     )
 
 
 def initialize_vite_config():
     """Render and write in .web the vite.config.js file using Reflex config."""
-    vite_config_file_path = get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE
-    vite_config_file_path.write_text(_compile_vite_config(get_config()))
+    write_file(
+        get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE,
+        _compile_vite_config(get_config()),
+    )
+
+
+def _compile_postcss_config() -> str:
+    """Get the default postcss.config.js, before any plugin modifies it.
+
+    Returns:
+        The content of the template file.
+    """
+    return (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
 
 
 def initialize_bun_config():
@@ -693,6 +769,7 @@ def init_reflex_json(project_hash: int | None):
     # Write the hash and version to the reflex json file.
     reflex_json = {
         "version": constants.Reflex.VERSION,
+        WEB_TEMPLATE_HASH_KEY: get_web_template_hash(),
         "project_hash": project_hash,
     }
     path_ops.update_json_file(get_web_dir() / constants.Reflex.JSON, reflex_json)

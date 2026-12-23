@@ -13,16 +13,19 @@ import logging
 import sys
 import uuid
 import warnings
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Literal, TypeVar, get_type_hints, overload
+from typing import Any, Literal, NamedTuple, TypeVar, get_type_hints, overload
 from uuid import UUID
 
+from reflex_base import constants
 from reflex_base.constants.colors import Color
+from reflex_base.environment import _on_env_var_set, environment
 from reflex_base.utils import _serializer_types, types
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,42 @@ _OPTIONAL_SERIALIZER_MODULES: dict[str, tuple[str, ...]] = {}
 SERIALIZED_FUNCTION = TypeVar("SERIALIZED_FUNCTION", bound=Serializer)
 _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 
+# Lookups are cached per type. The bound is far above the types an app serializes,
+# and stops classes made at runtime from accumulating.
+_TYPE_CACHE_SIZE = 4096
+
+
+def _deserialize_timedelta(value: str) -> timedelta:
+    """Rebuild a timedelta from its serialized form, the output of str().
+
+    Args:
+        value: The serialized timedelta, such as "1 day, 2:03:04.000005".
+
+    Returns:
+        The timedelta.
+
+    Raises:
+        ValueError: If the value is not the output of str() for a timedelta.
+    """
+    try:
+        prefix, _, clock = value.rpartition(", ")
+        days = int(prefix.partition(" ")[0]) if prefix else 0
+        hours, minutes, remainder = clock.split(":", 2)
+        seconds, _, micros = remainder.partition(".")
+        result = timedelta(
+            days,
+            int(hours) * 3600 + int(minutes) * 60 + int(seconds),
+            int(micros or 0),
+        )
+    except (ValueError, OverflowError):
+        pass
+    else:
+        # Reject noncanonical formats and fields normalized by timedelta.
+        if str(result) == value:
+            return result
+    msg = f"Invalid timedelta format: {value!r}"
+    raise ValueError(msg)
+
 
 deserializers = {
     int: int,
@@ -51,7 +90,10 @@ deserializers = {
     datetime: datetime.fromisoformat,
     date: date.fromisoformat,
     time: time.fromisoformat,
+    timedelta: _deserialize_timedelta,
     uuid.UUID: uuid.UUID,
+    decimal.Decimal: decimal.Decimal,
+    Path: Path,
 }
 
 
@@ -162,7 +204,7 @@ def serializer(
     return wrapper
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -219,7 +261,8 @@ def serialize(
     # If there is no serializer, dataclasses serialize to their fields.
     if serializer is None:
         if (serializer := _dataclass_serializer(type_)) is not None:
-            return serializer(value)
+            serialized = serializer(value)
+            return (serialized, dict) if get_type else serialized
 
         if get_type:
             return None, None
@@ -310,7 +353,7 @@ def _find_serializer(
     return best
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -323,7 +366,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return _find_serializer(type_, SERIALIZERS, _OPTIONAL_SERIALIZERS)
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 
@@ -404,6 +447,41 @@ def serialize_set(value: set) -> list:
 
     Args:
         value: The set to serialize.
+
+    Returns:
+        The serialized list.
+    """
+    return list(value)
+
+
+def sorted_set(value: set | frozenset) -> list:
+    """Order a set for output that must be the same in every process.
+
+    A set's iteration order varies with the per-process hash seed; compiled
+    JSX embeds set literals, so a compile sorts them (a state delta does
+    not: its order carries no meaning and sorting costs on every update).
+
+    Args:
+        value: The set.
+
+    Returns:
+        The elements, sorted; elements of mixed types sort by their
+        serialized form.
+    """
+    try:
+        return sorted(value)
+    except TypeError:
+        return sorted(
+            value, key=lambda item: json.dumps(item, default=serialize, sort_keys=True)
+        )
+
+
+@serializer
+def serialize_frozenset(value: frozenset) -> list:
+    """Serialize a frozenset to a JSON serializable list.
+
+    Args:
+        value: The frozenset to serialize.
 
     Returns:
         The serialized list.
@@ -524,8 +602,13 @@ def format_dataframe_values(df: _serializer_types.DataFrame) -> list[list[Any]]:
     Returns:
         The dataframe as a list of lists.
     """
+    # pandas is already loaded when a DataFrame exists. Its NA marker has no JSON form, so send null.
+    na = sys.modules["pandas"].NA
     return [
-        [str(d) if isinstance(d, (list, tuple)) else d for d in data]
+        [
+            str(d) if isinstance(d, (list, tuple)) else None if d is na else d
+            for d in data
+        ]
         for data in list(df.to_numpy().tolist())
     ]
 
@@ -628,6 +711,231 @@ def serialize_sqlmodel(m: _serializer_types.SQLModel) -> dict[str, Any]:
     return {**fields, **relationships}
 
 
+class _SQLAlchemyLayout(NamedTuple):
+    """The attribute names of a SQLAlchemy model class."""
+
+    fields: tuple[str, ...]
+    columns: tuple[str, ...]
+    synonyms: tuple[tuple[str, str, bool | None], ...]
+    relationships: tuple[tuple[str, bool], ...]
+    primary_key: tuple[str, ...]
+
+
+_SQLALCHEMY_LAYOUTS: weakref.WeakKeyDictionary[type, _SQLAlchemyLayout] = (
+    weakref.WeakKeyDictionary()
+)
+_WARNED_EXPIRED_SQLALCHEMY_MODELS: weakref.WeakSet[type] = weakref.WeakSet()
+
+
+@functools.cache
+def _in_dev_mode() -> bool:
+    """Return whether development warnings are enabled.
+
+    Returns:
+        Whether Reflex is in development mode.
+    """
+    return environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+
+
+_on_env_var_set(environment.REFLEX_ENV_MODE.name, _in_dev_mode.cache_clear)
+
+
+def _get_sqlalchemy_layout(cls: type) -> _SQLAlchemyLayout:
+    """Get the attribute layout of a mapped class, cached while the class exists.
+
+    Write-only and dynamic relationships never hold loaded values, so they and
+    their synonyms are not part of the layout.
+
+    Args:
+        cls: The mapped class.
+
+    Returns:
+        The unmapped dataclass fields, the other mapped columns, the synonyms
+        with their target attribute and the target's ``uselist`` flag (None for
+        a column), the relationships with their ``uselist`` flags and the
+        primary-key attributes.
+    """
+    if (layout := _SQLALCHEMY_LAYOUTS.get(cls)) is not None:
+        return layout
+    import sqlalchemy
+
+    mapper = sqlalchemy.inspect(cls)
+    manager = mapper.class_manager
+    relationships = mapper.relationships
+    synonyms = mapper.synonyms
+    loadable = {
+        key: prop.uselist
+        for key, prop in relationships.items()
+        if prop.lazy not in ("write_only", "dynamic")
+    }
+    layout = _SQLALCHEMY_LAYOUTS[cls] = _SQLAlchemyLayout(
+        fields=tuple(
+            field.name for field in dataclasses.fields(cls) if field.name not in manager
+        )
+        if dataclasses.is_dataclass(cls)
+        else (),
+        columns=tuple(
+            key for key in manager if key not in relationships and key not in synonyms
+        ),
+        synonyms=tuple(
+            (key, prop.name, loadable.get(prop.name))
+            for key, prop in synonyms.items()
+            if prop.name not in relationships or prop.name in loadable
+        ),
+        relationships=tuple((key, loadable[key]) for key in manager if key in loadable),
+        primary_key=tuple(
+            mapper.get_property_by_column(column).key for column in mapper.primary_key
+        ),
+    )
+    return layout
+
+
+def _serialize_sqlalchemy_model(
+    m: _serializer_types.DeclarativeBase,
+    seen: set[int],
+) -> dict[str, Any]:
+    """Serialize a SQLAlchemy model while avoiding relationship cycles.
+
+    An attribute is unloaded when it is in neither ``state.dict`` nor
+    ``state.committed_state``. Only an instance with an identity key can
+    lazy-load, so its unloaded attributes are omitted. A transient or pending
+    instance sends every attribute, with unassigned relationships as None or an
+    empty collection.
+
+    Args:
+        m: The SQLAlchemy model instance.
+        seen: Object identities on the current serialization path.
+
+    Returns:
+        The loaded model fields and relationships.
+    """
+    from sqlalchemy.orm.attributes import instance_state
+
+    state = instance_state(m)
+    layout = _get_sqlalchemy_layout(type(m))
+    values = state.dict
+    committed = state.committed_state
+    has_identity_key = state.key is not None
+
+    if (
+        (expired_attributes := state.expired_attributes)
+        and has_identity_key
+        and layout.columns
+        and type(m) not in _WARNED_EXPIRED_SQLALCHEMY_MODELS
+        and _in_dev_mode()
+        and all(key in expired_attributes for key in layout.columns)
+    ):
+        logger.warning(
+            "SQLAlchemy model %s has all mapped columns expired and will serialize "
+            "without them. Set expire_on_commit=False or reload the model in an open "
+            "session before serializing it.",
+            type(m).__name__,
+        )
+        _WARNED_EXPIRED_SQLALCHEMY_MODELS.add(type(m))
+
+    seen.add(id(m))
+
+    try:
+        result = {name: values[name] for name in layout.fields if name in values}
+
+        for key in layout.columns:
+            if key in values:
+                result[key] = values[key]
+            elif not has_identity_key or key in committed:
+                result[key] = getattr(m, key)
+
+        for key, source, uselist in layout.synonyms:
+            if source in values or not has_identity_key or source in committed:
+                value = getattr(m, key)
+                result[key] = (
+                    value
+                    if uselist is None
+                    else _serialize_sqlalchemy_relationship(value, uselist, seen)
+                )
+
+        for key, uselist in layout.relationships:
+            if key in values or not has_identity_key or key in committed:
+                result[key] = _serialize_sqlalchemy_relationship(
+                    getattr(m, key), uselist, seen
+                )
+
+        return result
+    finally:
+        seen.remove(id(m))
+
+
+def _serialize_sqlalchemy_relationship(
+    value: Any,
+    uselist: bool,
+    seen: set[int],
+) -> Any:
+    """Serialize the loaded value of a SQLAlchemy relationship.
+
+    Args:
+        value: The related instance, collection or None.
+        uselist: Whether the relationship holds a collection.
+        seen: Object identities on the current serialization path.
+
+    Returns:
+        The serialized related instance or collection.
+    """
+    if value is None:
+        return None
+    if not uselist:
+        return _serialize_sqlalchemy_related(value, seen)
+    if isinstance(value, Mapping):
+        return {
+            key: _serialize_sqlalchemy_related(item, seen)
+            for key, item in value.items()
+        }
+    return [_serialize_sqlalchemy_related(item, seen) for item in value]
+
+
+def _serialize_sqlalchemy_related(
+    item: Any,
+    seen: set[int],
+) -> Any:
+    """Serialize a related SQLAlchemy model while avoiding relationship cycles.
+
+    Args:
+        item: The related SQLAlchemy model instance.
+        seen: Object identities currently being serialized.
+
+    Returns:
+        The serialized model, a primary-key reference for an already-seen
+        model, or None when a complete primary-key reference is unavailable.
+    """
+    if id(item) in seen:
+        from sqlalchemy.orm.attributes import instance_state
+
+        values = instance_state(item).dict
+        pk_data = {
+            key: values.get(key)
+            for key in _get_sqlalchemy_layout(type(item)).primary_key
+        }
+        return None if None in pk_data.values() else pk_data
+
+    item_serializer = get_serializer(type(item))
+    if item_serializer is not None and item_serializer is not serialize_sqlalchemy_base:
+        return item_serializer(item)
+
+    return _serialize_sqlalchemy_model(item, seen)
+
+
+def serialize_sqlalchemy_base(
+    m: _serializer_types.DeclarativeBase,
+) -> dict[str, Any]:
+    """Serialize loaded SQLAlchemy attributes without following relationship cycles.
+
+    Args:
+        m: The DeclarativeBase instance.
+
+    Returns:
+        The loaded model fields and relationships.
+    """
+    return _serialize_sqlalchemy_model(m, set())
+
+
 def _prepare_serializers_for_fork() -> None:
     """Finish Plotly JSON initialization before forking a process using it."""
     for name in ("Figure", "Template"):
@@ -653,6 +961,7 @@ _OPTIONAL_SERIALIZERS = {
     "Figure": serialize_figure,
     "Template": serialize_template,
     "Image": serialize_image,
+    "DeclarativeBase": serialize_sqlalchemy_base,
     "SQLModel": serialize_sqlmodel,
 }
 _OPTIONAL_SERIALIZER_TYPES = {
@@ -661,6 +970,7 @@ _OPTIONAL_SERIALIZER_TYPES = {
     "Template": dict,
     "Image": str,
     "SQLModel": dict[str, Any],
+    "DeclarativeBase": dict,
 }
 _OPTIONAL_SERIALIZER_MODULES = {
     "DataFrame": ("pandas", "pandas.core.frame"),
@@ -668,6 +978,7 @@ _OPTIONAL_SERIALIZER_MODULES = {
     "Template": ("plotly.graph_objs.layout._template",),
     "Image": ("PIL.Image",),
     "SQLModel": ("sqlmodel.main",),
+    "DeclarativeBase": ("sqlalchemy.orm", "sqlalchemy.orm.decl_api"),
 }
 _OPTIONAL_SERIALIZER_ORDER = {
     name: len(_INITIAL_SERIALIZER_TYPES) + index

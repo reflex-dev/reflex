@@ -64,6 +64,15 @@ class CompileVars(SimpleNamespace):
     # The key of the CONNECT auth packet that carries the hash of the state
     # tree the frontend was compiled for; an old frontend sends none.
     CONNECT_AUTH_STATE_SCHEMA = "state_schema"
+    # The key of the CONNECT auth packet that carries the tab's client token,
+    # kept out of the socket URL so request logs never record it.
+    CONNECT_AUTH_TOKEN = "token"
+    # The key of the CONNECT auth packet that carries the id of the page load,
+    # which tells a reconnect of the page from a reload.
+    CONNECT_AUTH_PAGE = "page"
+    # The key of the CONNECT auth packet that carries the backend root url the
+    # page resolved, which only the browser knows behind same-origin detection.
+    CONNECT_AUTH_BACKEND_URL = "backend_url"
     # Payload keys of hydrate_and_load / update_vars_internal; they are passed
     # through as handler kwargs, so they must match those parameter names.
     PAYLOAD_VARS = "vars"
@@ -189,7 +198,7 @@ class Hooks(SimpleNamespace):
     )
 
     class HookPosition(enum.Enum):
-        """The position of the hook in the component."""
+        """Deprecated: hooks render in the order they are declared and merged."""
 
         INTERNAL = "internal"
         PRE_TRIGGER = "pre_trigger"

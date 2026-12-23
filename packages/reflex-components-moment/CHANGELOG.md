@@ -1,3 +1,17 @@
+## v0.10.2 (2026-12-09)
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped, and mark the names the package root imports as re-exported. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+
+
+## v0.10.1 (2026-10-26)
+
+### Bug Fixes
+
+- Expose the `utc`, `calendar`, `from_`, `to`, `ago`, `element`, `fallback`, `filters`, and `renderers` options of `react-moment` 2.x, which previously rendered as CSS, and add `moment_provider` for shared defaults and pooled timers. ([#7591](https://github.com/reflex-dev/reflex/issues/7591))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes

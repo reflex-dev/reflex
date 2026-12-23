@@ -6,6 +6,7 @@ import inspect
 import json
 import os
 import re
+import urllib.parse
 from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -13,12 +14,16 @@ from typing import TYPE_CHECKING, Any
 from rich.markup import escape as escape_markup
 
 from reflex_base import constants
+from reflex_base.utils import console
 from reflex_base.utils.types import is_non_string_sequence
 
 if TYPE_CHECKING:
+    from typing_extensions import deprecated
+
     from reflex_base.components.component import ComponentStyle
     from reflex_base.event import EventChain, EventHandler, EventSpec, EventType
     from reflex_base.utils.types import ArgsSpec
+    from reflex_base.vars import Var
 
 WRAP_MAP = {
     "{": "}",
@@ -519,8 +524,8 @@ def format_queue_events(
 
     The resulting code can be passed to interfaces that expect a callback
     function and when triggered it dispatches the events through `addEvents`.
-    The name resolves via the attached imports in compiled modules and via a
-    local alias in the `applyEvent` eval context.
+    The name resolves via the attached imports in compiled modules and via an
+    explicit environment in the `applyResultCallback` execution context.
 
     Args:
         events: The events to queue.
@@ -620,6 +625,49 @@ def sanitize_client_log_value(value: Any, max_length: int = 500) -> str:
     return text
 
 
+# Longest backend url a browser may report.
+MAX_BACKEND_URL_LENGTH = 2048
+
+
+def reported_backend_url(value: object) -> str:
+    """Keep a backend url the browser reported only if it is shaped like one.
+
+    The browser reports the ``URL.href`` of a directory: absolute, ASCII, free
+    of whitespace, and with a path ending in ``/``, so an endpoint appends to
+    it. A raw client can report anything, but only for its own connection or
+    upload, so the shape is all there is to check.
+
+    Args:
+        value: The backend url the browser reported.
+
+    Returns:
+        The url, or "" when it is not an absolute http(s) directory url without
+        credentials, query or fragment, of at most ``MAX_BACKEND_URL_LENGTH``
+        characters.
+    """
+    if (
+        not isinstance(value, str)
+        or len(value) > MAX_BACKEND_URL_LENGTH
+        or not value.isascii()
+        or not value.isprintable()
+        or any(char in value for char in " ?#")
+    ):
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(value)
+        parts.port  # noqa: B018 - raises for a port out of range.
+    except ValueError:
+        return ""
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or "@" in parts.netloc
+        or not parts.path.endswith("/")
+    ):
+        return ""
+    return value
+
+
 def format_state_name(state_name: str) -> str:
     """Format a state name, replacing dots with double underscore.
 
@@ -635,8 +683,21 @@ def format_state_name(state_name: str) -> str:
     return state_name.replace(".", "__")
 
 
+# The marker Var.__format__ puts before a Var's expression in an f-string.
+_VAR_MARKER = re.compile(
+    re.escape(constants.REFLEX_VAR_OPENING_TAG)
+    + ".*?"
+    + re.escape(constants.REFLEX_VAR_CLOSING_TAG),
+    flags=re.DOTALL,
+)
+
+
 def format_ref(ref: str) -> str:
     """Format a ref.
+
+    A Var formatted into an f-string leaves a marker holding its hash, which
+    changes from one run to the next; the marker is dropped and the Var's
+    expression after it names the ref, so the name is the same in every build.
 
     Args:
         ref: The ref to format.
@@ -644,6 +705,7 @@ def format_ref(ref: str) -> str:
     Returns:
         The formatted ref.
     """
+    ref = _VAR_MARKER.sub("", ref)
     # Replace all non-word characters with underscores.
     clean_ref = re.sub(r"[^\w]+", "_", ref)
     return f"ref_{clean_ref}"
@@ -769,6 +831,10 @@ def collect_form_dict_names(form_dict: dict[str, Any]) -> dict[str, Any]:
 def format_array_ref(refs: str, idx: Var | None) -> str:
     """Format a ref accessed by array.
 
+    A Var formatted into an f-string leaves a marker holding its hash; like
+    `format_ref`, the marker is dropped so the name is the same in every
+    build.
+
     Args:
         refs : The ref array to access.
         idx : The index of the ref in the array.
@@ -776,43 +842,67 @@ def format_array_ref(refs: str, idx: Var | None) -> str:
     Returns:
         The formatted ref.
     """
+    refs = _VAR_MARKER.sub("", refs)
     clean_ref = re.sub(r"[^\w]+", "_", refs)
     if idx is not None:
         return f"refs_{clean_ref}[{idx!s}]"
     return f"refs_{clean_ref}"
 
 
-def format_data_editor_column(col: str | dict):
-    """Format a given column into the proper format.
+if TYPE_CHECKING:
 
-    Args:
-        col: The column.
+    @deprecated("rx.data_editor fills in its column defaults itself.")
+    def format_data_editor_column(col: str | dict) -> dict | Var:
+        """Format a given column into the proper format (deprecated).
 
-    Returns:
-        The formatted column.
+        Args:
+            col: The column.
 
-    Raises:
-        ValueError: invalid type provided for column.
-    """
-    from reflex_base.vars import Var
+        Returns:
+            The formatted column.
+        """
+        ...
 
-    if isinstance(col, str):
-        return {"title": col, "id": col.lower(), "type": "str"}
+else:
 
-    if isinstance(col, (dict,)):
-        if "id" not in col:
-            col["id"] = col["title"].lower()
-        if "type" not in col:
-            col["type"] = "str"
-        if "overlayIcon" not in col:
-            col["overlayIcon"] = None
-        return col
+    def format_data_editor_column(col: str | dict):
+        """Format a given column into the proper format (deprecated).
 
-    if isinstance(col, Var):
-        return col
+        Args:
+            col: The column.
 
-    msg = f"unexpected type ({(type(col).__name__)}: {col}) for column header in data_editor"
-    raise ValueError(msg)
+        Returns:
+            The formatted column.
+
+        Raises:
+            ValueError: invalid type provided for column.
+        """
+        from reflex_base.vars import Var
+
+        console.deprecate(
+            feature_name="format_data_editor_column",
+            reason="Upgrade reflex-components-dataeditor; rx.data_editor now fills in its column defaults itself.",
+            deprecation_version="0.10.1",
+            removal_version="1.0",
+        )
+
+        if isinstance(col, str):
+            return {"title": col, "id": col.lower(), "type": "str"}
+
+        if isinstance(col, (dict,)):
+            if "id" not in col:
+                col["id"] = col["title"].lower()
+            if "type" not in col:
+                col["type"] = "str"
+            if "overlayIcon" not in col:
+                col["overlayIcon"] = None
+            return col
+
+        if isinstance(col, Var):
+            return col
+
+        msg = f"unexpected type ({(type(col).__name__)}: {col}) for column header in data_editor"
+        raise ValueError(msg)
 
 
 def format_data_editor_cell(cell: Any):

@@ -8,10 +8,13 @@ from reflex_base.components.memo import memo as _memo
 from reflex_base.vars.hybrid_property import hybrid_property as hybrid_property
 from reflex_components_code.shiki_code_block import code_block as code_block
 
+from reflex.compiler.dependencies import compile_dependencies
+from reflex.compiler.page_cache import mark_volatile
 from reflex.utils.misc import run_in_thread
 
 from . import hooks as hooks
 from .client_state import ClientStateVar as ClientStateVar
+from .client_state import client_state as _legacy_client_state
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +74,9 @@ class ExperimentalNamespace(SimpleNamespace):
 
 
 _x = ExperimentalNamespace(
-    client_state=ClientStateVar.create,
+    compile_dependencies=compile_dependencies,
+    mark_volatile=mark_volatile,
+    client_state=_legacy_client_state,
     hooks=hooks,
     code_block=code_block,
     hybrid_property=hybrid_property,
