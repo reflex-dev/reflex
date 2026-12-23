@@ -155,6 +155,148 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     ]
 
 
+def test_select_root_id_fallback(caplog):
+    """Use a static root ID only when the trigger supplies no static ID."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select.root(rx.select.trigger(), id="rootid"),
+            rx.select.root(rx.select.trigger(), custom_attrs={"id": "attrid"}),
+            rx.select.root(rx.select.trigger(id="visible"), id="ignored"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert caplog.messages == [
+        _id_only_warning(key) for key in ("rootid", "attrid", "visible")
+    ]
+
+
+def test_select_interpolated_id(caplog):
+    """An interpolated ID cannot serve as a static name suggestion."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["a"], id=f"s-{_SubmitState.router.page.path}"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert not caplog.messages
+
+
+def test_select_empty_id(caplog):
+    """An empty ID cannot supply a submission name."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(rx.select(["a"], id=""), on_submit=_SubmitState.on_submit)
+    assert not caplog.messages
+
+
+def test_select_submission_names(caplog):
+    """Only the root names a select, even when fields or triggers have names."""
+    shared = rx.select(["US"], id="country")
+    with caplog.at_level(logging.WARNING):
+        for field_name in ("shipping", "billing"):
+            caplog.clear()
+            Form.create(
+                rx.form.field(
+                    rx.form.label("Country"),
+                    rx.box(shared),
+                    rx.form.control(rx.el.select(id="native")),
+                    rx.form.field(
+                        rx.select(["US"], name="override"),
+                        rx.select(["US"], name="inner", id="named"),
+                        name="inner",
+                    ),
+                    name=field_name,
+                ),
+                on_submit=_SubmitState.on_submit,
+            )
+            assert caplog.messages == [_id_only_warning("country")]
+
+        caplog.clear()
+        Form.create(
+            shared,
+            rx.select(["US"]),
+            rx.select(["US"], id="empty", name=""),
+            rx.select(["US"], id="dynamic", name=_SubmitState.router.page.path),
+            rx.select(["US"], id="disabled", disabled=True),
+            rx.select.root(
+                rx.select.trigger(id="disabled_attr"), custom_attrs={"disabled": True}
+            ),
+            rx.select.root(
+                rx.select.trigger(id="trigger"),
+                name="ignored",
+                custom_attrs={"name": ""},
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+        assert caplog.messages == [
+            _id_only_warning(control_id)
+            for control_id in ("country", "empty", "trigger")
+        ]
+
+
+def test_select_without_form_data_handler(caplog):
+    """An id alone needs no warning when no handler reads the data."""
+    with caplog.at_level(logging.WARNING):
+        control = rx.select(["US"], id="unsubmitted")
+        Form.create(control)
+        Form.create(control, on_submit=rx.console_log("submitted"))
+    assert caplog.records == []
+
+
+def test_on_submit_warns_for_select_with_only_an_id(caplog):
+    """rx.select moves its id onto the trigger, but the select is still unnamed."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["apple", "grape"], id="only_id_select"),
+            rx.select(["apple", "grape"], id="named_select", name="named_select"),
+            rx.select(["apple", "grape"], custom_attrs={"id": "attrs_id_select"}),
+            rx.select(["apple"], id="original", custom_attrs={"id": "rendered"}),
+            rx.select(
+                ["apple"],
+                id="hidden",
+                custom_attrs={"id": _SubmitState.router.page.path},
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id="nested_trigger_select"),
+                ),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(),
+                    rx.select.trigger(id="fallback_select"),
+                ),
+            ),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id=_SubmitState.router.page.path),
+                    rx.select.trigger(custom_attrs={"id": "static_select"}),
+                ),
+            ),
+            rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
+            rx.select.root(
+                rx.select.content(
+                    rx.select(["apple"], id="inner_select", name="inner_select")
+                ),
+            ),
+            rx.select.root(
+                rx.box(rx.select(["apple"], id="boxed_select")),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert [record.getMessage() for record in caplog.records] == [
+        _id_only_warning("only_id_select"),
+        _id_only_warning("attrs_id_select"),
+        _id_only_warning("rendered"),
+        _id_only_warning("nested_trigger_select"),
+        _id_only_warning("fallback_select"),
+        _id_only_warning("static_select"),
+        _id_only_warning("boxed_select"),
+    ]
+
+
 def _native_control(tag: str) -> Component:
     """Create a custom component rendering a native form control.
 

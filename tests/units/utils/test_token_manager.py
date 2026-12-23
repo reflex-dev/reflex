@@ -561,13 +561,13 @@ class TestRedisTokenManager:
         return redis
 
     @pytest.fixture
-    def manager(self, mock_redis):
+    async def manager(self, mock_redis) -> AsyncGenerator[RedisTokenManager, None]:
         """Create a RedisTokenManager instance with mocked config.
 
         Args:
             mock_redis: Mock Redis client fixture.
 
-        Returns:
+        Yields:
             RedisTokenManager instance for testing.
         """
         with patch("reflex_base.config.get_config") as mock_get_config:
@@ -575,7 +575,12 @@ class TestRedisTokenManager:
             mock_config.redis_token_expiration = 3600
             mock_get_config.return_value = mock_config
 
-            return RedisTokenManager(mock_redis)
+            manager = RedisTokenManager(mock_redis)
+
+        try:
+            yield manager
+        finally:
+            await manager.close()
 
     def test_get_redis_key(self, manager):
         """Test Redis key generation follows expected pattern.

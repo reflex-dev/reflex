@@ -47,6 +47,7 @@ from .base import (
 )
 from .number import (
     _IS_TRUE_IMPORT,
+    _PY_ROUND_IMPORT,
     BooleanVar,
     LiteralNumberVar,
     NumberVar,
@@ -1617,9 +1618,14 @@ def get_decimal_string_operation(
     Returns:
         The decimal string of the number.
     """
+    # toLocaleString rounds half away from zero on the shortest decimal form, so
+    # 0.125 and 1.005 would show as 0.13 and 1.01. pyRound rounds them as Python's
+    # format does, leaving toLocaleString to pad and group. The call is optional
+    # because pyRound returns undefined for a missing value.
     return var_operation_return(
-        js_expression=f"(({value!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
         var_type=str,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 
