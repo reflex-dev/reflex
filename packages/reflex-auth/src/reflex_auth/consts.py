@@ -27,6 +27,9 @@ ACCESS_TOKEN_CACHE_INTERVAL: int = 60
 USERINFO_CACHE_INTERVAL: int = 1800
 """Seconds to cache userinfo (30 minutes)."""
 
+MAX_SIGNING_REFRESH_KEY_IDS: int = 64
+"""Most signing keys a session remembers refreshing for, newest kept."""
+
 COOKIE_ACCESS_TOKEN = HTTPCookie(
     max_age=COOKIE_MAX_AGE,
     secure=True,

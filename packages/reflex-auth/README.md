@@ -81,6 +81,14 @@ class AdminState(rx.State):
 `AuthPlugin(auth=admins_only)` applies a check to everything that does not set
 its own.
 
+Set `REFLEX_SECRET_KEY` (a random value of at least 32 bytes, the same on every backend
+process) wherever users sign in. The server signs each access token it obtains with it, and
+accepts only those: Snowflake, whose sign-in has no ID token, depends on that check, and
+`current_access_token()` returns only signed tokens. Without a shared key, it returns nothing
+after a restart until the browser has refreshed the token, and workers with different keys do
+not accept each other's tokens. To rotate, list the new key first
+(`REFLEX_SECRET_KEY=new,old`) and drop the old one once the longest token lifetime has passed.
+
 ## Custom sign-in pages
 
 Replace any of the four pages with a builder of your own. Decorate it with

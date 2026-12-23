@@ -43,6 +43,7 @@ from reflex_auth.consts import (
     COOKIE_MAX_AGE,
     COOKIE_MOCK_IDENTITY,
     COOKIE_REFRESH_TOKEN,
+    MAX_SIGNING_REFRESH_KEY_IDS,
     USERINFO_CACHE_INTERVAL,
 )
 from reflex_auth.cookie import HTTPCookie
@@ -54,7 +55,11 @@ from reflex_auth.message_listener import (
     message_listener,
 )
 from reflex_auth.oidc.config import ConfigMixin
-from reflex_auth.oidc.token_signing import sign_access_token, verify_access_token
+from reflex_auth.oidc.token_signing import (
+    sign_access_token,
+    signing_key_id,
+    verify_access_token,
+)
 from reflex_auth.oidc.types import OIDCUserInfo, is_ok
 from reflex_auth.oidc.utils import (
     ALG_PARAMETER,
@@ -576,11 +581,14 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         _app_state_issued_at: When a login last started with the current ``app_state``, to identify the most recently started flow and to expire the pair.
         _last_access_token_hash: A hash of the last access token seen in this session, updated when the access token changes.
         _last_refresh_queued_entry: Data about the last queued access token refresh, used to avoid duplicate refreshes.
+        _signing_refresh_key_ids: The signing keys this session already refreshed for because its access token did not verify with them.
         _cached_userinfo: Cached user information retrieved from the userinfo endpoint.
         _session_confirmed: Whether the provider has confirmed this session (a userinfo lookup succeeded) since the last reset.
         _login_unconfirmed: Whether this state just completed a login whose session the provider has not confirmed yet.
         _rejected_access_token_hash: A hash of the access token the provider refused as revoked, so it is not sent again before the queued reset runs.
         _refresh_failed_routinely: Whether the last token refresh failed only for routine reasons (see ``_is_routine_failure``), so its callers log the reset at the same level it did.
+        _refresh_token_unjudged: Whether the last token refresh failed without the token endpoint accepting or rejecting the refresh token (e.g. it was unreachable or overloaded).
+        _refreshing_early: Whether the refresh under way only re-signs a token that is not due, so failing without the refresh token being rejected leaves the session alone.
 
     ClassVars:
         _revoked_access_token_ends_session: Whether the provider revokes the whole session, refresh token included, when it revokes an access token.
@@ -642,11 +650,14 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
     _app_state_issued_at: float = 0.0
     _last_access_token_hash: str | None = None
     _last_refresh_queued_entry: RefreshQueueEntry | None = None
+    _signing_refresh_key_ids: list[str] = []
     _cached_userinfo: UserinfoCacheEntry | None = None
     _session_confirmed: bool = False
     _login_unconfirmed: bool = False
     _rejected_access_token_hash: str | None = None
     _refresh_failed_routinely: bool = False
+    _refresh_token_unjudged: bool = False
+    _refreshing_early: bool = False
 
     _tasks: ClassVar[set[asyncio.Task]] = set()
 
@@ -755,6 +766,29 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         if not at_metadata.signature_verifies(self.__provider__):
             return None
         return at_metadata.expires_at
+
+    def _access_token_needs_signing(self) -> bool:
+        """Whether a refresh should replace the held token with one signed here.
+
+        True for an access token whose signature this process does not accept
+        (signed with another key: a restart or another worker without a shared
+        ``REFLEX_SECRET_KEY``) while a refresh token can renew it. Until then
+        ``current_access_token`` reads it as signed out.
+
+        Only once per session and signing key: tabs on workers with different
+        keys adopt each other's tokens through the shared cookies, and would
+        otherwise keep renewing them in turn.
+
+        Returns:
+            True when such a refresh is possible and was not tried yet.
+        """
+        return (
+            bool(self._refresh_token)
+            and (at_metadata := self._access_token_metadata) is not None
+            and bool(at_metadata.access_token)
+            and self._issued_access_token_expiry() is None
+            and signing_key_id() not in self._signing_refresh_key_ids
+        )
 
     async def _verified_access_token(self) -> str:
         """The access token, when this server obtained it and it is still live.
@@ -1005,11 +1039,14 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         self._expected_at_hash = None
         self._last_access_token_hash = None
         self._last_refresh_queued_entry = None
+        self._signing_refresh_key_ids = []
         self._cached_userinfo = None
         self._session_confirmed = False
         self._login_unconfirmed = False
         self._rejected_access_token_hash = None
         self._refresh_failed_routinely = False
+        self._refresh_token_unjudged = False
+        self._refreshing_early = False
         self._logger.debug(self._format_log_message("Reset auth cookies"))
 
     @requires_plugin(AuthPlugin)
@@ -1603,6 +1640,7 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         # Reset here rather than in ``_refresh_access_token``, so an override
         # that never sets it does not leave an earlier refresh's answer.
         self._refresh_failed_routinely = False
+        self._refresh_token_unjudged = False
         at_metadata = self._access_token_metadata
         return await self._refresh_access_token(
             at_metadata.expires_at if at_metadata is not None else None
@@ -3029,33 +3067,56 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
             + random.uniform(0, ACCESS_TOKEN_CACHE_INTERVAL),
             0,
         )
+        if self._access_token_needs_signing():
+            # Nothing can use the token until it is renewed, so do not wait for
+            # its expiry. Going through the browser still syncs the cookies
+            # first and lets one tab at a time refresh, so tabs that reconnect
+            # together do not spend the same refresh token twice.
+            delay = min(delay, random.uniform(0, ACCESS_TOKEN_CACHE_INTERVAL))
         return self._trigger_access_token_refresh_script(delay)
 
     @rx.event
     async def do_access_token_refresh(self):
         """Initiate an access token refresh on the backend if needed.
 
-        If the token is not imminently expiring (i.e. another tab already refreshed),
-        then requeue the frontend refresh trigger to check again later.
+        If the token is not imminently expiring (i.e. another tab already refreshed)
+        and verifies with this process's key, then requeue the frontend refresh
+        trigger to check again later.
 
         Returns:
-            The event re-arming the browser's refresh trigger when the token is not yet due, otherwise None.
+            The event re-arming the browser's refresh trigger when the token is
+            not yet due or an early refresh left the session alone, otherwise None.
         """
         if not self._refresh_token:
             return None
         self._last_refresh_queued_entry = None
-        if (
+        not_due = (
             self._access_token_metadata is not None
             and not self._access_token_due_for_refresh()
-        ):
+        )
+        if self._access_token_needs_signing():
+            self._signing_refresh_key_ids = [
+                *self._signing_refresh_key_ids,
+                signing_key_id(),
+            ][-MAX_SIGNING_REFRESH_KEY_IDS:]
+        elif not_due:
             return self.__class__.trigger_access_token_refresh()
         # Snapshot before refreshing: a rejected exchange resets the session
         # inside ``_set_tokens``, and the chained ``reset_auth`` wipes the
         # claims before any later event could observe the expiry — so this is
         # the last point the identity is reliably available.
         pre_claims = await self._snapshot_own_identity()
-        if not await self._try_refresh_access_token():
-            await self._audit_expiry(REFRESH_FAILED, userinfo=pre_claims)
+        self._refreshing_early = not_due
+        try:
+            refreshed = await self._try_refresh_access_token()
+        finally:
+            self._refreshing_early = False
+        if refreshed:
+            return None
+        if not_due and self._refresh_token_unjudged:
+            # The session was left alone: try again when the token is due.
+            return self.__class__.trigger_access_token_refresh()
+        await self._audit_expiry(REFRESH_FAILED, userinfo=pre_claims)
         return None
 
     async def _refresh_access_token_payload(self) -> dict[str, str]:
@@ -3151,8 +3212,14 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
             # The token has already been refreshed by another task, so just return the current token.
             return at_metadata.access_token
         errors: list[Exception] = []
+        token_judged = False
         try:
-            async with self._error_context("Refreshing access token") as errors:
+            async with self._error_context(
+                "Refreshing access token",
+                user_error_message=None
+                if self._refreshing_early
+                else DefaultUserErrorMessage(),
+            ) as errors:
                 query_params = await self._refresh_access_token_payload()
                 headers = {"Content-Type": "application/x-www-form-urlencoded"}
                 if auth_headers := await self._auth_callback_authorization_headers():
@@ -3163,9 +3230,12 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
                     data=query_params,
                 ) as resp:
                     if not is_ok(resp):
-                        raise TokenRefreshRejectedError(
+                        rejection = TokenRefreshRejectedError(
                             await resp.text(), status=resp.status
                         )
+                        token_judged = rejection.refresh_token_rejected
+                        raise rejection
+                    token_judged = True
                     exchange = await self._validate_auth_callback_exchange(
                         await resp.json()
                     )
@@ -3212,6 +3282,20 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
             # in a logout. Catching it also restores the empty return every
             # caller is written against.
             pass
+        self._refresh_token_unjudged = not token_judged
+        if self._refreshing_early and self._refresh_token_unjudged:
+            # The session is still good until its token is due, so an outage or
+            # an unrelated refusal right after a restart must not end it.
+            self._logger.warning(
+                self._format_log_message(
+                    "Access token renewal failed; keeping the session until the "
+                    f"scheduled refresh. {await self._token_presence_summary()}"
+                )
+            )
+            await self._audit(
+                AuditAction.TOKEN_REFRESH, AuditOutcome.FAILURE, reason=REFRESH_FAILED
+            )
+            return ""
         # If we failed to refresh, reset the tokens.
         self._refresh_failed_routinely = bool(errors) and all(
             self._is_routine_failure(e) for e in errors

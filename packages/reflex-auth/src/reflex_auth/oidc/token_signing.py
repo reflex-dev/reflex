@@ -82,6 +82,15 @@ def _keys() -> tuple[bytes, ...]:
     )
 
 
+def signing_key_id() -> str:
+    """Identify the key this process signs with, without revealing it.
+
+    Returns:
+        A digest that differs between signing keys.
+    """
+    return _encode(hmac.digest(_keys()[0], b"key-id", "sha256"))
+
+
 def _message(provider: str, access_token: str, expires_at: str) -> bytes:
     """Build the bytes that are signed for an access token.
 

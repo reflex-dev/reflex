@@ -570,6 +570,259 @@ async def test_get_access_token_refreshes_a_token_signed_with_another_key(
     assert await snowflake._get_access_token() == "at-2"
 
 
+def _use_signing_key(monkeypatch, key: str) -> None:
+    """Sign as a process (a restarted one, or another worker) with this key."""
+    from reflex_auth.oidc.token_signing import reset_signing_keys
+
+    monkeypatch.setenv("REFLEX_SECRET_KEY", key * 32)
+    reset_signing_keys()
+
+
+def _reconnect(state: Any) -> Any:
+    """What the server queues when a reconnecting browser reports its token hash."""
+    at_metadata = state._access_token_metadata
+    key = type(state).latest_access_token_hash_ls._js_expr.rpartition(".")[2]
+    state._last_access_token_hash = at_metadata.sha256_hash()
+    state._last_refresh_queued_entry = None
+    return state._handle_latest_access_token_hash_ls_in_delta({
+        state.get_full_name(): {key: at_metadata.sha256_hash()}
+    })
+
+
+def _refresh_delay_ms(spec: Any) -> int:
+    """The delay the browser waits before it asks for the refresh."""
+    import re
+
+    found = re.search(r"trigger_refresh\((\d+)\);[^;]*$", str(spec.args))
+    assert found is not None, spec.args
+    return int(found[1])
+
+
+@pytest.fixture
+def databricks_tokens(monkeypatch) -> _Client:
+    """A Databricks token endpoint; its sessions are proven by the ID token."""
+    from unittest.mock import AsyncMock
+
+    fake = _Client()
+    monkeypatch.setattr(
+        DatabricksAuthState, "_http_client", classmethod(lambda cls: fake)
+    )
+    monkeypatch.setattr(
+        DatabricksAuthState, "_issuer_endpoint", AsyncMock(return_value=TOKEN_URL)
+    )
+    monkeypatch.setattr(
+        DatabricksAuthState, "_validate_tokens", AsyncMock(return_value=True)
+    )
+    monkeypatch.setenv("DATABRICKS_HOST", "dbc-1234.cloud.databricks.com")
+    monkeypatch.setenv("DATABRICKS_OAUTH_CLIENT_ID", "app-client")
+    fake.post_responses[TOKEN_URL] = _Response(
+        json_data={"access_token": "at-2", "token_type": "Bearer", "expires_in": 3600}
+    )
+    return fake
+
+
+async def test_a_reconnect_renews_a_token_signed_with_another_key(
+    databricks, databricks_tokens, stub_call_event_from_computed_var, monkeypatch
+):
+    import asyncio
+
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-1", 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+    _use_signing_key(monkeypatch, "b")
+    assert await DatabricksAuthState.current_access_token() == ""
+
+    _reconnect(databricks)
+    await asyncio.gather(*databricks._tasks)
+    [queued] = stub_call_event_from_computed_var.await_args.args[1]
+    assert queued.handler.fn is DatabricksAuthState.trigger_access_token_refresh.fn
+    # Soon, not near the hour-long expiry, and through the browser: its script
+    # syncs the cookies first and lets one tab at a time refresh.
+    script = await databricks.trigger_access_token_refresh()
+    assert _refresh_delay_ms(script) <= 60_000
+    assert databricks_tokens.post_calls == []
+
+    await databricks.do_access_token_refresh()
+
+    [call] = databricks_tokens.post_calls
+    assert call["data"]["refresh_token"] == "rt-1"
+    assert await DatabricksAuthState.current_access_token() == "at-2"
+
+
+async def test_an_identity_lookup_does_not_renew_the_token_itself(
+    databricks, databricks_tokens, monkeypatch
+):
+    # Every tab looks its identity up when it reconnects after a restart, so
+    # renewing here would spend the same refresh token once per tab.
+    from unittest.mock import AsyncMock
+
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-1", 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+    _use_signing_key(monkeypatch, "b")
+    for name, value in (
+        ("_fetch_userinfo", {"sub": "u-1"}),
+        ("_userinfo_is_for_id_token", True),
+    ):
+        monkeypatch.setattr(DatabricksAuthState, name, AsyncMock(return_value=value))
+
+    assert await databricks._get_userinfo() == {"sub": "u-1"}
+
+    assert databricks_tokens.post_calls == []
+
+
+async def test_workers_with_different_keys_do_not_renew_in_turn_forever(
+    databricks, databricks_tokens, monkeypatch
+):
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-1", 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+    _use_signing_key(monkeypatch, "b")
+    await databricks.do_access_token_refresh()
+    assert len(databricks_tokens.post_calls) == 1
+
+    # Another tab's worker renewed it in turn, and this tab adopted the cookies.
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-3", 3600, "databricks")
+    _use_signing_key(monkeypatch, "b")
+    await databricks.do_access_token_refresh()
+    assert len(databricks_tokens.post_calls) == 1
+    script = await databricks.trigger_access_token_refresh()
+    assert _refresh_delay_ms(script) > 60_000
+
+    # A restart since then has a new key, so it may renew once more.
+    _use_signing_key(monkeypatch, "c")
+    await databricks.do_access_token_refresh()
+    assert len(databricks_tokens.post_calls) == 2
+
+    # This tab itself moving between those workers does not start over.
+    for key in "bcbc":
+        _use_signing_key(monkeypatch, key)
+        await databricks.do_access_token_refresh()
+    assert len(databricks_tokens.post_calls) == 2
+
+
+async def test_a_new_session_may_renew_with_a_key_the_last_one_used(
+    databricks, databricks_tokens, monkeypatch
+):
+    for expected_calls in (1, 2):
+        _use_signing_key(monkeypatch, "a")
+        databricks._access_token_data = _signed("at-1", 3600, "databricks")
+        databricks._refresh_token = "rt-1"
+        _use_signing_key(monkeypatch, "b")
+        await databricks.do_access_token_refresh()
+        assert len(databricks_tokens.post_calls) == expected_calls
+        databricks._reset_auth()
+
+
+@pytest.mark.parametrize(
+    "failure", [503, 429, 403, 401, 400, "unreachable", "no metadata"]
+)
+@pytest.mark.parametrize("due", [False, True])
+async def test_an_outage_ends_the_session_only_when_the_token_is_due(
+    databricks,
+    databricks_tokens,
+    stub_chain_event_out_of_band,
+    monkeypatch,
+    failure,
+    due,
+):
+    from unittest.mock import AsyncMock
+
+    import httpx2
+
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-1", 5 if due else 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+    _use_signing_key(monkeypatch, "b")
+    if failure == "unreachable":
+
+        def post(*args, **kwargs):
+            msg = "down"
+            raise httpx2.ConnectError(msg)
+
+        monkeypatch.setattr(databricks_tokens, "post", post)
+    elif failure == "no metadata":
+        # A restarted process has to fetch the issuer's metadata again.
+        monkeypatch.setattr(
+            DatabricksAuthState,
+            "_issuer_endpoint",
+            AsyncMock(side_effect=RuntimeError("Failed to fetch OIDC metadata")),
+        )
+    else:
+        databricks_tokens.post_responses[TOKEN_URL] = _Response(
+            status=failure, text='{"error": "temporarily_unavailable"}'
+        )
+
+    queued = await databricks.do_access_token_refresh()
+
+    if due:
+        # The scheduled refresh: a failure ends the session, as it always has.
+        assert queued is None
+        assert any(
+            getattr(call.args[1], "handler", None) is not None
+            and call.args[1].handler.fn is DatabricksAuthState.reset_auth.fn
+            for call in stub_chain_event_out_of_band.await_args_list
+        )
+        return
+    stub_chain_event_out_of_band.assert_not_awaited()
+    assert databricks._refresh_token == "rt-1"
+    assert queued.handler.fn is DatabricksAuthState.trigger_access_token_refresh.fn
+    script = await databricks.trigger_access_token_refresh()
+    assert _refresh_delay_ms(script) > 60_000
+
+
+async def test_a_token_signed_here_is_not_renewed_early(databricks, databricks_tokens):
+    databricks._access_token_data = _signed("at-1", 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+
+    script = await databricks.trigger_access_token_refresh()
+    assert _refresh_delay_ms(script) > 60_000
+    await databricks.do_access_token_refresh()
+
+    assert databricks_tokens.post_calls == []
+
+
+async def test_a_token_from_another_app_is_replaced_not_signed(
+    databricks, databricks_tokens
+):
+    # The browser put a token here that this server never obtained. The refresh
+    # token decides whose token comes back; the foreign one is never signed.
+    databricks._access_token_data = _forged("at-from-another-app")
+
+    await databricks.do_access_token_refresh()
+    assert databricks_tokens.post_calls == []
+    assert await DatabricksAuthState.current_access_token() == ""
+
+    databricks._refresh_token = "rt-1"
+    await databricks.do_access_token_refresh()
+    assert await DatabricksAuthState.current_access_token() == "at-2"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _Response(status=400, text='{"error": "invalid_grant"}'),
+        # The refresh token may have been spent, with nothing to show for it.
+        _Response(json_data={"token_type": "Bearer"}),
+    ],
+    ids=["rejected", "no token"],
+)
+async def test_a_refresh_token_that_no_longer_works_ends_the_session(
+    databricks, databricks_tokens, stub_chain_event_out_of_band, monkeypatch, response
+):
+    _use_signing_key(monkeypatch, "a")
+    databricks._access_token_data = _signed("at-1", 3600, "databricks")
+    databricks._refresh_token = "rt-1"
+    _use_signing_key(monkeypatch, "b")
+    databricks_tokens.post_responses[TOKEN_URL] = response
+
+    await databricks.do_access_token_refresh()
+
+    [reset] = [call.args[1] for call in stub_chain_event_out_of_band.await_args_list]
+    assert reset.handler.fn is DatabricksAuthState.reset_auth.fn
+
+
 async def test_get_access_token_never_returns_a_forged_token(snowflake, client):
     snowflake._access_token_data = _forged("at-from-another-client")
 
