@@ -915,6 +915,43 @@ def test_auth_page_on_load_list_on_route_without_plugin_handler(mock_app) -> Non
     ]
 
 
+def test_auth_page_on_load_tuple_is_spread_like_a_list(mock_app) -> None:
+    """``rx.page`` takes any sequence of events, so a tuple is not one event."""
+    from reflex_auth.routes import AuthRouteState
+
+    first, second = rx.console_log("a"), rx.console_log("b")
+
+    @reflex_auth.auth_page(on_load=(first, second))
+    def my_callback(**_context):
+        return rx.text("callback")
+
+    register_routes(AuthPlugin(callback_page=my_callback), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/callback")["on_load"] == [
+        AuthRouteState.do_callback,
+        first,
+        second,
+    ]
+
+
+@pytest.mark.parametrize("name", ["title", "description", "image"])
+def test_auth_page_empty_string_is_unset_as_for_rx_page(mock_app, name: str) -> None:
+    """An empty title, description or image keeps the plugin's default."""
+    metadata: dict[str, Any] = {name: ""}
+
+    @reflex_auth.auth_page(**metadata)
+    def my_login(**_context):
+        return rx.text("login")
+
+    register_routes(AuthPlugin(login_page=my_login), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/login") == {
+        "route": "/login",
+        "auth": False,
+        "title": "Login",
+    }
+
+
 class _OnLoadState(rx.State):
     """App state with handlers for ``auth_page(on_load=...)``."""
 
@@ -963,6 +1000,7 @@ _NOT_A_BUILDER = 42
         (_OnLoadState.protected, "protected"),
         (_OnLoadState.with_arg(1), "with_arg"),
         ([_OnLoadState.public, _OnLoadState.protected], "protected"),
+        ((_OnLoadState.public, _OnLoadState.protected), "protected"),
     ],
 )
 def test_auth_page_rejects_protected_on_load_before_sign_in(

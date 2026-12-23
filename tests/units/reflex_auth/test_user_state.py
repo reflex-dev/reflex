@@ -20,6 +20,7 @@ from reflex_auth.user_state import AuthUserState
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 
+from reflex.state import all_base_state_classes
 from reflex.vars import Var
 
 CLAIMS = ["name", "email", "sub", "picture", "provider_name"]
@@ -309,6 +310,7 @@ async def test_userinfo_on_a_substate_reads_the_parents_claims(auth_tree: Any) -
         registry.base_state_substates[AuthUserState.get_full_name()].discard(
             GroupsState
         )
+        all_base_state_classes.pop(GroupsState.get_full_name(), None)
 
 
 async def test_a_claim_set_through_userinfo_is_stored(auth_tree: Any) -> None:

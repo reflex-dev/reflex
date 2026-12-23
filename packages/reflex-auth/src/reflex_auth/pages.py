@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import reflex as rx
+from reflex.utils.misc import is_page_meta_set
 from reflex_auth.consts import FORBIDDEN_MESSAGE
 
 if TYPE_CHECKING:
@@ -88,17 +89,20 @@ def auth_page(
     Returns:
         The decorator that records the metadata on the builder.
     """
+    # An empty title, description or image is unset, as it is for rx.page.
     kwargs: dict[str, Any] = {
         name: value
         for name, value in (
             ("title", title),
             ("description", description),
             ("image", image),
-            ("meta", meta),
-            ("on_load", on_load),
         )
-        if value is not None
+        if is_page_meta_set(value)
     }
+    if meta is not None:
+        kwargs["meta"] = meta
+    if on_load is not None:
+        kwargs["on_load"] = on_load
 
     def decorator(builder: _PageBuilderT) -> _PageBuilderT:
         setattr(builder, AUTH_PAGE_KWARGS_ATTR, kwargs)

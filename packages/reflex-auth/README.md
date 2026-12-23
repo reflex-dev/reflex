@@ -104,7 +104,10 @@ def login(**context) -> rx.Component:
 
 ```python
 # rxconfig.py
-reflex_auth.AuthPlugin(login_page="my_app.my_app.login")
+config = rx.Config(
+    app_name="my_app",
+    plugins=[reflex_auth.AuthPlugin(login_page="my_app.my_app.login")],
+)
 ```
 
 `logout_page`, `callback_page` and `forbidden_page` work the same way. An

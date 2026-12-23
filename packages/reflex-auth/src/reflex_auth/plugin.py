@@ -23,6 +23,8 @@ import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
 
+from reflex_base.utils.types import is_non_string_sequence
+
 from reflex.plugins.base import Plugin
 from reflex.utils.exceptions import ConfigError
 
@@ -100,17 +102,17 @@ def _resolve_import_path(import_path: str) -> Any:
 
 
 def _as_list(on_load: Any) -> list[Any]:
-    """Normalize an ``on_load`` value (absent, single event, or list) to a list.
+    """Normalize an ``on_load`` value to a list, as ``rx.page`` reads it.
 
     Args:
-        on_load: The ``on_load`` value.
+        on_load: The ``on_load`` value: absent, one event, or a sequence of them.
 
     Returns:
         The events as a list (empty when ``on_load`` is None).
     """
     if on_load is None:
         return []
-    return list(on_load) if isinstance(on_load, list) else [on_load]
+    return list(on_load) if is_non_string_sequence(on_load) else [on_load]
 
 
 def _call_page_builder(
