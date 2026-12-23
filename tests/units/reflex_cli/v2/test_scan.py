@@ -151,20 +151,23 @@ def test_scan_zip_excludes_sqlite_db_files(tmp_path: Path):
     """
     database_names = [
         "app.db",
-        "app.DB",
         "app.db-wal",
         "app.db-shm",
         "app.db-journal",
         "app.sqlite",
-        "app.SQLITE",
         "app.sqlite-wal",
         "app.sqlite-shm",
         "app.sqlite-journal",
         "app.sqlite3",
-        "app.SQLITE3",
         "app.sqlite3-wal",
         "app.sqlite3-shm",
         "app.sqlite3-journal",
+        "upper.DB",
+        "upper.DB-WAL",
+        "upper.SQLITE",
+        "upper.SQLITE-SHM",
+        "upper.SQLITE3",
+        "upper.SQLITE3-JOURNAL",
     ]
     preserved_names = ["app.py", "app.db.py", "app.sqlite.zip", "database.txt"]
     for name in database_names + preserved_names:

@@ -102,20 +102,23 @@ def test_zip_excludes_sqlite_database_files(tmp_path: Path):
     root.mkdir()
     database_names = [
         "app.db",
-        "app.DB",
         "app.db-wal",
         "app.db-shm",
         "app.db-journal",
         "app.sqlite",
-        "app.SQLITE",
         "app.sqlite-wal",
         "app.sqlite-shm",
         "app.sqlite-journal",
         "app.sqlite3",
-        "app.SQLITE3",
         "app.sqlite3-wal",
         "app.sqlite3-shm",
         "app.sqlite3-journal",
+        "upper.DB",
+        "upper.DB-WAL",
+        "upper.SQLITE",
+        "upper.SQLITE-SHM",
+        "upper.SQLITE3",
+        "upper.SQLITE3-JOURNAL",
     ]
     preserved_names = ["app.py", "app.db.py", "app.sqlite.zip", "database.txt"]
     for name in database_names + preserved_names:
@@ -143,6 +146,26 @@ def test_zip_excludes_sqlite_database_files(tmp_path: Path):
             "app.sqlite.zip",
             "database.txt",
         ]
+
+    target_with_db = tmp_path / "backend-with-db.zip"
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target_with_db,
+        root_directory=root,
+        exclude_venv_directories=True,
+        include_db_file=True,
+        globs_to_include=[".web/backend/*"],
+    )
+
+    with zipfile.ZipFile(target_with_db) as archive:
+        assert sorted(archive.namelist()) == sorted(
+            database_names
+            + preserved_names
+            + [
+                ".web/backend/compiled.py",
+                ".web/backend/state.SQLITE-WAL",
+            ]
+        )
 
 
 def _make_exportable_app(root: Path):
