@@ -325,12 +325,16 @@ def _newsletter(*, appearance: FooterAppearance = "dark") -> rx.Component:
 
 
 def _utility_row(
-    *, appearance: FooterAppearance = "dark", show_color_mode_toggle: bool = False
+    *,
+    appearance: FooterAppearance = "dark",
+    show_color_mode_toggle: bool = False,
+    preferences: rx.Component | None = None,
 ) -> rx.Component:
     """Render social links, copyright, and server status.
 
     Args:
         appearance: Semantic surface treatment for the footer.
+        preferences: Optional site-specific preferences control.
         show_color_mode_toggle: Whether to include the documentation theme controls.
 
     Returns:
@@ -356,6 +360,7 @@ def _utility_row(
             ),
         ),
         rx.el.div(
+            *([preferences] if preferences is not None else []),
             _server_status(appearance=appearance),
             dark_mode_toggle() if show_color_mode_toggle else rx.fragment(),
             class_name="flex flex-row flex-wrap items-center justify-start gap-3 lg:justify-end",
@@ -371,12 +376,16 @@ def _utility_row(
 
 
 def marketing_footer(
-    *, appearance: FooterAppearance = "light", show_color_mode_toggle: bool = False
+    *,
+    appearance: FooterAppearance = "light",
+    show_color_mode_toggle: bool = False,
+    preferences: rx.Component | None = None,
 ) -> rx.Component:
     """Render the shared five-column footer with an optional light appearance.
 
     Args:
         appearance: Semantic surface treatment for the footer.
+        preferences: Optional site-specific preferences control.
         show_color_mode_toggle: Whether to include the documentation theme controls.
 
     Returns:
@@ -529,7 +538,9 @@ def marketing_footer(
                 ),
             ),
             _utility_row(
-                appearance=appearance, show_color_mode_toggle=show_color_mode_toggle
+                appearance=appearance,
+                show_color_mode_toggle=show_color_mode_toggle,
+                preferences=preferences,
             ),
             class_name=("mx-auto w-full max-w-[90rem] px-4 min-[55rem]:px-8 lg:px-12"),
         ),

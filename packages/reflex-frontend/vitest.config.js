@@ -14,6 +14,14 @@ const pyConstants = resolve(
   "../reflex-base/src/reflex_base/constants/state.py",
 );
 
+// Browser modules other packages write into an app's `.web`, tested here
+// against the runtime they import.
+const addonModules = {
+  "$/utils/feedback": resolve(
+    "../reflex-feedback/src/reflex_feedback/feedback.js",
+  ),
+};
+
 export default defineConfig({
   test: {
     environment: "jsdom",
@@ -32,7 +40,13 @@ export default defineConfig({
         find: "$/env.json",
         replacement: resolve("./tests/fixtures/env.json"),
       },
+      ...Object.entries(addonModules).map(([find, replacement]) => ({
+        find,
+        replacement,
+      })),
       { find: /^\$\//, replacement: webRoot },
     ],
+    // An add-on module lives outside this package: resolve its packages here.
+    dedupe: ["react", "react-dom"],
   },
 });

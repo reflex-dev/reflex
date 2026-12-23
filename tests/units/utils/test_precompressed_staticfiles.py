@@ -8,7 +8,10 @@ import os
 from pathlib import Path
 
 import pytest
+from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
+from starlette.routing import Mount
+from starlette.testclient import TestClient
 from starlette.types import Message
 
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
@@ -366,3 +369,56 @@ async def test_precompressed_static_files_fall_back_to_identity(tmp_path: Path):
     assert "content-encoding" not in response.headers
     assert response.headers["vary"] == "Accept-Encoding"
     assert await _collect_body(response, scope) == b"console.log('hello');"
+
+
+@pytest.mark.parametrize(
+    ("mount_path", "request_path", "expected_location"),
+    [
+        ("/", "/counter?x=1", "/counter/?x=1"),
+        ("/app", "/app/counter", "/app/counter/"),
+    ],
+)
+def test_directory_redirect_is_relative_to_the_page_origin(
+    tmp_path: Path, mount_path: str, request_path: str, expected_location: str
+):
+    """The trailing-slash redirect keeps the browser on the origin it requested.
+
+    A reverse proxy may rewrite the Host header (GitHub Codespaces sends
+    ``localhost:<port>``), so an absolute redirect built from it would send the
+    browser to the wrong host.
+    """
+    (tmp_path / "counter").mkdir()
+    (tmp_path / "counter" / "index.html").write_text("<html>counter</html>")
+    app = Starlette(
+        routes=[
+            Mount(
+                mount_path,
+                app=PrecompressedStaticFiles(directory=tmp_path, html=True),
+            )
+        ]
+    )
+    client = TestClient(app, base_url="https://qa-3000.app.github.dev")
+
+    response = client.get(
+        request_path, headers={"host": "localhost:3000"}, follow_redirects=False
+    )
+
+    assert (response.status_code, response.headers["location"]) == (
+        307,
+        expected_location,
+    )
+
+
+@pytest.mark.asyncio
+async def test_directory_redirect_is_never_protocol_relative(tmp_path: Path):
+    """A request path with leading slashes cannot redirect to another host."""
+    (tmp_path / "counter").mkdir()
+    (tmp_path / "counter" / "index.html").write_text("<html>counter</html>")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, html=True)
+
+    response = await static_files.get_response("counter", _scope("//counter"))
+
+    assert (response.status_code, response.headers["location"]) == (
+        307,
+        "/counter/",
+    )

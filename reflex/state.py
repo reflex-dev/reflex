@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import builtins
 import contextlib
 import dataclasses
@@ -11,7 +10,6 @@ import hashlib
 import inspect
 import json
 import logging
-import operator
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -46,8 +44,16 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import (
+    _DROP_FROM_DELTA,
+    DeltaMapping,
+    _close_coroutines,
+    _computed_value,
+    _replay_client_storage,
+    _resolve_delta,
+    _snapshot_errors,
+)
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resolve_delta
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
@@ -76,6 +82,7 @@ from reflex_base.vars.base import (
     computed_var,
     dispatch,
     is_computed_var,
+    seeded_unique_variable_names,
 )
 from rich.markup import escape
 
@@ -91,7 +98,7 @@ from reflex.istate.data import (
     URLData,
 )
 from reflex.istate.storage import ClientStorageBase
-from reflex.utils import console, format, types
+from reflex.utils import console, format, telemetry, types
 from reflex.utils.exec import is_testing_env
 
 # Shared empty router defaults. Each is a frozen dataclass whose members are
@@ -493,6 +500,9 @@ class BaseState(StateNode, state_root=True):
     # Set of states which might need to be recomputed if vars in this state change.
     _potentially_dirty_states: ClassVar[set[str]] = set()
 
+    # Per computed var, the names a newly added var could change its dependencies by.
+    _rebindable_dep_names: ClassVar[builtins.dict[str, frozenset[str] | None]] = {}
+
     if TYPE_CHECKING:
         # The parent state.
         parent_state: BaseState | None = field(default=None, is_var=False)
@@ -598,7 +608,12 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The string representation of the state.
         """
-        return f"{type(self).__name__}({self.dict()})"
+        snapshot = self.dict()
+        try:
+            return f"{type(self).__name__}({snapshot})"
+        finally:
+            # It shows the coroutines of async computed vars, which nothing awaits.
+            _close_coroutines(*snapshot.values())
 
     @classmethod
     def _validate_module_name(cls) -> None:
@@ -716,6 +731,7 @@ class BaseState(StateNode, state_root=True):
 
         # Initialize per-class var dependency tracking.
         cls._var_dependencies = {}
+        cls._rebindable_dep_names = {}
         cls._init_var_dependency_dicts()
 
         all_base_state_classes[cls.get_full_name()] = None
@@ -1011,6 +1027,21 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Downstream packages replace this hook to adjust the tracking, so it
+        takes no arguments, and a replacement is called in its place whenever
+        vars are added to the state tree.
+        """
+        cls._analyze_var_dependencies()
+
+    @classmethod
+    def _analyze_var_dependencies(cls, added_vars: frozenset[str] | None = None):
+        """Fill the var dependency tracking dicts.
+
+        Args:
+            added_vars: Names of vars just added to the state tree. When given,
+                only the computed vars these names could add a dependency to
+                are analyzed again.
         """
         cls._frontend_var_names = frozenset(cls.base_vars).union(
             name for name, cvar in cls.computed_vars.items() if not cvar._backend
@@ -1024,7 +1055,14 @@ class BaseState(StateNode, state_root=True):
             if not cvar._cache:
                 # Do not perform dep calculation when cache=False (these are always dirty).
                 continue
-            for state_name, dvar_set in cvar._deps(objclass=cls).items():
+            if added_vars is not None:
+                rebindable = cls._rebindable_dep_names.get(cvar_name)
+                if rebindable is not None and rebindable.isdisjoint(added_vars):
+                    continue
+            deps, cls._rebindable_dep_names[cvar_name] = cvar._dep_analysis(
+                objclass=cls
+            )
+            for state_name, dvar_set in deps.items():
                 if constants.ROUTER in dvar_set:
                     # `router` names the switchboard, which has no field of its
                     # own: depend on the per-field router vars instead. The Var
@@ -1298,7 +1336,27 @@ class BaseState(StateNode, state_root=True):
     def _update_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
         """Update the inherited vars of substates recursively when new vars are added.
 
-        Also updates the var dependency tracking dicts after adding vars.
+        Then updates the var dependency tracking dicts of every state, once all
+        substates have the new vars, so no analysis sees a state without them.
+
+        Args:
+            vars_to_add: names to Var instances to add to substates
+        """
+        cls._inherit_substate_vars(vars_to_add)
+        added_vars = frozenset(vars_to_add)
+        pending = [cls.get_root_state()]
+        while pending:
+            state = pending.pop()
+            if state._init_var_dependency_dicts.__func__ is _DEFAULT_DEPENDENCY_HOOK:
+                state._analyze_var_dependencies(added_vars)
+            else:
+                # A replaced hook only knows how to analyze the whole state.
+                state._init_var_dependency_dicts()
+            pending.extend(state.get_substates())
+
+    @classmethod
+    def _inherit_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+        """Add new vars to the inherited vars of substates recursively.
 
         Args:
             vars_to_add: names to Var instances to add to substates
@@ -1306,9 +1364,7 @@ class BaseState(StateNode, state_root=True):
         for substate_class in cls.get_substates():
             for name, var in vars_to_add.items():
                 substate_class.vars.setdefault(name, var)
-            substate_class._update_substate_vars(vars_to_add)
-        # Reinitialize dependency tracking dicts.
-        cls._init_var_dependency_dicts()
+            substate_class._inherit_substate_vars(vars_to_add)
 
     @classmethod
     def _dynamic_route_arg_types(cls) -> builtins.dict[str, str]:
@@ -1454,6 +1510,7 @@ class BaseState(StateNode, state_root=True):
                     constants.RouteVar.CLIENT_TOKEN,
                     constants.RouteVar.SESSION_ID,
                     constants.RouteVar.CLIENT_IP,
+                    constants.RouteVar.BACKEND_URL,
                 )
             )
             and (session := SessionData.from_router_data(merged))
@@ -1510,10 +1567,32 @@ class BaseState(StateNode, state_root=True):
         # Client-side storage is reset during hydrate so that clearing cookies
         # on the browser also resets the values on the backend.
         fields = self.get_fields()
+        has_storage = False
         for prop_name in self.base_vars:
             field = fields[prop_name]
-            if self._is_client_storage(field):
-                setattr(self, prop_name, field.default_value())
+            if not self._is_client_storage(field):
+                continue
+            has_storage = True
+            default = field.default_value()
+            if getattr(self, prop_name) != default:
+                setattr(self, prop_name, default)
+            elif prop_name in self._var_dependencies:
+                # Preserve the hydrate refresh of cached dependents without
+                # emitting an unchanged storage field in the delta.
+                self._mark_dirty((prop_name,))
+
+        # A snapshot also reads defaults into the instance. Only renew
+        # mixed substates that actually have a stored record to keep alive.
+        if (
+            has_storage
+            and self._was_persisted
+            and not self._was_touched
+            and any(
+                field._owner is type(self) and not self._is_client_storage(field)
+                for field in fields.values()
+            )
+        ):
+            self._was_touched = True
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():
@@ -1599,6 +1678,21 @@ class BaseState(StateNode, state_root=True):
             raise StateMismatchError(msg)
         return substate
 
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Linking swaps in the whole subtree of the linked state. The tree holds
+        it only while its lock is held, and the client's private copy of it
+        otherwise.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            None: only the app's root state links states.
+        """
+        return None
+
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get an instance of the state associated with this token.
 
@@ -1609,29 +1703,49 @@ class BaseState(StateNode, state_root=True):
 
         Returns:
             The instance of state_cls associated with this state's client_token.
+
+        Raises:
+            ImmutableStateError: If state_cls is linked to a shared state and
+                the running event of this state's client does not hold the
+                lock on its tree.
         """
-        # Fast case - if this state instance is already cached, get_substate from root state.
         root = self._get_root_state()
-        try:
-            state = self._get_state_from_cache(state_cls, root)
-        except ValueError:
-            # Slow case - fetch missing parent states from redis.
-            state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
+        fetched = None
         if (
             (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
-            # Not a state the framework gets for itself while this task takes
-            # or releases a lock through the context the state would enter.
-            and asyncio.current_task() not in ctx.state_locks.locking
+            # Not a state the framework gets for itself while this task, or the
+            # one that started it, takes or releases a lock through the
+            # context the state would enter: like an async computed var
+            # resolved while linked states are patched in, before the lock is
+            # recorded as held.
+            and not ctx.state_locks.taking_part()
             # A tree of a token the client is linked to is bound to the
             # client's context as well, but is not the tree its states enter.
             and _tree_lock_of(root).token == ctx.token
         ):
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it. The latest instance stands
-            # for its state: one fetched before a reload is a stale copy.
-            ctx.state_locks.fetched[type(state)] = state
+            # tree is entered, which may reload it.
+            if running is ctx and root._linked_class(state_cls) is not None:
+                # Only the lock patches the linked state into the tree, which
+                # holds the client's private copy otherwise.
+                msg = (
+                    f"{state_cls.__name__} is linked to a shared state, which a "
+                    "background task can only get inside `async with self`."
+                )
+                raise ImmutableStateError(msg)
+            fetched = ctx.state_locks.fetched
+        # Fast case - if this state instance is already cached, get_substate from root state.
+        try:
+            state = self._get_state_from_cache(state_cls, root)
+        except ValueError:
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        if fetched is not None:
+            # The latest instance stands for its state: one fetched before a
+            # reload is a stale copy.
+            fetched[type(state)] = state
         return state
 
     async def _get_resolved_delta(self) -> Delta:
@@ -1722,48 +1836,56 @@ class BaseState(StateNode, state_root=True):
                 _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
-        # Read stored fields straight from the instance dict; defaults not
-        # stored yet go through `get_value`.
-        values = self.__dict__
-        base_vars = {
-            prop_name: values[prop_name]
-            if prop_name in values
-            else self.get_value(prop_name)
-            for prop_name in self.base_vars
-        }
-        if initial and include_computed:
-            computed_vars = {
-                # Include initial computed vars.
-                prop_name: (
-                    cv._initial_value
-                    if is_computed_var(cv)
-                    and not isinstance(cv._initial_value, types.Unset)
-                    else self.get_value(prop_name)
-                )
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-            }
-        elif include_computed:
-            computed_vars = {
-                # Include the computed vars.
-                prop_name: self.get_value(prop_name)
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-            }
+        if initial:
+            # A compile serializes the initial values; a default component's
+            # generated names must not depend on which states came first (a
+            # set's order varies by process, and the compile cache merges
+            # values recorded by different processes).
+            with seeded_unique_variable_names(self.get_full_name()):
+                base_vars = {
+                    prop_name: self.get_value(prop_name) for prop_name in self.base_vars
+                }
         else:
-            computed_vars = {}
-        variables = {**base_vars, **computed_vars}
-        d = {
-            self.get_full_name(): {
+            # Read stored fields straight from the instance dict; defaults not
+            # stored yet go through `get_value`.
+            values = self.__dict__
+            base_vars = {
+                prop_name: values[prop_name]
+                if prop_name in values
+                else self.get_value(prop_name)
+                for prop_name in self.base_vars
+            }
+        computed_vars: builtins.dict[str, Any] = {}
+        d: builtins.dict[str, Any] = {}
+        try:
+            if include_computed:
+                for prop_name, cv in self.computed_vars.items():
+                    if cv._backend:
+                        continue
+                    # An initial dict takes the initial value a computed var
+                    # declares; a hydration snapshot leaves out those that raise.
+                    value = (
+                        cv._initial_value
+                        if initial
+                        and is_computed_var(cv)
+                        and not isinstance(cv._initial_value, types.Unset)
+                        else _computed_value(self, prop_name)
+                    )
+                    if value is not _DROP_FROM_DELTA:
+                        computed_vars[prop_name] = value
+            variables = {**base_vars, **computed_vars}
+            d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
-            },
-        }
-        for substate_d in [
-            v.dict(include_computed=include_computed, initial=initial, **kwargs)
-            for v in self.substates.values()
-        ]:
-            d.update(substate_d)
-
+            }
+            for v in self.substates.values():
+                d.update(
+                    v.dict(include_computed=include_computed, initial=initial, **kwargs)
+                )
+        except BaseException:
+            # Nothing resolves a dict that failed to build: close the coroutines
+            # made for it so far, or each warns that it was never awaited.
+            _close_coroutines(computed_vars, *d.values())
+            raise
         return d
 
     @classmethod
@@ -1887,11 +2009,32 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
     Returns:
         The hash of the frontend schema.
     """
+    return _hash_frontend_schema(_frontend_schema_entries(root, context))
 
-    def _state_entry(state: type[BaseState]) -> list[Any]:
+
+def _frontend_schema_entries(
+    root: type[BaseState], context: RegistrationContext
+) -> dict[str, list[Any]]:
+    """Collect the frontend schema entry of each state in the tree below ``root``.
+
+    Each entry depends on its own state only, so entries collected from
+    different trees combine into the schema of their union.
+
+    Args:
+        root: The state at the top of the tree.
+        context: The registration context holding the tree.
+
+    Returns:
+        The schema entry of each state, keyed by its full name.
+    """
+    entries = {}
+    pending = [root]
+    while pending:
+        state = pending.pop()
         fields = state.get_fields()
-        return [
-            state.get_full_name(),
+        full_name = state.get_full_name()
+        entries[full_name] = [
+            full_name,
             sorted(
                 (name, _serialize_type(fields[name].type_)) for name in state.base_vars
             ),
@@ -1902,16 +2045,26 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
             ),
             sorted(state.event_handlers),
         ]
-
-    entries = []
-    pending = [root]
-    while pending:
-        state = pending.pop()
-        entries.append(_state_entry(state))
         pending.extend(context.get_substates(state))
-    entries.sort(key=operator.itemgetter(0))
-    return md5(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return entries
 
+
+def _hash_frontend_schema(entries: dict[str, list[Any]]) -> str:
+    """Hash frontend schema entries keyed by state full name.
+
+    Args:
+        entries: The entries, as from :func:`_frontend_schema_entries`.
+
+    Returns:
+        The hash of the frontend schema.
+    """
+    ordered = [entries[name] for name in sorted(entries)]
+    return md5(json.dumps(ordered, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+# The hook as BaseState defines it, captured before anything can replace it,
+# BaseState's own attribute included.
+_DEFAULT_DEPENDENCY_HOOK = BaseState.__dict__["_init_var_dependency_dicts"].__func__
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
 
@@ -1925,6 +2078,24 @@ class State(BaseState):
     _reflex_internal_links: dict[str, str] | None = None
 
     @_override_base_method
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            The nearest of state_cls and its parents that the client links to
+            a shared state, or None.
+        """
+        if not (links := self._reflex_internal_links):
+            return None
+        cls: type[BaseState] | None = state_cls
+        while cls is not None and cls.get_full_name() not in links:
+            cls = cls.get_parent_state()
+        return cls
+
+    @_override_base_method
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get a state instance from redis with linking support.
 
@@ -1934,19 +2105,18 @@ class State(BaseState):
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
-        if (
-            self._reflex_internal_links
-            and (
-                linked_token := self._reflex_internal_links.get(
-                    state_cls.get_full_name()
-                )
-            )
-            is not None
-        ):
+        if (linked_cls := self._linked_class(state_cls)) is not None:
             from reflex.istate.shared import SharedStateBaseInternal
 
             shared_base = await self.get_state(SharedStateBaseInternal)
-            return await shared_base._resolve_linked_state(state_cls, linked_token)  # type: ignore[return-value]
+            linked_state = await shared_base._resolve_linked_state(
+                linked_cls,
+                self._reflex_internal_links[linked_cls.get_full_name()],  # pyright: ignore[reportOptionalSubscript]
+            )
+            if linked_cls is state_cls:
+                return linked_state  # pyright: ignore[reportReturnType]
+            # A substate of the linked state, which came with it.
+            return linked_state._get_state_from_cache(state_cls)
         return await super()._get_state_from_redis(state_cls)
 
     @event
@@ -1996,6 +2166,11 @@ class State(BaseState):
         handlers then gets ``on_load_internal``, which only locks its leaf
         substate.
 
+        A frontend computed var that raises while the snapshot or a follow-up
+        delta is built is left out of it, and the first such error goes to the
+        app's backend exception handler, so that one broken state does not stop
+        the hydration of every page.
+
         Args:
             vars: Client storage vars set in the browser, keyed by fully
                 qualified var name.
@@ -2006,7 +2181,9 @@ class State(BaseState):
                 everything else is sent in full.
 
         Returns:
-            ``on_load_internal`` if the current page has on_load handlers.
+            The events the backend exception handler returned for a computed var
+            that raised, followed by ``on_load_internal`` if the current page
+            has on_load handlers.
         """
         from reflex_base.event.context import EventContext
 
@@ -2018,27 +2195,69 @@ class State(BaseState):
         # the reset defaults above must not be written back to the browser.
         self.is_hydrated = False
         ctx = EventContext.get()
+        app = RegistrationContext.get().app
+        errors: list[Exception] = []
         if ctx.emit_delta_impl is not None:
-            delta = await _resolve_delta(self.dict())
-            if hashes:
-                delta = await _diff_against_initial_state(type(self), delta, hashes)
-            # Include the guard and values changed while resolving the snapshot.
-            for state_name, changes in (await self._get_resolved_delta()).items():
-                delta.setdefault(state_name, {}).update(changes)
-            await ctx.emit_delta(delta=delta)
-            # Follow-up corrections must be allowed to write browser storage.
-            self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
-            if applied:
-                delta = await _get_client_storage_delta(self, applied)
+            errors_token = _snapshot_errors.set(errors)
+            try:
+                delta = await _resolve_delta(self.dict())
+                if hashes:
+                    delta = await _diff_against_initial_state(type(self), delta, hashes)
+                # Include the guard and values changed while resolving the snapshot.
+                for state_name, changes in (await self._get_resolved_delta()).items():
+                    delta.setdefault(state_name, {}).update(changes)
                 await ctx.emit_delta(delta=delta)
-        if not RegistrationContext.get().app.get_load_events(self.rx_router_url.path):
+                # Follow-up corrections must be allowed to write browser storage.
+                self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
+                if applied:
+                    delta = await _get_client_storage_delta(self, applied)
+                    await ctx.emit_delta(delta=delta)
+            finally:
+                _snapshot_errors.reset(errors_token)
+        # Only once the deltas went out, so a handler that raises cannot hold
+        # them back.
+        events = _report_hydration_error(errors)
+        if not app.get_load_events(self.rx_router_url.path):
             self.is_hydrated = True
-            return None
+            return events or None
         # A separate superseding event, so a navigation can cancel the page's
         # stale on_load work without cancelling this snapshot. The previous
         # page's unfinished on_load chain was already cancelled when this
         # event was enqueued (see BaseStateEventProcessor._supersede_previous).
-        return [OnLoadInternalState.on_load_internal]
+        events.append(OnLoadInternalState.on_load_internal)
+        return events
+
+
+def _report_hydration_error(
+    errors: list[Exception],
+) -> list[Event | EventSpec | event.EventCallback]:
+    """Report the first error hydration recorded as the event processor reports an event's error.
+
+    A var reading a raising var raises for the same cause, and hydration computes
+    such vars again for its follow-up deltas, so one error is reported, as for an
+    event that raises. The error goes to telemetry and to the backend exception
+    handler; a handler that raises is logged, so that it cannot stop the page load.
+
+    Args:
+        errors: The errors of the computed vars hydration left out.
+
+    Returns:
+        The events the handler returned.
+    """
+    if not errors:
+        return []
+    telemetry.send_error(errors[0], context="backend")
+    try:
+        handled = RegistrationContext.get().app.backend_exception_handler(errors[0])
+    except Exception:
+        logger.exception(
+            "The backend exception handler raised while reporting a computed var "
+            "that hydration left out:"
+        )
+        return []
+    if handled is None:
+        return []
+    return [*handled] if isinstance(handled, list) else [handled]
 
 
 async def _get_client_storage_delta(
@@ -2182,18 +2401,26 @@ async def _diff_against_initial_state(
 
     Returns:
         The delta with unchanged vars removed for every state whose compiled
-        defaults match the backend's, and left untouched for the others.
+        defaults match the backend's, and left untouched for the others, or
+        for all of them when a default computed var raises.
     """
     cached = _initial_snapshot_cache.get(root_cls)
     if cached is None or cached.n_state_classes != len(all_base_state_classes):
         # No compile happened in this process, or state classes were defined
         # after the last snapshot: compute the defaults the same way.
-        cache_initial_snapshot(
-            root_cls,
-            await _resolve_delta(
+        errors: list[Exception] = []
+        errors_token = _snapshot_errors.set(errors)
+        try:
+            defaults = await _resolve_delta(
                 root_cls(_reflex_internal_init=True).dict(initial=True)
-            ),
-        )
+            )
+        finally:
+            _snapshot_errors.reset(errors_token)
+        if errors:
+            # A default the compiled frontend holds could not be computed here:
+            # send everything, and compute the defaults again next time.
+            return delta
+        cache_initial_snapshot(root_cls, defaults)
         cached = _initial_snapshot_cache[root_cls]
     if len(hashes) != len(cached.hashes) + 1 or hashes[0] != cached.names_digest:
         # The frontend was compiled against a different set of states, or the

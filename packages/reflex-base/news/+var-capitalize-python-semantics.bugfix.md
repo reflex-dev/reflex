@@ -1,1 +1,0 @@
-`StringVar.capitalize()` now capitalizes like Python's `str.capitalize()`: the first character takes its titlecase form, so `"ǆemal"` renders as `ǅemal` and `"ßa"` as `Ssa` instead of `Ǆemal` and `SSa`, a first character outside the BMP is capitalized whole, and a final capital sigma lower-cases to `ς` as it does in Python.

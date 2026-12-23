@@ -100,17 +100,21 @@ let registry;
 // Sockets connected without an event loop around them, which nothing unmounts.
 let looseSockets;
 
-beforeEach(async () => {
+const loadApp = async (config = appConfig) => {
   vi.resetModules();
-  io.mockReset().mockImplementation(fakeSocket);
-  looseSockets = [];
-  sessionStorage.clear();
   state = await import("$/utils/state");
   registry = await import("$/utils/context-registry");
   // Let the import's speculative transport warmup see an app without state,
   // then give it one: an app with a single substate never connects.
   await Promise.resolve();
-  registry.registerApp(appConfig);
+  registry.registerApp(config);
+};
+
+beforeEach(async () => {
+  io.mockReset().mockImplementation(fakeSocket);
+  looseSockets = [];
+  sessionStorage.clear();
+  await loadApp();
 });
 
 afterEach(() => {
@@ -120,6 +124,7 @@ afterEach(() => {
     socketRef.current?.stopWatchingVisibility();
     socketRef.current = null;
   }
+  vi.doUnmock("$/env.json");
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
@@ -313,6 +318,86 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
+test.each([
+  200, 403, 503,
+])("a page denied storage and Web Locks holds queued events until its initial session exchange finishes (%s)", async (status) => {
+  // What Chromium does for a cross-site iframe with third-party cookies
+  // blocked: reading either storage property throws, and a lock request
+  // rejects before its callback runs.
+  const denied = ["localStorage", "sessionStorage"].map((name) =>
+    vi.spyOn(window, name, "get").mockImplementation(() => {
+      throw new DOMException(
+        "Access is denied for this document.",
+        "SecurityError",
+      );
+    }),
+  );
+  const request = vi.fn(() =>
+    Promise.reject(
+      new DOMException("The request was denied.", "SecurityError"),
+    ),
+  );
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  const exchange = deferred();
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    await exchange.promise;
+    return status === 200
+      ? Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" })
+      : new Response("", { status });
+  });
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const rejections = [];
+  const record = (reason) => rejections.push(reason);
+  process.on("unhandledRejection", record);
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    // Long enough for a retry at the first backoff, were the denied lock retried.
+    await act(() => new Promise((done) => setTimeout(done, 500)));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    // Socket.IO delivers the buffered token and credential before "connect".
+    socket.connected = true;
+    await act(async () => socket.trigger("new_token", "tab"));
+    const exchanging = socket.trigger("session_token", "credential");
+    await act(async () => {
+      await socket.trigger("connect");
+      loop.addEvents([stateful]);
+    });
+    expect(sent(socket)).toEqual([]);
+    await act(async () => {
+      exchange.resolve();
+      await exchanging;
+    });
+
+    const attempts = status === 503 ? 3 : 1;
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      expect(sent(socket)).toEqual([]);
+      await act(async () => socket.trigger("session_token", "credential"));
+    }
+
+    for (const spy of denied) expect(spy).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(attempts);
+    expect(sent(socket)).toEqual([stateful.name]);
+    expect(state.getToken()).toBe("tab");
+    expect(logged.mock.calls).toEqual(
+      status === 200 ? [] : [[`Session request failed: ${status}.`]],
+    );
+    expect(rejections).toEqual([]);
+    expect(loop.connectErrors()).toEqual([]);
+  } finally {
+    await loop?.unmount();
+    exchange.resolve();
+    process.off("unhandledRejection", record);
+    delete navigator.locks;
+  }
+});
+
 test("a failed session exchange is logged once per streak, not reported as a connection error", async () => {
   // What a reverse proxy that does not forward /_reflex/session answers.
   const failed = () => new Response("", { status: 405 });
@@ -342,15 +427,50 @@ test("a failed session exchange is logged once per streak, not reported as a con
     await act(async () => socket.trigger("session_token", "credential"));
   }
 
-  const message =
-    "Session request failed: 405. The browser has no session cookie until " +
-    "the exchange succeeds; it is retried in the background. Check that " +
-    "requests to /_reflex/session reach the backend, for example through " +
-    "your reverse proxy.";
+  // A production page leaves the backend settings to check out of its console.
+  const message = "Session request failed: 405.";
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(loop.connectErrors()).toEqual([]);
   expect(logged.mock.calls).toEqual([[message], [message]]);
   await loop.unmount();
+});
+
+test.each([
+  ["ws://192.0.2.2:8140/_event", true, true],
+  ["ws://localhost:8140/_event", true, false],
+  ["ws://127.0.0.1:8140/_event", true, false],
+  ["wss://192.0.2.2:8140/_event", true, false],
+  ["ws://192.0.2.2:8140/_event", false, false],
+])("a successful session exchange warns once for plain HTTP across sites (%s, dev=%s)", async (event, isDevMode, shouldWarn) => {
+  vi.doMock("$/env.json", async (importOriginal) => {
+    const { default: env } = await importOriginal();
+    return { default: { ...env, EVENT: event } };
+  });
+  await loadApp({ ...appConfig, isDevMode });
+  const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" }),
+    );
+  sessionStorage.setItem("token", "tab");
+  const loop = await mountEventLoop();
+  try {
+    const { socket } = loop;
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await act(async () => socket.trigger("session_token", "credential"));
+    await act(async () => socket.trigger("session_token", "credential"));
+
+    const warning =
+      "The browser will not keep the session cookie because this page (localhost) " +
+      "and the backend (192.0.2.2) are different sites over plain HTTP. " +
+      "Open the app at http://192.0.2.2:3000/.";
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(logged.mock.calls).toEqual(shouldWarn ? [[warning]] : []);
+  } finally {
+    await loop.unmount();
+  }
 });
 
 test("every connect of a page load sends its page id, and a reload sends a new one", async () => {
@@ -393,6 +513,37 @@ test("every connect of a page load sends its page id, and a reload sends a new o
       state_schema: "schema",
       token: "<token>",
       page: "<page>",
+      backend_url: "http://localhost:8000/",
     }),
   );
+});
+
+test.each([
+  // The env.json default bakes in localhost, which the page's own host replaces.
+  ["http://app.example.com:3000/dashboard", "http://app.example.com:8000/"],
+  // An https page reaches the backend through its load balancer's https port.
+  ["https://app.example.com/dashboard?tab=1", "https://app.example.com/"],
+])("a page at %s reports %s as its backend url on connect", async (page, backendUrl) => {
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(page), {
+      assign: vi.fn(),
+      replace: vi.fn(),
+      reload: vi.fn(),
+    }),
+  });
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ name: "reflex___state____state.hydrate_and_load" }],
+  });
+  try {
+    const socketRef = await connectSocket();
+    const auth = await new Promise((resolve) =>
+      socketRef.current.auth(resolve),
+    );
+    expect(auth.backend_url).toBe(backendUrl);
+  } finally {
+    Object.defineProperty(window, "location", location);
+  }
 });

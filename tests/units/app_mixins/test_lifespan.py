@@ -12,7 +12,7 @@ from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import Receive, Scope, Send
 from starlette.applications import Starlette
 
-from reflex.app_mixins.lifespan import LifespanMixin
+from reflex.app_mixins.lifespan import LifespanMixin, _transformer_lifespans
 
 
 def test_register_lifespan_task_can_be_used_as_decorator():
@@ -137,6 +137,69 @@ async def test_lifespan_shutdown_closes_health_redis(mocker):
 
     async with mixin._run_lifespan_tasks(Starlette()):
         close.assert_not_awaited()
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(mocker):
+    """A state manager that fails to close still releases the health-check client."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_reports_state_manager_error_over_redis_error(
+    mocker, caplog
+):
+    """A failed redis release is logged, and the state manager's error is raised."""
+    redis_error = ConnectionError("redis gone")
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=redis_error,
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [(logging.ERROR, "Error closing the health-check redis client", redis_error)]
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_raises_health_redis_error(mocker):
+    """A failed redis release is raised when the state manager closed cleanly."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=ConnectionError("redis gone"),
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock())  # pyright: ignore[reportAttributeAccessIssue]
+
+    with pytest.raises(ConnectionError, match=r"^redis gone$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
 
     close.assert_awaited_once()
 
@@ -422,7 +485,7 @@ async def test_run_lifespan_sends_lifespan_events_after_the_tasks():
     scope = _lifespan_scope()
     apps = [_raw_lifespan_app(events, "raw"), Starlette(lifespan=starlette_lifespan)]
 
-    async with mixin._run_lifespan(Starlette(), apps, scope):
+    async with mixin._run_lifespan(Starlette(), [(app, None) for app in apps], scope):
         assert scope["state"] == {"raw": "startup", "db": "conn"}
     assert events == [
         "task start",
@@ -456,10 +519,38 @@ async def test_run_lifespan_skips_apps_without_lifespan_support(caplog):
         _raw_lifespan_app(events, "raw"),
     ]
     with caplog.at_level(logging.INFO):
-        async with mixin._run_lifespan(Starlette(), apps, _lifespan_scope()):
+        async with mixin._run_lifespan(
+            Starlette(), [(app, None) for app in apps], _lifespan_scope()
+        ):
             assert events == ["raw startup"]
     assert events == ["raw startup", "raw shutdown"]
-    assert "appears unsupported" in caplog.text
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "reflex.app_mixins.lifespan"
+    ]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (
+            logging.WARNING,
+            (
+                f"ASGI app {http_only_app!r} raised during lifespan startup. "
+                "Continuing without its lifespan. If this is HTTP middleware, "
+                "pass non-HTTP scopes through "
+                "(check scope['type'] before reading scope['path'])."
+            ),
+        ),
+        (
+            logging.INFO,
+            f"ASGI lifespan appears unsupported by {silent_app!r}: no answer",
+        ),
+        (
+            logging.INFO,
+            f"ASGI lifespan appears unsupported by {http_response_app!r}: http.response.start",
+        ),
+    ]
+    exc_info = records[0].exc_info
+    assert exc_info is not None
+    assert type(exc_info[1]) is AssertionError
 
 
 @pytest.mark.asyncio
@@ -474,7 +565,9 @@ async def test_run_lifespan_startup_failure_stops_started_lifespans():
     ]
 
     with pytest.raises(RuntimeError, match=r"startup of .* failed: boom"):
-        async with mixin._run_lifespan(Starlette(), apps, _lifespan_scope()):
+        async with mixin._run_lifespan(
+            Starlette(), [(app, None) for app in apps], _lifespan_scope()
+        ):
             pass
     assert events == ["first startup", "failing startup", "first shutdown"]
 
@@ -490,11 +583,101 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
     ]
 
     with pytest.raises(RuntimeError, match=r"shutdown of .* failed: boom"):
-        async with mixin._run_lifespan(Starlette(), apps, _lifespan_scope()):
+        async with mixin._run_lifespan(
+            Starlette(), [(app, None) for app in apps], _lifespan_scope()
+        ):
             pass
     assert events == [
         "first startup",
         "failing startup",
         "failing shutdown",
         "first shutdown",
+    ]
+
+
+def test_transformer_lifespans_look_through_fastapi_merges():
+    """List the lifespans FastAPI merged into an app's, outermost first."""
+    fastapi = pytest.importorskip("fastapi")
+
+    @contextlib.asynccontextmanager
+    async def app_lifespan(app):
+        """Stand in for the app's own lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def first_lifespan(app):
+        """Stand in for the first included router's lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def second_lifespan(app):
+        """Stand in for the second included router's lifespan."""
+        yield
+
+    app = fastapi.FastAPI(lifespan=app_lifespan)
+    app.include_router(fastapi.APIRouter(lifespan=first_lifespan))
+    app.include_router(fastapi.APIRouter(lifespan=second_lifespan))
+
+    assert _transformer_lifespans(app) == [
+        app_lifespan,
+        first_lifespan,
+        second_lifespan,
+    ]
+    assert _transformer_lifespans(Starlette(lifespan=app_lifespan)) == [app_lifespan]
+
+
+@pytest.mark.parametrize(
+    "kind", ["empty", "empty_router", "startup_handler", "router_lifespan"]
+)
+@pytest.mark.asyncio
+async def test_fastapi_framework_lifespan_warning(kind, caplog):
+    """Identify the wrapped app without presenting FastAPI internals as user hooks.
+
+    Args:
+        kind: FastAPI lifespan configuration to exercise.
+        caplog: Captured log records.
+    """
+    fastapi = pytest.importorskip("fastapi")
+    app = fastapi.FastAPI()
+    events = []
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        """Record startup of the included router."""
+        events.append("router startup")
+        yield
+
+    if kind == "empty_router":
+        app.include_router(fastapi.APIRouter())
+    elif kind == "router_lifespan":
+        app.include_router(fastapi.APIRouter(lifespan=lifespan))
+    elif kind == "startup_handler":
+        app.router.add_event_handler("startup", lambda: events.append("startup"))
+
+    async def middleware(scope, receive, send):
+        """Reproduce an HTTP-only wrapper failing before it reaches the app."""
+        _ = scope["path"]
+        await app(scope, receive, send)
+
+    async with LifespanMixin()._run_lifespan(
+        Starlette(), [(middleware, app)], _lifespan_scope()
+    ):
+        assert events == []
+
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == "reflex.app_mixins.lifespan"
+    ] == [
+        (
+            logging.WARNING,
+            (
+                f"ASGI app {middleware!r} raised during lifespan startup. "
+                "Continuing without its lifespan. If this is HTTP middleware, "
+                "pass non-HTTP scopes through "
+                "(check scope['type'] before reading scope['path']). "
+                f"Wrapped api_transformer: {app!r}. Any startup or shutdown hooks "
+                "configured on this app or its routers may have been skipped."
+            ),
+        )
     ]

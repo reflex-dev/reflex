@@ -14,6 +14,7 @@ from reflex_build_sdk import (
     LoginDeniedError,
     LoginTimeoutError,
 )
+from reflex_build_sdk._async.resources.auth import login_code
 from reflex_build_sdk.transports import Request, Response, TransportError
 from reflex_build_sdk.types import (
     AccessScope,
@@ -362,8 +363,29 @@ def test_begin_login(
     login = client.auth.begin_login(ui_url=ui_url)
     assert len(login.request_id) == 32
     assert login.url == f"{base}/cli/login?request_id={login.request_id}"
+    assert login.code == login_code(login.request_id)
     assert client.auth.begin_login().request_id != login.request_id
     assert not mock_api.requests
+
+
+@pytest.mark.parametrize(
+    ("request_id", "code"),
+    [
+        # Reflex Build checks the same vectors: a change on either side has to
+        # keep both passing.
+        ("00000000000000000000000000000000", "NKDN-PR3Q"),
+        ("4f6c1e0a9b2d47c8a3e5f7d1c2b4a6e8", "ZO3Z-KCA3"),
+        ("req-12345678", "RYZQ-AMN4"),
+    ],
+)
+def test_login_code(request_id: str, code: str):
+    """The code is derived from the request id, the same way Reflex Build derives it.
+
+    Args:
+        request_id: The login request's id.
+        code: The code that request id has to give.
+    """
+    assert login_code(request_id) == code
 
 
 LOGIN = LoginRequest(request_id="abc123", url="https://build.reflex.dev/cli/login")

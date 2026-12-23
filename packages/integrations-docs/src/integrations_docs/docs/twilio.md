@@ -1,39 +1,20 @@
 ---
 tags: Communication
-description: Connect your apps to Twilio to send SMS, WhatsApp messages, and voice calls programmatically.
+description: Connect a Twilio account to send SMS or place calls from your app.
 ---
-# Twilio Integration
 
-The **Twilio Integration** allows your app to use [Twilio](https://www.twilio.com/) to send and receive SMS, WhatsApp messages, and voice calls. Once connected, your app can trigger messages or calls directly from workflows, user actions, or automated events.
+# Twilio
 
-## What You Can Do
+Use Twilio to send a delivery update or place a call from an app. A message can incur charges, so start with a single recipient you control.
 
-With Twilio, your app can:
-- **Send SMS** messages to users or customers globally.  
-- **Send and receive WhatsApp messages**.  
-- **Make and manage voice calls** programmatically.  
-- Automate **notifications**, **alerts**, and **transactional messages**.  
-- Integrate messaging into AI workflows for dynamic, real-time communication.
+## Connect Twilio
 
-## Step 1: Obtain Twilio Credentials
+1. Open the [Twilio Console](https://console.twilio.com/). Select the account that owns the sending number and copy its **Account SID** and **Auth Token**. Keep the token out of client-side code and use separate credentials for development and production.
+2. In your project, open **Data & integrations → Explore → Twilio**.
+3. Enter the SID starting with `AC` in **Account sid** and the matching token in **Auth token**. Select **Connect** and enable the saved connection in your app.
 
-1. Go to your [Twilio Console](https://www.twilio.com/console).  
-2. Copy your **Account SID** and **Auth Token** from the **Account Info** panel on the dashboard (click **Show** to reveal the Auth Token).  
+## Check delivery
 
-   * **Example Account SID:** `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`  
-   * **Example Auth Token:** `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+Ask the agent to show the recipient and message before sending, require a confirmation, and display the Twilio message SID afterward. Use an SMS-capable sender and your own verified number for the test. Include the country code.
 
-## Step 2: Configure the Integration in Your App
-
-1. In Reflex Build, open the **Integrations** tab and select the **Twilio** card.
-2. Click **Add connection** and paste your Account SID into **TWILIO_ACCOUNT_SID** and your Auth Token into **TWILIO_AUTH_TOKEN**.
-3. Click **Connect** to save the connection.
-
-Once connected, your app can send messages or make calls through Twilio directly in workflows and components.
-
-## Step 3: Notes
-
-* **Keep your credentials secure:** Never expose your Auth Token in client-side code.  
-* **Use environment-specific credentials:** Separate dev, staging, and production credentials.  
-* **Phone number setup:** Ensure you’ve configured a valid Twilio number for sending messages or calls.  
-* **Regulatory compliance:** Review Twilio’s messaging and voice compliance requirements for your region.
+Look up the SID in the Twilio messaging logs to check delivery. If Twilio rejects the request, check the sender’s messaging capabilities and any recipient restrictions on the account.

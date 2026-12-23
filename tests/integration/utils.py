@@ -52,6 +52,39 @@ def request_raw(
     return status, response_headers, body
 
 
+def assert_loopback_session_cookies(page: Page, cookie_name: str) -> str:
+    """Assert the session cookies of a page served over plain HTTP from a loopback host.
+
+    Such a page gets the Secure __Host- cookie and, for Safari, which drops that
+    cookie there, a plain one with the same value. Page scripts can read neither.
+
+    Args:
+        page: The browser page.
+        cookie_name: The app's session cookie name, without the __Host- prefix.
+
+    Returns:
+        The session credential that both cookies hold.
+    """
+    cookies = sorted(
+        (
+            cookie.get("name", ""),
+            cookie.get("value", ""),
+            cookie.get("httpOnly"),
+            cookie.get("secure"),
+            cookie.get("sameSite"),
+        )
+        for cookie in page.context.cookies()
+        if cookie_name in cookie.get("name", "")
+    )
+    value = cookies[0][1] if cookies else ""
+    assert cookies == [
+        (f"__Host-{cookie_name}", value, True, True, "None"),
+        (cookie_name, value, True, False, "Lax"),
+    ]
+    assert value not in page.evaluate("document.cookie")
+    return value
+
+
 @contextmanager
 def poll_for_navigation(page: Page, timeout: int = 5) -> Generator[None, None, None]:
     """Wait for a client-side or document navigation to change the URL.

@@ -387,7 +387,7 @@ def __getattr__(name: str) -> Any:
         console.deprecate(
             feature_name="BaseVarShadowsInheritedVarError",
             reason="Nothing raises it: a substate may redeclare an inherited var.",
-            deprecation_version="0.11.0",
+            deprecation_version="0.12.0",
             removal_version="1.0",
         )
         return _BaseVarShadowsInheritedVarError

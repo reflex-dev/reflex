@@ -5,7 +5,10 @@ declares. The platform POSTs them in batches to the app's ``/_triggers`` route,
 signed in the Standard Webhooks format, and reads one result per event from the
 reply. It signs with an Ed25519 key of the app's own (``v1a``) and ships the app
 only the public half, in ``REFLEX_TRIGGER_PUBLIC_KEY``, so nothing the app holds
-can sign a delivery::
+can sign a delivery. It also signs with an ML-DSA-65 key (FIPS 204, ``v1m65``),
+designed to resist quantum attacks, and ships that public half in
+``REFLEX_TRIGGER_MLDSA_PUBLIC_KEY``. Each kind of key the app holds must match:
+with both variables set, a delivery must carry both signatures::
 
     entry_points = triggers.EntryPoints()
 
@@ -30,8 +33,8 @@ can sign a delivery::
 payload raises ``InvalidPayload``. ``delivery.reply`` sends that reason to a
 platform that asked for reasons, and a bare ``INVALID`` to one that did not.
 
-Signing and verifying need ``cryptography``, which the ``triggers`` extra
-installs; it is imported when a key is first used, so declaring entry points and
+Signing and verifying need ``cryptography`` (48 or later for ML-DSA-65), which
+the ``triggers`` extra installs; it is imported when a key is first used, so declaring entry points and
 answering a delivery need nothing beyond the standard library. ``event=`` takes
 any class with pydantic's ``model_validate`` and ``model_json_schema``, and
 ``start`` is kept as given, so neither pydantic nor reflex-workflow is imported
@@ -57,8 +60,13 @@ if TYPE_CHECKING:
         Ed25519PrivateKey,
         Ed25519PublicKey,
     )
+    from cryptography.hazmat.primitives.asymmetric.mldsa import (
+        MLDSA65PrivateKey,
+        MLDSA65PublicKey,
+    )
 
 __all__ = [
+    "MLDSA_PUBLIC_KEY_ENV",
     "PUBLIC_KEY_ENV",
     "TOLERANCE_SECONDS",
     "WIRE_VERSION",
@@ -82,6 +90,9 @@ __all__ = [
 PUBLIC_KEY_ENV = "REFLEX_TRIGGER_PUBLIC_KEY"
 """The environment variable the platform ships the app's public key in."""
 
+MLDSA_PUBLIC_KEY_ENV = "REFLEX_TRIGGER_MLDSA_PUBLIC_KEY"
+"""The environment variable the platform ships the app's ML-DSA-65 public key in."""
+
 TOLERANCE_SECONDS = 300
 """How far a delivery's timestamp may be from the app's clock, either way."""
 
@@ -96,6 +107,14 @@ _PUBLIC_KEY_PREFIX = "whpk_"
 _SIGNATURE_VERSION = "v1a"
 _ED25519_KEY_BYTES = 32
 _ED25519_SIGNATURE_BYTES = 64
+# A Standard Webhooks verifier skips a version it does not know, so a delivery
+# signed under both versions still verifies with an SDK that reads only v1a.
+_MLDSA_SIGNING_KEY_PREFIX = "whsk_mldsa65_"
+_MLDSA_PUBLIC_KEY_PREFIX = "whpk_mldsa65_"
+_MLDSA_SIGNATURE_VERSION = "v1m65"
+_MLDSA_SEED_BYTES = 32
+_MLDSA_PUBLIC_KEY_BYTES = 1952
+_MLDSA_SIGNATURE_BYTES = 3309
 _REASON_MAX_CHARS = 500
 _PAYLOAD_ERRORS_SHOWN = 3
 _LOC_PART_MAX_CHARS = 64
@@ -256,6 +275,62 @@ def _ed25519() -> _Ed25519:
     return _Ed25519(ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey, BadSignature)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _MLDSA:
+    """What signing and verifying use from cryptography's ML-DSA-65."""
+
+    private_key: type[MLDSA65PrivateKey]
+    public_key: type[MLDSA65PublicKey]
+
+
+def _mldsa() -> _MLDSA:
+    """Import cryptography's ML-DSA-65 keys, which only version 48 on has.
+
+    Returns:
+        The key classes.
+
+    Raises:
+        ImportError: If cryptography is missing, or too old for ML-DSA-65.
+    """
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except ImportError as error:
+        raise ImportError(_MLDSA_MISSING) from error
+    return _MLDSA(mldsa.MLDSA65PrivateKey, mldsa.MLDSA65PublicKey)
+
+
+_MLDSA_MISSING = (
+    "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
+    " reflex-build-sdk[triggers]"
+)
+
+
+def _decoded_key(value: str, prefix: str, size: int) -> bytes:
+    """Decode a prefixed base64 key into its raw bytes.
+
+    Args:
+        value: The key.
+        prefix: The prefix it must carry.
+        size: How many bytes it must decode to.
+
+    Returns:
+        The raw key.
+
+    Raises:
+        ValueError: If it lacks the prefix, is not base64, or is the wrong size.
+    """
+    raw = b""
+    if value.startswith(prefix):
+        try:
+            raw = base64.b64decode(value.removeprefix(prefix), validate=True)
+        except ValueError:
+            raw = b""
+    if len(raw) != size:
+        msg = f"a trigger key is not a valid {prefix} key"
+        raise ValueError(msg)
+    return raw
+
+
 def _ed25519_key(value: str, prefix: str) -> bytes:
     """Decode a ``whsk_`` or ``whpk_`` key into its 32 raw bytes.
 
@@ -265,20 +340,59 @@ def _ed25519_key(value: str, prefix: str) -> bytes:
 
     Returns:
         The raw key.
+    """
+    return _decoded_key(value, prefix, _ED25519_KEY_BYTES)
+
+
+def _mldsa_loaded(load: Callable[[], R]) -> R:
+    """Load an ML-DSA-65 key, reporting a cryptography that cannot as too old.
+
+    cryptography 47 has the module but no backend for ML-DSA-65, which it
+    reports when a key is loaded.
+
+    Args:
+        load: Loads the key.
+
+    Returns:
+        The key.
 
     Raises:
-        ValueError: If it lacks the prefix, is not base64, or is not 32 bytes.
+        ImportError: If cryptography cannot use ML-DSA-65.
     """
-    raw = b""
-    if value.startswith(prefix):
-        try:
-            raw = base64.b64decode(value.removeprefix(prefix), validate=True)
-        except ValueError:
-            raw = b""
-    if len(raw) != _ED25519_KEY_BYTES:
-        msg = f"a trigger key is not a valid {prefix} key"
-        raise ValueError(msg)
-    return raw
+    from cryptography.exceptions import UnsupportedAlgorithm
+
+    try:
+        return load()
+    except UnsupportedAlgorithm as error:
+        raise ImportError(_MLDSA_MISSING) from error
+
+
+def _mldsa_private_key(signing_key: str) -> MLDSA65PrivateKey:
+    """Load a ``whsk_mldsa65_`` signing key: its 32-byte seed.
+
+    Args:
+        signing_key: The key.
+
+    Returns:
+        The ``MLDSA65PrivateKey``.
+    """
+    seed = _decoded_key(signing_key, _MLDSA_SIGNING_KEY_PREFIX, _MLDSA_SEED_BYTES)
+    private_key = _mldsa().private_key
+    return _mldsa_loaded(lambda: private_key.from_seed_bytes(seed))
+
+
+def _mldsa_public_key(value: str) -> MLDSA65PublicKey:
+    """Load a ``whpk_mldsa65_`` public key.
+
+    Args:
+        value: The key.
+
+    Returns:
+        The ``MLDSA65PublicKey``.
+    """
+    raw = _decoded_key(value, _MLDSA_PUBLIC_KEY_PREFIX, _MLDSA_PUBLIC_KEY_BYTES)
+    public_key = _mldsa().public_key
+    return _mldsa_loaded(lambda: public_key.from_public_bytes(raw))
 
 
 def _private_key(signing_key: str) -> Ed25519PrivateKey:
@@ -310,20 +424,39 @@ def _signed_content(msg_id: str, timestamp: int, body: bytes) -> bytes:
 
 
 def public_key(signing_key: str) -> str:
-    """The public key an app verifies a ``whsk_`` signing key's deliveries with.
+    """The public key an app verifies a signing key's deliveries with.
 
     Args:
-        signing_key: A ``whsk_``-prefixed base64 Ed25519 private key (32 bytes).
+        signing_key: A ``whsk_``-prefixed base64 Ed25519 private key (32
+            bytes), or a ``whsk_mldsa65_``-prefixed base64 ML-DSA-65 seed (32
+            bytes).
 
     Returns:
-        The ``whpk_``-prefixed base64 public key.
+        The ``whpk_``- or ``whpk_mldsa65_``-prefixed base64 public key.
 
     Raises:
-        ValueError: If the signing key is not a valid ``whsk_`` key.
-        ImportError: If cryptography is not installed.
+        ValueError: If the signing key is not a valid key.
+        ImportError: If cryptography is not installed, or too old for ML-DSA-65.
     """
+    if signing_key.startswith(_MLDSA_SIGNING_KEY_PREFIX):
+        raw = _mldsa_private_key(signing_key).public_key().public_bytes_raw()
+        return _MLDSA_PUBLIC_KEY_PREFIX + base64.b64encode(raw).decode()
     raw = _private_key(signing_key).public_key().public_bytes_raw()
     return _PUBLIC_KEY_PREFIX + base64.b64encode(raw).decode()
+
+
+def _signer(signing_key: str) -> tuple[str, Callable[[bytes], bytes]]:
+    """A signing key's signature version, and what signs with it.
+
+    Args:
+        signing_key: A ``whsk_`` or ``whsk_mldsa65_`` key.
+
+    Returns:
+        The version and the signing function.
+    """
+    if signing_key.startswith(_MLDSA_SIGNING_KEY_PREFIX):
+        return _MLDSA_SIGNATURE_VERSION, _mldsa_private_key(signing_key).sign
+    return _SIGNATURE_VERSION, _private_key(signing_key).sign
 
 
 def sign(
@@ -333,12 +466,15 @@ def sign(
     msg_id: str,
     timestamp: int | None = None,
 ) -> dict[str, str]:
-    """Sign a request the way the platform does, one ``v1a`` signature per key.
+    """Sign a request the way the platform does, one signature per key.
+
+    A ``whsk_`` key signs ``v1a`` (Ed25519) and a ``whsk_mldsa65_`` key signs
+    ``v1m65`` (ML-DSA-65).
 
     Args:
         body: The request body.
-        signing_key: The ``whsk_`` signing key, or several while one is rotated
-            out, separated by spaces or as an iterable.
+        signing_key: The signing key, or several (both kinds, or old and new
+            while one is rotated out), separated by spaces or as an iterable.
         msg_id: The request's id, ``webhook-id``.
         timestamp: Seconds since the epoch; now when omitted.
 
@@ -346,18 +482,18 @@ def sign(
         The ``webhook-id``, ``webhook-timestamp`` and ``webhook-signature`` headers.
 
     Raises:
-        ValueError: If no key is given, or one is not a valid ``whsk_`` key.
-        ImportError: If cryptography is not installed.
+        ValueError: If no key is given, or one is not a valid key.
+        ImportError: If cryptography is not installed, or too old for ML-DSA-65.
     """
-    keys = [_private_key(value) for value in _keys(signing_key)]
+    keys = [_signer(value) for value in _keys(signing_key)]
     if not keys:
         msg = "sign needs at least one signing key"
         raise ValueError(msg)
     timestamp = int(time.time()) if timestamp is None else timestamp
     content = _signed_content(msg_id, timestamp, body)
     signatures = " ".join(
-        f"{_SIGNATURE_VERSION},{base64.b64encode(key.sign(content)).decode()}"
-        for key in keys
+        f"{version},{base64.b64encode(signing(content)).decode()}"
+        for version, signing in keys
     )
     return {
         _ID_HEADER: msg_id,
@@ -366,28 +502,88 @@ def sign(
     }
 
 
-def _matches(key: Ed25519PublicKey, content: bytes, offered: str) -> bool:
-    """Check one offered ``v1a`` signature value against one public key.
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Verifier:
+    """A public key, and the signature version it checks."""
+
+    version: str
+    check: Callable[[bytes, bytes], None]
+    signature_bytes: int
+    bad_signature: type[Exception]
+
+    def matches(self, content: bytes, offered: str) -> bool:
+        """Check one offered signature value against this key.
+
+        Args:
+            content: The signed content, from ``_signed_content``.
+            offered: The base64 value after the version in ``webhook-signature``.
+
+        Returns:
+            Whether the value is this key's signature of the content.
+        """
+        try:
+            signature = base64.b64decode(offered, validate=True)
+        except ValueError:
+            return False
+        if len(signature) != self.signature_bytes:
+            return False
+        try:
+            self.check(signature, content)
+        except self.bad_signature:
+            return False
+        return True
+
+
+def _verifier(value: str) -> _Verifier:
+    """Load a ``whpk_`` or ``whpk_mldsa65_`` public key to check signatures with.
 
     Args:
-        key: The public key.
-        content: The signed content, from ``_signed_content``.
-        offered: The base64 value after the version in ``webhook-signature``.
+        value: The key.
 
     Returns:
-        Whether the value is that key's signature of the content.
+        The verifier.
     """
-    try:
-        signature = base64.b64decode(offered, validate=True)
-    except ValueError:
-        return False
-    if len(signature) != _ED25519_SIGNATURE_BYTES:
-        return False
-    try:
-        key.verify(signature, content)
-    except _ed25519().bad_signature:
-        return False
-    return True
+    bad_signature = _ed25519().bad_signature
+    if value.startswith(_MLDSA_PUBLIC_KEY_PREFIX):
+        return _Verifier(
+            _MLDSA_SIGNATURE_VERSION,
+            _mldsa_public_key(value).verify,
+            _MLDSA_SIGNATURE_BYTES,
+            bad_signature,
+        )
+    key = _ed25519().public_key.from_public_bytes(
+        _ed25519_key(value, _PUBLIC_KEY_PREFIX)
+    )
+    return _Verifier(
+        _SIGNATURE_VERSION, key.verify, _ED25519_SIGNATURE_BYTES, bad_signature
+    )
+
+
+def _environment_keys() -> list[str]:
+    """The public keys the platform shipped the app, Ed25519 and ML-DSA-65.
+
+    Each variable holds keys of its own kind only. The kind of a key is read
+    from its prefix, so an Ed25519 key in the ML-DSA-65 variable would
+    silently drop the ML-DSA-65 requirement the variable exists to impose.
+
+    Returns:
+        The keys from both environment variables.
+
+    Raises:
+        ValueError: If a variable holds a key of the other kind.
+    """
+    ed25519 = _keys(os.environ.get(PUBLIC_KEY_ENV, ""))
+    mldsa = _keys(os.environ.get(MLDSA_PUBLIC_KEY_ENV, ""))
+    if any(key.startswith(_MLDSA_PUBLIC_KEY_PREFIX) for key in ed25519):
+        msg = (
+            f"{PUBLIC_KEY_ENV} holds a {_MLDSA_PUBLIC_KEY_PREFIX} key, which belongs"
+            f" in {MLDSA_PUBLIC_KEY_ENV}"
+        )
+        raise ValueError(msg)
+    if any(not key.startswith(_MLDSA_PUBLIC_KEY_PREFIX) for key in mldsa):
+        msg = f"{MLDSA_PUBLIC_KEY_ENV} holds a key that is not a {_MLDSA_PUBLIC_KEY_PREFIX} key"
+        raise ValueError(msg)
+    return ed25519 + mldsa
 
 
 def verify(
@@ -400,9 +596,13 @@ def verify(
 ) -> tuple[str, int]:
     """Check that a request was signed by the platform for this app.
 
-    Only ``v1a`` Ed25519 signatures are accepted, against a public key the app
-    holds; nothing it holds can make one. When no key is given,
-    ``REFLEX_TRIGGER_PUBLIC_KEY`` is read.
+    Only signatures against a public key the app holds are accepted; nothing it
+    holds can make one. ``v1a`` is Ed25519 and ``v1m65`` is ML-DSA-65. Each kind
+    of key given must match: with an ML-DSA-65 key, a delivery without a
+    matching ML-DSA-65 signature is refused however its Ed25519 one checks out,
+    so forging it takes breaking both. When no key is given,
+    ``REFLEX_TRIGGER_PUBLIC_KEY`` and ``REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`` are
+    read.
 
     A ``GET /_triggers`` is signed over an empty body, so this is what that route
     calls before answering the manifest.
@@ -410,8 +610,9 @@ def verify(
     Args:
         body: The raw request body.
         headers: The request headers; any mapping, matched without case.
-        public_keys: The ``whpk_`` public key to check against, or several
-            while one is rotated out, separated by spaces or as an iterable.
+        public_keys: The ``whpk_`` or ``whpk_mldsa65_`` public key to check
+            against, or several (both kinds, or old and new while one is
+            rotated out), separated by spaces or as an iterable.
         tolerance: Seconds the timestamp may be off the clock by, either way.
         now: The clock, for tests.
 
@@ -420,22 +621,16 @@ def verify(
 
     Raises:
         InvalidSignature: If no key is set or one is not a valid key, a
-            header is missing, the timestamp is out of tolerance, or no
-            signature matches.
-        ImportError: If cryptography is not installed.
+            header is missing, the timestamp is out of tolerance, or a kind of
+            key given matches no signature.
+        ImportError: If cryptography is not installed, or too old for ML-DSA-65.
     """
-    if public_keys is None:
-        public_keys = os.environ.get(PUBLIC_KEY_ENV, "")
-    values = _keys(public_keys)
-    if not values:
-        msg = f"no trigger key: {PUBLIC_KEY_ENV} is not set"
-        raise InvalidSignature(msg)
-    public_key_type = _ed25519().public_key
     try:
-        keys = [
-            public_key_type.from_public_bytes(_ed25519_key(value, _PUBLIC_KEY_PREFIX))
-            for value in values
-        ]
+        values = _environment_keys() if public_keys is None else _keys(public_keys)
+        if not values:
+            msg = f"no trigger key: {PUBLIC_KEY_ENV} is not set"
+            raise InvalidSignature(msg)
+        verifiers = [_verifier(value) for value in values]
     except ValueError as error:
         raise InvalidSignature(str(error)) from None
     lowered = {name.lower(): value for name, value in headers.items()}
@@ -455,18 +650,26 @@ def verify(
     if abs(clock - timestamp) > tolerance:
         msg = "webhook-timestamp is outside the allowed tolerance"
         raise InvalidSignature(msg)
-    offered = [
-        value
-        for given, _, value in (
-            part.partition(",") for part in presented.split(" ") if part
-        )
-        if given == _SIGNATURE_VERSION
-    ]
+    offered: dict[str, list[str]] = {}
+    for given, _, value in (
+        part.partition(",") for part in presented.split(" ") if part
+    ):
+        offered.setdefault(given, []).append(value)
     content = _signed_content(msg_id, timestamp, body)
-    if any(_matches(key, content, value) for key in keys for value in offered):
-        return msg_id, timestamp
-    msg = "no signature matches"
-    raise InvalidSignature(msg)
+    for version in dict.fromkeys(verifier.version for verifier in verifiers):
+        if not any(
+            verifier.matches(content, value)
+            for verifier in verifiers
+            if verifier.version == version
+            for value in offered.get(version, ())
+        ):
+            msg = (
+                "no ML-DSA-65 signature matches"
+                if version == _MLDSA_SIGNATURE_VERSION
+                else "no signature matches"
+            )
+            raise InvalidSignature(msg)
+    return msg_id, timestamp
 
 
 _EVENT_IDS = ("id", "trigger_id", "entry_point")

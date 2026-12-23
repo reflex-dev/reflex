@@ -31,7 +31,6 @@ def test_plugin_package_keeps_compiler_lazy():
 def test_plugin_package_preserves_submodule_attributes():
     """Submodules exposed by the former eager imports remain available lazily."""
     for name in (
-        "_screenshot",
         "base",
         "compiler",
         "embed",

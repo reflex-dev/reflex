@@ -1,10 +1,16 @@
 """Tests for the standard logging pipeline in reflex_base.utils.log."""
 
+import importlib
+import inspect
 import json
 import logging
+import logging.handlers
 import os
+import queue
 import subprocess
 import sys
+import zipfile
+import zipimport
 from pathlib import Path
 from unittest import mock
 
@@ -15,6 +21,7 @@ from reflex_base.constants import LogLevel
 from reflex_base.utils import console, log
 from reflex_components_core.el.elements import forms
 from rich.console import Console
+from rich.markup import escape
 
 from tests.units.conftest import active_tracer
 
@@ -97,6 +104,48 @@ def test_level_gating(capsys):
     assert out == "Warning: shown\n"
 
 
+class _Collect(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self, level: int):
+        """Create the handler with nothing collected.
+
+        Args:
+            level: The handler's level.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Collect a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+def test_a_handler_below_the_cli_level_gets_its_records(capsys):
+    """The reflex logger passes the lowest handler level; the terminal keeps the CLI level."""
+    reflex_logger = logging.getLogger("reflex")
+    collect = _Collect(logging.INFO)
+    reflex_logger.addHandler(collect)
+    try:
+        log.set_log_level(LogLevel.WARNING)
+        assert reflex_logger.level == logging.INFO
+        logger.debug("dropped")
+        logger.info("collected")
+        logger.warning("both")
+        assert collect.messages == ["collected", "both"]
+        assert capsys.readouterr().out == "Warning: both\n"
+
+        reflex_logger.removeHandler(collect)
+        log.configure()
+        assert reflex_logger.level == logging.WARNING
+    finally:
+        reflex_logger.removeHandler(collect)
+
+
 def test_default_level_gates_like_info(capsys):
     """The DEFAULT log level shows info but not debug records."""
     log.set_log_level(LogLevel.DEFAULT)
@@ -114,6 +163,46 @@ def test_dedupe(capsys):
     logger.info("twice")
     out, _ = capsys.readouterr()
     assert out == "Info: once\nInfo: twice\nInfo: twice\n"
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_attempt_records_reach_the_terminal_only_at_debug(
+    monkeypatch, capsys, json_mode: bool
+):
+    """The terminal sinks hide the workflow attempt logger's records above DEBUG.
+
+    Other handlers still get them at their own level, and the terminal prints
+    them at it.
+    """
+    if json_mode:
+        monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+        log.configure()
+    attempts = logging.getLogger("reflex_workflow.attempts")
+    collect = _Collect(logging.INFO)
+    attempts.addHandler(collect)
+    try:
+        hint = {"dedupe_key": "attempt"}
+        attempts.info("attempt", extra=hint)
+        assert capsys.readouterr().out == ""
+        log.set_log_level(LogLevel.DEBUG)
+        line = sys._getframe().f_lineno + 1
+        attempts.info("attempt", extra=hint)
+    finally:
+        attempts.removeHandler(collect)
+    out = capsys.readouterr().out
+    if json_mode:
+        record = json.loads(out)
+        assert record == {
+            "timestamp": record["timestamp"],
+            "level": "info",
+            "logger": attempts.name,
+            "message": "attempt",
+            "location": f"{__file__}:{line}",
+            "pid": os.getpid(),
+        }
+    else:
+        assert out == "Info: attempt\n"
+    assert collect.messages == ["attempt", "attempt"]
 
 
 def test_dedupe_filter_stores_hashes_not_messages():
@@ -159,6 +248,70 @@ def test_json_mode_success_level(monkeypatch, capsys):
     logger.log(log.SUCCESS, "done")
     out, _ = capsys.readouterr()
     assert json.loads(out)["level"] == "success"
+
+
+def test_json_mode_writes_the_extras(monkeypatch, capsys):
+    """A record's extras follow the canonical keys; the canonical keys win, hints are left out."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    line = sys._getframe().f_lineno + 1
+    logger.info(
+        "wf.step attempt 1: ok",
+        extra={
+            "reflex.workflow.attempt": 1,
+            "level": "shadowed",
+            "otel.event.name": "reflex.workflow.attempt",
+            "unset": None,
+            "rich": False,
+            "dedupe_key": "k",
+        },
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert list(record.items()) == [
+        ("timestamp", record["timestamp"]),
+        ("level", "info"),
+        ("logger", logger.name),
+        ("message", "wf.step attempt 1: ok"),
+        ("location", f"{__file__}:{line}"),
+        ("pid", os.getpid()),
+        ("reflex.workflow.attempt", 1),
+        ("otel.event.name", "reflex.workflow.attempt"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("reflex", True),
+        ("reflex.state", True),
+        ("reflex_workflow.attempts", True),
+        ("reflex_otel.instrumentor", True),
+        ("granian.access", False),
+        ("sqlalchemy.engine", False),
+        ("reflexive", False),
+        ("reflex_thirdparty", False),
+    ],
+)
+def test_json_handler_writes_extras_of_reflex_loggers_only(
+    capsys, name: str, kept: bool
+):
+    """A logger outside Reflex's own keeps the standard keys only."""
+    record = logging.makeLogRecord({
+        "name": name,
+        "levelno": logging.INFO,
+        "levelname": "INFO",
+        "msg": "hello",
+        "order.id": 7,
+    })
+    log.JsonHandler().emit(record)
+    out, _ = capsys.readouterr()
+    line = json.loads(out)
+    standard = ["timestamp", "level", "logger", "message", "location", "pid"]
+    assert list(line) == ([*standard, "order.id"] if kept else standard)
+    assert (line["logger"], line["message"]) == (name, "hello")
+    if kept:
+        assert line["order.id"] == 7
 
 
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
@@ -333,6 +486,8 @@ def test_strip_markup():
     assert log.strip_markup("[bold]hi[/bold]") == "hi"
     assert log.strip_markup("\\[literal]") == "[literal]"
     assert log.strip_markup("[unclosed") == "[unclosed"
+    # Plain text keeps an emoji code as written: it is usually not one.
+    assert log.strip_markup("[bold]user:id:5[/bold] :rocket:") == "user:id:5 :rocket:"
 
 
 def test_deprecate_dedupes_and_renders(capsys):
@@ -392,6 +547,90 @@ def test_component_packages_are_framework_code():
     """A file in a split-out ``reflex_components_*`` package is not a user call site."""
     assert log._is_framework_filename(forms.__file__)
     assert log._is_framework_filename(reflex_components_lucide.__file__)
+
+
+def _put_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, path: Path, files: dict[str, str]
+) -> None:
+    """Write a zip archive of the files and put it on sys.path with its importer cached.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        path: Where to write the archive.
+        files: The content of each archive member, by name.
+    """
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    monkeypatch.syspath_prepend(str(path))
+    # The scan caches an importer for the archive; caching it here makes teardown drop it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
+    )
+
+
+def test_framework_roots_survive_invalidated_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Framework roots are listed past a zip archive on sys.path after cache invalidation.
+
+    A Windows console-script launcher is such an archive. From Python 3.13,
+    invalidating the import caches drops zipimport's cached directory of it,
+    which pkgutil reads without refilling.
+    """
+    _put_zip_on_sys_path(monkeypatch, tmp_path / "launcher.exe", {"__main__.py": ""})
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    roots = compute_roots()
+    importlib.invalidate_caches()
+
+    assert compute_roots() == roots
+
+
+def test_component_package_in_zip_on_sys_path_is_framework_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A ``reflex_components_*`` package in a zip archive on sys.path is a framework root.
+
+    It stays one after cache invalidation, and an archive that can no longer be
+    read is skipped.
+    """
+    archive = tmp_path / "components.zip"
+    _put_zip_on_sys_path(
+        monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    archive_root = archive.resolve()
+
+    def roots_in_archive() -> list[Path]:
+        return [root for root in compute_roots() if root.is_relative_to(archive_root)]
+
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    importlib.invalidate_caches()
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+
+    # Simulate an unreadable archive without deleting it on disk (avoids Windows WinError 32).
+    original_read_directory = zipimport._read_directory  # pyright: ignore[reportAttributeAccessIssue]
+
+    def fail_for_archive(path: str) -> object:
+        """Raise `ZipImportError` when reloading the temporary test archive.
+
+        Args:
+            path: Archive path passed to `zipimport._read_directory`.
+
+        Returns:
+            Parsed directory mapping for any other archive path.
+
+        Raises:
+            ZipImportError: Always raised for `archive_root`.
+        """
+        if Path(path).resolve() == archive_root:
+            msg = f"can't open Zip file: {path!r}"
+            raise zipimport.ZipImportError(msg, path=path)
+        return original_read_directory(path)
+
+    monkeypatch.setattr(zipimport, "_read_directory", fail_for_archive)
+    importlib.invalidate_caches()
+    assert roots_in_archive() == []
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):
@@ -898,6 +1137,252 @@ def test_library_mode_records_propagate_to_root(library_mode, caplog):
     with caplog.at_level(logging.INFO, logger="reflex"):
         logger.info("through the root")
     assert "through the root" in caplog.text
+
+
+def test_library_mode_strips_markup_from_opted_in_records(library_mode, caplog):
+    """Outside the CLI a ``rich=True`` record reaches root as plain text.
+
+    Nothing there renders markup, so its tags and escapes would print
+    literally. A record that did not opt in is passed on untouched.
+    """
+    with caplog.at_level(logging.INFO, logger="reflex"):
+        logger.error(
+            r"Delete the [bold]%s[/bold] directory \[now]",
+            "/tmp/a[1]",
+            extra={"rich": True},
+        )
+        logger.info("got [red]%s[/red] of type dict[str, str]", "x")
+    assert [
+        (record.getMessage(), record.msg, record.args, getattr(record, "rich", None))
+        for record in caplog.records
+    ] == [
+        (
+            "Delete the /tmp/a[1] directory [now]",
+            "Delete the /tmp/a[1] directory [now]",
+            None,
+            False,
+        ),
+        (
+            "got [red]x[/red] of type dict[str, str]",
+            "got [red]%s[/red] of type dict[str, str]",
+            ("x",),
+            None,
+        ),
+    ]
+
+
+def test_library_mode_keeps_emoji_codes_in_escaped_text(library_mode, caplog):
+    """Escaped text logged with markup reaches the application character for character."""
+    text = "KeyError: user:id:5 not in cache[users]"
+    with caplog.at_level(logging.ERROR, logger="reflex"):
+        logger.error(escape(text), extra={"rich": True})
+    assert [record.getMessage() for record in caplog.records] == [text]
+
+
+def _deprecate_with_bracketed_text(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Log a deprecation with a bracketed name and call site and a markup reason.
+
+    Args:
+        monkeypatch: The fixture used to place the call site in a ``[slug]`` directory.
+
+    Returns:
+        The message, as it should be printed.
+    """
+    frame = mock.Mock()
+    frame.f_code.co_filename = str(Path.cwd() / "app" / "[slug]" / "page.py")
+    frame.f_lineno = 7
+    monkeypatch.setattr(log, "_get_first_non_framework_frame", lambda: frame)
+    log.deprecate(
+        feature_name="rx.foo(items: list[str])",
+        reason="Pass [bold]items[/bold] to rx.bar instead",
+        deprecation_version="0.9.0",
+        removal_version="1.0",
+        dedupe=False,
+    )
+    return (
+        "rx.foo(items: list[str]) has been deprecated in version 0.9.0. "
+        "Pass items to rx.bar instead. It will be completely removed in 1.0. "
+        f"({Path('app') / '[slug]' / 'page.py'}:7)"
+    )
+
+
+def test_deprecate_keeps_bracketed_text_in_library_mode(
+    library_mode, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """A deprecation's name and call site are text; only its reason is markup.
+
+    Read as markup, ``list[str]`` or a ``[slug]`` path segment would be taken
+    for a tag and dropped.
+    """
+    with caplog.at_level(logging.WARNING, logger="reflex"):
+        expected = _deprecate_with_bracketed_text(monkeypatch)
+    assert [record.getMessage() for record in caplog.records] == [expected]
+
+
+def test_deprecate_keeps_bracketed_text_on_the_terminal(
+    monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """The terminal prints a deprecation's bracketed name and call site too."""
+    monkeypatch.setattr(log, "_console", Console(highlight=False, width=1000))
+    expected = _deprecate_with_bracketed_text(monkeypatch)
+    out, _ = capsys.readouterr()
+    assert out == f"DeprecationWarning: {expected}\n"
+
+
+class _Records(logging.Handler):
+    """Keep the records handed to it, formatting nothing."""
+
+    def __init__(self, level: int = logging.NOTSET):
+        """Create the handler with nothing kept.
+
+        Args:
+            level: The lowest level handled.
+        """
+        super().__init__(level)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Keep a record.
+
+        Args:
+            record: The log record.
+        """
+        self.records.append(record)
+
+
+@pytest.mark.parametrize("attach_to", ["", "reflex", "reflex.utils"])
+def test_library_mode_gives_plain_text_to_a_handler_anywhere(
+    library_mode, monkeypatch: pytest.MonkeyPatch, attach_to: str
+):
+    """A handler gets plain text on whichever logger the application put it.
+
+    That includes one attached before reflex was imported, and reflex adds no
+    handler of its own to arrange it.
+    """
+    handler = _Records()
+    monkeypatch.setattr(logging.getLogger(attach_to), "handlers", [handler])
+    log.bootstrap()
+    assert logging.getLogger(attach_to).handlers == [handler]
+    logging.getLogger("reflex.utils.somewhere").warning(
+        "run [bold]reflex db init[/bold]", extra={"rich": True}
+    )
+    assert [record.getMessage() for record in handler.records] == ["run reflex db init"]
+
+
+def test_library_mode_leaves_the_reflex_logger_without_handlers(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """With no logging set up, ``logging.lastResort`` prints the plain text itself.
+
+    The ``reflex`` logger has no handler outside the CLI, so an application
+    that checks before attaching its own still finds none.
+    """
+    last_resort = _Records(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", last_resort)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    reflex_logger = logging.getLogger("reflex")
+    assert (reflex_logger.handlers, reflex_logger.hasHandlers()) == ([], False)
+    source = logging.getLogger("reflex.utils.somewhere")
+    source.warning("run [bold]reflex db init[/bold]", extra={"rich": True})
+    source.info("below last resort")
+    assert [record.getMessage() for record in last_resort.records] == [
+        "run reflex db init"
+    ]
+
+
+def test_managed_mode_leaves_markup_to_the_sinks(monkeypatch: pytest.MonkeyPatch):
+    """Under the CLI the record keeps its markup for the console sink to render."""
+    handler = _Records()
+    reflex_logger = logging.getLogger("reflex")
+    monkeypatch.setattr(reflex_logger, "handlers", [handler])
+    logger.warning(
+        r"run [bold]%s[/bold] \[now]", "reflex db init", extra={"rich": True}
+    )
+    assert [
+        (record.getMessage(), record.msg, record.args, getattr(record, "rich", None))
+        for record in handler.records
+    ] == [
+        (
+            r"run [bold]reflex db init[/bold] \[now]",
+            r"run [bold]%s[/bold] \[now]",
+            ("reflex db init",),
+            True,
+        )
+    ]
+
+
+def test_library_mode_strips_a_queued_record_once(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """A record a QueueHandler formatted and copied is not stripped a second time.
+
+    The copy's message is already plain, so its brackets are data.
+    """
+    records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    handler = logging.handlers.QueueHandler(records)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+    logger.warning(r"Use [bold]list\[str][/bold] instead", extra={"rich": True})
+    assert records.get_nowait().getMessage() == "Use list[str] instead"
+
+
+def test_library_mode_leaves_a_format_error_to_the_handler(
+    library_mode, monkeypatch: pytest.MonkeyPatch
+):
+    """A markup record whose args do not fit its message fails where any record does.
+
+    That is in the handler formatting it, which reports it through its own
+    ``handleError``. The logging call does not raise and the record is intact.
+    """
+    handler = _Records()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+    msg, args = "[bold]%s[/bold] and %s", ("only one",)
+    logger.error(msg, *args, extra={"rich": True})
+    (record,) = handler.records
+    # The wording of this error differs between Python versions.
+    with pytest.raises(TypeError) as expected:
+        _ = msg % args
+    with pytest.raises(TypeError) as raised:
+        record.getMessage()
+    assert str(raised.value) == str(expected.value)
+    assert (record.msg, record.args, getattr(record, "rich", None)) == (msg, args, True)
+
+
+def test_only_records_of_reflex_loggers_are_stripped(library_mode, caplog):
+    """Another library's record is left alone even if it carries ``rich``."""
+    with caplog.at_level(logging.WARNING):
+        logging.getLogger("somelib").warning("[bold]hi[/bold]", extra={"rich": True})
+    assert [
+        (type(record), record.getMessage(), getattr(record, "rich", None))
+        for record in caplog.records
+    ] == [(logging.LogRecord, "[bold]hi[/bold]", True)]
+    # logging.makeLogRecord, as a socket receiver uses, creates it with no name.
+    record = logging.makeLogRecord({"name": "reflex.app", "msg": "[bold]hi[/bold]"})
+    assert (type(record), record.getMessage()) == (logging.LogRecord, "[bold]hi[/bold]")
+
+
+def test_bootstrap_chains_the_record_factory_once(
+    library_mode, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """The factory installed before reflex still creates every record.
+
+    Bootstrapping again wraps that same factory instead of stacking wrappers.
+    """
+
+    def tagging(*args, **kwargs) -> logging.LogRecord:
+        record = logging.LogRecord(*args, **kwargs)
+        record.tagged = True
+        return record
+
+    monkeypatch.setattr(logging, "_logRecordFactory", tagging)
+    log.bootstrap()
+    log.bootstrap()
+    assert getattr(logging.getLogRecordFactory(), "reflex_previous", None) is tagging
+    with caplog.at_level(logging.WARNING, logger="reflex"):
+        logger.warning("run [bold]reflex db init[/bold]", extra={"rich": True})
+    assert [
+        (record.getMessage(), getattr(record, "tagged", None))
+        for record in caplog.records
+    ] == [("run reflex db init", True)]
 
 
 def test_import_reflex_stays_light():

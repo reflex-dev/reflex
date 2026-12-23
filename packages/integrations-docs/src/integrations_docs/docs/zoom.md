@@ -1,21 +1,96 @@
 ---
 tags: Communication
-description: Connect your apps to Zoom to find meetings, open recordings, transcripts, and summaries, and schedule meetings.
+description: Find meetings and recordings, schedule meetings, or start an automation from a Zoom Scheduler booking.
 ---
 
-# Zoom Integration
+# Zoom
 
-The **Zoom Integration** allows your app to connect to [Zoom](https://zoom.us/) through a Server-to-Server OAuth app in your Zoom account. Once connected, your app can list meetings, show who attended, open recordings, transcripts, and AI Companion summaries, and schedule meetings.
+Use a shared Zoom account for a team calendar, personal sign-in for each user’s meetings, or Server-to-Server OAuth for an account-wide automation. Available options depend on the sign-in methods configured for your workspace.
 
-## What You Can Do
+## What the app can access
 
-With Zoom, your app can:
-- List a host's scheduled meetings and cloud recordings.
+- List a user's scheduled meetings and cloud recordings.
 - See who attended a past meeting.
 - Open recording files, transcripts, and **AI Companion** meeting summaries.
-- Schedule, change, and cancel meetings, when the Zoom app has the scopes for it.
+- Schedule, change, and cancel meetings, if you grant **Read and manage meetings**.
+- Start an automation when someone books or cancels on your Zoom Scheduler page, if you grant **Read meetings and receive bookings**.
 
-## Step 1: Create a Server-to-Server OAuth App
+## Prerequisites
+
+- A [Reflex](https://build.reflex.dev/) account, and an app you can edit.
+- A Zoom account. Recordings, transcripts, and summaries exist only if your Zoom plan includes them and you turn on cloud recording, audio transcripts, or AI Companion meeting summaries in Zoom.
+- Bookings need a [Zoom Scheduler](https://www.zoom.com/en/products/scheduler/) page.
+
+## Connect Zoom
+
+Choose whose Zoom account the app uses.
+
+### Shared account
+
+The app reads one Zoom account, yours or a team account, for everyone who uses it.
+
+1. In your project, open **Data & integrations → Explore → Zoom**.
+2. Choose **Shared account**. For account-wide automations, follow [Server-to-Server OAuth](#server-to-server-oauth) instead.
+3. Pick an access level:
+   - **Read meetings and materials**: read your meetings, who attended, and their recordings, transcripts, and summaries. It can't change anything.
+   - **Read and manage meetings**: everything above, plus schedule, update, and delete meetings. It can't change account settings.
+   - **Read meetings and receive bookings**: read access, plus start automations when someone books or cancels on your Zoom Scheduler page. It can't change anything.
+4. Click **Connect Zoom account**. Sign in to Zoom, review the permissions, and click **Allow**.
+
+Enable the connection in the app that will use it. Each app using the connection reads Zoom as the connected account.
+
+### Personal accounts
+
+Each person who uses your app signs in with their own Zoom account and sees only the meetings that account can access.
+
+1. Open your app's **Integrations** tab and select the **Zoom** card.
+2. Choose **Personal accounts** and click **Build personal Zoom sign-in**.
+
+Reflex adds a Zoom sign-in step to your app. It starts with read access. If your app schedules or changes meetings, it asks each person before it requests the manage permissions.
+
+## Check the connection
+
+Try one of these requests in the app’s thread.
+
+- "Show my upcoming Zoom meetings with a join button."
+- "List last week's recorded meetings and show each transcript and AI Companion summary."
+- "Add a form that schedules a 30-minute Zoom meeting."
+
+To check the data before building, open **Data & integrations → Your integrations → Zoom** and select the connection. Where available, use the following tabs.
+
+- **Explorer** shows the **Permissions** Zoom granted, your **Meetings**, and **Cloud recordings** from the last 28 days.
+- **Playground** answers questions about those meetings and recordings.
+- **Request** tries a read-only Zoom API call.
+
+### Start automations from Zoom Scheduler bookings
+
+1. Connect Zoom as a shared account with **Read meetings and receive bookings**.
+2. Open **Data & integrations → Explore**, filter by **Triggers**, and choose **Zoom bookings**.
+3. Select the connected account, create the trigger and link it to the [published automation](/docs/ai/features/workflows/#triggers).
+
+When someone books or cancels on your Zoom Scheduler page, Zoom notifies Reflex and the automation runs. The trigger needs no URL or secret of its own. It is different from the **Zoom** webhook trigger, which receives events from a Zoom app of your own and needs that app's URL and Secret Token. See [Automations and Triggers](/docs/ai/features/workflows/).
+
+## Disconnect Zoom
+
+You can remove Zoom access from Reflex or from Zoom.
+
+**From Reflex (shared account).** Open the **Zoom** card, click **Sign out account**, and confirm. Reflex revokes its access at Zoom and deletes its stored sign-in. Every app that uses the integration stops reading Zoom until someone connects an account again. To detach Zoom from one app but keep the account for the others, use **Remove from app**.
+
+**From Reflex (personal accounts).** Each person disconnects Zoom inside your app. Reflex revokes that person's access at Zoom and deletes their stored sign-in. Other people keep their connections.
+
+**From Zoom.** Sign in to the [Zoom App Marketplace](https://marketplace.zoom.us/), click **Manage → Added Apps**, find the connection you authorized for Reflex, and click **Remove**. Zoom revokes the access right away, and Reflex can no longer read your Zoom account until you connect again. To also delete the stored sign-in, sign out the account in Reflex.
+
+### What happens to your data
+
+- **Sign-in tokens.** Reflex encrypts your Zoom access and refresh tokens before it stores them, and deletes them when you sign out or disconnect.
+- **Meeting data.** Reflex reads meetings, recordings, transcripts, and summaries from Zoom when your app or the agent requests them. It does not sync or keep a separate copy of your Zoom account. What you open in a thread or Playground stays in your workspace's history. If your app saves Zoom data to its own database, that data stays in your app until you delete it there.
+- **Booking events.** Reflex stores Zoom Scheduler booking events so that they can start your automations, and deletes them automatically after 30 days.
+
+See the [Reflex privacy policy](https://build.reflex.dev/privacy-policy) for details.
+
+## Server-to-Server OAuth
+
+Use a Server-to-Server OAuth app from your own Zoom account when an automation has to run unattended across your whole Zoom account. Open **Data & integrations → Explore → Zoom**. If the form offers connection methods, choose **Advanced**.
 
 Your Zoom role needs **View** and **Edit** for Server-to-Server OAuth apps, plus admin-level permissions for the scopes below. Ask your Zoom account admin if you don't have them.
 
@@ -28,18 +103,10 @@ Your Zoom role needs **View** and **Edit** for Server-to-Server OAuth apps, plus
    - To read meetings and materials: `meeting:read:list_meetings:admin`, `meeting:read:meeting:admin`, `meeting:read:list_past_participants:admin`, `cloud_recording:read:list_user_recordings:admin`, `cloud_recording:read:list_recording_files:admin`, `cloud_recording:read:meeting_transcript:admin`, `meeting:read:summary:admin`.
    - To also schedule, change, or cancel meetings: `meeting:write:meeting:admin`, `meeting:update:meeting:admin`, `meeting:delete:meeting:admin`.
 7. On **Activation**, activate the app. Zoom does not issue tokens until it is active.
+8. In the Reflex **Zoom** form, paste the values into **Account ID**, **Client ID**, and **Client secret**. Click **Connect**.
 
-## Step 2: Configure the Integration in Your App
+These credentials act for the whole Zoom account, so the app has to name a host by email or Zoom user ID to read that person's meetings. In **Explorer**, enter a host email or Zoom user ID to browse that host's records. Keep the client secret out of client-side code. To remove this connection, delete it from the Zoom card in Reflex, then deactivate or delete the Server-to-Server OAuth app in Zoom.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Zoom** card.
-2. Click **Add connection** and paste the values from Step 1 into **Account ID**, **Client ID**, and **Client secret**.
-3. Click **Connect** to save the connection.
+## Support
 
-Once connected, your app can read the meetings and materials the Zoom app's scopes allow.
-
-## Step 3: Notes
-
-* **Name a host:** these credentials act for the whole Zoom account, so the app has to name a host by email or Zoom user ID to read that person's meetings.
-* **Check the connection:** open **Data & integrations → Connections → Zoom**, select the connection, and choose **Explorer**. Enter a host email or Zoom user ID to see that host's meetings and recordings.
-* **Materials need Zoom settings and scopes:** Zoom only creates a recording, transcript, or summary when the host's plan includes it and the host turns on cloud recording, audio transcripts, or AI Companion meeting summaries. The app can only read it if the Zoom app has the matching scope.
-* **Keep your client secret secure:** never expose it in client-side code.
+Email [support@reflex.dev](mailto:support@reflex.dev) for help with the Zoom integration.

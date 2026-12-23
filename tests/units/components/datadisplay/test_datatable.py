@@ -168,6 +168,15 @@ def test_serialize_dataframe():
     assert tuple(value) == ("columns", "data")
 
 
+@pytest.mark.parametrize(("dtype", "first"), [("string", "0007"), ("boolean", True)])
+def test_serialize_dataframe_turns_pandas_na_into_null(dtype, first):
+    """A nullable column's pd.NA becomes None, so the table still builds."""
+    frame = pd.DataFrame({"value": pd.Series([first, pd.NA], dtype=dtype)})
+
+    assert serialize_dataframe(frame)["data"] == [[first], [None]]
+    assert "null" in str(rx.data_table(data=frame))
+
+
 def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     """gridjs-react treats every prop as Grid.js config, so the class name that
     carries the component's style has to go on a wrapping div instead.

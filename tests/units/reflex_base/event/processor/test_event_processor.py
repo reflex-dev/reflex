@@ -524,7 +524,7 @@ def _record_root_deltas(ep: EventProcessor) -> list[tuple[str, Mapping[str, Any]
 
     ep.configure()
     assert ep._root_context is not None
-    ep._root_context = dataclasses.replace(ep._root_context, emit_delta_impl=_emit)
+    ep._set_root_context(dataclasses.replace(ep._root_context, emit_delta_impl=_emit))
     return emitted
 
 
@@ -562,6 +562,51 @@ async def test_start_twice(processor: EventProcessor):
             await processor.start()
     finally:
         await processor.stop()
+
+
+async def test_start_attaches_the_root_context_as_system(processor: EventProcessor):
+    """start() attaches the copy of the root context that runs as SessionToken.SYSTEM.
+
+    configure() builds the copy, so every start attaches the same one, and a
+    root context set after configure() gets a copy of its own.
+
+    Args:
+        processor: The event processor fixture.
+    """
+
+    def fields_of(ctx: EventContext) -> dict[str, Any]:
+        """Collect the fields that a context is constructed with.
+
+        Args:
+            ctx: The event context.
+
+        Returns:
+            The value of each constructor field, by name.
+        """
+        return {f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx) if f.init}
+
+    processor.configure()
+    root = processor._root_context
+    system_root = processor._system_root_context
+    assert root is not None
+    assert system_root is not None
+    assert root.session_token is None
+    assert fields_of(system_root) == {
+        **fields_of(root),
+        "session_token": SessionToken.SYSTEM,
+    }
+    for _ in range(2):
+        async with processor:
+            assert EventContext.get() is system_root
+
+    other = dataclasses.replace(root, emit_delta_impl=None)
+    processor._set_root_context(other)
+    async with processor:
+        assert processor._root_context is other
+        assert fields_of(EventContext.get()) == {
+            **fields_of(other),
+            "session_token": SessionToken.SYSTEM,
+        }
 
 
 async def test_blocking_monitor_starts_only_in_development(

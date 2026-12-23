@@ -1,3 +1,53 @@
+## v0.2.10 (2026-12-17)
+
+### Bug Fixes
+
+- `reflex cloud scan` no longer uploads SQLite `.db` files, such as the app's `reflex.db`, with the app source, matching the archives built by `reflex deploy`. ([#8333](https://github.com/reflex-dev/reflex/issues/8333))
+
+
+## v0.2.9 (2026-12-16)
+
+### Bug Fixes
+
+- `--watch` on a deployment no longer stops following it on a brief connection drop that comes after an earlier outage it already recovered from; each outage now gets its own grace period. ([#7778](https://github.com/reflex-dev/reflex/issues/7778))
+
+### Documentation
+
+- Clarify how the `reflex deploy --provider` options differ from standalone Google Cloud deployments. ([#8308](https://github.com/reflex-dev/reflex/issues/8308))
+
+
+## v0.2.8 (2026-12-15)
+
+### Features
+
+- `reflex login` prints a code beside the link it opens, which the approval page asks for. ([#8297](https://github.com/reflex-dev/reflex/issues/8297))
+
+### Bug Fixes
+
+- `reflex cloud scan` no longer uploads hidden files and directories, such as `.env`, with the app source, matching the archives built by `reflex export` and `reflex deploy`. ([#8229](https://github.com/reflex-dev/reflex/issues/8229))
+
+
+## v0.2.7 (2026-12-08)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.1 and every later 0.1.x release. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
+## v0.2.6 (2026-12-07)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.6. ([#8163](https://github.com/reflex-dev/reflex/issues/8163))
+
+
+## v0.2.5 (2026-12-04)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.5. ([#8128](https://github.com/reflex-dev/reflex/issues/8128))
+
+
 ## v0.2.4 (2026-12-02)
 
 ### Miscellaneous

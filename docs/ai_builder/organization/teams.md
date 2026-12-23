@@ -7,13 +7,19 @@ description: Group organization members into teams and grant project access to t
 
 A **team** groups organization members so you can grant a project role once instead of adding every person individually. Everyone in the team inherits that project access.
 
-Use teams for stable groups such as Engineering, Design, or Support. They reduce repetitive access changes and make it easier to keep project membership consistent as people join or leave a group.
+For example, give the Purchasing team **Viewer** access to Supply Chain. A new buyer can then open that project as soon as they join the team. If the buyer leaves the team, check for access inherited from another team or granted directly.
 
 ## Create and manage a team
 
-Organization admins can open **Teams**, select **New team**, enter a descriptive name, and select **Create team**.
+Open **Organization settings** from the switcher, then select **Teams** in the organization sidebar. If you are an organization admin, select **New team**, enter a descriptive name, and select **Create team**.
 
-Select **Manage** on a team to rename it, add active organization members, remove members, and review its project access.
+````md guide-frame
+![Purchasing has Viewer access to Supply Chain. Operations has no project access yet.](/docs/platform-guides/teams.png)
+
+A buyer who joins Purchasing inherits Viewer access to Supply Chain.
+````
+
+Open the team's actions menu and select **Manage team**. In **Members**, choose **Add members** and select active organization members. Check that they appear in the list.
 
 Each team member has one team role:
 
@@ -22,9 +28,9 @@ Each team member has one team role:
 
 ## Grant project access
 
-Add the team from the project's **Members** page and give it an appropriate project role. See [Adding a team to a project](/docs/ai/organization/project-access/#adding-a-team-to-a-project) for the complete procedure and role restrictions.
+Select **Add team** under **Project settings → Members** and give it an appropriate project role. See [Adding a team to a project](/docs/ai/organization/project-access/#adding-a-team-to-a-project) for the complete procedure and role restrictions.
 
-Every current and future team member inherits the role granted there.
+You can also grant access while managing the team. In **Manage team → Project access**, choose **Add a project**, select the project and role, and choose **Grant**. If the project requires approval, wait for a decision under **Approvals**. Verify the project and role on the team before onboarding the rest of the group.
 
 A person's effective project access can combine:
 

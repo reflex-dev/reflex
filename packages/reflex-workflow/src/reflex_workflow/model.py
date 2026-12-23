@@ -28,9 +28,11 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    and_,
     event,
     func,
     literal,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -742,13 +744,25 @@ def check_engine_columns(mapper: Mapper[Any], cls: type) -> None:
 def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
     """Add the partial indexes the engine reads its own columns through.
 
-    Both cover a handful of rows in a table that is mostly finished runs, and
-    both are on the paths a worker takes whether or not it has work: the runs
-    holding an event for the wait they are parked on, which a claim asks for,
-    and the runs a worker is holding a lease on, which is how the idle path
-    knows when a lease it did not take runs out. Without them either question
-    reads every parked run, on every pass of every worker, however idle the
-    table is.
+    Each covers a handful of rows in a table that is mostly finished runs, and
+    each is on a path a worker takes whether or not it has work: the runs
+    holding an event for the wait they are parked on, which the idle path asks
+    for, and the runs a worker is holding a lease on, which is how it knows
+    when a lease it did not take runs out. Without them either question reads
+    every parked run, on every pass of every worker, however idle the table is.
+
+    The third is the runs holding the event they wait for, in the order a
+    claim takes them. Events delivered faster than workers take them are a
+    backlog like any other, and without it every claim reads and sorts all of
+    them to take a few. Its condition is the claim's own, word for word: given
+    only that an event is held, Postgres guesses that few of those rows match
+    the wait and sorts them all rather than walk the index.
+
+    The fourth is the runs a claim takes when their time comes, in that order.
+    A wait armed with its event already there is due at once and keeps its
+    timeout step, yet it is taken through the third: on the plain ``wake_at``
+    index such runs lie among the ones that came due, and every claim would
+    read past all of them. Its condition is the claim's own too.
 
     Attached as the class is mapped rather than through ``__table_args__``,
     which a workflow declaring table arguments of its own would replace: an
@@ -770,6 +784,27 @@ def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
             f"ix_{table.name}_held_event",
             table.c.waiting_for,
             table.c.pending_event.is_not(None),
+        ),
+        (
+            f"ix_{table.name}_held_due",
+            table.c.wake_at.nulls_first(),
+            and_(
+                table.c.waiting_for.is_not(None),
+                table.c.pending_event["step"].astext == table.c.waiting_for,
+            ),
+        ),
+        (
+            f"ix_{table.name}_on_time",
+            table.c.wake_at,
+            and_(
+                table.c.next_step.is_not(None),
+                or_(
+                    table.c.waiting_for.is_(None),
+                    table.c.pending_event["step"].astext.is_distinct_from(
+                        table.c.waiting_for
+                    ),
+                ),
+            ),
         ),
         (
             f"ix_{table.name}_lease",

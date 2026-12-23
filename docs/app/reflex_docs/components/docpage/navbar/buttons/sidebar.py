@@ -18,6 +18,15 @@ _CLOSE_ON_ESCAPE = rx.vars.FunctionStringVar.create(
 )
 
 
+def _external_link_arrow() -> rx.Component:
+    """Render the arrow that marks a link leaving the docs.
+
+    Returns:
+        The external-link arrow icon.
+    """
+    return ui.icon("ArrowUpRight01Icon", aria_hidden=True, class_name="size-4 shrink-0")
+
+
 def navbar_sidebar_button(active_tab: rx.Var[str] | str = "") -> rx.Component:
     """Render a native disclosure with the same destinations as desktop docs.
 
@@ -29,7 +38,7 @@ def navbar_sidebar_button(active_tab: rx.Var[str] | str = "") -> rx.Component:
         A keyboard-accessible docs navigation menu.
     """
     # The pages package imports this module, so its routes load at call time.
-    from reflex_docs.pages.docs import cloud, getting_started
+    from reflex_docs.pages.docs import getting_started, platform
 
     return rx.el.details(
         rx.el.summary(
@@ -44,11 +53,8 @@ def navbar_sidebar_button(active_tab: rx.Var[str] | str = "") -> rx.Component:
             *[
                 rx.el.elements.a(
                     label,
-                    ui.icon(
-                        "ArrowUpRight01Icon",
-                        aria_hidden=True,
-                        class_name="size-4 shrink-0",
-                    ),
+                    # Only an absolute URL leaves the docs and earns the arrow.
+                    *([_external_link_arrow()] if href.startswith("https://") else []),
                     href=href,
                     aria_current=rx.cond(active_tab == tab, "page", None),
                     class_name=ui.cn(
@@ -58,13 +64,12 @@ def navbar_sidebar_button(active_tab: rx.Var[str] | str = "") -> rx.Component:
                 )
                 for label, href, tab in (
                     ("Overview", "/docs/", sections.OVERVIEW),
-                    ("Build with AI", "/docs/ai/", sections.AI),
+                    ("Platform", f"/docs{platform.index.path}", sections.PLATFORM),
                     (
                         "Framework",
                         f"/docs{getting_started.introduction.path}",
                         sections.FRAMEWORK,
                     ),
-                    ("Cloud", f"/docs{cloud.overview.path}", sections.CLOUD),
                     ("XY", sections.XY_DOCS_URL, sections.XY),
                     ("Book a Demo", "https://reflex.dev/demo/", None),
                 )

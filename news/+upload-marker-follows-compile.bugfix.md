@@ -1,1 +1,0 @@
-An app that stops using uploads now stops serving `/_upload` after its next compile. If your app sends `rx.upload_files` from a component of its own, without `rx.upload`, add `rx.plugins.UploadPlugin()` to `plugins` to keep the endpoint. See [UploadPlugin](https://reflex.dev/docs/api-reference/plugins/#uploadplugin).

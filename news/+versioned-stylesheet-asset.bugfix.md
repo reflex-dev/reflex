@@ -1,1 +1,0 @@
-A stylesheet given to `rx.App(stylesheets=...)` as an `rx.asset` url is found again: the `?v=` version query `rx.asset` appends and a configured `frontend_path` prefix are not part of the file's path, and a shared asset that could not be symlinked is read from its source.

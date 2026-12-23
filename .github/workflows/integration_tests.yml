@@ -42,7 +42,7 @@ jobs:
     outputs:
       run: ${{ steps.filter.outputs.changed }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/changed_paths
@@ -67,7 +67,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -78,7 +78,7 @@ jobs:
           run-uv-sync: true
 
       - name: Clone Reflex Examples Repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: reflex-dev/reflex-examples
           path: reflex-examples
@@ -139,7 +139,7 @@ jobs:
       APP_HARNESS_FLAG: "true"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -147,21 +147,20 @@ jobs:
 
       # Install sfw BEFORE any dependency installation so all packages are scanned.
       - name: Install Socket.dev Firewall (free)
-        uses: SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
+        uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
         with:
           mode: firewall-free
+          # The job routes npm and bun through scripts/sfw-shims, activated after
+          # the tool setup below, and calls sfw explicitly for uv. The action's
+          # own shims would be shadowed by that setup, which fails its post step.
+          shims: 'false'
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Activate sfw shims for npm and bun
-        run: |
-          SHIM_DIR="$(cd scripts/sfw-shims && pwd)"
-          echo "$SHIM_DIR" >> "$GITHUB_PATH"
-          echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
 
       # Inline setup_build_env steps so all installs go through sfw.
       - name: Install UV
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
@@ -169,9 +168,16 @@ jobs:
           activate-environment: true
           cache-dependency-glob: "uv.lock"
       - name: Setup Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # Each setup step prepends its bin directory to PATH, so the shims go on
+      # last: activated before Setup Node, the npm shim would be shadowed.
+      - name: Activate sfw shims for npm and bun
+        run: |
+          SHIM_DIR="$(cd scripts/sfw-shims && pwd)"
+          echo "$SHIM_DIR" >> "$GITHUB_PATH"
+          echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
 
       - name: Install reflex-docs dependencies
         working-directory: ./docs/app
@@ -191,8 +197,11 @@ jobs:
           REFLEX_DOCS_PREVIEW_URL: http://localhost:3000
           RUN_WHILE_SERVING: ${{ matrix.python-version == '3.12' && 'cd docs/app && pytest tests/test_docs_features_browser.py tests/test_editorial_browser.py -v' || '' }}
         run: |
-          # Verify sfw wrappers are on PATH
-          which npm && npm -v
+          # Fail if a setup step has shadowed the sfw wrappers on PATH
+          for tool in npm bun; do
+            test "$(command -v "$tool")" = "$GITHUB_WORKSPACE/scripts/sfw-shims/$tool"
+          done
+          npm -v
           uv run --active --no-sync bash scripts/integration.sh ./docs/app prod
 
       - name: Validate docs links and published SEO metadata
@@ -205,7 +214,7 @@ jobs:
 
       - name: Upload Socket.dev Firewall report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sfw-report-reflex-docs-py${{ matrix.python-version }}
           path: ${{ env.SFW_JSON_REPORT_PATH }}
@@ -218,7 +227,7 @@ jobs:
       fail-fast: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -266,7 +275,7 @@ jobs:
       APP_HARNESS_FLAG: "true"
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -298,7 +307,7 @@ jobs:
     runs-on: ubuntu-22.04
     services:
       redis:
-        image: ${{ matrix.state_manager == 'redis' && 'redis' || '' }}
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -307,7 +316,7 @@ jobs:
         ports:
           - 6379:6379
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -316,6 +325,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          install-bun: true
       - name: Run non-browser integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
@@ -334,7 +344,7 @@ jobs:
     runs-on: ubuntu-22.04
     services:
       redis:
-        image: ${{ matrix.state_manager == 'redis' && 'redis' || '' }}
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -343,7 +353,7 @@ jobs:
         ports:
           - 6379:6379
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -352,12 +362,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          install-bun: true
       - name: Install Playwright Chromium
         run: uv run playwright install chromium --only-shell
       - name: Run Playwright integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+        # Each module's app is built once, so a module stays on one xdist
+        # worker (loadscope) and the workers share the runner's CPUs.
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
 
   bun-only-startup:
     needs: changes
@@ -373,7 +386,7 @@ jobs:
       # Run the bun installed below, not a copy Reflex downloads itself.
       REFLEX_USE_SYSTEM_BUN: "1"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
@@ -392,7 +405,7 @@ jobs:
         with:
           bun-version: ${{ steps.bun.outputs.version }}
       - name: Install outdated Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
       - name: Report runtime versions
@@ -426,7 +439,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci_gate
