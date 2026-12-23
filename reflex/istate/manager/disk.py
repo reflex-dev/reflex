@@ -172,6 +172,9 @@ class StateManagerDisk(StateManager):
         init=False,
     )
     _write_queue_task: asyncio.Task | None = None
+    _write_queue_stop: asyncio.Event = dataclasses.field(
+        default_factory=asyncio.Event, init=False
+    )
     _write_debounce_seconds: float = dataclasses.field(
         default_factory=lambda: state_manager_disk_debounce().total_seconds()
     )
@@ -411,28 +414,41 @@ class StateManagerDisk(StateManager):
         Args:
             token: The token used to identify the state object.
             substate: The substate to set.
+
+        Raises:
+            Exception: The first write error after attempting all substates.
         """
-        if token.get_and_reset_touched_state(substate):
-            pickle_state = token.serialize(substate)
-            if pickle_state:
-                token_path = self.token_path(token.with_cls(type(substate)))
+        first_error: Exception | None = None
+        try:
+            if token.get_and_reset_touched_state(substate):
+                pickle_state = token.serialize(substate)
+                if pickle_state:
+                    token_path = self.token_path(token.with_cls(type(substate)))
 
-                def _write() -> None:
-                    try:
-                        _atomic_write_bytes(token_path, pickle_state)
-                    except FileNotFoundError:
-                        # The states directory was removed at runtime.
-                        self.states_directory.mkdir(parents=True, exist_ok=True)
-                        _atomic_write_bytes(token_path, pickle_state)
+                    def _write() -> None:
+                        try:
+                            _atomic_write_bytes(token_path, pickle_state)
+                        except FileNotFoundError:
+                            # The states directory was removed at runtime.
+                            self.states_directory.mkdir(parents=True, exist_ok=True)
+                            _atomic_write_bytes(token_path, pickle_state)
 
-                await run_in_thread(_write)
-                # The disk manager reuses this instance without deserializing it.
-                if isinstance(substate, BaseState):
-                    substate._was_persisted = True
+                    await run_in_thread(_write)
+                    # The disk manager reuses this instance without deserializing it.
+                    if isinstance(substate, BaseState):
+                        substate._was_persisted = True
+        except Exception as exc:
+            first_error = exc
 
         if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
-            for substate_substate in substate.substates.values():
-                await self.set_state_for_substate(token, substate_substate)
+            for child in substate.substates.values():
+                try:
+                    await self.set_state_for_substate(token, child)
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
@@ -463,17 +479,16 @@ class StateManagerDisk(StateManager):
         now = time.time()
         if self._write_queue:
             # There are still items in the queue, schedule another run.
-            next_write_in = max(
+            delay = max(
                 0,
                 min(
                     self._write_debounce_seconds - (now - item.timestamp)
                     for item in self._write_queue.values()
                 ),
             )
-            await asyncio.sleep(next_write_in)
         elif self._write_debounce_seconds > 0:
             # No items left, wait a bit before checking again.
-            await asyncio.sleep(self._write_debounce_seconds)
+            delay = self._write_debounce_seconds
         else:
             # Debounce is disabled, so sleep until the next unlocked token expiration.
             oldest_token_last_touch = min(
@@ -484,8 +499,11 @@ class StateManagerDisk(StateManager):
                 ),
                 default=now,
             )
-            next_expiration_in = self.token_expiration - (now - oldest_token_last_touch)
-            await asyncio.sleep(next_expiration_in)
+            delay = self.token_expiration - (now - oldest_token_last_touch)
+
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(delay):
+                await self._write_queue_stop.wait()
 
     async def _process_write_queue(self):
         """Long running task that checks for states to write to disk.
@@ -493,7 +511,7 @@ class StateManagerDisk(StateManager):
         Raises:
             asyncio.CancelledError: When the task is cancelled.
         """
-        while True:
+        while not self._write_queue_stop.is_set():
             try:
                 now = time.time()
                 # sort the _write_queue by oldest timestamp and exclude items younger than debounce time
@@ -533,29 +551,36 @@ class StateManagerDisk(StateManager):
                     return
                 await self._process_write_queue_delay()
 
+        await self._flush_write_queue()
+
     async def _flush_write_queue(self):
-        """Flush any remaining items in the write queue to disk."""
-        outstanding_items = list(self._write_queue.values())
-        n_outstanding_items = len(outstanding_items)
-        self._write_queue.clear()
-        # When the task is cancelled, write all remaining items to disk.
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: writing {n_outstanding_items} remaining items to disk"
-        )
-        for item in outstanding_items:
-            await self.set_state_for_substate(
-                item.token,
-                item.state,
-            )
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: Finished writing {n_outstanding_items} items"
-        )
+        """Flush all queued states before propagating the first write failure.
+
+        Raises:
+            Exception: The first error encountered while flushing a state.
+        """
+        first_error: Exception | None = None
+        while self._write_queue:
+            # Saves during disk I/O go into the next batch, including updates
+            # to a token whose previous value is still being written.
+            batch, self._write_queue = self._write_queue, {}
+            logger.debug("Flushing %d queued states to disk", len(batch))
+            for item in batch.values():
+                try:
+                    await self.set_state_for_substate(item.token, item.state)
+                except Exception as exc:
+                    # Keep only one traceback if the entire disk is full.
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     async def _schedule_process_write_queue(self):
         """Schedule the write queue processing task if not already running."""
         if self._write_queue_task is None or self._write_queue_task.done():
             async with self._state_manager_lock:
                 if self._write_queue_task is None or self._write_queue_task.done():
+                    self._write_queue_stop = asyncio.Event()
                     self._write_queue_task = asyncio.create_task(
                         self._process_write_queue(),
                         name="StateManagerDisk|WriteQueueProcessor",
@@ -633,16 +658,36 @@ class StateManagerDisk(StateManager):
             await self.set_state(token, state, **context)
 
     async def close(self):
-        """Close the state manager, flushing any pending writes to disk."""
+        """Wait for in-flight and queued disk writes to finish.
+
+        Cancelling the caller stops the wait without cancelling the writer.
+
+        Raises:
+            asyncio.CancelledError: If the caller is cancelled during shutdown.
+            Exception: The first write error after flushing the remaining states.
+        """
+        if self._read_executor is not None:
+            # Reads already handed over still finish; a later read starts new threads.
+            self._read_executor.shutdown(wait=False)
+            self._read_executor = None
+
         async with self._state_manager_lock:
-            if self._write_queue_task:
-                self._write_queue_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self._write_queue_task
-                self._write_queue_task = None
-            if self._read_executor is not None:
-                self._read_executor.shutdown(wait=False)
-                self._read_executor = None
+            task = self._write_queue_task
+            if task is not None:
+                self._write_queue_stop.set()
+
+        if task is not None:
+            try:
+                # wait() keeps cancellation of the caller and writer independent.
+                await asyncio.wait({task})
+                if not task.cancelled():
+                    task.result()
+            finally:
+                # A concurrent save may have already started another writer.
+                if task.done() and self._write_queue_task is task:
+                    self._write_queue_task = None
+
+        async with self._state_manager_lock:
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
