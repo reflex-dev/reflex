@@ -4,6 +4,8 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import datetime
+import enum
 import functools
 import gc
 import importlib.abc
@@ -14,6 +16,7 @@ import logging
 import sys
 import time
 import traceback
+import typing
 import unittest.mock
 import warnings
 import weakref
@@ -42,6 +45,7 @@ from reflex_base.event.processor.base_state_processor import (
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
+from reflex_base.utils import format
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.format import format_event_handler
@@ -2443,6 +2447,197 @@ def test_transform_event_arg_model_drops_non_fields_without_deprecation():
     assert isinstance(post, Post)
     assert (post.title, post.likes) == ("hi", 2)
     assert not post.model_extra
+
+
+class _Color(enum.Enum):
+    RED = "red"
+
+
+@dataclasses.dataclass
+class _Slot:
+    day: datetime.date
+    start: datetime.time | None = None
+
+
+@dataclasses.dataclass
+class _Meeting:
+    title: str
+    day: datetime.date
+    at: datetime.datetime | None = None
+    seats: int = 0
+    color: _Color = _Color.RED
+    slot: _Slot | None = None
+    days: list[datetime.date] = dataclasses.field(default_factory=list)
+    by_name: dict[str, datetime.date] = dataclasses.field(default_factory=dict)
+    notes: Any = None
+
+
+@dataclasses.dataclass
+class _Stamped:
+    day: datetime.date
+    seen: int = dataclasses.field(init=False, default=0)
+
+
+@dataclasses.dataclass
+class _Agenda:
+    title: str
+    first: _Stamped | None = None
+    rest: list[_Stamped] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class _UnresolvedHints:
+    day: "_NotDefinedAnywhere"  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
+
+
+_DAY = datetime.date(2026, 12, 21)
+_AT = datetime.datetime(2026, 12, 24, 9, 30, tzinfo=datetime.UTC)
+
+
+@pytest.mark.parametrize(
+    ("value", "hint", "expected"),
+    [
+        (
+            {"title": "Planning", "day": "2026-12-21"},
+            _Meeting,
+            _Meeting("Planning", _DAY),
+        ),
+        (
+            {
+                "title": "Planning",
+                "day": "2026-12-21",
+                "at": "2026-12-24 09:30:00+00:00",
+                "seats": "3",
+                "color": "red",
+                "slot": {"day": "2026-12-21", "start": "09:30:00"},
+                "days": ["2026-12-21"],
+                "by_name": {"first": "2026-12-21"},
+                "notes": "2026-12-21",
+            },
+            _Meeting | None,
+            _Meeting(
+                "Planning",
+                _DAY,
+                at=_AT,
+                seats=3,
+                color=_Color.RED,
+                slot=_Slot(_DAY, datetime.time(9, 30)),
+                days=[_DAY],
+                by_name={"first": _DAY},
+                notes="2026-12-21",
+            ),
+        ),
+        (
+            {"title": "Planning", "day": None, "at": None, "slot": None},
+            _Meeting,
+            _Meeting("Planning", cast(Any, None)),
+        ),
+        ({"day": "2026-12-21"}, _UnresolvedHints, _UnresolvedHints("2026-12-21")),
+        (
+            {"title": "Planning", "day": "", "seats": "many", "days": ["soon"]},
+            _Meeting,
+            _Meeting(
+                "Planning",
+                cast(Any, ""),
+                seats=cast(Any, "many"),
+                days=cast(Any, ["soon"]),
+            ),
+        ),
+        (
+            {"title": "x", "first": {}, "rest": [{"day": "2026-12-21"}, {}]},
+            _Agenda,
+            _Agenda("x", cast(Any, {}), cast(Any, [{"day": "2026-12-21"}, {}])),
+        ),
+        (
+            {"title": "x", "first": {"day": "2026-12-21", "extra": 1}},
+            _Agenda,
+            _Agenda("x", cast(Any, {"day": "2026-12-21", "extra": 1})),
+        ),
+        (
+            [{"day": "2026-12-21", "extra": 1}],
+            list[_Stamped],
+            [{"day": "2026-12-21", "extra": 1}],
+        ),
+        ([{}], list[_Stamped], [{}]),
+        ({"a": {}}, dict[str, _Stamped], {"a": {}}),
+        (["2026-12-21", "soon"], list[datetime.date], ["2026-12-21", "soon"]),
+        ({"a": "soon"}, dict[str, datetime.date], {"a": "soon"}),
+        (["2026-12-21", None], list[datetime.date | None], [_DAY, None]),
+        ([["2026-12-21"]], list[list[datetime.date]], [[_DAY]]),
+        ([{"day": "2026-12-21"}], list[_Slot], [_Slot(_DAY)]),
+        ([], list[datetime.date], []),
+        (["2026-12-21"], list, ["2026-12-21"]),
+        (["2026-12-21"], list[Any], ["2026-12-21"]),
+        ({"a": "2026-12-21"}, dict[str, datetime.date], {"a": _DAY}),
+        ({"a": ["2026-12-21"]}, dict[str, list[datetime.date]], {"a": [_DAY]}),
+        ({"a": {"day": "2026-12-21"}}, dict[str, _Slot], {"a": _Slot(_DAY)}),
+        ({}, dict[str, datetime.date], {}),
+        ({"a": "2026-12-21"}, dict, {"a": "2026-12-21"}),
+        ({"a": "2026-12-21"}, typing.Dict, {"a": "2026-12-21"}),  # noqa: UP006
+        ({"a": "2026-12-21"}, dict[str, Any], {"a": "2026-12-21"}),
+        ({"a": "2026-12-21"}, dict[str, str], {"a": "2026-12-21"}),
+        ({"a": "2026-12-21"}, list[datetime.date], {"a": "2026-12-21"}),
+        ("2026-12-21", dict[str, datetime.date], "2026-12-21"),
+    ],
+)
+def test_transform_event_arg_nested_values(value: Any, hint: Any, expected: Any):
+    """Values inside a dataclass, list or dict are built by their own annotation.
+
+    A dataclass is built without its init=False fields. A dataclass
+    whose annotations cannot be resolved, a field value that cannot be converted
+    or built, a list or dict with such an item, and a list or dict without an
+    item annotation keep the values as they were received.
+
+    Args:
+        value: The received argument.
+        hint: The handler's annotation for the argument.
+        expected: The transformed argument.
+    """
+    result = _transform_event_arg(value, hint)
+    assert result == expected
+    assert type(result) is type(expected)
+
+
+def test_transform_event_arg_dataclass_round_trip():
+    """A dataclass sent to the browser and back is built again, dates included.
+
+    A field with init=False is serialized with the others, and is not passed
+    to the constructor when it comes back.
+    """
+    sent = _Agenda("Week 51", _Stamped(_DAY), [_Stamped(_DAY)])
+    received = json.loads(format.json_dumps(sent))
+    assert received == {
+        "title": "Week 51",
+        "first": {"day": "2026-12-21", "seen": 0},
+        "rest": [{"day": "2026-12-21", "seen": 0}],
+    }
+    assert _transform_event_arg(received, _Agenda) == sent
+
+
+def test_transform_event_arg_model_converts_field_values():
+    """A table Model, which is built without validation, gets converted fields."""
+    pytest.importorskip("sqlmodel")
+
+    class TransformedTask(rx.Model, table=True):
+        title: str
+        due: datetime.datetime | None = None
+        day: datetime.date | None = None
+
+    task = _transform_event_arg(
+        {
+            "id": 1,
+            "title": "Write report",
+            "due": "2026-12-24 09:30:00+00:00",
+            "day": "2026-12-21",
+            "extra": "2026-12-21",
+        },
+        TransformedTask,
+    )
+    assert isinstance(task, TransformedTask)
+    assert (task.id, task.title, task.due, task.day) == (1, "Write report", _AT, _DAY)
+
+    kept = _transform_event_arg({"title": "x", "due": None, "day": ""}, TransformedTask)
+    assert (kept.id, kept.title, kept.due, kept.day) == (None, "x", None, "")
 
 
 class _TagsDict(TypedDict):

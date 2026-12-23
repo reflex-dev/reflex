@@ -426,6 +426,44 @@ def _decode_event_callback(value: dict) -> _EventCallbackSpec:
     )
 
 
+@functools.lru_cache(maxsize=4096)
+def _dataclass_field_hints(cls: type) -> tuple[Mapping[str, Any], frozenset[str]]:
+    """Resolve the annotations of a dataclass event argument once per class.
+
+    Args:
+        cls: The dataclass an event argument is annotated with.
+
+    Returns:
+        The hint of each field, empty when the annotations cannot be resolved,
+        and the names of the fields the constructor does not take.
+    """
+    try:
+        hints = types.get_type_hints(cls)
+    except Exception:
+        hints = {}
+    return hints, frozenset(
+        field.name for field in dataclasses.fields(cls) if not field.init
+    )
+
+
+def _transform_nested_value(value: Any, hint: Any) -> Any:
+    """Transform a value held by a dataclass or Model event argument.
+
+    Args:
+        value: The received field value.
+        hint: The type hint of the field.
+
+    Returns:
+        The transformed value, or the value unchanged when it cannot be
+        converted or built, so the handler still gets the object it is
+        annotated with.
+    """
+    try:
+        return _transform_event_arg(value, hint)
+    except (TypeError, ValueError):
+        return value
+
+
 def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
     """Transform an event argument based on its type hint.
 
@@ -456,14 +494,45 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
             # Remove non-fields from the payload
             model_fields = hinted_args.model_fields
             return hinted_args(**{
-                key: value for key, value in value.items() if key in model_fields
+                key: _transform_nested_value(field_value, field.annotation)
+                for key, field_value in value.items()
+                if (field := model_fields.get(key)) is not None
             })
         if dataclasses.is_dataclass(hinted_args):
-            return hinted_args(**value)
+            # A field with init=False is serialized with the others, and comes
+            # back with them.
+            field_hints, not_init = _dataclass_field_hints(hinted_args)
+            return hinted_args(**{
+                key: _transform_nested_value(field_value, field_hints.get(key, Any))
+                for key, field_value in value.items()
+                if key not in not_init
+            })
         if BaseModelV2 is not None and issubclass(hinted_args, BaseModelV2):
             return hinted_args.model_validate(value)
-    if isinstance(value, list):
+    if isinstance(value, dict):
+        if (
+            get_origin(hinted_args) is dict
+            and (args := get_args(hinted_args))
+            and args[1] is not Any
+        ):
+            try:
+                return {
+                    key: _transform_event_arg(item, args[1])
+                    for key, item in value.items()
+                }
+            except (TypeError, ValueError):
+                return value
+    elif isinstance(value, list):
         origin = types.get_origin(hinted_args) or hinted_args
+        if origin is list:
+            (item_hint,) = get_args(hinted_args) or (Any,)
+            if item_hint is Any:
+                return value
+            # Like a set, a list whose items cannot all be built arrives unchanged.
+            try:
+                return [_transform_event_arg(item, item_hint) for item in value]
+            except (TypeError, ValueError):
+                return value
         if origin is tuple:
             return tuple(value)
         if origin is set or origin is frozenset:
