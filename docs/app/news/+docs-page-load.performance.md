@@ -1,0 +1,1 @@
+Load docs pages faster by fetching the icon gallery in one request after hydration and shipping less JavaScript for the introduction and pyplot demos. Reduce layout shifts while fonts and long pages load.

@@ -1,15 +1,9 @@
 import reflex as rx
 import reflex_components_internal as ui
-from reflex_site_shared.integrations import get_integration_logo_url
 
-from reflex_docs.pages.docs import ai_builder as ai_builder_pages
+from reflex_docs.pages.docs import platform
 from reflex_docs.pages.docs_landing.views.artwork import artwork
 from reflex_docs.pages.docs_landing.views.layout import SECTION, section_heading
-from reflex_docs.pages.docs_landing.views.mcp_artwork import mcp_artwork
-from reflex_docs.pages.integrations.integration_list import (
-    get_integration_path,
-    integration_logo_name,
-)
 
 
 def card(
@@ -18,28 +12,18 @@ def card(
     content: rx.Component,
     href: str,
     tone: str,
-    enterprise_only: bool = False,
 ) -> rx.Component:
     """Render a linked guide with a matching editorial illustration panel."""
     return rx.el.a(
         rx.el.div(
             rx.el.div(content, class_name="flex w-full max-w-[18rem] justify-center"),
-            class_name="hidden h-44 items-center justify-center overflow-hidden border-b border-border-subtle bg-muted px-6 sm:flex",
+            class_name="docs-platform-art hidden h-44 items-center justify-center overflow-hidden border-b border-border-subtle bg-muted px-6 sm:flex",
             aria_hidden=True,
         ),
         rx.el.div(
-            rx.el.div(
-                rx.el.h3(
-                    title,
-                    class_name="font-heading text-2xl font-normal leading-8 tracking-[-0.025em]",
-                ),
-                rx.el.span(
-                    "Enterprise-only",
-                    class_name="w-fit rounded-full border border-border px-2.5 py-1 text-xs font-normal text-muted-foreground",
-                )
-                if enterprise_only
-                else None,
-                class_name="flex w-full flex-wrap items-center gap-x-3 gap-y-2 text-foreground",
+            rx.el.h3(
+                title,
+                class_name="font-heading text-2xl font-normal leading-8 tracking-[-0.025em] text-foreground",
             ),
             rx.el.p(
                 description,
@@ -55,49 +39,7 @@ def card(
         href=href,
         aria_label=title,
         data_tone=tone,
-        style={"--ai-accent": "var(--foreground)", "--ai-tint": "var(--accent)"},
-        class_name="group flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border-subtle bg-background text-left transition-colors hover:bg-muted hover:border-border motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
-    )
-
-
-def integration_icon_marquee(integration_name: str) -> rx.Component:
-    return ui.avatar.root(
-        ui.avatar.image(
-            src=rx.color_mode_cond(
-                get_integration_logo_url(
-                    integration_logo_name(integration_name), "light"
-                ),
-                get_integration_logo_url(
-                    integration_logo_name(integration_name), "dark"
-                ),
-            ),
-            alt=f"{integration_name} logo",
-            unstyled=True,
-            class_name="size-6 object-contain",
-        ),
-        ui.avatar.fallback(
-            integration_name[0],
-            class_name="text-foreground text-base font-normal uppercase size-full",
-            unstyled=True,
-        ),
-        unstyled=True,
-        class_name="flex aspect-square w-full items-center justify-center rounded-xl border border-border-subtle bg-background",
-    )
-
-
-@rx.memo
-def integrations_marquee() -> rx.Component:
-    """Show a quiet sample of integration marks without continuous motion.
-
-    Returns:
-        A decorative grid of supported integration logos.
-    """
-    integration_names = [
-        next(iter(item.values()))["name"] for item in get_integration_path()
-    ]
-    return rx.el.div(
-        *[integration_icon_marquee(name) for name in sorted(integration_names)[:8]],
-        class_name="grid w-full max-w-[228px] grid-cols-4 gap-3",
+        class_name="docs-platform-card group flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border-subtle bg-background text-left transition-colors hover:bg-muted hover:border-border motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
     )
 
 
@@ -105,33 +47,30 @@ def ai_builder_section() -> rx.Component:
     return rx.el.section(
         rx.el.div(
             section_heading(
-                "AI Builder", "Learn how to build applications with Reflex AI."
+                "Platform",
+                "Reflex connects your business systems with the knowledge your team uses to make decisions. See how a purchasing team uses one delivery rule to answer a question and monitor suppliers.",
             ),
             rx.el.div(
                 card(
-                    title="Getting Started",
-                    description="A comprehensive guide to working effectively with AI Builder. The key to success is clarity, structure, and iteration.",
-                    content=artwork(
-                        "ai_getting_started",
-                        "w-full",
-                    ),
-                    href=ai_builder_pages.overview.best_practices.path,
-                    tone="blue",
-                ),
-                card(
-                    title="Integrations",
-                    description="Easily connect with the tools your team already uses or extend your app with any Python SDK, library, or API.",
-                    content=integrations_marquee(),
-                    href=ai_builder_pages.integrations.overview.path,
+                    title="Connect data and context",
+                    description="Connect your order system and save your team’s rule. A delivery is late only if it arrives more than a day after the promised date.",
+                    content=artwork("delivery_context", "w-full"),
+                    href=platform.connect_data.path,
                     tone="peach",
                 ),
                 card(
-                    title="MCP",
-                    description="The Reflex Model Context Protocol (MCP) provides AI assistants and coding tools with structured access to Reflex documentation and component information.",
-                    content=mcp_artwork(),
-                    href=ai_builder_pages.integrations.mcp_overview.path,
+                    title="Ask in a thread",
+                    description="Which suppliers missed the target? Check the orders the agent cites to see why Alder was late and Birch was on time.",
+                    content=artwork("ai_getting_started", "w-full"),
+                    href=platform.first_thread.path,
+                    tone="blue",
+                ),
+                card(
+                    title="Put the answer to work",
+                    description="Build a dashboard for buyers, automate a Monday report, or schedule an agent to investigate changes. Use the same delivery rule each time.",
+                    content=artwork("delivery_monitoring", "w-full"),
+                    href=f"{platform.first_thread.path}#choose-what-happens-next",
                     tone="mint",
-                    enterprise_only=True,
                 ),
                 class_name="grid grid-cols-1 gap-4 md:grid-cols-3",
             ),

@@ -1,31 +1,25 @@
 ---
 tags: Communication
-description: Send transactional and automated emails directly from your AI-generated applications using Resend.
+description: Send transactional email through Resend from your app’s backend.
 ---
-# Resend Integration
 
-The **Resend Integration** allows your AI-generated apps to send emails directly from workflows, user actions, or automated triggers — perfect for notifications, confirmations, or any email-based communication your app needs.
+# Resend
 
+Send transactional email through Resend from your app’s backend.
 
-## What You Can Do
+## Connect Resend
 
-With the Resend Integration, your app can:
-- Send automated transactional emails
-- Notify users of important events (signups, job completions, etc.)
-- Integrate email sending into AI workflows
-- Use dynamic variables in your message body (e.g. user name, order ID)
+1. Create a [Resend API key](https://resend.com/api-keys) with sending access. To email recipients beyond your own account, [verify a sending domain](https://resend.com/docs/dashboard/domains/introduction) and use a sender on that domain.
+2. In your project, open **Data & integrations → Explore → Resend**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-## Step 1: Get Your Resend API Key
+## Check the connection
 
-1. Go to [Resend](https://resend.com/).
-2. Log in or create a free account.
-3. Navigate to **API Keys** from the dashboard sidebar.
-4. Click **Create API Key**, give it a name (e.g. “AI Builder”), and copy it.
-   - Example: `re_xxxxxxxxxxxxxxxxxxxxxxxxxxxx`
-5. To email anyone other than yourself, [add and verify a domain](https://resend.com/docs/dashboard/domains/introduction) and send from an address on it. Without one, Resend only delivers test emails to your own account's address.
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-## Step 2: Connect the integration to your project
+```text prompt copy-only
+Add a test button that sends one email through Resend to my own account address. Show the message ID or the error after I click.
+```
 
-1. In your project, open **Data & integrations → Explore** and select the **Resend** card.
-2. Paste your API key into **API key**.
-3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
+In **Preview**, check the recipient and click once. Look up the ID in Resend’s email log. An ID confirms acceptance. Check the delivery status and your inbox to confirm receipt.

@@ -1,30 +1,25 @@
 ---
 tags: AI
-description: Connect your apps to Google’s Gemini models for advanced AI capabilities.
+description: Use Gemini to extract structured details from text or an image in your app.
 ---
-# Gemini Integration
 
-The **Gemini Integration** allows your app to use [Google’s Gemini models](https://aistudio.google.com/) for text generation, reasoning, multimodal analysis, and other advanced AI capabilities. Once connected, you can call Gemini directly from your workflows, UI actions, or automated triggers.
+# Gemini
 
-## Step 1: Obtain a Gemini API Key
+Use Gemini to extract structured details from text or an image in your app.
 
-1. Go to [Google AI Studio](https://aistudio.google.com/).
-2. Open the [API Keys](https://aistudio.google.com/apikey) page and click **Create API key**.
-3. Copy the generated key.
+## Connect Gemini
 
+1. Create an API key for your project in [Google AI Studio](https://aistudio.google.com/apikey).
+2. In your project, open **Data & integrations → Explore → Gemini**.
+3. Enter the credential in **Google API key**. Leave **Base URL** unchanged unless your organization routes requests through a gateway. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-## Step 2: Connect the integration to your project
+## Check the connection
 
-1. In your project, open **Data & integrations → Explore** and select the **Gemini** card.
-2. Paste your Gemini API key into **Google API key**.
-3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-Leave **Base URL** at its default (`https://generativelanguage.googleapis.com`) unless you send requests through a proxy or gateway.
+```text prompt copy-only
+Use Gemini to read a sample packing slip and list its order number, item names, and quantities. Mark missing values as unknown.
+```
 
-Once connected, your app can use Gemini for AI-powered features across workflows and components.
-
-## Step 3: Notes
-
-* **Keep your key secure:** Do not hardcode your Gemini API key in public code repositories.  
-* **Use environment-specific keys:** Separate dev, staging, and production keys help manage access and security.  
-* **Secure API access:** The key allows your app to interact with Gemini endpoints securely and efficiently.
+Try a slip with two lines in **Preview**. Compare both quantities with the original. If text works and images fail, check that the selected model accepts images.

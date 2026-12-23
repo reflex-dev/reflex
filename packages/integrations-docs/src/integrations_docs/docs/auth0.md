@@ -1,38 +1,39 @@
 ---
 tags: Authentication
-description: Add Auth0 sign-in to your Reflex Build apps with OpenID Connect.
+description: Add Auth0 sign-in to your Reflex apps with OpenID Connect.
 ---
 # Auth0 Integration
 
-The **Auth0 Integration** adds user sign-in with your Auth0 tenant, including its social, passwordless, and enterprise connections to your app over OpenID Connect (OIDC). Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user, and the login button reads "Continue with Auth0".
+Use your Auth0 tenant to sign users in to a Reflex app with OpenID Connect (OIDC). Your tenant controls which social, passwordless and enterprise sign-in methods are available.
 
-## Step 1: Copy Your Redirect URIs
+## Step 1: Find the redirect URI
 
-1. In Reflex Build, open the **Integrations** tab and select the **Auth0** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with Auth0: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
+In your project, open **Data & integrations → Explore** and choose **Auth0**. Keep the form open while you register your app.
 
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Create an Auth0 Application
 
 1. In the Auth0 Dashboard, go to **Applications → Applications** and click **Create Application**.
 2. Choose **Regular Web Applications** and create it.
-3. On the **Settings** tab, under **Application URIs**, add each redirect URI from Step 1 to **Allowed Callback URLs** (comma-separated) and save.
+3. On the **Settings** tab, under **Application URIs**, add any redirect URIs from Step 1 to **Allowed Callback URLs** (comma-separated) and save.
 4. Under **Basic Information** on the same tab, copy the **Domain**, **Client ID**, and **Client Secret**.
 
-## Step 3: Connect in Reflex Build
+## Step 3: Connect in Reflex
 
-Fill in the form you opened in Step 1:
+Return to **Auth0**. Enter credentials in the connection form only. Keep them out of the thread.
 
-- **OIDC_ISSUER_URI**: `https://<your-domain>/`, using the Domain from Step 2. Enter it exactly as the `issuer` value in `https://<your-domain>/.well-known/openid-configuration`, which for Auth0 ends with a slash.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. `offline_access` keeps users signed in after their access token expires, up to the 7-day session limit, once **Refresh Token** is enabled under the application's **Advanced Settings → Grant Types**. Auth0 has no `groups` scope: add group membership as a custom claim with an Auth0 Action instead.
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — the `issuer` in `https://<your-domain>/.well-known/openid-configuration`. Copy it exactly, including any trailing slash.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. For refresh tokens, enable **Refresh Token** under **Advanced Settings → Grant Types** and add `offline_access`. To include group membership, use a custom claim in an Auth0 Action.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-## Notes
+## Test sign-in
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+1. Open your app's thread and ask the agent to use the saved **Auth0** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.

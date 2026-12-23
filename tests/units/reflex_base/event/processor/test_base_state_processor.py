@@ -30,7 +30,7 @@ from reflex_base.config import get_config
 from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import SHARER_ROUNDS_WARNING, EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
     _check_valid_yield,
@@ -72,6 +72,7 @@ from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
+from tests.units.token_manager_helpers import managed_tokens
 
 # Class-level registries on State that registering a substate, or installing a
 # dynamic route arg, writes into with no removal path.
@@ -1910,11 +1911,17 @@ async def test_rehydrate_resolves_dynamic_route_args_of_the_incoming_event(
         assert (await root.get_state(DynamicLoadState)).seen == ["/item/abc|abc"]
 
 
+@pytest.mark.parametrize(
+    "router_data",
+    [{}, {RouteVar.BACKEND_URL: "https://app.example.com/"}],
+    ids=["backend-initiated", "upload"],
+)
 async def test_event_without_router_data_hydrates_once_without_loaders(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
     token: str,
+    router_data: dict[str, str],
 ):
     """A backend-initiated event hydrates an expired state, but only once.
 
@@ -1922,13 +1929,15 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
     route, whose loaders (the 404 ones) chained events that carried no
     ``router_data`` either and rehydrated again, fanning out until the queue
     was shut down. Nothing sets ``router_data`` on this path, so the rehydrate
-    also has to stop repeating itself.
+    also has to stop repeating itself. An upload's event carries the backend
+    url but no page either, so it is just as routeless.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         emitted_deltas: List to capture emitted deltas.
         token: The client token.
+        router_data: The event's router data, without a page.
     """
 
     class BackendPushState(State):
@@ -1957,7 +1966,10 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
         # join, not the event's future: pre-fix the fan-out outruns wait_all.
         for _ in range(2):
             await processor.enqueue(
-                token, Event.from_event_type(BackendPushState.ping())[0]
+                token,
+                Event.from_event_type(BackendPushState.ping(), router_data=router_data)[
+                    0
+                ],
             )
             await processor.join(1)
 
@@ -1975,20 +1987,28 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
     assert len(hydrate_deltas) == 1, "the second event hydrated the state again"
 
 
+@pytest.mark.parametrize(
+    "router_data",
+    [{}, {RouteVar.BACKEND_URL: "https://app.example.com/"}],
+    ids=["backend-initiated", "upload"],
+)
 async def test_routed_event_after_a_routeless_rehydrate_loads_its_page(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    router_data: dict[str, str],
 ):
     """Hydrating without a route does not consume the page's on_load.
 
-    A backend-initiated event leaves the state hydrated but still routeless,
-    so the first event that does carry a route still owes it its loaders.
+    A backend-initiated event, or an upload's, leaves the state hydrated but
+    still routeless, so the first event that does carry a route still owes it
+    its loaders.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        router_data: The first event's router data, without a page.
     """
 
     class MixedOriginState(State):
@@ -2014,7 +2034,11 @@ async def test_routed_event_after_a_routeless_rehydrate_loads_its_page(
     )
 
     async with real_base_state_processor as processor:
-        await _send(processor, token, Event.from_event_type(MixedOriginState.ping())[0])
+        await _send(
+            processor,
+            token,
+            Event.from_event_type(MixedOriginState.ping(), router_data=router_data)[0],
+        )
         await _send(
             processor, token, _client_event(MixedOriginState.ping(), _view("/page-b"))
         )
@@ -3824,6 +3848,23 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
         assert (await root.get_state(State)).is_hydrated is True
 
 
+@pytest.fixture
+async def namespace(wired_app: App, token: str):
+    """Connect a client and release the token manager's Redis subscriptions.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        token: The client token.
+
+    Yields:
+        The connected event namespace.
+    """
+    namespace = EventNamespace("/_event", wired_app)
+    async with managed_tokens(namespace._token_manager):
+        await namespace._token_manager.link_token_to_sid(token, "sid")
+        yield namespace
+
+
 @pytest.mark.parametrize(
     "processor_state_manager", ["in_process", "redis"], indirect=True
 )
@@ -3832,6 +3873,7 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
 @pytest.mark.parametrize("supersedes", [False, True])
 async def test_disconnect_cancels_page_load_chain(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     self_chain: bool,
@@ -3842,6 +3884,7 @@ async def test_disconnect_cancels_page_load_chain(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         self_chain: Whether to reach the suspended handler through a self-chain.
@@ -3878,8 +3921,6 @@ async def test_disconnect_cancels_page_load_chain(
 
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
-    namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
 
     async with real_base_state_processor as processor:
         stale = await processor.enqueue(
@@ -3911,6 +3952,7 @@ async def test_disconnect_cancels_page_load_chain(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_during_inline_hydration(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     disconnect: bool,
@@ -3919,6 +3961,7 @@ async def test_disconnect_during_inline_hydration(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         disconnect: Whether to disconnect while sending the hydration update.
@@ -3957,30 +4000,24 @@ async def test_disconnect_during_inline_hydration(
         lambda: rx.text("load"), route="/", on_load=InlineHydrationState.load
     )
     wired_app._event_processor = processor
-    namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
 
-    try:
-        async with processor:
-            ordinary = await processor.enqueue(
-                token, _client_event(InlineHydrationState.ordinary(), _view("/"))
-            )
-            try:
-                await asyncio.wait_for(sending.wait(), timeout=5)
-                if disconnect:
-                    cleanup = namespace.on_disconnect("sid")
-                    assert cleanup is not None
-                    await cleanup
-                    await namespace._token_manager.link_token_to_sid(token, "new-sid")
-            finally:
-                release.set()
-            await asyncio.wait_for(ordinary.wait_all(), timeout=5)
-            await asyncio.sleep(0)
-            assert not processor._pending_hydrates
-            assert not processor._superseded
-    finally:
-        await namespace._token_manager.disconnect_all()
-        await namespace._token_manager.close()
+    async with processor:
+        ordinary = await processor.enqueue(
+            token, _client_event(InlineHydrationState.ordinary(), _view("/"))
+        )
+        try:
+            await asyncio.wait_for(sending.wait(), timeout=5)
+            if disconnect:
+                cleanup = namespace.on_disconnect("sid")
+                assert cleanup is not None
+                await cleanup
+                await namespace._token_manager.link_token_to_sid(token, "new-sid")
+        finally:
+            release.set()
+        await asyncio.wait_for(ordinary.wait_all(), timeout=5)
+        await asyncio.sleep(0)
+        assert not processor._pending_hydrates
+        assert not processor._superseded
 
     assert invocations == (["ordinary"] if disconnect else ["ordinary", "load"])
 
@@ -3988,6 +4025,7 @@ async def test_disconnect_during_inline_hydration(
 @pytest.mark.parametrize("disconnect", [False, True])
 async def test_disconnect_cancels_queued_hydrate(
     wired_app: App,
+    namespace: EventNamespace,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     disconnect: bool,
@@ -3996,6 +4034,7 @@ async def test_disconnect_cancels_queued_hydrate(
 
     Args:
         wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
         real_base_state_processor: The real event processor.
         token: The client token.
         disconnect: Whether the client disconnects before hydration runs.
@@ -4010,8 +4049,6 @@ async def test_disconnect_cancels_queued_hydrate(
 
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
-    namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
             token, _client_event(State.hydrate_and_load(), _view("/"))
@@ -4023,7 +4060,6 @@ async def test_disconnect_cancels_queued_hydrate(
             assert future.cancelled()
         else:
             await asyncio.wait_for(future.wait_all(), timeout=5)
-            await namespace._token_manager.disconnect_all()
     assert loads == ([] if disconnect else ["loaded"])
     assert not processor._pending_hydrates
 
@@ -6123,6 +6159,144 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
     assert sorted(order[len(held) :]) == ["next", "outside"]
 
 
+@pytest.mark.parametrize(
+    ("blocks", "warned"),
+    [(SHARER_ROUNDS_WARNING - 1, False), (SHARER_ROUNDS_WARNING + 5, True)],
+)
+async def test_back_to_back_blocks_of_a_task_warn_that_the_event_stays_open(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    blocks: int,
+    warned: bool,
+):
+    """A task entering the state again right after leaving it is reported once.
+
+    Each block shares the handler's lock, so the event waits for the whole
+    loop and the client's next event with it. Past ``SHARER_ROUNDS_WARNING``
+    blocks in a row, the release logs one warning naming the task.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: Fixture capturing log records.
+        blocks: How many blocks the task enters back to back.
+        warned: Whether the warning is expected.
+    """
+    entered = asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class TickerState(State):
+        n: int = 0
+
+        async def _tick(self):
+            """Enter the state ``blocks`` times with nothing awaited between."""
+            for _ in range(blocks):
+                async with self:
+                    entered.set()
+                    await asyncio.sleep(0.001)
+                    self.n += 1
+
+        @event
+        async def run(self):
+            """Start the ticker and return once it shares the lock."""
+            detached.append(asyncio.create_task(self._tick(), name="ticker"))
+            await entered.wait()
+
+    with caplog.at_level(logging.WARNING, logger="reflex_base.event.context"):
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, Event.from_event_type(TickerState.run())[0]
+            )
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+            await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex_base.event.context"
+    ]
+    assert messages == (
+        [
+            (
+                f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
+                "`async with self` blocks of task(s) ticker, and the client's next "
+                "event waits for it. A task that enters the state again right after "
+                "leaving it keeps the event open: wait between the blocks, for "
+                "example with `await asyncio.sleep(0.01)` (a single "
+                "`await asyncio.sleep(0)` is not enough), or run long-running "
+                "work in a background event."
+            )
+        ]
+        if warned
+        else []
+    )
+
+
+async def test_waiting_between_blocks_of_a_task_lets_its_event_end(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A task that waits between its blocks lets its event end after the first one.
+
+    The event waits only for the block in progress when the handler returns.
+    Once the task waits between blocks, the release finds none sharing the
+    lock and ends the event, and later blocks take the lock on their own, so
+    nothing is reported.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: Fixture capturing log records.
+    """
+    entered = asyncio.Event()
+    detached: list[asyncio.Task] = []
+    blocks_done: list[int] = []
+
+    class WaitingTickerState(State):
+        n: int = 0
+
+        async def _tick(self):
+            """Enter the state repeatedly, waiting between the blocks."""
+            for _ in range(SHARER_ROUNDS_WARNING + 5):
+                async with self:
+                    entered.set()
+                    await asyncio.sleep(0.001)
+                    self.n += 1
+                blocks_done.append(self.n)
+                # Long enough, even with Windows' coarse timers, for the event
+                # to end before the next block starts.
+                await asyncio.sleep(0.05)
+
+        @event
+        async def run(self):
+            """Start the ticker and return once it shares the lock."""
+            detached.append(asyncio.create_task(self._tick(), name="ticker"))
+            await entered.wait()
+
+    with caplog.at_level(logging.WARNING, logger="reflex_base.event.context"):
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, Event.from_event_type(WaitingTickerState.run())[0]
+            )
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+            ended_after = len(blocks_done)
+            await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+
+    assert ended_after == 1
+    assert blocks_done == list(range(1, SHARER_ROUNDS_WARNING + 6))
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex_base.event.context"
+    ] == []
+
+
 async def test_task_of_a_background_handler_waits_for_its_final_flush(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -6411,6 +6585,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         caplog: The log capture fixture.
     """
     release = asyncio.Event()
+    outer_done = asyncio.Event()
 
     class NestedState(State):
         log: list[str] = []
@@ -6426,7 +6601,6 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def failing(self):
-            # Still running when the release drains, so it is gathered there.
             await release.wait()
             msg = "inline boom"
             raise ValueError(msg)
@@ -6444,7 +6618,8 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(NestedState.outer())  # noqa: RUF006
+            outer = asyncio.ensure_future(NestedState.outer())
+            outer.add_done_callback(lambda _: outer_done.set())
             await asyncio.sleep(0)
             self.log = [*self.log, "parent"]
 
@@ -6460,7 +6635,9 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
             next_future = await processor.enqueue(
                 token, Event.from_event_type(NestedState.next_event())[0]
             )
-            await asyncio.sleep(0.05)
+            # Let the first drain finish waiting for outer before its two
+            # children can complete and unregister themselves.
+            await asyncio.wait_for(outer_done.wait(), 5)
             assert not next_future.done()
             release.set()
             await asyncio.wait_for(next_future, 5)

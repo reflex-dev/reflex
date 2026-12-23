@@ -5,8 +5,18 @@ description: Search and send mail through a connected Microsoft mailbox.
 
 # Outlook Mail
 
-Open **Data & integrations**, choose **Explore**, and select **Outlook Mail**. Select **Connect Outlook Mail account** and sign in with the Microsoft account whose data the app should use. Review the requested access before granting it. If **Outlook Mail** isn't listed, or the card says sign-in isn't set up for this workspace, ask your administrator.
+The connection can always read, change, and send the account's mail. Choose an account whose data the app should access.
 
-Attach the connection to the app. To verify it, list recent messages from a test folder. The connection can always read, change, and send the account's mail. To test sending, send a message to your own address. Apps using this connection act with the connected account's access. To change accounts or renew access, reopen the connection's **Configuration**.
+## Connect Outlook Mail
 
-See [Data Explorer](/docs/ai/features/data-explorer/) for inspecting connections and finding the apps that use them.
+1. In your project, open **Data & integrations → Explore → Outlook Mail**.
+2. Select **Connect Outlook Mail account**.
+3. Sign in to Microsoft, review the requested permissions, and approve access. Enable the saved connection in the app.
+
+If **Outlook Mail** is missing or sign-in is unavailable, ask your administrator whether it is enabled for this workspace.
+
+## Check the connection
+
+To verify it, list recent messages from a test folder. To test sending, send a message to your own address.
+
+To change accounts or renew access, open the connection under **Your integrations → Outlook Mail** and select **Configuration**. Check [which apps use it](/docs/ai/features/data-explorer/) before switching accounts.

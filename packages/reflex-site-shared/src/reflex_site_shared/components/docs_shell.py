@@ -614,9 +614,11 @@ def docs_right_sidebar(
                     feedback or docs_feedback_button_toc(),
                     class_name="mt-1.5 flex flex-col justify-start",
                 ),
-                class_name="sticky top-4 flex flex-col justify-start gap-y-4 overflow-y-auto",
+                class_name="flex max-h-full flex-col justify-start gap-y-4 overflow-y-auto",
             ),
-            class_name="h-full w-full mt-[calc(var(--docs-header-height)+2rem)]",
+            # Keep the header offset inside the viewport. An outer margin adds
+            # phantom scroll space and pushes both sticky rails under the header.
+            class_name="box-border h-full w-full pt-[calc(var(--docs-header-height)+2rem)]",
         ),
         class_name="docs-toc sticky top-0 hidden h-screen w-[240px] shrink-0 2xl:block",
         style={} if show_banner else {"--docs-header-height": "4rem"},

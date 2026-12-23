@@ -203,10 +203,66 @@ class ToastProps(NoExtrasAllowedProps):
 
 
 _BODY_PORTAL = """
+const RADIX_THEME_ATTRIBUTES = [
+    "data-accent-color",
+    "data-gray-color",
+    "data-panel-background",
+    "data-radius",
+    "data-scaling",
+];
+
 function ReflexBodyPortal({ component, ...props }) {
+    const anchor = useRef(null);
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
-    return mounted ? createPortal(createElement(component, props), document.body) : null;
+    // Radix Themes defines its tokens on its theme element, not on :root, so the
+    // portal mirrors the theme the provider was placed in.
+    const mirrorTheme = useCallback((portal) => {
+        const placement = anchor.current;
+        const sync = () => {
+            const theme = placement.closest(".radix-themes");
+            for (const name of RADIX_THEME_ATTRIBUTES) {
+                const value = theme?.getAttribute(name);
+                if (value == null) portal.removeAttribute(name);
+                else portal.setAttribute(name, value);
+            }
+            if (!theme) {
+                portal.removeAttribute("class");
+                portal.removeAttribute("data-is-root-theme");
+                return;
+            }
+            // Like a nested Radix theme, the copy never takes the root theme's page styles.
+            portal.dataset.isRootTheme = "false";
+            const scheme = theme.closest(".light, .light-theme, .dark, .dark-theme");
+            portal.className = scheme
+                ? `radix-themes ${scheme.matches(".dark, .dark-theme") ? "dark" : "light"}`
+                : "radix-themes";
+        };
+        sync();
+        // The theme and its appearance come from the provider's ancestors only.
+        const observer = new MutationObserver(sync);
+        for (let node = placement.parentElement; node; node = node.parentElement) {
+            observer.observe(node, {
+                attributeFilter: ["class", ...RADIX_THEME_ATTRIBUTES],
+            });
+        }
+        return () => observer.disconnect();
+    }, []);
+    return createElement(
+        Fragment,
+        null,
+        // A template is valid anywhere, even in tables, so hydration keeps it in place.
+        createElement("template", { ref: anchor }),
+        mounted && createPortal(
+            // A custom element keeps the app's own body children's selectors unchanged.
+            createElement(
+                "reflex-toast-portal",
+                { ref: mirrorTheme, style: { display: "contents" } },
+                createElement(component, props),
+            ),
+            document.body,
+        ),
+    );
 }
 """
 
@@ -263,7 +319,7 @@ class Toaster(Component):
     )
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the provider outside its parent's DOM stacking context.
+        """Render the provider outside its parent's DOM stacking context, keeping its theme.
 
         Args:
             props: The properties to render, or None to use the component defaults.
@@ -283,7 +339,14 @@ class Toaster(Component):
             Imports used by the portal wrapper.
         """
         return {
-            "react": ["createElement", "useEffect", "useState"],
+            "react": [
+                "Fragment",
+                "createElement",
+                "useCallback",
+                "useEffect",
+                "useRef",
+                "useState",
+            ],
             "react-dom": [ImportVar(tag="createPortal", install=False)],
         }
 

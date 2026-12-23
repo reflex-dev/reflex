@@ -1,36 +1,52 @@
 ---
-tags: AI Builder
-description: Attach supported documents and structured data to a Reflex Build prompt and give the agent a clear task for each file.
+tags: Platform
+description: Attach supported documents and structured data to a thread and give the agent a clear task for each file.
 ---
 
 # Files
 
-To reuse a versioned CSV, TSV, XLSX, or JSON file across apps, add it as a project source. See [Upload a reusable file](/docs/ai/features/data-explorer/#upload-a-reusable-file).
+Choose where the file should be available. For visual references, see [Images](/docs/ai/images/).
 
-Select the attachment control to upload a file as context for the Reflex Build agent. You can also drag a file directly into the chat.
+````md guide-tabs How to attach a file
+### In one thread
 
-This page covers documents and structured data. See [Images](/docs/ai/images/) for image attachments.
+Open **+ → Upload** or drag a local file into the thread. For a purchase order, try asking the agent to locate a specific value.
+
+```text prompt
+Find the promised delivery date in this purchase order. Quote the line that gives the date. If the date is missing, say so.
+```
+
+### Across apps
+
+[Upload a project source](/docs/ai/features/data-explorer/#upload-a-reusable-file) to reuse a versioned CSV, TSV, XLSX, or JSON file. In **Threads**, choose **+ → Use project data** and select the source.
+
+An app can read every file in that source. Upload files with different access requirements separately.
+````
+
+````md guide-frame
+![Upload and Use project data in the prompt menu.](/docs/platform-guides/options.png)
+
+Choose Upload for a local file or Use project data for a saved source.
+````
 
 ## Supported File Types
-
-Reflex Build supports common:
 
 - Documents: `.pdf`, `.doc`, `.docx`, `.odt`, and `.rtf`.
 - Spreadsheets: `.xls`, `.xlsx`, `.ods`, `.csv`, and `.tsv`.
 - Presentations: `.ppt`, `.pptx`, and `.odp`.
 - Text and structured data: `.txt`, `.md`, `.markdown`, `.json`, `.xml`, `.yaml`, and `.yml`.
 
-General file uploads support files up to **50 MB** each. You can attach up to **20 files in one message**.
+By default, you can attach up to **20 files per message**, including images. Documents and data files can be up to **50 MB each**. [Images](/docs/ai/images/) have a smaller size limit.
 
 ## Give the Agent a Clear Task
 
-Tell the agent how to use the attachment:
+For a CSV import, specify what to check before saving any rows.
 
-```text
+```text prompt
 Use the attached CSV as sample data. Build an import preview that maps the
 columns, flags malformed dates, and lets the user exclude invalid rows.
 ```
 
-An attachment is prompt context. If the app must serve or retain the file at runtime, ask the agent to add the appropriate app asset, upload workflow, database record, or external storage integration.
+An attachment is prompt context. If the app must serve or retain the file at runtime, ask the agent to add the appropriate app asset, upload form, database record, or external storage integration.
 
-Do not attach secrets, credentials, or private production exports unless they are specifically approved for use in Reflex Build. Use [Secrets](/docs/ai/features/secrets/) or an integration form for credentials.
+Only attach production data approved for use in Reflex. Keep credentials out of attachments. Use [Secrets](/docs/ai/features/secrets/) or an integration form for credentials.

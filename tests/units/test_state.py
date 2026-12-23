@@ -61,7 +61,7 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Field, Var, computed_var, field
+from reflex_base.vars.base import ComputedVar, Field, Var, computed_var, field
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -134,6 +134,7 @@ formatted_router_vars = {
         "client_token": "",
         "client_ip": "",
         "session_id": "",
+        "backend_url": "",
     },
     "rx_router_headers" + FIELD_MARKER: {
         "host": "",
@@ -1207,6 +1208,17 @@ def test_get_client_ip(test_state, router_data):
     """
     test_state.router = RouterData.from_router_data(router_data)
     assert test_state.router.session.client_ip == "127.0.0.1"
+
+
+def test_get_backend_url(test_state, router_data):
+    """Test getting the backend url the client reported at connect.
+
+    Args:
+        test_state: A state.
+        router_data: The router data fixture.
+    """
+    test_state.router = RouterData.from_router_data(router_data)
+    assert test_state.router.session.backend_url == "http://localhost:8000/"
 
 
 def test_get_current_page(test_state):
@@ -5052,6 +5064,17 @@ def test_update_router_vars_granular_delta(test_state: TestState) -> None:
     assert test_state.router.session.session_id == "sid2"
     test_state._clean()
 
+    # A reconnect through another backend url also rebuilds only the session.
+    moved_router_data = {
+        **reconnect_router_data,
+        RouteVar.BACKEND_URL: "https://app.example.com/",
+    }
+    test_state._update_router_vars(moved_router_data, reconnect_router_data)
+    assert test_state.dirty_vars & set(constants.ROUTER_VARS) == {"rx_router_session"}
+    assert test_state.router.session.backend_url == "https://app.example.com/"
+    test_state._clean()
+    reconnect_router_data = moved_router_data
+
     # Header change: headers, and the page/URL whose host derives from them.
     # route_id derives from the path alone, so it is left clean.
     new_headers_router_data = {
@@ -6586,6 +6609,71 @@ async def test_storage_annotations_accept_browser_strings(
 
     assert StorageAnnotationState.get_fields()[var_name].default is declared
     assert declared.options() == options
+
+
+@pytest.mark.parametrize("stored", ["never_read", "browser_strings"])
+async def test_reset_client_storage_leaves_default_values_untouched(
+    stored: str, clean_registration_context: RegistrationContext
+):
+    """Resetting browser storage vars that hold their defaults touches no state.
+
+    Hydration resets them on every connect, and the state manager persists every
+    touched state, so each connect would otherwise write every substate with a
+    browser storage var, including those the client never used.
+
+    Args:
+        stored: Whether the vars were never read, or hold the plain strings the
+            browser sends, equal to their defaults.
+        clean_registration_context: An isolated state registry.
+    """
+
+    class DefaultStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: rx.Field[str] = rx.field(rx.LocalStorage(""))
+        session: str = rx.SessionStorage("light")
+
+    root = State()
+    state = await root.get_state(DefaultStorageState)
+    if stored == "browser_strings":
+        state.cookie = "light"
+        state.local = ""
+        state.session = "light"
+        root._clean()
+        state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert not state._was_touched
+    assert not state.dirty_vars
+    assert not root.dirty_substates
+
+
+async def test_reset_client_storage_resets_changed_values(
+    clean_registration_context: RegistrationContext,
+):
+    """A browser storage var that differs from its default is reset and sent.
+
+    Args:
+        clean_registration_context: An isolated state registry.
+    """
+
+    class ChangedStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: str = rx.LocalStorage("light")
+
+    root = State()
+    state = await root.get_state(ChangedStorageState)
+    state.cookie = "dark"
+    root._clean()
+    state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert state.cookie == "light"
+    assert state._was_touched
+    assert await root._get_resolved_delta() == {
+        ChangedStorageState.get_full_name(): {"cookie" + FIELD_MARKER: "light"}
+    }
 
 
 @pytest.mark.parametrize(
@@ -9046,6 +9134,176 @@ def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
     }
 
 
+class _OwnerRoutedValue:
+    """A data descriptor whose dependents are tracked on the state defining it."""
+
+    def __get__(self, instance: object, owner: type) -> str:
+        """Read the value.
+
+        Args:
+            instance: The state instance.
+            owner: The state class.
+
+        Returns:
+            A fixed value.
+        """
+        return "token"
+
+    def __set__(self, instance: object, value: str):
+        """Discard the value.
+
+        Args:
+            instance: The state instance.
+            value: The value to discard.
+        """
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A state replacing ``_init_var_dependency_dicts`` keeps its routing.
+
+    reflex-enterprise replaces the hook with an argument-free classmethod that
+    calls the original and then moves the dependencies of a custom descriptor
+    to the state defining it. Adding a route arg must call that override
+    as it is, and only analyze the other states incrementally.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    hooked = []
+
+    def routed_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+        for state in (cls, *cls.get_substates()):
+            dependencies = state._var_dependencies.pop("_token", None)
+            if dependencies and state is not HookOwner:
+                HookOwner._var_dependencies.setdefault("_token", set()).update(
+                    dependencies
+                )
+
+    class HookRoot(BaseState):
+        pass
+
+    class HookOwner(HookRoot):
+        _token = _OwnerRoutedValue()
+
+    HookOwner._init_var_dependency_dicts = classmethod(  # pyright: ignore[reportAttributeAccessIssue]
+        functools.partial(
+            routed_init,
+            original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+        )
+    )
+
+    class HookReader(HookOwner):
+        @rx.var
+        def label(self) -> str:
+            return self._token + self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class PlainReader(HookRoot):
+        value: str = ""
+
+        @rx.var
+        def unrelated(self) -> str:
+            return self.value
+
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    reader = HookReader.get_full_name()
+    plain = PlainReader.get_full_name()
+    assert hooked == ["HookReader"]
+    assert HookOwner._var_dependencies == {"_token": {(reader, "label")}}
+    assert HookReader._var_dependencies == {}
+
+    hooked.clear()
+    analyzed = []
+    dep_analysis = ComputedVar._dep_analysis
+
+    def record_dep_analysis(self: ComputedVar, objclass: type[BaseState]):
+        analyzed.append((objclass.__name__, self._name))
+        return dep_analysis(self, objclass=objclass)
+
+    monkeypatch.setattr(ComputedVar, "_dep_analysis", record_dep_analysis)
+
+    HookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["HookOwner", "HookReader"]
+    assert sorted(analyzed) == [
+        ("HookReader", "label"),
+        ("HookRoot", "item_id"),
+        ("PlainReader", "item"),
+    ]
+    root = HookRoot.get_full_name()
+    assert _dependency_tables(HookRoot) == {
+        root: (
+            {
+                "rx_router_page": {(root, "item_id")},
+                "item_id": {(reader, "label"), (plain, "item")},
+            },
+            {root, reader, plain},
+        ),
+        HookOwner.get_full_name(): ({"_token": {(reader, "label")}}, set()),
+        reader: ({}, {reader}),
+        plain: (
+            {"value": {(plain, "unrelated")}},
+            {plain},
+        ),
+    }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A hook replaced on ``BaseState`` itself is called for every state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+
+    class BaseHookRoot(BaseState):
+        pass
+
+    class BaseHookChild(BaseHookRoot):
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    hooked = []
+
+    def recording_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+
+    monkeypatch.setattr(
+        BaseState,
+        "_init_var_dependency_dicts",
+        classmethod(
+            functools.partial(
+                recording_init,
+                original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+            )
+        ),
+    )
+
+    BaseHookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["BaseHookChild", "BaseHookRoot"]
+    root = BaseHookRoot.get_full_name()
+    assert BaseHookRoot._var_dependencies == {
+        "rx_router_page": {(root, "item_id")},
+        "item_id": {(BaseHookChild.get_full_name(), "item")},
+    }
+
+
 @pytest.mark.parametrize("auto_deps", [True, False])
 @pytest.mark.usefixtures("forked_registration_context")
 def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: bool):
@@ -9087,3 +9345,29 @@ def test_inferred_dependencies_do_not_become_rebindable():
     assert deps == {Reader.get_full_name(): {"item_id", "value"}}
     assert rebindable == frozenset({"item_id"})
     assert label._static_deps == {None: {"item_id"}}
+
+
+async def test_storage_reset_invalidates_cached_dependent(clean_registration_context):
+    """A new hydration refreshes cached results even with the same storage value.
+
+    Args:
+        clean_registration_context: Isolated state registry.
+    """
+    external = ["first"]
+
+    class CachedStorageState(State):
+        theme: str = rx.LocalStorage("light")
+
+        @rx.var(cache=True)
+        def display(self) -> str:
+            return self.theme + external[0]
+
+    root = State()
+    child = await root.get_state(CachedStorageState)
+    assert child.display == "lightfirst"
+    external[0] = "next"
+    root._reset_client_storage()
+    assert await root._get_resolved_delta() == {
+        CachedStorageState.get_full_name(): {"display" + FIELD_MARKER: "lightnext"}
+    }
+    assert child.display == "lightnext"

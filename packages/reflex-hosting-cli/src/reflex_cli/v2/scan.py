@@ -79,8 +79,9 @@ def _zip_app_source(directory: Path) -> bytes:
             ]
             root_path = Path(root)
             for name in files:
-                # Hidden files such as .env hold secrets; build._zip skips them too.
-                if name.startswith("."):
+                # Hidden files such as .env hold secrets, and SQLite .db files
+                # hold app data; build._zip skips both too.
+                if name.startswith(".") or name.endswith(".db"):
                     continue
                 path = root_path / name
                 if not path.is_file():

@@ -1,1 +1,0 @@
-When a computed var raises while a delta is built, the coroutines already made for async computed vars are closed instead of each warning "coroutine ... was never awaited"; when one raises while the delta resolves, the async computed vars still running are cancelled instead of running on after the event.

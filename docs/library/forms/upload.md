@@ -81,7 +81,9 @@ Reflex provides two key functions for handling uploaded files:
 - **URL Format**: `/_upload/filename`
 - **Type**: Returns a frontend `Var` (a JavaScript expression), not a Python `str`
 
-Because it returns a frontend Var, `rx.get_upload_url` is frontend-only: use it in component code and event triggers, not in backend event handlers or computed vars, where the value would not resolve to a usable string. If you genuinely need the upload URL as a plain string on the backend, build it from the configured upload endpoint — `Endpoint.UPLOAD.get_url()` (from `reflex.constants`) joined with the filename — which accounts for the scheme, any `backend_path` prefix, and split frontend/backend deployments.
+Use it in component code and event triggers. An event handler, an upload handler included, may also return `rx.download` or `rx.redirect` with a URL built on it, such as `rx.download(url=rx.get_upload_url(filename))`: the backend resolves the URL against [`router.session.backend_url`](/docs/utility-methods/router-attributes/), the backend URL the browser connected to, or against the configured `api_url` when the browser reported no usable URL. Only file paths that are plain strings resolve this way; a path from a state var does not.
+
+`rx.get_upload_url` is not a Python `str`, so it does not belong in state vars or computed vars. If you need the upload URL as a plain string on the backend, join `self.router.session.backend_url`, `"_upload/"` and the filename; when `backend_url` is empty, because the browser reported no usable URL, join `Endpoint.UPLOAD.get_url()` (from `reflex.constants`), `"/"` and the filename instead.
 
 ### Key Differences
 
@@ -160,7 +162,7 @@ def upload_component():
 
 Below is an example of how to allow multiple file uploads (in this case images).
 
-```python demo box
+```python demo box notest
 rx.image(
     src="https://web.reflex-assets.dev/other/upload.webp",
     alt="Multiple file upload component example",
@@ -240,6 +242,18 @@ rx.el.video(
     controls=True,
     loop=True,
 )
+```
+
+```python test
+def test_upload_video(demo):
+    video = demo.locator("video")
+    expect(video).to_be_visible()
+    expect(video).to_have_attribute(
+        "src", "https://web.reflex-assets.dev/other/upload_single_video.webm"
+    )
+    expect(video).to_have_js_property("autoplay", True)
+    expect(video).to_have_js_property("controls", True)
+    expect(video).to_have_js_property("loop", True)
 ```
 
 ```python

@@ -7,13 +7,19 @@ import re
 from collections.abc import Generator
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import ConsoleMessage, Page, expect
 from reflex_base.utils import format
 
 from reflex.testing import AppHarness
 
 FORM_CONTENT_WRAPPER_ID = "form_content_wrapper"
 FORM_ID = "form_id"
+UNTYPED_SUBMIT_WARNING = (
+    "DeprecationWarning: A button without a type inside rx.dialog.close or "
+    "rx.alert_dialog.action submitted its form. This has been deprecated in "
+    'version 0.12.1: in 0.13.0 the button must have type="submit" to submit its '
+    'form. Set type="button" on a button that should only close the dialog.'
+)
 
 
 def FormSubmitName(
@@ -36,6 +42,7 @@ def FormSubmitName(
         val: str = "foo"
         options: list[str] = ["option1", "option2"]
         dialog_data: rx.Field[dict] = rx.field(default_factory=dict)
+        clicked: rx.Field[list[str]] = rx.field(default_factory=list)
 
         @rx.event
         def form_submit(self, form_data: dict):
@@ -51,6 +58,20 @@ def FormSubmitName(
         @rx.event
         def dialog_submit(self, form_data: dict):
             self.dialog_data = form_data
+
+        @rx.event
+        def click(self, label: str):
+            """Record a button's click handler running.
+
+            Args:
+                label: The name of the button that was clicked.
+            """
+            self.clicked.append(label)
+
+    @rx.memo
+    def memo_button(label: rx.Var[str], on_click: rx.EventHandler) -> rx.Component:
+        # The memo calls its on_click prop without the click event.
+        return rx.button(label, type="button", on_click=on_click)
 
     def dialog_form(namespace, close_component):
         # A submit button wrapped in the dialog's close control.
@@ -69,8 +90,34 @@ def FormSubmitName(
                     getattr(namespace, close_component)(
                         rx.button(f"Submit {close_component}", type="submit"),
                     ),
-                    # A wrapper keeps Radix from adding type="button" to Cancel.
-                    getattr(namespace, close_component)(rx.box(rx.button("Cancel"))),
+                    # Its on_click wraps the button in a flex, which takes the
+                    # type="button" Radix adds: the button stays a submit button.
+                    getattr(namespace, close_component)(
+                        rx.button(
+                            f"Save {close_component}",
+                            on_click=FormState.click("save"),
+                        ),
+                    ),
+                    getattr(namespace, close_component)(
+                        rx.hstack(rx.button(f"Nested {close_component}")),
+                    ),
+                    getattr(namespace, close_component)(
+                        rx.button(
+                            f"Cancel {close_component}",
+                            type="button",
+                            on_click=FormState.click("cancel"),
+                        ),
+                    ),
+                    # Radix adds type="button" to a direct child.
+                    getattr(namespace, close_component)(
+                        rx.button(f"Dismiss {close_component}"),
+                    ),
+                    getattr(namespace, close_component)(
+                        memo_button(
+                            label=f"Memo {close_component}",
+                            on_click=FormState.click("memo"),
+                        ),
+                    ),
                     on_submit=FormState.dialog_submit,
                 ),
             ),
@@ -130,6 +177,7 @@ def FormSubmitName(
             dialog_form(rx.alert_dialog, "action"),
             dialog_form(rx.alert_dialog, "cancel"),
             rx.text(FormState.dialog_data.to_string(), id="dialog-data"),
+            rx.text(FormState.clicked.to_string(), id="clicked"),
             rx.spacer(),
             height="100vh",
         )
@@ -280,29 +328,162 @@ def test_cancel_control_does_not_submit(page: Page, form_submit: AppHarness):
         expect(page.locator("#dialog-data")).to_have_text("{}")
 
 
+def capture_console_warnings(page: Page) -> list[str]:
+    """Collect the warnings a page logs to its console.
+
+    Args:
+        page: Playwright page.
+
+    Returns:
+        A list that receives the text of each warning as it is logged.
+    """
+    warnings: list[str] = []
+
+    def on_console(message: ConsoleMessage):
+        """Keep the text of each console warning.
+
+        Args:
+            message: The console message the page logged.
+        """
+        if message.type == "warning":
+            warnings.append(message.text)
+
+    page.on("console", on_console)
+    return warnings
+
+
 @pytest.mark.parametrize("motion", ["reduce", "no-preference"])
-def test_untyped_dialog_close(page: Page, form_submit: AppHarness, motion):
-    """An untyped close button skips submission even with exit animations.
+@pytest.mark.parametrize("close_component", ["close", "action"])
+@pytest.mark.parametrize("button", ["Save", "Nested"])
+def test_untyped_submit_from_dialog_close(
+    page: Page, form_submit: AppHarness, motion, close_component: str, button: str
+):
+    """An untyped submit button in a close control still submits, with a warning.
+
+    On an invalid form it closes the dialog without submitting, as in 0.12.0.
 
     Args:
         page: Playwright page.
         form_submit: Running form app.
         motion: Browser motion preference.
+        close_component: The dialog namespace's close control.
+        button: Which untyped button to click.
     """
     assert form_submit.frontend_url is not None
+    warnings = capture_console_warnings(page)
+    page.emulate_media(reduced_motion=motion)
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    dialog_input = dialog.locator('[name="dialog_input"]')
+    submit = dialog.get_by_role("button", name=f"{button} {close_component}")
+    clicked = ["save"] if button == "Save" else []
+
+    # An invalid form is not submitted, and the untyped button still closes the
+    # dialog as in 0.12.0: it may be a Cancel without a type.
+    page.get_by_role("button", name=f"Open {close_component}").click()
+    submit.click()
+    expect(dialog).not_to_be_attached()
+    expect(page.locator("#clicked")).to_have_text(
+        json.dumps(clicked, separators=(",", ":"))
+    )
+    expect(page.locator("#dialog-data")).to_have_text("{}")
+    assert warnings == []
+
+    page.get_by_role("button", name=f"Open {close_component}").click()
+    dialog_input.fill("first")
+    submit.click()
+    expect(dialog).not_to_be_attached()
+    expect(page.locator("#dialog-data")).to_have_text('{"dialog_input":"first"}')
+    expect(page.locator("#clicked")).to_have_text(
+        json.dumps(clicked * 2, separators=(",", ":"))
+    )
+
+    # A second submission is not logged again.
+    page.get_by_role("button", name=f"Open {close_component}").click()
+    dialog_input.fill("second")
+    submit.click()
+    expect(dialog).not_to_be_attached()
+    expect(page.locator("#dialog-data")).to_have_text('{"dialog_input":"second"}')
+
+    assert warnings == [UNTYPED_SUBMIT_WARNING]
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+@pytest.mark.parametrize("close_component", ["close", "action"])
+@pytest.mark.parametrize("button", ["Cancel", "Dismiss"])
+def test_button_typed_dialog_close(
+    page: Page, form_submit: AppHarness, motion, close_component: str, button: str
+):
+    """A close button of type "button" skips submission even with exit animations.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+        motion: Browser motion preference.
+        close_component: The dialog namespace's close control.
+        button: Which close-only button to click.
+    """
+    assert form_submit.frontend_url is not None
+    warnings = capture_console_warnings(page)
     page.emulate_media(reduced_motion=motion)
     page.goto(form_submit.frontend_url)
     expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
     page.evaluate(
         "document.addEventListener('submit', () => window.submitted = true, true)"
     )
-    for value in ("", "valid"):
-        page.get_by_role("button", name="Open close").click()
-        dialog = page.get_by_role("dialog")
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    clicked = ["cancel"] if button == "Cancel" else []
+    for count, value in enumerate(("", "valid"), 1):
+        page.get_by_role("button", name=f"Open {close_component}").click()
         dialog.locator('[name="dialog_input"]').fill(value)
-        dialog.get_by_role("button", name="Cancel").click()
+        dialog.get_by_role("button", name=f"{button} {close_component}").click()
         expect(dialog).not_to_be_attached()
+        expect(page.locator("#clicked")).to_have_text(
+            json.dumps(clicked * count, separators=(",", ":"))
+        )
         assert not page.evaluate("window.submitted")
+    expect(page.locator("#dialog-data")).to_have_text("{}")
+    assert warnings == []
+
+
+@pytest.mark.parametrize("close_component", ["close", "action"])
+def test_dialog_close_child_calls_on_click_without_event(
+    page: Page, form_submit: AppHarness, close_component: str
+):
+    """A close control closes without submitting when its child calls onClick without the event.
+
+    Radix merges the control's click handler into its child's onClick, and a
+    memo calls the on_click prop it declares without the click event.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+        close_component: The dialog namespace's close control.
+    """
+    assert form_submit.frontend_url is not None
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    page.evaluate(
+        "document.addEventListener('submit', () => window.submitted = true, true)"
+    )
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    for count, value in enumerate(("", "valid"), 1):
+        page.get_by_role("button", name=f"Open {close_component}").click()
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name=f"Memo {close_component}").click()
+        expect(dialog).not_to_be_attached()
+        expect(page.locator("#clicked")).to_have_text(
+            json.dumps(["memo"] * count, separators=(",", ":"))
+        )
+        assert not page.evaluate("window.submitted")
+    expect(page.locator("#dialog-data")).to_have_text("{}")
 
 
 @pytest.mark.ignore_console_error

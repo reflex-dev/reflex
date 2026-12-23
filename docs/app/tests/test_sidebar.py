@@ -15,15 +15,22 @@ def test_mobile_navigation_auth_links_directly_to_enterprise_docs():
     assert "/docs/authentication/authentication-overview/" not in rendered
 
 
-@pytest.mark.parametrize("label", ["APIs", "URLs"])
-def test_ai_integration_group_and_page_use_matching_acronyms(label):
-    """Keep plural acronyms consistent between sidebar groups and their pages."""
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
-    )
+def test_sidebar_instances_have_separate_ids():
+    """The drawer and desktop rail can coexist without duplicate IDs."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar
 
-    group = next(item for item in get_ai_builder_integrations() if item.names == label)
-    assert [child.names for child in group.children] == [label]
+    assert [
+        sidebar(url="/platform/", mobile=mobile).custom_attrs["id"]
+        for mobile in (False, True)
+    ] == ["sidebar-container", "mobile-sidebar-container"]
+
+
+def test_sidebar_labels_keep_acronyms():
+    """Spell out API tasks and keep the short URL label."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_label
+
+    assert sidebar_label("/ai/urls/") == "URLs"
+    assert sidebar_label("/ai/apis/") == "Call an External API"
 
 
 def test_backend_authentication_links_to_enterprise_auth():
@@ -45,6 +52,14 @@ def test_cross_reference_excluded_from_prev_next_chain():
     prev, next_ = get_prev_next("/enterprise/auth/overview/")
     assert prev is not None and prev.link == "/enterprise/event-handler-api/"
     assert next_ is not None and next_.link == "/enterprise/auth/secure-by-default/"
+
+
+def test_scaling_state_is_last_in_state_structure():
+    """Scaling State closes the State Structure sidebar section."""
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import backend
+
+    state_structure = next(item for item in backend if item.names == "State Structure")
+    assert state_structure.children[-1].names == "Scaling State"
 
 
 def test_upgrade_guide_leads_the_changelog_section():
@@ -255,126 +270,134 @@ def test_utility_methods_list_exception_handlers():
     ]
 
 
-def test_cloud_sidebar_opens_with_the_cloud_overview():
-    """The Cloud overview leads the Cloud sidebar and its prev/next chain."""
-    from reflex_docs.templates.docpage.sidebar.sidebar import get_prev_next
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import hosting
+def test_platform_sidebar_starts_with_threads():
+    """The first three steps lead into threads before app-specific guides."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import (
+        calculate_index,
+        get_prev_next,
+        platform_items,
+    )
 
-    assert [(child.names, child.link) for child in hosting[0].children] == [
-        ("Overview", "/hosting/overview/")
+    guides, integrations, admin = platform_items
+    assert [group.names for group in guides.children] == [
+        "Onboarding",
+        "Threads",
+        "Data & Context",
+        "Apps",
+        "Automations",
+        "Deployments",
+        "Observability",
+        "Developer Tools",
     ]
-    prev, next_ = get_prev_next("/hosting/deploy-quick-start/")
-    assert prev is not None
-    assert (prev.alt_name_for_next_prev, prev.link) == (
-        "Cloud Overview",
-        "/hosting/overview/",
+    onboarding, threads, data, apps, automations, *_ = guides.children
+    assert [group.names for group in onboarding.children] == ["Getting Started"]
+    start = onboarding.children[0]
+    assert [(item.names, item.link) for item in start.children] == [
+        ("Platform Overview", "/platform/"),
+        ("Connect Data & Context", "/platform/connect-data/"),
+        ("Start Your First Thread", "/platform/first-thread/"),
+        ("Onboard Your Team", "/platform/onboard-team/"),
+    ]
+    questions, agent = threads.children
+    assert [questions.names, agent.names] == [
+        "Asking Questions",
+        "Working with the Agent",
+    ]
+    assert [item.names for item in questions.children] == [
+        "How Threads Work",
+        "Working with Threads",
+        "Prompting Tips",
+        "Attachments",
+    ]
+    assert [item.names for item in agent.children] == [
+        "Planning",
+        "Agent Tools",
+        "Controls & Collaboration",
+        "Schedule a Thread",
+    ]
+    assert [item.names for item in data.children] == [
+        "Data Sources",
+        "Company Context",
+        "Databases",
+        "Files & References",
+        "APIs & Webhooks",
+    ]
+    assert apps.children[0].children[0].link == "/ai/overview/tutorial/"
+    assert [item.names for item in integrations.children] == ["Integration Catalog"]
+    assert [item.names for item in admin.children[0].children] == [
+        "Organization",
+        "Projects",
+        "Members & Teams",
+        "Identity & Provisioning",
+        "Billing & Usage",
+    ]
+    assert [item.names for item in guides.children[-1].children] == [
+        "Agent Toolkit",
+        "Generations API",
+        "CLI Reference",
+    ]
+    assert calculate_index(platform_items, "/ai/integrations/mcp-overview/") == [
+        0,
+        7,
+        0,
+        2,
+    ]
+    assert calculate_index(platform_items, "/ai/integrations/openai/") == [1, 0, 1, 6]
+    sequence = [*start.children, *questions.children[:2]]
+    for previous, item, following in zip(
+        sequence, sequence[1:], sequence[2:], strict=False
+    ):
+        assert get_prev_next(item.link) == (previous, following)
+    assert get_prev_next(agent.children[-2].link)[1] == data.children[0].children[0]
+    assert (
+        get_prev_next(automations.children[0].children[0].link)[1].link
+        == "/ai/app-lifecycle/deploy-app/"
     )
-    assert next_ is not None and next_.link == "/hosting/project-members/"
 
 
-def test_integrations_are_grouped_with_legacy_cards_last():
-    """Integration cards sit in category groups; superseded cards close the list."""
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
-    )
+def test_platform_sidebar_lists_every_platform_page_once():
+    """Cover local Markdown, packaged integrations and generated CLI reference pages."""
+    from reflex_docs.pages.docs import all_docs, cloud_cliref, doc_route_from_path
+    from reflex_docs.templates.docpage.sidebar.sidebar import flat_items
 
-    groups = {
-        item.names: [child.link.split("/")[-2] for child in item.children]
-        for item in get_ai_builder_integrations()
-    }
-    assert groups == {
-        "Overview": ["overview"],
-        "AI Models": [
-            "anthropic",
-            "cartesia",
-            "cohere",
-            "gemini",
-            "groq",
-            "hugging-face",
-            "openai",
-            "perplexity",
-            "replicate",
-            "roboflow",
-            "together",
-        ],
-        "Authentication": [
-            "auth0",
-            "clerk",
-            "custom-oidc",
-            "google",
-            "keycloak",
-            "microsoft-entra-id",
-            "okta",
-        ],
-        "Data Infrastructure": [
-            "atlan",
-            "aws",
-            "bigquery",
-            "box",
-            "clay",
-            "database",
-            "databricks",
-            "google-docs",
-            "google-drive",
-            "google-sheets",
-            "google-slides",
-            "hubspot",
-            "mongodb",
-            "notion",
-            "onedrive",
-            "snowflake",
-            "supabase",
-        ],
-        "Communication": [
-            "circleback",
-            "gmail",
-            "google-calendar",
-            "nooks",
-            "outlook-calendar",
-            "outlook-mail",
-            "resend",
-            "twilio",
-            "zoom",
-        ],
-        "Developer Tools": [
-            "aggrid",
-            "agno",
-            "github",
-            "http-api",
-            "jira",
-            "linear",
-            "lucid",
-            "private-http-api",
-        ],
-        "Payments": ["stripe"],
-        "Python Libraries": ["python-libraries"],
-        "APIs": ["apis"],
-        "Webhooks": ["webhooks"],
-        "URLs": ["urls"],
-        "Databases": ["database"],
-        "Files": ["files"],
-        "Images": ["images"],
-        "Figma": ["figma"],
-        "Legacy": ["azure-auth", "descope", "google-auth", "okta-auth"],
-    }
-    assert list(groups)[-1] == "Legacy"
+    pages = {
+        doc_route_from_path(path)
+        for path in all_docs
+        if path.startswith(("docs/ai_builder/", "docs/hosting/", "docs/platform/"))
+    } | {route.path for route in cloud_cliref.pages}
+    listed = [
+        item.link
+        for item in flat_items
+        if item.link.startswith(("/ai/", "/hosting/", "/platform/"))
+    ]
+    assert sorted(listed) == sorted(pages)
 
 
 def test_every_integration_card_is_in_the_sidebar():
-    """Each integration page that has a card is listed in the Integrations sidebar."""
+    """List all integration cards once, including the separate database guide."""
     from reflex_docs.pages.integrations.integration_list import get_integration_path
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
-    )
+    from reflex_docs.templates.docpage.sidebar.sidebar import platform_items
 
-    listed = {
-        child.link
-        for item in get_ai_builder_integrations()
-        for child in item.children
-        if child.link.startswith("/ai/integrations/")
-    }
-    cards = {next(iter(card.values()))["path"] for card in get_integration_path()}
-    assert listed == cards | {"/ai/integrations/overview/"}
+    data = platform_items[0].children[2]
+    databases = next(item for item in data.children if item.names == "Databases")
+    catalog = platform_items[1].children[0]
+    assert [item.names for item in catalog.children] == [
+        "Browse Integrations",
+        "AI Models",
+        "Authentication",
+        "Data Platforms",
+        "Documents & Storage",
+        "Sales & CRM",
+        "Email & Calendars",
+        "Developer Tools",
+        "Stripe",
+        "Legacy Integrations",
+    ]
+    listed = [databases.children[0].link] + [
+        child.link for item in catalog.children for child in item.children
+    ]
+    cards = [next(iter(card.values()))["path"] for card in get_integration_path()]
+    assert sorted(listed) == sorted([*cards, "/ai/integrations/overview/"])
 
 
 @pytest.mark.parametrize(
@@ -383,7 +406,7 @@ def test_every_integration_card_is_in_the_sidebar():
         ("/wrapping-react/library-and-tags/", "framework"),
         ("/docs/library/forms/button/low/", "components"),
         ("/changelog/reflex-hosting-cli/", "api-reference"),
-        ("/hosting/overview/", "cloud"),
+        ("/hosting/deploy-quick-start/", "platform"),
     ],
 )
 def test_sidebar_receives_the_route_section(url, section):
@@ -404,7 +427,11 @@ def _category_labels(component) -> list[str]:
         The name of each category link, in tree order.
     """
     label = getattr(component, "custom_attrs", {}).get("aria-label")
-    labels = [label.removeprefix("Navigate to ")] if label else []
+    labels = (
+        [label.removeprefix("Navigate to ")]
+        if label and label.startswith("Navigate to ")
+        else []
+    )
     for child in (
         *getattr(component, "children", ()),
         *(
@@ -421,22 +448,20 @@ def _category_labels(component) -> list[str]:
 
 
 def test_sidebar_categories_use_the_navbar_section_names():
-    """No sidebar repeats a one-item Cloud category above its Cloud heading, and the
-    guides' category is named Framework like its navbar tab.
-    """
+    """Both product tabs use the same category navigation."""
     import reflex as rx
 
     from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_comp
 
     params = inspect.signature(sidebar_comp.__wrapped__).parameters
     args = {name: rx.Var.create([]) for name in params}
-    args["url"] = rx.Var.create("/hosting/overview/")
-    args["section"] = rx.Var.create("cloud")
+    args["url"] = rx.Var.create("/platform/")
+    args["section"] = rx.Var.create("platform")
 
     assert _category_labels(sidebar_comp.__wrapped__(**args)) == [
-        "Build with AI",
-        "AI Builder",
-        "Agent Toolkit",
+        "Platform",
+        "Integrations",
+        "Administration",
         "Framework",
         "Components",
         "API Reference",
@@ -559,3 +584,16 @@ def test_section_rows_leave_out_the_landing_page_entry():
     )
     assert backend[0].names == "State Overview"
     assert len(section.children[1].children) == len(backend) - 1
+
+
+def test_platform_pager_stays_within_the_platform_tab():
+    """The first Platform guide must not link back to a Framework recipe."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import flat_items, get_prev_next
+
+    platform_pages = [
+        item
+        for item in flat_items
+        if item.link.startswith(("/platform/", "/ai/", "/hosting/"))
+    ]
+    assert get_prev_next("/platform/") == (None, platform_pages[1])
+    assert get_prev_next(platform_pages[-1].link) == (platform_pages[-2], None)

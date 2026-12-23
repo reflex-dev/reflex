@@ -1,38 +1,26 @@
 ---
 tags: DevTools
-description: Connect your apps to Jira Cloud to read issues, such as a personal Assigned to me dashboard.
+description: Read assigned issues, priorities, and due dates from Jira Cloud.
 ---
 
-# Jira Integration
+# Jira
 
-The **Jira Integration** allows your app to connect to [Jira Cloud](https://www.atlassian.com/software/jira) to read the issues an Atlassian account can see. Once connected, your app can build dashboards and reports on those issues, such as a personal **Assigned to me** list.
+Show the issues an Atlassian account can see. In an app that uses a shared connection, everyone who opens **Assigned to me** sees the token owner’s issues. For private dashboards, each person should create their own token and choose **Only me** for both the connection and the app.
 
-## What You Can Do
-
-With Jira, your app can:
-- Read the issues the connected Atlassian account can browse.
-- Show the account's assigned issues with their priorities and due dates.
-
-## Step 1: Get Your Jira Credentials
+## Find your Jira credentials
 
 1. **Cloud ID** (`JIRA_CLOUD_ID`): open `https://<your-site>.atlassian.net/_edge/tenant_info` and copy the `cloudId` value. See [Find your cloud ID](https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/).
-2. **API token** (`JIRA_API_TOKEN`): open [Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and click **Create API token with scopes**. Name the token, pick an expiry (up to 365 days), choose **Jira**, and select `read:jira-work`. Click **Create**, then **Copy to clipboard**. Atlassian shows the token only once.
+2. **API token** (`JIRA_API_TOKEN`): open [Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and click **Create API token with scopes**. Name the token, pick an expiry, choose **Jira**, and select `read:jira-work`. Click **Create**, then **Copy to clipboard**. Atlassian shows the token only once.
 3. **Email** (`JIRA_EMAIL`): the email address of the Atlassian account that created the token.
 
-> 💡 The token's owner must be able to browse the Jira projects the app reads.
+## Connect Jira
 
-## Step 2: Connect the integration to your project
+1. Open **Data & integrations → Explore → Jira** in your project.
+2. Enter **Cloud ID**, **Email**, and **API token**. Choose whether to limit access to **Only me**.
+3. Select **Connect** and enable the connection in the app.
 
-1. In your project, open **Data & integrations → Explore** and select the **Jira** card.
-2. Paste the values from Step 1 into **Cloud ID**, **Email**, and **API token**.
-3. For a private dashboard, check **Only me**.
-4. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
+## Check assigned issues
 
-Once connected, your app can read the issues the token's owner can see.
+Open **Your integrations → Jira** and select your connection. If **Explorer** is available, open **Assigned to me**. Compare the first issue key with Jira. An empty list can mean the token owner has no assignments or lacks access to a project.
 
-## Step 3: Notes
-
-* **Whose issues the app sees:** requests run as the token's owner, so every viewer of an app using this connection sees that person's issues. For a private dashboard, also set the app to **Only me** in its settings. Each person who wants their own dashboard uses their own token.
-* **Check the connection:** open **Data & integrations → Your integrations**, select the Jira connection, and choose **Explorer → Assigned to me**. An empty list usually means no issues are assigned to the account.
-* **Replace an expired token:** paste a new token under **Configuration** on the same connection, and attached apps keep working. See [Manage API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
-* **Keep your token secure:** never expose your API token in client-side code.
+If a token expires, [create a new token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) and replace it in **Configuration** on the existing connection.

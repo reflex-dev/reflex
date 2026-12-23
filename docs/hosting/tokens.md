@@ -1,40 +1,30 @@
 # Tokens
 
-```python exec
-import reflex as rx
-```
-
-A Reflex token authenticates CLI and API requests. Tokens created from the Builder are scoped to the selected organization, and their project scope and resource permissions limit what they can access.
+A Reflex token authenticates CLI and API requests. Tokens created in organization settings are scoped to the selected organization, and their project scope and resource permissions limit what they can access.
 
 A personal token belongs to its owner. For long-running automation that should not depend on a person's membership, use an organization-owned [service account](/docs/ai/organization/service-accounts/).
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/tokens.webp",
-    alt="Organization-scoped Reflex tokens with expiration and access details",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame
+![The Create token button in organization settings.](/docs/platform-guides/tokens.png)
+
+Check the selected organization before creating a personal token.
+````
 
 ## Create a token
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/token_create.webp",
-    alt="Creating a Reflex token with an expiration and access template",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
-
-1. Open the organization workspace.
+1. Open the switcher at the top of the sidebar and choose **Organization settings**.
 2. Select **Tokens** in the organization sidebar.
-3. Select **Create Token**.
-4. Enter a recognizable name and choose an expiration date.
+3. Select **Create token**.
+4. Enter a recognizable name and choose an expiration date. When **Owned by** is available, choose **You** for a personal token or select a service account for organization-owned automation.
 5. Choose a template, project scope, and resource permissions.
-6. Create the token and copy it when it is shown.
-7. Store it in a password manager or secret store.
+6. Select **Create token**. If the form warns about organization-wide write access, review the permissions before confirming. Copy the token when it appears. You can only see the value once.
+7. Store it in a password manager or secret store. Manage service-account tokens under **Service accounts**, separate from your personal token list.
+
+````md guide-frame 435
+![A deploy token limited to the Supply Chain project with no access to threads or organization settings.](/docs/platform-guides/new-token.png)
+
+This deploy token can publish apps in Supply Chain without access to threads or organization settings.
+````
 
 ## Start from a template
 
@@ -46,14 +36,14 @@ Templates provide a safe starting point that you can adjust:
 | **Deploy** | Read and write access to Projects and Apps so the token can create and deploy apps |
 | **Full access** | Read and write access to every resource group |
 
-Review the resulting permissions before creating the token instead of assuming a template fits every workflow.
+Review the resulting permissions before creating the token. Even **Full access** does not allow the token to manage other tokens.
 
 ## Limit project access
 
 Choose which projects the project-scoped permissions cover:
 
 - **All projects** applies to every current and future project the token owner can access.
-- **Only select projects** limits access to the projects you choose.
+- **Selected projects** limits access to the projects you choose.
 
 The project selection applies to Projects, Apps, and Threads. Organization permission is organization-wide.
 
@@ -72,21 +62,22 @@ Use a token with commands that support `--token`, or set the recognized `REFLEX_
 
 ```bash
 export REFLEX_ACCESS_TOKEN="<token>"
-reflex cloud scan --no-interactive
+reflex cloud whoami
 ```
 
 ## Refresh or transfer a token
 
-On **Tokens**, **Refresh** issues a new value with the same name and access. Copy the replacement when shown and update the clients that use it. Refresh normally revokes the old value. If revocation fails, both credentials stay active. When using the API, check `previous_revoked` in the response. If it is `false`, revoke the old credential separately. Use **Renew** for an expired token where offered.
+On **Tokens**, choose **Refresh token** and confirm with **Refresh** to issue a new value with the same name and access. Copy the replacement when shown and update the clients that use it. Refresh normally revokes the old value. If revocation fails, both credentials stay active. When using the API, check `previous_revoked` in the response. If it is `false`, revoke the old credential separately. For an expired credential, select **Renew token** and confirm with **Renew** where available.
 
 To keep an existing CI credential working when its owner leaves, choose **Transfer to a service account** where offered. The token value stays the same, but its effective access changes to that of the service account. Check the account's project roles first. After transfer, manage it under **Service accounts**.
 
 ## Security
 
 - Create each token for one purpose and grant only the required resources and projects.
-- Prefer an expiration date that matches the workflow's lifetime.
+- Prefer an expiration date that matches how long the automation needs access.
 - Store automation tokens in the platform's secret manager.
 - Never commit a token or include it in a prompt, screenshot, or log.
-- Revoke a token when it is no longer needed or may have been exposed.
+- Revoke any personal or service account token immediately if it is exposed or no longer needed.
+- To revoke a personal token, select **Delete token** and confirm with **Delete**. Update any jobs that used it.
 
 Personal tokens follow the owner’s access and are revoked when the owner leaves the organization. Use a [service account](/docs/ai/organization/service-accounts/) for organization-owned automation.

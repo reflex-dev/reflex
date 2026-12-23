@@ -1,17 +1,17 @@
 ---
-tags: AI Builder
+tags: Platform
 description: Create apps and follow-up changes from code with the generations API, then poll or stream each run, answer its questions and permission requests, read the thread's messages, and stop a run.
 ---
 
 # Generations API
 
-The generations API runs the AI Builder agent from your own code. One request creates a new app or sends a follow-up prompt to an existing one. You then follow the run by polling or over server-sent events, answer it when it stops to ask something, read what the agent wrote, and stop the run if you need to.
+Use the Generations API to send a prompt to the agent from your own code. Start a new thread or continue an existing one. You can track progress, answer questions, approve or deny actions, and read the result.
 
-A **generation** is one agent run, started by one prompt. A **thread** is the conversation behind one app. Every generation belongs to a thread, and a thread runs at most one generation at a time.
+A **generation** is one agent run. Its `id` identifies the run you can [poll](#get-a-generation), [stream](#stream-events), or [stop](#stop-a-generation). Its `thread_id` identifies the conversation to [continue](#a-follow-up). Only one generation can run in a thread at a time.
 
 ## Base URL and authentication
 
-Every path on this page is relative to `$REFLEX_URL/api/v1`. On Reflex-hosted, `$REFLEX_URL` is `https://build.reflex.dev`. On a self-hosted install it is the origin your users reach the product at.
+Every path on this page is relative to `$REFLEX_URL/api/v1`. For hosted Reflex, `$REFLEX_URL` is `https://build.reflex.dev`. On a self-hosted install it is the origin your users reach the product at.
 
 Send an API token in the `X-API-Token` header. `Authorization: Bearer <token>` is accepted too, and `X-API-Token` wins if both are present. A missing or invalid token is refused with 401.
 
@@ -25,15 +25,19 @@ export REFLEX_TOKEN="<your token>"
 
 A token restricted with `access` needs write access to both projects and threads to create a generation, for example `{"permissions": {"project": "write", "thread": "write"}}`. The token's organization is the one that is billed, and a project in another organization is refused with 403.
 
-An app's own platform token, the one a deployed app receives, is refused on every endpoint here.
+````md guide-callout warning
+### Choose the right token
+
+These endpoints reject a deployed app’s platform token. Use a personal or service account token for the project’s organization. Keep the value out of client-side code.
+````
 
 ## Create a generation
 
-`POST /generations` starts a run and answers 201 with the new generation.
+`POST /generations` starts a run and returns `201` with the new generation.
 
 ### A new app
 
-Omit `thread_id` and give the `project_id` the app is created in. `name` is optional.
+Set `project_id` to the project that will contain the app. Omit `thread_id`. The app `name` is optional.
 
 ```bash
 curl -X POST "$REFLEX_URL/api/v1/generations" \
@@ -62,11 +66,11 @@ curl -X POST "$REFLEX_URL/api/v1/generations" \
 }
 ```
 
-Keep `thread_id`. It names the new app's thread, and every follow-up and every transcript read uses it.
+Save `id` as `GENERATION_ID` to check this run and `thread_id` as `THREAD_ID` for follow-ups and transcript requests.
 
 ### A follow-up
 
-Send `thread_id` and the prompt. Do not send `project_id` or `name`: both describe a new app, so a follow-up that includes either is refused with 422 rather than having it ignored.
+Send `thread_id` and the prompt. Including `project_id` or `name` in a follow-up returns `422`.
 
 ```bash
 curl -X POST "$REFLEX_URL/api/v1/generations" \
@@ -87,6 +91,7 @@ If the thread already has a live generation, the request is refused with 409 and
 - `thread_id`: the thread to continue. Omit it to create a new app.
 - `name`: the new app's name. Refused with `thread_id`.
 - `attachments`: files you uploaded first. See [Attachments](#attachments).
+- `long_horizon` (optional, defaults to `false`): set to `true` to have the agent plan the request and continue across runs until it reports completion. The thread retains this setting. Only organizations with this feature enabled and Reflex staff admins can request it. The API returns `403` without access and `429` when the deployment has reached its limit of concurrent long-horizon tasks.
 
 ### Attachments
 
@@ -170,14 +175,31 @@ Use a new key for each new request you mean to make, such as each follow-up prom
 
 ## Get a generation
 
-`GET /generations/{id}` returns the generation in the same shape the create request answers.
+`GET /generations/{id}` returns the same fields as the create response. Export `GENERATION_ID` with the `id` from that response.
 
+````md guide-code-group Get a generation
 ```bash
 curl "$REFLEX_URL/api/v1/generations/$GENERATION_ID" \
   -H "X-API-Token: $REFLEX_TOKEN"
 ```
 
-To wait for a run without a stream, poll this endpoint every few seconds until `status` is no longer a live status. Or use the [event stream](#stream-events).
+```python
+import json
+import os
+from urllib.request import Request, urlopen
+
+url = os.environ["REFLEX_URL"].rstrip("/")
+run_id = os.environ["GENERATION_ID"]
+request = Request(
+    f"{url}/api/v1/generations/{run_id}",
+    headers={"X-API-Token": os.environ["REFLEX_TOKEN"]},
+)
+with urlopen(request, timeout=30) as response:
+    print(json.load(response))
+```
+````
+
+Poll every few seconds until the run finishes or waits for input. For live updates, use the [event stream](#stream-events).
 
 ### Statuses
 
@@ -209,7 +231,7 @@ Treat `status` as an open set of strings. A future release can add a new `awaiti
 
 ### Answer a waiting run
 
-Two of the waiting statuses can be answered through this API: `awaiting_question` and `awaiting_permission`. Resolve the others in the AI Builder.
+Two of the waiting statuses can be answered through this API: `awaiting_question` and `awaiting_permission`. Resolve the others in the thread.
 
 #### Answer a question
 
@@ -240,13 +262,13 @@ The answer starts a new generation on the same thread and answers 201 with it. F
 How a second request is answered depends on what it repeats:
 
 - **The same decision and `epoch` again:** safe. It answers 201 with the generation the first answer started, so a retry after a timeout does not start a second run. If it arrives while the first answer is still starting, it gets the live-run 409, whose `generation_id` is that generation.
-- **A different decision, or a card answered some other way** (in the AI Builder, or by a follow-up prompt): refused with 409 and a string `detail`, because the card is closed.
+- **A different decision, or a card answered some other way** (in the thread or by a follow-up prompt): refused with 409 and a string `detail`, because the card is closed.
 - **An old `epoch`:** a run that is restarted keeps its id and gets a new epoch and a new card. The answer is refused with 409, and `detail` is an object carrying the current `epoch`. Read the generation again and answer the card it is waiting on now.
 - **A run that is no longer `awaiting_permission`:** refused with 409, and `detail` is an object carrying the run's current `status`.
 
 The 409 shapes are under [Errors](#409-conflicts). Resolving needs edit access to the thread. A caller who can see the run but not edit it is refused with 403.
 
-In any other `awaiting_` status, a prompt ends in that same status again: an integration has to be connected, and environment variables set, in the AI Builder.
+In any other `awaiting_` status, a prompt ends in that same status again: an integration has to be connected, and environment variables set, in the thread.
 
 ### Other fields
 
@@ -315,7 +337,7 @@ A generation you cannot read is refused with 404 before the stream opens.
 
 ## Read a thread's messages
 
-`GET /threads/{thread_id}/messages` returns the thread's transcript, oldest first, one page at a time. It contains the prompts that were sent and the text the agent wrote back, the same messages a person sees in the AI Builder chat.
+`GET /threads/{thread_id}/messages` returns the thread's transcript, oldest first, one page at a time. It contains the prompts that were sent and the text the agent wrote back, the same messages a person sees in the thread.
 
 ```bash
 curl "$REFLEX_URL/api/v1/threads/$THREAD_ID/messages?limit=50" \
@@ -337,7 +359,7 @@ curl "$REFLEX_URL/api/v1/threads/$THREAD_ID/messages?limit=50" \
 - `limit` defaults to 50 and can be at most 200.
 - Pass `next_cursor` as `after` to read the next page. A page can be shorter than `limit`, or empty, and still carry a cursor, so keep reading until `next_cursor` is null. An `after` that does not name a message in the thread is refused with 400.
 
-Prompts the platform sends for you, such as an automatic error fix, are left out, as they are in the AI Builder chat. Tool calls, tool results, and file contents are left out too.
+Prompts the platform sends for you, such as an automatic error fix, are left out, as they are in the thread. Tool calls, tool results, and file contents are left out too.
 
 Read the transcript after the run has ended. Paging while a generation is still writing can miss a message that lands behind your cursor. To follow a live run, use the [event stream](#stream-events), and read the transcript again from the start once the run ends.
 
@@ -358,7 +380,9 @@ Stopping needs edit access to the thread. A caller who can see the run but not e
 
 ## Errors
 
-Refusals answer a JSON body with a `detail` field, and an `X-Reflex-Error-Code` header with a stable code for the condition.
+Check the `X-Reflex-Error-Code` header for a stable error code and the JSON `detail` field for the reason.
+
+````md guide-accordion
 
 ### 401 and 403
 
@@ -397,7 +421,7 @@ Every other 409 has a string `detail`:
 - An earlier request with the same `Idempotency-Key` left an app this request cannot continue. The message names that app's thread id; send follow-ups to it, or use a new key.
 - The thread is archived.
 - A browser test is running on the app. Retry when it finishes.
-- On resolve, the card is closed: it was answered with a different decision, in the AI Builder, or by a follow-up prompt, or it changed while the answer was being sent.
+- On resolve, the card is closed: it was answered with a different decision, in the thread or by a follow-up prompt, or it changed while the answer was being sent.
 
 ### 422: invalid requests
 
@@ -419,6 +443,8 @@ Two shapes, depending on where the request was refused:
 
 - 402: the organization is not entitled to run generations, or is out of usage for the current period.
 - 503: a temporary failure, such as generations being paused or a sandbox that could not be provisioned. Retry later, with the same `Idempotency-Key` if you sent one.
+
+````
 
 ## End-to-end example
 
@@ -474,4 +500,4 @@ If the run ended in `awaiting_question`, read the questions from `detail` on `GE
 
 - [Service Accounts](/docs/ai/organization/service-accounts/): an organization-owned identity for automation.
 - [Automated Provisioning](/docs/ai/organization/automated-provisioning/): minting and scoping a service account token.
-- [Generation Controls](/docs/ai/features/generation-controls/): what the agent's runs look like in the AI Builder.
+- [Generation Controls](/docs/ai/features/generation-controls/): what the agent's runs look like in the thread.

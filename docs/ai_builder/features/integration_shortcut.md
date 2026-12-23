@@ -1,32 +1,41 @@
 ---
-tags: AI Builder
-description: Add built-in or custom integrations to a Reflex project and make them available to Builder apps.
+tags: Platform
+description: Connect a service to a project, give the agent the context it needs, and control who can use the connection.
 ---
 
 # Integrations
 
-```python exec
-import reflex as rx
-```
-
-Integrations give Reflex Build the context and credentials it needs to work with databases, AI models, authentication providers, APIs, and other services.
-
-Open **Data & integrations** in the project sidebar. In an app's integration controls, you can review and attach the connections available to that app.
+Connect a database, service, or API to a project so the agent can answer questions about your data and use it in apps and automations. A connection can include credentials, instructions for the agent, or both.
 
 ## Adding an integration
 
-1. Open the project's **Data & integrations** page.
-2. Select **Explore**.
-3. Browse or search the gallery, then open the integration you need.
-4. Complete its configuration and secret fields.
-5. Return to the app and enable the integration when it is not already available there.
+Open **Data & integrations → Your integrations** in the project sidebar. Connections are grouped by type. For example, open **Uploaded file** to find a [saved CSV](/docs/ai/features/data-explorer/#upload-a-reusable-file). The **Access** filter narrows the list to project or organization connections.
 
-Builder can then use the integration's instructions while generating or updating the app.
+````md guide-frame 960
+![Your integrations lists Uploaded file with one connection. Open it to find deliveries.csv.](/docs/platform-guides/connections.png)
 
-```md alert warning
-# Keep credentials out of prompts
-Enter secrets only in the integration's secret fields. Do not paste API keys, tokens, passwords, or private connection strings into chat, knowledge, source code, or screenshots.
+Open Uploaded file to find the orders you added to this project.
+````
+
+If the service you need is missing, add a connection.
+
+1. Select **Explore**. Search for the service or filter by source type, then open its setup instructions.
+2. Fill in the required settings and secret fields, or choose **Connect account** if the service offers sign-in. Give the connection only the access your task needs.
+3. Open the saved connection and [inspect a few records](/docs/ai/features/data-explorer/) where supported. Check **Used by** before changing a connection that other apps rely on.
+
+Open **Threads** and name the source in your question. For the [sample deliveries](/docs/platform/connect-data/#try-the-sample-orders), choose **+ → Use project data → deliveries.csv** and ask the following.
+
+```text prompt
+In deliveries.csv, which orders have a promised date but no delivery date? Show the order ID and supplier for each.
 ```
+
+The sample has one matching order, PO-104 from Birch.
+
+````md guide-callout warning
+### Keep credentials out of prompts
+
+Enter secrets only in the integration's secret fields. Do not paste API keys, tokens, passwords, or private connection strings into chat, knowledge, source code, or screenshots.
+````
 
 ## Custom integration
 
@@ -35,8 +44,8 @@ Use **Custom integration** when the service or internal tool you need is not rep
 In **Explore**, choose **Custom integration**. The form asks for:
 
 - **Name**: the service or tool name.
-- **Description**: what it is for and when Builder should use it.
-- **Knowledge / Context**: instructions Builder needs in order to use the service.
+- **Description**: what it is for and when the agent should use it.
+- **Knowledge / Context**: instructions the agent needs in order to use the service.
 - [**Secrets**](/docs/ai/features/secrets/) (optional): key-value credentials or other sensitive configuration.
 
 Useful knowledge/context includes:
@@ -52,20 +61,17 @@ Write the context as focused Markdown with clear headings. Include enough inform
 
 For each optional secret, add a descriptive key and its value in the **Secrets** section. Never repeat the value in the knowledge/context field.
 
-After creation, the integration appears in the project's integration list with the **Custom** type. Use **Auto-enable** to turn it on by default for new app generations. Existing app threads are not changed. Use **Edit** when its guidance or credentials need to change.
+Select **Create integration**. Find it under **Your integrations**. Use **Auto-enable** to include it in new apps by default. Existing apps keep their settings. Use **Edit** when its guidance or credentials need to change.
 
 ## Managing a configured integration
 
-Open the integration's action menu to see the actions available for that integration.
+Open the connection, then select **…** beside its name. The available actions depend on the source. For example, an uploaded file lets you rename it, move it to the organization or manage access.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/integration_actions.webp",
-    alt="Action menu for a configured project integration",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame 210
+![An uploaded file source offers Rename, Rotation reminder, Move to organization, Manage access and Delete.](/docs/platform-guides/file-actions.png)
+
+Open the source menu to change access or move the connection to the organization.
+````
 
 ### Rename or edit
 
@@ -79,29 +85,30 @@ For a configured gallery integration that shows this action, use **Duplicate** t
 
 The copy includes the integration's secrets. It is not automatically attached to an app, and the original integration is unchanged. You need permission to view the source secrets and manage integrations in the destination project.
 
-```md alert warning
-# Duplicating copies credentials
+````md guide-callout warning
+### Duplicating copies credentials
+
 Confirm that the destination project should receive the same credentials. Repository connections cannot be duplicated; connect the repository separately in the destination project.
-```
+````
 
 ### Manage access
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/integration_access.webp",
-    alt="Member access controls for a configured integration",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame 540
+![Manage access to deliveries.csv by member. The project admin has full access.](/docs/platform-guides/manage.png)
 
-For a configured gallery integration that shows this action, use **Manage access** to choose what each project member can do:
+Review the listed members and their access before sharing a source.
+````
+
+Open **… → Manage access** on the individual connection. Choose a member’s access level and select **Done**. Changes take effect as you select them.
 
 - **No access**: cannot use the integration.
 - **Can use**: can use it while building.
 - **Can manage**: can configure or delete it and view its secret values.
 
-Project and organization admins always have full access. Project Viewers cannot use integrations.
+Access also depends on who owns the connection.
+
+- **Project-owned connections.** Project and organization admins inherit full access. Other members need a grant on the connection and permission to edit app integrations. Editors have that permission. The built-in Viewer role lacks that permission. A custom role can include it.
+- **Organization-owned connections.** Only organization admins inherit full access. Other organization members, including project admins and viewers, can receive explicit grants.
 
 ### Delete
 
@@ -111,7 +118,7 @@ Before deleting it, check which apps use it and create any replacement integrati
 
 ## Choosing what to enable
 
-Enable only the integrations an app needs. This keeps Builder's context focused and limits unnecessary access.
+Enable only the integrations an app needs. This keeps the agent's context focused and limits unnecessary access.
 
 Before using a custom integration with a sensitive system:
 
@@ -122,7 +129,9 @@ Before using a custom integration with a sensitive system:
 
 ## Share one connection across projects
 
-Where **Move to organization** is available in a connection's actions, it makes that connection available across the organization with one shared set of credentials. Check which apps rely on it before changing its scope. Organization settings lists the integrations you can access, their usage, and who has access. Manage access and rotate the shared credentials from a project where the connection appears.
+Open the connection's menu and select **Move to organization** where available. The connection keeps the same credentials, rotation history, and explicit grants. In organization settings, open **Data & integrations** to review shared connections, usage, and member access.
+
+Before moving a connection, check **Used by** and **Manage access**. Give project admins who rely on the connection an explicit grant if they are not organization admins. Otherwise they lose inherited access and can no longer use the connection while building.
 
 To inspect records, test an API, or manage uploaded file versions, see [Data Explorer](/docs/ai/features/data-explorer/). For an app's own PostgreSQL database, see [Managed Database](/docs/ai/features/managed-database/).
 

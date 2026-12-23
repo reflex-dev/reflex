@@ -5,8 +5,18 @@ description: Read and edit documents the connected Google account can access.
 
 # Google Docs
 
-Open **Data & integrations**, choose **Explore**, and select **Google Docs**. Under **Permissions**, choose what the app may do, then select **Connect Google Docs account** and sign in with the Google account whose data the app should use. Review the requested access before granting it. If **Google Docs** isn't listed, or the card says sign-in isn't set up for this workspace, ask your administrator.
+Apps that use this connection act with the Google account’s permissions.
 
-Attach the connection to the app. To verify it, read the headings from a document you select. If you granted write access, insert a summary into a copy of that document. Apps using this connection act with the connected account's access. To change accounts or renew access, reopen the connection's **Configuration**.
+## Connect Google Docs
 
-See [Data Explorer](/docs/ai/features/data-explorer/) for inspecting connections and finding the apps that use them.
+1. In your project, open **Data & integrations → Explore → Google Docs**.
+2. Under **Permissions**, choose the access the app needs. Select **Connect Google Docs account**.
+3. Sign in with the Google account whose documents the app should use, review the requested permissions, and approve access. Enable the saved connection in the app.
+
+If **Google Docs** is missing or sign-in is unavailable, ask your administrator whether it is enabled for this workspace.
+
+## Check the connection
+
+To verify it, read the headings from a document you select. If you granted write access, insert a summary into a copy of that document.
+
+To change accounts or renew access, open the connection under **Your integrations → Google Docs** and select **Configuration**. Check [which apps use it](/docs/ai/features/data-explorer/) before switching accounts.

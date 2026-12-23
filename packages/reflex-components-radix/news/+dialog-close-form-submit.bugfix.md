@@ -1,1 +1,0 @@
-A button with `type="submit"` wrapped in `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open.

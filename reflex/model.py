@@ -134,6 +134,28 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
         )
         return _ENGINE[url]
 
+    def get_db_status() -> dict[str, bool]:
+        """Checks the status of the database connection.
+
+        Attempts to connect to the database and execute a simple query to verify connectivity.
+
+        Returns:
+            The status of the database connection.
+        """
+        status = True
+        try:
+            engine = get_engine()
+            with engine.connect() as connection:
+                connection.execute(sqlalchemy.text("SELECT 1"))
+        except Exception as exc:
+            status = False
+            logger.error(
+                f"Database health check failed: {exc} (subsequent errors will not be logged)",
+                extra={"dedupe": True},
+            )
+
+        return {"db": status}
+
     def create_all():
         """Create all the tables."""
         engine = get_engine()
@@ -351,6 +373,7 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
 else:
     get_engine_args = _print_db_not_available
     get_engine = _print_db_not_available
+    get_db_status = _print_db_not_available
     get_async_engine = _print_db_not_available
     sqla_session = _print_db_not_available
     ModelRegistry = _ClassThatErrorsOnInit  # pyright: ignore [reportAssignmentType]
@@ -530,28 +553,6 @@ if TYPE_CHECKING or (
 
     _AsyncSessionLocal: dict[str | None, sqlalchemy.ext.asyncio.async_sessionmaker] = {}
 
-    def get_db_status() -> dict[str, bool]:
-        """Checks the status of the database connection.
-
-        Attempts to connect to the database and execute a simple query to verify connectivity.
-
-        Returns:
-            The status of the database connection.
-        """
-        status = True
-        try:
-            engine = get_engine()
-            with engine.connect() as connection:
-                connection.execute(sqlalchemy.text("SELECT 1"))
-        except Exception as exc:
-            status = False
-            logger.error(
-                f"Database health check failed: {exc} (subsequent errors will not be logged)",
-                extra={"dedupe": True},
-            )
-
-        return {"db": status}
-
     def _warn_about_model_deprecation():
         console.deprecate(
             feature_name="reflex.Model",
@@ -705,7 +706,6 @@ if TYPE_CHECKING or (
         return _AsyncSessionLocal[url]()
 
 else:
-    get_db_status = _print_db_not_available
     session = _print_db_not_available
     asession = _print_db_not_available
     Model = _ClassThatErrorsOnInit  # pyright: ignore [reportAssignmentType]

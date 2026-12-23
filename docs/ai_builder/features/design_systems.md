@@ -1,13 +1,25 @@
 # Design Systems
 
-Design Systems give Reflex Build reusable visual guidelines for every app in a project. Define colors, typography, spacing, component styles, and other brand rules once, then let the agent apply them as it creates and updates your apps.
+Design Systems give Reflex reusable visual guidelines for every app in a project. Define colors, typography, spacing, component styles, and other brand rules once, then let the agent apply them as it creates and updates your apps.
 
 ## Create a design system
 
-1. Open **Design systems** in the project sidebar and select **Create new**.
-2. Import a public website URL, choose **Upload a brand file** for a brand guide or reference image, or **Start from scratch**. To use a preset, select a card marked **Preset** on the design systems page.
-3. In **Brand**, review the name, icon, and optional logo. In **Appearance**, check the light and dark palettes, main font, and corners. Inspect the preview and adjust colors that give text too little contrast.
-4. In **Review**, edit the written guidelines and choose whether new apps should use this design system by default. Select **Create design system** to save it.
+1. Under **Resources** in the project sidebar, open **Design systems** and select **Create design system**.
+2. Import a public website URL, choose **Upload a brand file** for a PDF, PNG, or JPG, or **Start from scratch**. To use a preset, open a card marked **Preset** on the design systems page and save your own copy.
+
+````md guide-frame 566
+![Import a website, upload a brand file or start a design system from scratch.](/docs/platform-guides/new-design.png)
+
+Start with your website, an existing brand file, or a blank design system.
+````
+
+Check each section before saving.
+
+- **Brand** shows the name, icon, and optional logo.
+- **Appearance** lets you adjust light and dark palettes, the main font, and corners. Check text contrast in the preview.
+- **Review** lets you edit the written guidelines and choose whether new apps use this design system by default.
+
+Select **Create design system** to save it.
 
 For example, a team building operations tools might specify that every status has a text label as well as a color, and that dense tables use the compact spacing in its reference app.
 
@@ -21,9 +33,8 @@ To share an existing project system, open its actions and choose **Move to organ
 
 You can still describe page-specific requirements in a prompt.
 
-```text
-Use the active design system, but make this checkout page more compact
-and reserve the accent color for the final purchase action.
+```text prompt copy-only
+Use the active design system, but make this checkout page more compact and reserve the accent color for the final purchase action.
 ```
 
 ## Edit or delete a design system

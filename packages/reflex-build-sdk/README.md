@@ -147,6 +147,18 @@ with ReflexBuild() as client:
 
 `client.apps.connections` calls third-party services an app is connected to without the app holding their keys: Reflex Build stores the credentials and hands out a live one per call, so read one for each call rather than storing it. `connect_link` starts a connection and returns the page to send someone to, `status` and `list` report what is connected, and `disconnect` ends it. A connection belongs either to the app or to one of its users, named with `end_user`. These need the app's own token, so a client built with no arguments inside a deployed app is already the right one.
 
+### User feedback
+
+```python
+# Inside a deployed app, which is started with its own access token.
+async with AsyncReflexBuild() as client:
+    recording_id = await client.apps.feedback.send(
+        app_id, submission, {"video-1.webm": video, "comment-1.webp": frame}
+    )
+```
+
+`client.apps.feedback` sends a recording an app's user made with `reflex-feedback` to the app's owner: it reserves the recording, uploads each file it names straight to storage, and completes it. It needs the app's own token, and Reflex Build refuses it unless the app's owner turned feedback on. `reflex-feedback` sends feedback this way by default in an app Reflex Build deploys or previews.
+
 ## Receiving trigger deliveries
 
 A trigger in a Reflex Build project feeds events to entry points an app declares. The platform POSTs them in batches to the app's `/_triggers` route, signed in the [Standard Webhooks](https://www.standardwebhooks.com/) format, and reads one result per event from the reply. It signs with an Ed25519 key of the app's own (`v1a`) and ships the app only its public half, in `REFLEX_TRIGGER_PUBLIC_KEY`, so nothing the app holds can sign a delivery another app, or another environment of the same app, would accept. It can also sign with an ML-DSA-65 key (`v1m65`), designed to resist quantum attacks, and ship that public half in `REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`. `reflex_build_sdk.triggers` is that protocol. Verifying needs `cryptography` 48 or later, which the `triggers` extra installs (`reflex-build-sdk[triggers]`):

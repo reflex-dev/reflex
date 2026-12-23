@@ -1,1 +1,0 @@
-The dynamic imports of client-only components in the app root (`.web/app/root.jsx`) are now emitted in sorted order, as they already were for pages and memos, so compiling the same app twice writes the same file.

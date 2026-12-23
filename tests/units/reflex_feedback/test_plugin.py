@@ -26,6 +26,9 @@ from reflex_feedback import (
     ui,
 )
 from reflex_feedback import plugin as feedback
+from reflex_feedback.plugin import _Refused
+from reflex_feedback.recorder import Refusal
+from reflex_feedback.reflex_build import ReflexBuildFeedback
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -175,12 +178,13 @@ EVENT_NAME = f"{FeedbackTestState.get_full_name()}.receive"
 
 @pytest.fixture(autouse=True)
 def no_handler_env(monkeypatch: pytest.MonkeyPatch):
-    """Configure no feedback handler in the environment.
+    """Configure no feedback handler in the environment, and no Reflex Build app.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
     """
-    monkeypatch.delenv("REFLEX_FEEDBACK_HANDLER", raising=False)
+    for name in ("REFLEX_FEEDBACK_HANDLER", "REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
@@ -220,8 +224,8 @@ class _Backend:
     """The plugin's endpoint, behind a stand-in for the session middleware.
 
     The app's event processor is a stand-in too: it records each event, reading
-    the files while the endpoint keeps them open, and fails the handler when
-    told to.
+    the files while the endpoint keeps them open, and fails the handler or
+    returns its result when told to.
     """
 
     def __init__(self, mocker: MockerFixture, plugin: FeedbackPlugin):
@@ -238,6 +242,7 @@ class _Backend:
             tuple[str, str, type, Any, list[tuple[str, bytes, str]], Any]
         ] = []
         self.handler_error: Exception | None = None
+        self.handler_result: Any = None
         # The events themselves, as enqueued.
         self.events: list[Event] = []
         self.middleware: list[Any] = []
@@ -270,7 +275,8 @@ class _Backend:
             session_token: The session that sent it.
 
         Returns:
-            A future of the handler, failed when ``handler_error`` is set.
+            A future of the handler, failed when ``handler_error`` is set, else
+            resolved with ``handler_result``.
         """
         self.events.append(event)
         metadata = event.payload["metadata"]
@@ -289,7 +295,7 @@ class _Backend:
         ))
         future = asyncio.get_running_loop().create_future()
         if self.handler_error is None:
-            future.set_result(None)
+            future.set_result(self.handler_result)
         else:
             future.set_exception(self.handler_error)
         return future
@@ -393,7 +399,8 @@ def test_submission_requires_session_owning_token(
     response = backend.send(client_token=client_token)
     assert response.status_code == 403
     assert response.json() == {
-        "detail": "Sending feedback requires a session of this app."
+        "detail": "Sending feedback requires a session of this app.",
+        "refusal": "refused",
     }
     assert backend.enqueued == []
 
@@ -422,7 +429,10 @@ def test_submission_rejects_malformed_metadata(backend: _Backend, body: str):
     """Metadata without the shape the backend relies on is refused."""
     response = backend.send(metadata=body)
     assert response.status_code == 400
-    assert response.json() == {"detail": "The feedback metadata is malformed."}
+    assert response.json() == {
+        "detail": "The feedback metadata is malformed.",
+        "refusal": "refused",
+    }
     assert backend.enqueued == []
 
 
@@ -442,7 +452,8 @@ def test_submission_requires_declared_files(
     response = backend.send(files)
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "Expected the files ['frame-1', 'video-1', 'video-2']."
+        "detail": "Expected the files ['frame-1', 'video-1', 'video-2'].",
+        "refusal": "refused",
     }
     assert backend.enqueued == []
 
@@ -482,7 +493,7 @@ def test_submission_rejects_unexpected_types(
     """The video and frames must be of the types the browser records."""
     response = backend.send(files)
     assert response.status_code == 415
-    assert response.json() == {"detail": detail}
+    assert response.json() == {"detail": detail, "refusal": "refused"}
     assert backend.enqueued == []
 
 
@@ -495,7 +506,10 @@ def test_submission_rejects_large_upload(mocker: MockerFixture):
     )
     response = backend.send()
     assert response.status_code == 413
-    assert response.json() == {"detail": "The feedback is too large."}
+    assert response.json() == {
+        "detail": "The feedback is too large.",
+        "refusal": "too_large",
+    }
     assert backend.enqueued == []
 
 
@@ -505,6 +519,25 @@ def test_handler_failure_is_reported(backend: _Backend):
     response = backend.send()
     assert response.status_code == 500
     assert response.json() == {"detail": "The feedback could not be stored."}
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "detail"),
+    [
+        ("not_accepting", 409, "The app is not accepting feedback now."),
+        ("sign_in_required", 403, "Sending feedback requires signing in."),
+        ("too_large", 413, "The feedback is too large."),
+        ("refused", 422, "The feedback was refused."),
+    ],
+)
+def test_handler_refusal_is_answered(
+    backend: _Backend, refusal: Refusal, status: int, detail: str
+):
+    """A refusal the handler returns answers a 4xx naming it, which the browser tells the user."""
+    backend.handler_result = _Refused(refusal)
+    response = backend.send()
+    assert response.status_code == status
+    assert response.json() == {"detail": detail, "refusal": refusal}
 
 
 async def test_socket_events_for_the_handler_are_dropped(backend: _Backend):
@@ -544,6 +577,59 @@ def test_handler_resolved_from_path_and_environment(
     assert [call.args[1:3] for call in endpoint.call_args_list] == [
         (EVENT_NAME, FeedbackMetadata)
     ] * 3
+
+
+def test_reflex_build_handler_by_default_in_its_apps(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """An app Reflex Build runs sends its feedback there, unless it names a handler."""
+    _configure(mocker)
+    endpoint = mocker.spy(feedback, "_endpoint")
+    app = _app(Starlette())
+    monkeypatch.setenv("REFLEX_APP_ID", "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01")
+    monkeypatch.setenv("REFLEX_ACCESS_TOKEN", "app-token")
+    FeedbackPlugin().post_compile(app=app)
+    FeedbackPlugin(on_feedback_received=HANDLER_PATH).post_compile(app=app)
+    monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", HANDLER_PATH)
+    FeedbackPlugin().post_compile(app=app)
+    assert [call.args[1:3] for call in endpoint.call_args_list] == [
+        (f"{ReflexBuildFeedback.get_full_name()}.receive", FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+    ]
+
+
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Without both the app's id and its token, the plugin has no handler."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin().post_compile(app=_app(Starlette()))
+    assert str(error.value) == (
+        "FeedbackPlugin needs an event handler to send feedback to: pass "
+        "on_feedback_received or set REFLEX_FEEDBACK_HANDLER."
+    )
+
+
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_named_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Naming Reflex Build's handler outside an app it runs fails at startup."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin(on_feedback_received=ReflexBuildFeedback.receive).post_compile(
+            app=_app(Starlette())
+        )
+    assert str(error.value) == (
+        f"The feedback handler {ReflexBuildFeedback.get_full_name()}.receive sends "
+        "feedback to Reflex Build, which needs REFLEX_APP_ID and "
+        "REFLEX_ACCESS_TOKEN set."
+    )
 
 
 def test_submission_built_as_handlers_metadata_class(mocker: MockerFixture):
@@ -658,15 +744,99 @@ def test_handler_module_missing_a_dependency(
     )
 
 
+def _pre_compile(plugin: Plugin) -> None:
+    """Run a plugin's pre-compile hook, as the compiler does before the contexts.
+
+    Args:
+        plugin: The plugin.
+    """
+
+    def add_save_task(task: Any, /, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    plugin.pre_compile(
+        add_save_task=add_save_task,
+        add_modify_task=lambda *_args: None,
+        radix_themes_plugin=None,
+        unevaluated_pages=[],
+    )
+
+
+@pytest.mark.parametrize("source", ["plugin", "environment"])
+def test_handler_state_in_compiled_state_schema(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source: str,
+):
+    """The frontend is compiled for the state of a handler named by import path.
+
+    The compiler writes the state schema after the pre-compile hooks, and the
+    backend compares it with its own after the post-compile hooks: a state the
+    backend only imports on start would tell every tab to reload.
+    """
+    _configure(mocker)
+    package = tmp_path / f"feedback_{source}_app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "handlers.py").write_text(
+        "from collections.abc import Sequence\n"
+        "import reflex as rx\n"
+        "from reflex_feedback import FeedbackArtifact, FeedbackMetadata\n"
+        "class HandlerState(rx.State):\n"
+        "    @rx.event(background=True)\n"
+        "    async def receive(\n"
+        "        self, metadata: FeedbackMetadata, artifacts: Sequence[FeedbackArtifact]\n"
+        "    ):\n"
+        "        pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    path = f"{package.name}.handlers.HandlerState.receive"
+    plugin = FeedbackPlugin(on_feedback_received=path if source == "plugin" else None)
+    if source == "environment":
+        monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", path)
+    _pre_compile(plugin)
+    compiled = rx.State._to_frontend_schema()
+    plugin.post_compile(app=_app(Starlette()))
+    assert rx.State._to_frontend_schema() == compiled
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {},
+        {
+            "REFLEX_APP_ID": "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01",
+            "REFLEX_ACCESS_TOKEN": "app-token",
+        },
+    ],
+    ids=["outside-reflex-build", "in-reflex-build"],
+)
+def test_reflex_build_handler_imported_before_compile(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, environment: dict
+):
+    """With no handler named, the frontend is compiled for Reflex Build's state.
+
+    The build may run without Reflex Build's variables, which only the deployed
+    backend needs.
+    """
+    resolve = mocker.spy(feedback, "_resolve_handler")
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    _pre_compile(FeedbackPlugin())
+    assert [call.args for call in resolve.call_args_list] == [
+        ("reflex_feedback.reflex_build.ReflexBuildFeedback.receive",)
+    ]
+    assert resolve.spy_return == (ReflexBuildFeedback.receive, FeedbackMetadata)
+
+
 def test_frontend_hooks(mocker: MockerFixture):
     """The plugin writes its module and configures it."""
     _configure(mocker, backend_path="/api")
     plugin = FeedbackPlugin(max_duration=90, microphone=False)
     assert plugin.get_static_assets() == [
-        (
-            Path("utils/feedback.js"),
-            Path(feedback.__file__).with_name("feedback.js").read_text(),
-        )
+        (Path("utils") / name, Path(feedback.__file__).with_name(name).read_text())
+        for name in ("feedback.js", "feedback_controls.js", "feedback.css")
     ]
     assert plugin.update_env_json() == {
         "FEEDBACK": {

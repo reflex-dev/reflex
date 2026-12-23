@@ -10,19 +10,20 @@ def other_section() -> rx.Component:
 
     return rx.el.section(
         section_heading(
-            "Other", "Learn about other features and tools that Reflex offers."
+            "Extend and contribute",
+            "Bring a React component into Python or contribute to the Reflex framework.",
         ),
         rx.el.div(
             link_item(
                 "GitCommitIcon",
                 "Contributing",
-                "Learn how to contribute code, report issues, and help improve Reflex. Find guidelines and resources to get started with open-source development.",
+                "Set up a development environment, report an issue, or submit a pull request.",
                 CONTRIBUTING_URL,
             ),
             link_item(
                 "ReactIcon",
                 "Extending with React Components",
-                "See how to create and integrate your own React components into Reflex apps, allowing you to customize and extend your project’s capabilities.",
+                "Wrap a React component and expose its props and events in Python.",
                 wrapping_react.overview.path,
                 has_padding_left=True,
             ),

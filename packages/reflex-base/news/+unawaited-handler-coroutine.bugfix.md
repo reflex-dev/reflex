@@ -1,1 +1,0 @@
-An event handler that returns or yields a coroutine it forgot to await still raises `TypeError`, but the coroutine is now closed: Reflex no longer adds a process-wide warnings filter that hid every later "coroutine ... was never awaited" warning for coroutines of the same name.

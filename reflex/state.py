@@ -10,7 +10,6 @@ import hashlib
 import inspect
 import json
 import logging
-import operator
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -83,6 +82,7 @@ from reflex_base.vars.base import (
     computed_var,
     dispatch,
     is_computed_var,
+    seeded_unique_variable_names,
 )
 from rich.markup import escape
 
@@ -1019,7 +1019,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
+    def _init_var_dependency_dicts(cls):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1027,6 +1027,16 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Downstream packages replace this hook to adjust the tracking, so it
+        takes no arguments, and a replacement is called in its place whenever
+        vars are added to the state tree.
+        """
+        cls._analyze_var_dependencies()
+
+    @classmethod
+    def _analyze_var_dependencies(cls, added_vars: frozenset[str] | None = None):
+        """Fill the var dependency tracking dicts.
 
         Args:
             added_vars: Names of vars just added to the state tree. When given,
@@ -1337,7 +1347,11 @@ class BaseState(StateNode, state_root=True):
         pending = [cls.get_root_state()]
         while pending:
             state = pending.pop()
-            state._init_var_dependency_dicts(added_vars)
+            if state._init_var_dependency_dicts.__func__ is _DEFAULT_DEPENDENCY_HOOK:
+                state._analyze_var_dependencies(added_vars)
+            else:
+                # A replaced hook only knows how to analyze the whole state.
+                state._init_var_dependency_dicts()
             pending.extend(state.get_substates())
 
     @classmethod
@@ -1496,6 +1510,7 @@ class BaseState(StateNode, state_root=True):
                     constants.RouteVar.CLIENT_TOKEN,
                     constants.RouteVar.SESSION_ID,
                     constants.RouteVar.CLIENT_IP,
+                    constants.RouteVar.BACKEND_URL,
                 )
             )
             and (session := SessionData.from_router_data(merged))
@@ -1552,10 +1567,32 @@ class BaseState(StateNode, state_root=True):
         # Client-side storage is reset during hydrate so that clearing cookies
         # on the browser also resets the values on the backend.
         fields = self.get_fields()
+        has_storage = False
         for prop_name in self.base_vars:
             field = fields[prop_name]
-            if self._is_client_storage(field):
-                setattr(self, prop_name, field.default_value())
+            if not self._is_client_storage(field):
+                continue
+            has_storage = True
+            default = field.default_value()
+            if getattr(self, prop_name) != default:
+                setattr(self, prop_name, default)
+            elif prop_name in self._var_dependencies:
+                # Preserve the hydrate refresh of cached dependents without
+                # emitting an unchanged storage field in the delta.
+                self._mark_dirty((prop_name,))
+
+        # A snapshot also reads defaults into the instance. Only renew
+        # mixed substates that actually have a stored record to keep alive.
+        if (
+            has_storage
+            and self._was_persisted
+            and not self._was_touched
+            and any(
+                field._owner is type(self) and not self._is_client_storage(field)
+                for field in fields.values()
+            )
+        ):
+            self._was_touched = True
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():
@@ -1799,15 +1836,25 @@ class BaseState(StateNode, state_root=True):
                 _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
-        # Read stored fields straight from the instance dict; defaults not
-        # stored yet go through `get_value`.
-        values = self.__dict__
-        base_vars = {
-            prop_name: values[prop_name]
-            if prop_name in values
-            else self.get_value(prop_name)
-            for prop_name in self.base_vars
-        }
+        if initial:
+            # A compile serializes the initial values; a default component's
+            # generated names must not depend on which states came first (a
+            # set's order varies by process, and the compile cache merges
+            # values recorded by different processes).
+            with seeded_unique_variable_names(self.get_full_name()):
+                base_vars = {
+                    prop_name: self.get_value(prop_name) for prop_name in self.base_vars
+                }
+        else:
+            # Read stored fields straight from the instance dict; defaults not
+            # stored yet go through `get_value`.
+            values = self.__dict__
+            base_vars = {
+                prop_name: values[prop_name]
+                if prop_name in values
+                else self.get_value(prop_name)
+                for prop_name in self.base_vars
+            }
         computed_vars: builtins.dict[str, Any] = {}
         d: builtins.dict[str, Any] = {}
         try:
@@ -1962,11 +2009,32 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
     Returns:
         The hash of the frontend schema.
     """
+    return _hash_frontend_schema(_frontend_schema_entries(root, context))
 
-    def _state_entry(state: type[BaseState]) -> list[Any]:
+
+def _frontend_schema_entries(
+    root: type[BaseState], context: RegistrationContext
+) -> dict[str, list[Any]]:
+    """Collect the frontend schema entry of each state in the tree below ``root``.
+
+    Each entry depends on its own state only, so entries collected from
+    different trees combine into the schema of their union.
+
+    Args:
+        root: The state at the top of the tree.
+        context: The registration context holding the tree.
+
+    Returns:
+        The schema entry of each state, keyed by its full name.
+    """
+    entries = {}
+    pending = [root]
+    while pending:
+        state = pending.pop()
         fields = state.get_fields()
-        return [
-            state.get_full_name(),
+        full_name = state.get_full_name()
+        entries[full_name] = [
+            full_name,
             sorted(
                 (name, _serialize_type(fields[name].type_)) for name in state.base_vars
             ),
@@ -1977,16 +2045,26 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
             ),
             sorted(state.event_handlers),
         ]
-
-    entries = []
-    pending = [root]
-    while pending:
-        state = pending.pop()
-        entries.append(_state_entry(state))
         pending.extend(context.get_substates(state))
-    entries.sort(key=operator.itemgetter(0))
-    return md5(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return entries
 
+
+def _hash_frontend_schema(entries: dict[str, list[Any]]) -> str:
+    """Hash frontend schema entries keyed by state full name.
+
+    Args:
+        entries: The entries, as from :func:`_frontend_schema_entries`.
+
+    Returns:
+        The hash of the frontend schema.
+    """
+    ordered = [entries[name] for name in sorted(entries)]
+    return md5(json.dumps(ordered, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+# The hook as BaseState defines it, captured before anything can replace it,
+# BaseState's own attribute included.
+_DEFAULT_DEPENDENCY_HOOK = BaseState.__dict__["_init_var_dependency_dicts"].__func__
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
 

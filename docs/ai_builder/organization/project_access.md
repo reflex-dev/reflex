@@ -5,13 +5,15 @@ description: Give organization members access to specific Reflex projects and as
 
 # Managing Project Access
 
-```python exec
-import reflex as rx
-```
+Use project roles to decide who can open a project and what they can do there. Grant access to a [team](/docs/ai/organization/teams/) when several people need the same role. Add a direct role for an individual exception.
 
-Organization membership lets someone join projects, but not any specific one. You control access per project: who can open it and what they can do. Access can be assigned directly or inherited from the organization or a [team](/docs/ai/organization/teams/).
+Select the project in the switcher at the top of the sidebar, then choose **Project settings → Members**.
 
-Manage this from **Members** in the project sidebar.
+````md guide-frame
+![Project members show their direct or team access, with the Purchasing team listed below.](/docs/platform-guides/access.png)
+
+Check whether access comes from a direct role or a team before changing it.
+````
 
 ## Who already has access
 
@@ -23,28 +25,27 @@ Some people have access without being added:
 
 ## Adding members to a project
 
-Select **Add user** to open the member picker. It lists organization members who do not already have a direct role. Members with team-inherited access can still appear so you can give them access that remains if they leave the team.
+Select **Add member** to open the member picker. It lists organization members who do not already have a direct role. Members with team-inherited access can still appear so you can give them access that remains if they leave the team.
 
-Choose one or more people, assign each a [project role](/docs/ai/organization/roles-and-permissions/), and select **Add members**.
+Choose one or more people, assign each a [project role](/docs/ai/organization/roles-and-permissions/), and confirm the count on the button, such as **Add 1 member** or **Add 2 members**.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/organization/project-access/add_project_members.webp",
-    alt="The Add project members dialog showing selectable organization members and a role dropdown for each",
-    class_name="rounded-md h-auto mb-4",
-)
-```
+````md guide-frame 512
+![A selected organization member with the Editor role and the Add 1 member button.](/docs/platform-guides/add-project.png)
 
-You can only add people who belong to your organization.
+Confirm the project and role before selecting Add 1 member.
+````
 
-```md alert info
-# Can't find someone?
-Confirm that they belong to the organization and do not already have a direct project role. If needed, an organization admin can add them from **Members** in the organization sidebar. See [Members & seats](/docs/ai/organization/members/).
-```
+If the project requires approval, track the request in [Approvals](/docs/ai/organization/deployment-approvals/). The new role takes effect after approval.
+
+````md guide-callout tip
+### Can't find someone?
+
+Confirm that they belong to the organization and do not already have a direct project role. If needed, an organization admin can add them from **Organization settings → Members**. See [Members & seats](/docs/ai/organization/members/).
+````
 
 ## Adding a team to a project
 
-Under **Teams**, select a team to add it as an Editor. You can then change it to Viewer, Editor, or a non-Admin custom role. Every member of the team inherits that access.
+Select **Add team**, choose the team and a project role, then confirm with **Add team**. Teams can use Viewer, Editor, or a custom role based on either of those levels. Every member of the team inherits that access.
 
 Manage the team's members from **Teams** in the organization sidebar. Keep direct member assignments for exceptions that should not apply to the whole team.
 
@@ -60,41 +61,34 @@ You can't change the following access here:
 
 Assigning project roles requires the project **Admin** role or organization admin.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/organization/project-access/project_member_roles.webp",
-    alt="A project member list with a role dropdown open, and an organization admin shown with a non-editable badge",
-    class_name="rounded-md h-auto mb-4",
-)
-```
-
 ## Viewing effective permissions
 
-Select **View effective permissions** for a member to see what they can do right now, including permissions inherited from the organization or a team.
+Select **View effective permissions** for a member to see their current permissions and where they come from. For example, someone with a direct Viewer role can still edit through a team with Editor access. Removing their direct assignment leaves that team access in place.
 
-Use this view when a member's direct role does not fully explain their access. It helps distinguish direct, team-inherited, and organization-inherited permissions before you remove or downgrade an assignment.
+After changing a role or team assignment, reopen this view to confirm the intended permissions. If a change is still under review, check [Approvals](/docs/ai/organization/deployment-approvals/).
 
 ## Removing a member from a project
 
-Select the delete icon next to a directly assigned member and confirm. They lose that direct assignment but remain in the organization and keep access to their other projects.
+Select **Remove from project** for a directly assigned member and confirm. They lose that direct assignment but remain in the organization and keep access to their other projects.
 
 If they still inherit access from an organization role or team, removing the direct assignment will not remove all project access. Check **View effective permissions** first.
 
 To remove someone from the organization entirely, use the organization's Members tab instead (see [Members & seats](/docs/ai/organization/members/)).
 
-```md alert info
-# Inviting teammates is an Enterprise feature
+````md guide-callout note
+### Inviting teammates is an Enterprise feature
+
 Collaborating with teammates on projects is part of the Enterprise plan. If you don't see the option to add members, [contact sales](https://reflex.dev/pricing/).
-```
+````
+
+## Request temporary access
+
+For initial access, open **Other projects** in the project list. When available, select **Request access**, pick a role, and select **Send request**. **Requested** means the decision is pending. If the project is hidden or requests are unavailable, ask an admin to add you.
+
+For a temporary role change, open **Project settings → Members** and choose **Request access**. Select the **Role** and **For how long**, optionally explain the task, and select **Send request**. This option appears when the project allows temporary elevation and a higher role is available. The elevated role expires automatically at the end of the approved window.
 
 ## Related
 
 - [Roles & permissions](/docs/ai/organization/roles-and-permissions/) — what each project role can do.
 - [Teams](/docs/ai/organization/teams/) — grant project access to a group.
 - [Custom roles](/docs/ai/organization/custom-roles/) — define a role with specific permissions.
-
-## Request temporary access
-
-For initial access, find the project under **Other projects** in the project list. Request access where offered, or ask an admin to add you.
-
-If you already have access and need a temporary role change, open the project's **Members** page and choose **Request access**. Pick the role and duration, optionally explain the task, and select **Send request**. A member with permission to approve project changes reviews it. The elevated role expires automatically at the end of the approved window.

@@ -1,131 +1,83 @@
-# Your First Reflex Build App
+# Build Your First App
 
-In this tutorial, you will create an employee dashboard, improve it through focused prompts, test the main workflow, and prepare it to share.
-
-```python exec
-import reflex as rx
-```
+In this tutorial, you will create an employee dashboard, improve it through focused prompts, test filtering and editing, and prepare it to share.
 
 ## 1. Create the App
 
-Select your project and open **Build**. Enter this prompt:
+Select your project and open **Threads**. Start a new thread with this prompt.
 
-```text
-Create a responsive employee dashboard. Add a table with sample employees and
-columns for name, department, and salary. Below it, add a bar chart that compares
-salary by employee. Use five sample employees from different departments.
+```text prompt
+Create a responsive employee dashboard. Add a table with sample employees and columns for name, department, and salary. Below it, add a bar chart that compares salary by employee. Use five sample employees from different departments.
 ```
 
-Before sending the prompt, you can attach a visual reference, choose a design system, set the app visibility, or add an integration. Keep **Effort** on **Auto** unless you know the task needs more or less reasoning.
+This example uses sample data. For a project of your own, select **+** (**Prompt options**) beside the prompt and choose **Upload** to attach a file or **Use project data** to work with a file already uploaded to the project. Leave **Effort** on **Auto** for this tutorial.
+
+````md guide-frame 960
+![The first employee dashboard prompt with Effort set to Auto.](/docs/platform-guides/tutorial.png)
+
+Start with the employee dashboard prompt and leave effort on Auto.
+````
 
 ## 2. Check the First Result
 
 When generation finishes, use **Preview** to interact with the app. Check that the table and chart render and that the page works at different widths.
 
-If the result is close, keep it and ask for one targeted improvement at a time.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/tutorial/tutorial_first_result.webp",
-    alt="The first generated employee dashboard shown in Preview",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Count five rows and five bars. Compare one salary with the height or label of its bar. If either view is missing a record, ask the agent to fix that discrepancy before adding filters.
 
 ## 3. Add Filtering
 
-```text
-Above the employee table, add a name search input and a department filter.
-Apply both filters together and update the table and chart immediately.
-Include a clear-filters action.
+```text prompt copy-only
+Above the employee table, add a name search input and a department filter. Apply both filters together and update the table and chart immediately. Include a clear-filters action.
 ```
 
-Confirm that the table and chart stay in sync for a name search, a department selection, and the combined filters.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/tutorial/tutorial_filtering.webp",
-    alt="The employee dashboard with its department filter open",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Search for one employee and select a different department. The table and chart should both show no matches. Clear the filters and confirm all five employees return.
 
 ## 4. Add Employee Management
 
-```text
-Add an "Add employee" button that opens a form for name, department, and salary.
-Validate every required field. Also add edit and delete actions for each row,
-and keep the table and chart synchronized after every change.
+```text prompt copy-only
+Add an "Add employee" button that opens a form for name, department, and salary. Validate every required field. Also add edit and delete actions for each row, and keep the table and chart synchronized after every change.
 ```
 
-This prompt explicitly requests create, edit, and delete behavior. If the generated app uses only sample in-memory data, ask the agent to connect a database before relying on the data in production.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/tutorial/tutorial_employee_management.webp",
-    alt="The Add employee form generated for the employee dashboard",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Try submitting the form with a blank salary. It should stay open and explain the error. Then add a sample employee, edit their salary, and delete them. Check that the chart follows each change. If the app stores data in memory, ask the agent to connect a database before relying on the records after a restart.
 
 ## 5. Add a Second Page
 
-```text
-Create a Chat page and add it to the navigation. Include a message history,
-message input, and send button. For now, reply by echoing the user's message.
-Match the dashboard's layout, spacing, and component styles.
+```text prompt copy-only
+Create a Chat page and add it to the navigation. Include a message history, message input, and send button. For now, reply by echoing the user's message. Match the dashboard's layout, spacing, and component styles.
 ```
 
-Use the route selector in **Preview** to check both pages and verify that navigation works in each direction.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/tutorial/tutorial_second_page.webp",
-    alt="The generated Chat page open in Preview",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Use the address selector in **Preview** to open the Chat page. Send `hello`, check that the reply echoes it once, then navigate back to the dashboard.
 
 ## 6. Review the Result
 
-Open **Preview** and test the result. Switch Preview to a desktop width so **Suggest edits** is available. For feedback tied to a specific visual area, select **Suggest edits**, draw around the chart spacing and title, and add a comment such as:
+Open **Preview** and test the result. Switch Preview to a desktop width so **Suggest edits** is available. For feedback tied to a specific visual area, select **Suggest edits**, draw around the chart spacing and title, and add a comment.
 
-```text
-Keep the table behavior unchanged. Reduce the empty space above the chart and
-align the chart title with the left edge of the table.
+```text prompt copy-only
+Keep the table behavior unchanged. Reduce the empty space above the chart and align the chart title with the left edge of the table.
 ```
 
 Select **Add to prompt**, review the draft, and send it to the agent. Wait for the follow-up generation to finish, then check the same area again. Use a normal chat prompt for feedback that does not point to a specific UI region.
 
-See [Code and Review](/docs/ai/features/editor-modes/) for the complete workflow.
+See [Code and Review](/docs/ai/features/editor-modes/) for more examples.
 
-## 7. Test the Main Workflow
+## 7. Test the Dashboard
 
-Open **+** and select **Tests** in the app workspace and create a browser test in plain language:
+Open **+** → **Tests** in the workspace. Under **No tests yet**, choose **Browser test**. If your dashboard already has tests, choose **Add test** first.
 
-```text
-Open the dashboard, search for an employee, clear the filters, add a valid
-employee, edit that employee, and delete it. Verify the table and chart update
-after each action.
+```text prompt copy-only
+Open the dashboard and record the employee count. Add a sample employee named Alex Test and search for that name. Check that the table and chart show only Alex Test. Clear the filters, delete Alex Test, and verify the original count returns.
 ```
 
-Generate the test, run it, and use the result to fix any broken interaction. See [Testing](/docs/ai/features/automated-testing/) for the complete workflow.
+````md guide-frame 890
+![A browser test for adding, finding, and deleting a sample employee, ready to generate.](/docs/platform-guides/editor-browser-test.png)
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/testing_browser.webp",
-    alt="Passing tests in the Reflex Build Testing panel",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Review the test steps before generating a browser test for the employee dashboard.
+````
 
-## 8. Share or Deploy
+Select **Generate**, run the test, and open **Details** to review the result. Use **Fix** if the app needs a correction. See [Testing](/docs/ai/features/automated-testing/) for more examples.
 
-Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. To open the live app and get its address, select **Open app** in **Publishing** or on the app's page under **Apps**. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
+## 8. Save and Publish
 
-You now have a useful first version and a repeatable workflow: create, preview, refine, test, and ship.
+Select **Save** in the thread. Review the dashboard in **Save to main** and select **Save**. This updates the shared source. The published app stays on its previous version until you publish again.
+
+Open **+** → **Publishing** in the thread and choose **Publish**. If your project requires approval, choose **Submit for approval**. Once the app is running, choose **Open app** and try the same search and edits at the published URL. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
