@@ -20,7 +20,7 @@ The design source is the "Docs · Wireframes" page of the Reflex Brand Definitio
 
 Styles are split by area, loaded in this order: `docs-theme.css` (tokens, frame, sidebar, page footer), `docs-header-theme.css` (header and phone menu), `docs-overlays-theme.css` (search, copy menu, feedback, 404, cookies), `docs-content.css` (article content), `docs-reference.css` (component reference), `docs-api.css` (API reference), `docs-browse.css` (index pages), `docs-previews.css` (drawn component previews) and `docs-landing.css` (homepage).
 
-Use Inter for all text and Geist Mono for code, both bundled as subsetted variable WOFF2 files with metric-matched fallbacks. Titles are 44/50 (36/42 on phones), section headings 26/32, article text 16/26, labels 14/20, captions 13/20 and code 14/24 (13/24).
+Use Inter for all text and Geist Mono for code, both bundled as subsetted variable WOFF2 files with metric-matched fallbacks. Article and index titles are 44/50 (36/42 on phones). Section headings are 26/32 in articles, 28/34 (26/32) in the API reference and 32/40 (26/36) on index pages. The homepage uses 56/60 (40/44) for its title and 32/38 (28/34) for sections. Article text is 16/26, labels 14/20, captions 13/20 and code 14/24 (13/24).
 
 The frame is 1176px wide: a 248px sidebar, a 712px article and a 216px "On this page" column. Below 1024px the sidebar and page list move into the sticky page bar.
 

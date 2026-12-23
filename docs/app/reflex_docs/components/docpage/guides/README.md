@@ -1,7 +1,7 @@
 # Guide components
 
 Start with [First Thread](../../../../../platform/first_thread.md) for a complete example.
-Write headings, numbered steps, links and tables in ordinary Markdown. In the onboarding guides marked with `.docs-onboarding`, a numbered list whose items start with a bold or linked title becomes a row of circled steps. Every other numbered list keeps plain numerals. Article sections are separated by a rule above each second-level heading.
+Write headings, numbered steps, links and tables in ordinary Markdown. In the onboarding guides marked with `.docs-onboarding`, a numbered list becomes circled steps as soon as one item opens with a bold or linked title, so open every item with one. Every other numbered list keeps plain numerals. Article sections are separated by a rule above each second-level heading.
 
 ## Markdown blocks
 

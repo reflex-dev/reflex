@@ -266,6 +266,16 @@ def test_split_changelog_ignores_headings_in_code_samples(fence: str):
     ]
 
 
+def test_split_changelog_keeps_the_preamble_out_of_titles():
+    """Only the heading names a page, whatever prose follows it."""
+    v2, v1 = (f"## [{version}] (2026-01-01)\n\n- A.\n\n" for version in (2, 1))
+    source = f"# reflex-enterprise Changelog\n\nAll changes are listed.\n\n{v2}{v1}"
+    assert split_changelog(source, 1) == [
+        ReleaseGroup("reflex-enterprise Changelog", "2", v2),
+        ReleaseGroup("reflex-enterprise Changelog: 1", "1", v1),
+    ]
+
+
 def test_older_releases_name():
     """Continuation pages sit beside the package changelogs."""
     assert [

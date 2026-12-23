@@ -35,7 +35,9 @@ $ reflex init [OPTIONS]
 
 * `--name APP_NAME`: The name of the app to initialize.
 * `--template TEXT`: The template to initialize the app with.
-* `--loglevel [debug|info|warning|error|critical]`: The log level to use. Default: `info`
+* `--ai`: Use AI to create the initial template. It can't be combined with an existing app or `--template`.
+* `--agents/--no-agents`: Write an `AGENTS.md` that guides AI coding agents working in the app. Default: `--agents`
+* `--loglevel [debug|default|info|warning|error|critical]`: The log level to use. Default: `default`
 
 ## Run
 
@@ -56,11 +58,11 @@ $ reflex run [OPTIONS]
 * `--env [dev|preview|prod]`: The environment to run the app in. Default: `dev`, or `preview` in GitHub Codespaces
 * `--frontend-only`: Execute only frontend.
 * `--backend-only`: Execute only backend.
-* `--frontend-port TEXT`: Specify a different frontend port. Default: `3000`
-* `--backend-port TEXT`: Specify a different backend port. Default: `8000`
+* `--frontend-port INTEGER`: Specify a different frontend port. Default: `3000`
+* `--backend-port INTEGER`: Specify a different backend port. Default: `8000`
 * `--backend-host TEXT`: Specify the backend host. Default: `0.0.0.0`
 * `--single-port`: Run both frontend and backend on the same port.
-* `--loglevel [debug|info|warning|error|critical]`: The log level to use. Default: `info`
+* `--loglevel [debug|default|info|warning|error|critical]`: The log level to use. Default: `default`
 
 ## Export
 

@@ -123,5 +123,11 @@ def test_doc_image_reserves_space_for_local_files(tmp_path, monkeypatch):
         'src:"/shot.png"',
         "width:40",
     ]
+    assert props("/shot.png?v=2#top") == [
+        *shared,
+        "height:30",
+        'src:"/shot.png?v=2#top"',
+        "width:40",
+    ]
     remote = "https://example.com/shot.png"
     assert props(remote) == [*shared, f'src:"{remote}"']

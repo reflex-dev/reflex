@@ -219,7 +219,11 @@ def _copy_action(copy_url: str | None):
 ((function() {{
   const cleanPath = window.location.pathname.replace(/\\/$/, '');
   const mdUrl = {copy_url_expression};
+  const attempt = Symbol();
+  window.__docsCopyAttempt = attempt;
   const show = (state, message) => {{
+    // A newer copy has its own result.
+    if (window.__docsCopyAttempt !== attempt) return;
     const targets = document.querySelectorAll('[data-copy-target]');
     const status = document.querySelector('[data-copy-status]');
     clearTimeout(window.__docsCopyTimer);

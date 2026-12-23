@@ -3,6 +3,7 @@
 
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -309,7 +310,8 @@ def doc_image(src: str) -> rx.Component:
     Returns:
         The image, with its intrinsic size when it is known.
     """
-    asset = src.removeprefix(get_config().prepend_frontend_path("/")).lstrip("/")
+    address = urlsplit(src).path
+    asset = address.removeprefix(get_config().prepend_frontend_path("/")).lstrip("/")
     path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
     size = {}
     if src.startswith("/") and path.suffix in _SIZED_IMAGES and path.is_file():

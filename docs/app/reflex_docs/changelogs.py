@@ -194,7 +194,7 @@ def split_changelog(source: str, limit: int = MAX_RELEASES_CHARS) -> list[Releas
     ]
     heading = source[: starts[0]] if starts else source
     releases = [source[start:end] for start, end in pairwise([*starts, len(source)])]
-    title = heading.strip().removeprefix("# ")
+    title = heading.splitlines()[0].removeprefix("# ")
     pages: list[list[str]] = []
     size = 0
     for release in releases:

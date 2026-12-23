@@ -140,16 +140,17 @@ def test_adjacent_labels_and_links_are_spaced_like_the_page():
     )
 
 
-def test_site_widgets_show_their_output():
+@pytest.mark.parametrize("fence", ["```", "````"])
+def test_site_widgets_show_their_output(fence: str):
     """A section that calls into the docs app exports what the page displays."""
     from agent_files._rendered import fill_site_widgets
 
     intro = "# Integrations\n\nPick **one**.\n\n"
     faq = "## FAQ\n\nYes, **always**.\n"
     source = (
-        f"{intro}## Browse\n\n**Example setup**\n\n```python\nimport reflex as rx\n"
-        "from reflex_docs.gallery import (\n    gallery,\n)\n```\n\n"
-        f"**Preview code**\n\n```python\nrx.box(gallery())\n```\n\n{faq}"
+        f"{intro}## Browse\n\n**Example setup**\n\n{fence}python\nimport reflex as rx\n"
+        f"from reflex_docs.gallery import (\n    gallery,\n)\n{fence}\n\n"
+        f"**Preview code**\n\n{fence}python\nrx.box(gallery())\n{fence}\n\n{faq}"
     )
     html = (
         "<main><h1>Integrations</h1><p>Pick one.</p><h2>Browse</h2>"

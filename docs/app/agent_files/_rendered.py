@@ -26,8 +26,8 @@ VOID_TAGS = {
     "wbr",
 }
 _SITE_WIDGETS = re.compile(
-    r"^(?:\*\*Example setup\*\*\n+)?```python\n(?:(?!```).)*?"
-    r"^from reflex_docs\.\S+ import (?P<names>\([^)]*\)|[^\n]*)\n(?:(?!```).)*?```\n+",
+    r"^(?:\*\*Example setup\*\*\n+)?(?P<ticks>`{3,})python\n(?:(?!(?P=ticks)).)*?"
+    r"^from reflex_docs\.\S+ import (?P<names>\([^)]*\)|[^\n]*)\n(?:(?!(?P=ticks)).)*?(?P=ticks)\n+",
     re.MULTILINE | re.DOTALL,
 )
 _SECTION = re.compile(r"^(?=#{1,6} )", re.MULTILINE)

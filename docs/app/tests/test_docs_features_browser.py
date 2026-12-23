@@ -260,8 +260,9 @@ def test_platform_overview_choices_and_landing_actions(page: Page, width: int):
         ("Administration", "/docs/ai/organization/overview/"),
     ):
         page.goto(f"{PREVIEW_URL}/docs/platform/")
+        # A row is named by its title and description, a step by its title.
         choice = page.locator("main article").get_by_role(
-            "link", name=label, exact=True
+            "link", name=re.compile(rf"^{re.escape(label)}( \w|$)")
         )
         expect(choice).to_have_attribute("href", destination)
         choice.focus()
@@ -836,7 +837,7 @@ def test_platform_first_thread_controls(page: Page, width: int):
     expect(question).to_have_attribute("aria-expanded", "true")
     expect(article.get_by_text("Build with this file", exact=True)).to_be_visible()
     expect(
-        article.get_by_role("link", name="Onboard your team", exact=True).first
+        article.get_by_role("link", name=re.compile(r"^Onboard your team \w")).first
     ).to_have_attribute("href", "/docs/platform/onboard-team/")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -888,7 +889,7 @@ def test_platform_guide_variants(page: Page, width: int):
         article.get_by_role("heading", name="Preferred setup", exact=True)
     ).to_be_in_viewport()
     visit("ai/integrations/skills/")
-    article.get_by_role("link", name="Setup", exact=True).first.click()
+    article.get_by_role("link", name=re.compile(r"^Setup \w")).first.click()
     setup = article.get_by_role("tabpanel", name="Setup", exact=True)
     expect(setup.get_by_text("setup-python-env", exact=True).first).to_be_visible()
 
@@ -1097,7 +1098,11 @@ def test_prompt_latest_copy_wins(page: Page):
 
 @pytest.mark.parametrize(
     ("path", "button"),
-    [("/", ".dl-install"), ("/library/forms/button/", ".docs-playground-code button")],
+    [
+        ("/", ".dl-install"),
+        ("/library/forms/button/", ".docs-playground-code button"),
+        ("/library/forms/button/", "button[data-copy-target]"),
+    ],
 )
 def test_button_latest_copy_wins(page: Page, path: str, button: str):
     """Ignore the late failure of a previous clipboard request."""
@@ -1105,8 +1110,9 @@ def test_button_latest_copy_wins(page: Page, path: str, button: str):
         const first = new Promise((_, reject) => { rejectFirst = reject; });
         let writes = 0;
         window.denyFirst = () => rejectFirst(new Error("denied"));
+        const write = () => writes++ ? Promise.resolve() : first;
         Object.defineProperty(navigator, "clipboard", {
-            value: {writeText: () => writes++ ? Promise.resolve() : first}
+            value: {write, writeText: write}
         });""")
     page.goto(f"{PREVIEW_URL}/docs{path}", wait_until="networkidle")
     copy = page.locator(button).first

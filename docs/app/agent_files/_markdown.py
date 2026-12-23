@@ -10,6 +10,11 @@ _FENCE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 
+_FAQ_MARKER_OR_FENCE = re.compile(
+    r"^<!-- faqs-\w+ -->\n+|(?P<fence>^(?P<ticks>`{3,}|~{3,}).*?^(?P=ticks)[ \t]*$)",
+    re.MULTILINE | re.DOTALL,
+)
+
 _CODE_OR_LINK = re.compile(
     # A fence, including one indented in a list or left open at the end.
     r"^[ \t>]*(?P<ticks>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=ticks)[`~]*[ \t]*$|.*\Z)"
@@ -134,9 +139,7 @@ def readable_markdown(source: str) -> str:
         r"\A---\n.*?\n---[ \t]*\n", "", source, count=1, flags=re.DOTALL
     ).strip()
     # Structured-data markers for the FAQ schema.
-    source = re.sub(
-        r"^<!-- faqs-\w+ -->\n+", "", f"{source}\n", flags=re.MULTILINE
-    ).strip()
+    source = _FAQ_MARKER_OR_FENCE.sub(lambda m: m["fence"] or "", f"{source}\n").strip()
     # Keep release requirements next to their topic in standalone snippets.
     source = re.sub(r"\A(_New in [^\n]+_)\n+([#] [^\n]+)", r"\2\n\n\1", source)
     # The post-build renderer replaces pages made entirely from render helpers.

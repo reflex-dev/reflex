@@ -53,7 +53,6 @@ def guide_card(title: str, description: str, href: str, icon: str) -> rx.Compone
         ),
         rx.el.span(description),
         href=href,
-        aria_label=title,
         class_name="docs-link-card",
     )
 
@@ -76,7 +75,6 @@ def guide_link(title: str, description: str, href: str) -> rx.Component:
         ),
         rx.icon("arrow-right", size=16, stroke_width=1.6, aria_hidden=True),
         href=href,
-        aria_label=title,
         class_name="docs-link-row",
     )
 

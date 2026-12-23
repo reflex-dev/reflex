@@ -70,15 +70,16 @@ def test_deferred_tracker_cannot_drop_script_attributes(props: dict) -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Requires Node")
 @pytest.mark.parametrize(
-    ("mode", "ready_state", "expected"),
+    ("mode", "mode_at_load", "ready_state", "expected"),
     [
-        ("all", "loading", [0, "https://example.com/script.js"]),
-        ("all", "complete", ["https://example.com/script.js"] * 2),
-        ("essential", "complete", [0, 0]),
+        ("all", "all", "loading", [0, "https://example.com/script.js"]),
+        ("all", "essential", "loading", [0, 0]),
+        ("all", "all", "complete", ["https://example.com/script.js"] * 2),
+        ("essential", "essential", "complete", [0, 0]),
     ],
 )
 def test_external_tracker_waits_for_the_page(
-    mode: str, ready_state: str, expected: list
+    mode: str, mode_at_load: str, ready_state: str, expected: list
 ) -> None:
     """Download after the page has loaded, unless consent was withdrawn by then."""
     import reflex as rx
@@ -91,7 +92,7 @@ def test_external_tracker_waits_for_the_page(
             "node",
             "-e",
             """
-const [code, mode, readyState] = process.argv.slice(1);
+const [code, mode, modeAtLoad, readyState] = process.argv.slice(1);
 let onLoad;
 const added = [];
 const window = {
@@ -106,12 +107,14 @@ const document = {
 const setTimeout = (callback) => callback();
 eval(code);
 const states = [added[0]?.src ?? 0];
+window.__reflexCookieConsent.mode = modeAtLoad;
 onLoad?.();
 states.push(added[0]?.src ?? 0);
 console.log(JSON.stringify(states));
 """,
             tracker.children[0].contents._var_value,
             mode,
+            mode_at_load,
             ready_state,
         ],
         capture_output=True,
