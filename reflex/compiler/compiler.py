@@ -28,6 +28,7 @@ from reflex_base.components.memo import (
     MemoDefinition,
     MemoFunctionDefinition,
     create_component_memo,
+    materialize_registered_memo_bodies,
     reset_memo_component_classes,
 )
 from reflex_base.config import Config, get_config
@@ -2043,6 +2044,11 @@ def _compile_frontend(
     # Before the memo snapshot: a plugin's head hook may register a memo.
     head_components = _head_components(app.head_components, config.plugins)
 
+    # Settle memo bodies before snapshotting: a var-returning memo's lazy body
+    # may reference another `@rx.memo` that an AppHarness reload cleared from
+    # `MEMOS`, re-registering it only when read. Doing so after the snapshot
+    # would omit the dependency's own module.
+    materialize_registered_memo_bodies()
     # A snapshot: evaluating a memo body may register another memo.
     definitions = list(MEMOS.values())
     if evaluated is not None:
