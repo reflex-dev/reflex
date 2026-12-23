@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 from pytest_mock import MockerFixture
+from reflex_base import constants
 
+from reflex.compiler import disk_cache
+from reflex.compiler import utils as compiler_utils
 from reflex.plugins import Plugin
 from reflex.utils import build, build_cache
 from reflex.utils import export as export_utils
@@ -250,14 +253,49 @@ def test_effective_frontend_environment_is_fingerprinted(cached_build, monkeypat
 @pytest.mark.skipif(
     os.name == "nt", reason="Frontend build cache is disabled on Windows"
 )
-@pytest.mark.parametrize("name", ["SHLVL", "REFLEX_LOGLEVEL"])
-def test_non_build_environment_change_reuses_cache(cached_build, monkeypatch, name):
-    """Documented shell and logging exclusions do not invalidate a build."""
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SHLVL", "999"),
+        ("REFLEX_LOGLEVEL", "debug"),
+        ("REFLEX_SECRET_KEY", "b" * 64),
+        ("__REFLEX_GENERATED_SECRET_KEY", "c" * 64),
+    ],
+)
+def test_non_build_environment_change_reuses_cache(
+    cached_build, monkeypatch, name, value
+):
+    """Shell, logging and backend-secret values do not invalidate a build."""
     _, _, process = cached_build
     build.build()
-    monkeypatch.setenv(name, "999" if name == "SHLVL" else "debug")
+    monkeypatch.setenv(name, value)
     build.build()
     assert process.call_count == 1
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Frontend build cache is disabled on Windows"
+)
+@pytest.mark.parametrize(
+    "name",
+    [compiler_utils._ASSET_MANIFEST_FILENAME, disk_cache._MANIFEST_FILE],
+)
+def test_compile_bookkeeping_does_not_invalidate_build(cached_build, name: str):
+    """Files the compiler rewrites for its own bookkeeping are not build inputs."""
+    web, _, process = cached_build
+    (web / name).write_text('{"logo.svg": "1:117"}')
+    build.build()
+    (web / name).write_text('{"logo.svg": "2:117"}')
+    build.build()
+    assert process.call_count == 1
+
+
+def test_web_template_hides_cache_from_source_scanners():
+    """Tailwind skips gitignored paths, so the snapshot cannot leak classes into CSS."""
+    ignored = (
+        (constants.Templates.Dirs.WEB_TEMPLATE / ".gitignore").read_text().splitlines()
+    )
+    assert f"/{build_cache._CACHE_DIR}" in ignored
 
 
 def test_failed_build_is_retried(cached_build):

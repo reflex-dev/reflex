@@ -32,6 +32,9 @@ _GENERATED_ROOT_ENTRIES = {
     constants.Dirs.BUILD_DIR,
     ".react-router",
     "reflex.install_frontend_packages.cached",
+    # Reflex's own compile bookkeeping: asset mtimes and the compile manifest.
+    ".asset-manifest.json",
+    "reflex_compile_cache.json",
 }
 _DEPENDENCY_CACHE_ENTRIES = {".vite", ".vite-temp", ".cache"}
 _TELEMETRY_FIELDS = {
@@ -43,7 +46,13 @@ _VERSION_CHECK_PREFIXES = (
     "last_version_check_datetime_",
     "last_version_check_attempt_datetime_",
 )
-_IGNORED_BUILD_ENVIRONMENT_KEYS = {"REFLEX_LOGLEVEL", "SHLVL"}
+_IGNORED_BUILD_ENVIRONMENT_KEYS = {
+    "REFLEX_LOGLEVEL",
+    "SHLVL",
+    # Backend session secrets never reach the frontend build.
+    "REFLEX_SECRET_KEY",
+    "__REFLEX_GENERATED_SECRET_KEY",
+}
 
 
 class _Digest(Protocol):
