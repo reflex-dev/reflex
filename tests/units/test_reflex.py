@@ -1610,6 +1610,7 @@ def test_run_prod_subprocess_exits_zero_on_clean_shutdown(tmp_path, sig):
                 os.kill(pid, signal.SIGKILL)
 
 
+@pytest.mark.parametrize("use_granian", [True, False])
 @pytest.mark.parametrize(
     ("runner_name", "running_mode", "launcher"),
     [
@@ -1624,8 +1625,13 @@ def test_run_prod_takes_signals(
     runner_name: str,
     running_mode: constants.RunningMode,
     launcher: str,
+    use_granian: bool,
 ):
-    """Production and frontend-only preview runs install ``_shutdown_signals``."""
+    """Production and frontend-only preview runs install ``_shutdown_signals``.
+
+    The server kind must not matter: gunicorn and uvicorn run under it too.
+    """
+    mocker.patch("reflex.utils.exec.should_use_granian", return_value=use_granian)
     before = signal.getsignal(signal.SIGINT)
     seen = []
 
