@@ -6,7 +6,7 @@ import subprocess
 import sys
 import typing
 import warnings
-from collections import UserList
+from collections import Counter, OrderedDict, UserList, defaultdict
 from collections.abc import Callable, Sequence
 from typing import (
     Annotated,
@@ -362,6 +362,42 @@ def test_isinstance_checks_container_items(
     """
     assert _isinstance(value, cls, nested=2, treat_var_as_type=True) is as_type
     assert _isinstance(value, cls, nested=2, treat_var_as_type=False) is as_value
+
+
+_ValueT = TypeVar("_ValueT")
+
+
+class _ByName(dict[str, _ValueT], Generic[_ValueT]):
+    """A dict subclass whose type argument is its value type."""
+
+
+@pytest.mark.parametrize(
+    ("value", "type_hint", "expected"),
+    [
+        (Counter("aab"), Counter[str], True),
+        (Counter(), Counter[str], True),
+        (Counter([1]), Counter[str], False),
+        (Counter({"a": "b"}), Counter[str], False),
+        ([1], Counter[str], False),
+        (_ByName(a=1), _ByName[int], True),
+        ([1], _ByName[int], False),
+        (OrderedDict(a=1), OrderedDict[str, int], True),
+        (OrderedDict(a="b"), OrderedDict[str, int], False),
+        (defaultdict(list, {"a": [1]}), defaultdict[str, list], True),
+        (defaultdict(list, {1: [1]}), defaultdict[str, list], False),
+    ],
+)
+def test_isinstance_checks_dict_subclass_items(
+    value: Any, type_hint: Any, expected: bool
+) -> None:
+    """A dict subclass is checked by its key and value types, which need not be its type arguments.
+
+    Args:
+        value: The value to check.
+        type_hint: The subscripted dict subclass.
+        expected: Whether the value matches.
+    """
+    assert _isinstance(value, type_hint, nested=1, treat_var_as_type=False) is expected
 
 
 def test_isinstance_accepts_unchecked_protocol() -> None:
