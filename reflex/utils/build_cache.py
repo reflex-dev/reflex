@@ -46,13 +46,7 @@ _VERSION_CHECK_PREFIXES = (
     "last_version_check_datetime_",
     "last_version_check_attempt_datetime_",
 )
-_IGNORED_BUILD_ENVIRONMENT_KEYS = {
-    "REFLEX_LOGLEVEL",
-    "SHLVL",
-    # Backend session secrets never reach the frontend build.
-    "REFLEX_SECRET_KEY",
-    "__REFLEX_GENERATED_SECRET_KEY",
-}
+_IGNORED_BUILD_ENVIRONMENT_KEYS = {"REFLEX_LOGLEVEL", "SHLVL"}
 
 
 class _Digest(Protocol):

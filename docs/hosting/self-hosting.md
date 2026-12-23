@@ -234,6 +234,8 @@ the effective build environment (including custom variables read by export scrip
 runtime identity, and installed dependency file metadata. Only `REFLEX_LOGLEVEL`
 and the shell nesting level `SHLVL` are excluded from the environment fingerprint.
 Custom builds that use either excluded variable as an input should keep caching disabled.
+`REFLEX_SECRET_KEY` is not part of the fingerprint either, because Reflex does not
+pass the backend's secret keys to the frontend build at all.
 It also verifies snapshot file contents before restoring them. Use it on a local
 macOS or Linux filesystem that reports file modification and change timestamps
 reliably; the cache is bypassed on Windows and when links lead outside tracked inputs.
