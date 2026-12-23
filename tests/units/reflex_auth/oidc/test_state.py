@@ -2107,6 +2107,44 @@ async def test_a_lost_session_restart_does_not_return_to_the_callback(
     assert callback_state.redirect_to_url == APP_INDEX_URL
 
 
+async def test_a_lost_session_restart_lands_on_the_app_s_fallback(
+    callback_state, fake_client, monkeypatch
+):
+    """An app that finishes sign-ins on a page of its own still gets them.
+
+    The app names that page in ``redirect_to_url``, which a callback arriving in
+    a tab without its SessionStorage cannot see. Sent to the index instead, an
+    app that creates the account on that page never creates it.
+    """
+    finish = "https://app.example.com/finish-sign-in/"
+    monkeypatch.setattr(UserinfoAuthState, "_use_popup_flow", _no_popup)
+    monkeypatch.setattr(
+        UserinfoAuthState, "_post_login_fallback_uri", lambda self: finish
+    )
+    _route_callback(callback_state, CALLBACK_NONCE)
+    callback_state.app_state = ""
+    callback_state.redirect_to_url = ""
+
+    assert "redirect_to_login" in repr(await callback_state.auth_callback())
+    await callback_state.redirect_to_login()
+    retried = callback_state.app_state
+
+    captured: dict = {}
+
+    def capture_sync(self, callback=None, redirect_url=None, **kwargs):
+        captured["redirect_url"] = redirect_url
+
+    fake_client.post_responses[TOKEN_URL] = FakeResponse(
+        json_data={"token_type": "Bearer", "access_token": "at-1"}
+    )
+    monkeypatch.setattr(UserinfoAuthState, "_set_tokens", AsyncMock(return_value=None))
+    monkeypatch.setattr(UserinfoAuthState, "_cookie_sync_token_update", capture_sync)
+    _route_callback(callback_state, retried)
+    await callback_state.auth_callback()
+
+    assert captured["redirect_url"] == finish
+
+
 async def test_a_recovered_sign_in_names_the_failure_it_recovered_from(
     state, fake_client, monkeypatch, caplog
 ):

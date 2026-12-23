@@ -2180,7 +2180,8 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         loading page and never navigates away. Nor is the callback endpoint,
         which is where an automatic restart runs: returning to that rejected
         callback after the retry succeeds is ignored as a replay, leaving the
-        user signed in on the loading page.
+        user signed in on the loading page. Either one is replaced by
+        ``_post_login_fallback_uri``.
 
         Returns:
             The post-login redirect target (validated later by ``_safe_redirect_url``).
@@ -2193,8 +2194,24 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         login = get_config().prepend_frontend_path(get_login_endpoint()).rstrip("/")
         callback = urlparse(self._own_callback_uri()).path.rstrip("/")
         if urlparse(str(candidate)).path.rstrip("/") in (login, callback):
-            return self._index_uri()
+            return self._post_login_fallback_uri()
         return str(candidate)
+
+    def _post_login_fallback_uri(self) -> str:
+        """Where a login lands when nothing usable names its destination.
+
+        Returns the index by default. Override it in a provider subclass when
+        the app finishes a sign-in on a page of its own (creating the account,
+        say) and sets ``redirect_to_url`` to that page after starting the
+        login. That value lives in the tab's SessionStorage, so a callback that
+        comes back to a tab without it -- another tab, an in-app browser, a
+        cleared session -- is restarted from the callback page with no
+        destination at all, and lands here instead of on the app's page.
+
+        Returns:
+            The fallback post-login target (validated later by ``_safe_redirect_url``).
+        """
+        return self._index_uri()
 
     def _pending_login_reusable(self) -> bool:
         """Whether the tab's stored ``state`` and verifier can serve this login too.
