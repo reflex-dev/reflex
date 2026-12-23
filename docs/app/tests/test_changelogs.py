@@ -269,6 +269,18 @@ def test_split_changelog_ignores_headings_in_code_samples(fence: str):
     ]
 
 
+@pytest.mark.parametrize("marker", ["- ", "* ", "1. ", "> ", "- > "])
+def test_split_changelog_reads_samples_that_open_on_a_list_marker(marker: str):
+    """The closing fence of such a sample does not open another one."""
+    indent = "> " if marker == "> " else " " * len(marker)
+    v2 = f"## v2\n\n{marker}```python\n{indent}go()\n{indent}```\n\n"
+    v1 = "## v1\n\n- A.\n"
+    assert split_changelog(f"# Reflex Changelog\n\n{v2}{v1}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v2", v2),
+        ReleaseGroup("Reflex Changelog: v1", "v1", v1),
+    ]
+
+
 def test_split_changelog_ignores_a_heading_without_a_version():
     """An empty heading names no release."""
     release = "## v1 (2026-01-01)\n\n- A.\n\n## \n\n- B.\n"

@@ -67,13 +67,15 @@ class PageFeedbackState(rx.State):
     page: str = ""
     step: FeedbackStep = "ask"
     # Backend-only, so a client cannot supply the text post_answer sends.
-    # Each message has the number of the answer it belongs to.
-    _pending: list[tuple[int, str]] = []
+    # Each message has the number and page of the answer it belongs to.
+    _pending: list[tuple[int, str, str]] = []
     _answer: int = 0
 
     @rx.event
     def answer(self, helpful: bool, page: str) -> rx.event.EventSpec | None:
         """Send a yes right away, or open the form after a no.
+
+        A repeated click on a page whose answer is on its way is ignored.
 
         Args:
             helpful: Whether the reader found the page helpful.
@@ -82,7 +84,7 @@ class PageFeedbackState(rx.State):
         Returns:
             The background event that posts a yes, or None.
         """
-        if self.step == "sending" and self.page == page:
+        if self.page == page and self.step in {"sending", "sent", "thanks"}:
             return None
         self.page = page
         self._answer += 1
@@ -92,6 +94,7 @@ class PageFeedbackState(rx.State):
         self.step = "thanks"
         self._pending.append((
             self._answer,
+            page,
             f"Page: {escape_slack_text(self.router.url)}\nScore: \N{THUMBS UP SIGN}",
         ))
         return PageFeedbackState.post_answer()
@@ -130,6 +133,7 @@ class PageFeedbackState(rx.State):
         self.step = "sending"
         self._pending.append((
             self._answer,
+            self.page,
             f"Page: {escape_slack_text(self.router.url)}\n"
             "Score: \N{THUMBS DOWN SIGN}\n"
             f"Reason: {escape_slack_text(reason) or 'none'}\n"
@@ -142,28 +146,28 @@ class PageFeedbackState(rx.State):
         """Post the queued answer to the docs feedback Slack channel.
 
         Returns:
-            A toast when a yes could not be sent, otherwise None: the form
-            reports its own result.
+            A toast when the answer could not be sent, otherwise None. The
+            reader may have left the page whose form shows the failure.
         """
         async with self:
             if not self._pending:
                 return None
-            answer, message = self._pending.pop(0)
-        delivered = lost_yes = False
+            answer, page, message = self._pending.pop(0)
+        delivered = False
         try:
             delivered = await post_to_slack(message, SLACK_DOCS_FEEDBACK_CHANNEL)
         finally:
             async with self:
                 # The reader may have answered again, such as on another page.
                 if self._answer == answer:
-                    lost_yes = self.step == "thanks" and not delivered
                     if self.step == "sending":
                         self.step = "sent" if delivered else "failed"
-                    elif lost_yes:
+                    elif self.step == "thanks" and not delivered:
                         self.step = "ask"
-        if lost_yes:
+        if not delivered:
             return rx.toast.error(
-                "Your answer wasn't sent. Check your connection and try again.",
+                f"Your feedback on {page} wasn't sent. Check your connection "
+                "and try again.",
                 close_button=True,
             )
         return None

@@ -6,6 +6,7 @@ from typing import cast
 import pytest
 import reflex as rx
 from reflex.istate.data import ReflexURL, RouterData
+from reflex_base.utils.format import format_event
 
 from reflex_docs.templates.docpage import feedback_state
 from reflex_docs.templates.docpage.feedback_state import (
@@ -96,6 +97,22 @@ def test_integration_request_rejects_invalid_length(
     assert "Between 10 and 2000 characters" in str(toast)
 
 
+def _assert_not_sent(toast: rx.event.EventSpec | None, page: str) -> None:
+    """Check the toast for feedback that did not reach Slack.
+
+    Args:
+        toast: The event the handler returned.
+        page: The page the reader answered for.
+    """
+    assert toast is not None
+    assert format_event(toast) == format_event(
+        rx.toast.error(
+            f"Your feedback on {page} wasn't sent. Check your connection and try again.",
+            close_button=True,
+        )
+    )
+
+
 def _page_state() -> PageFeedbackState:
     """Create the page feedback state for a reader on one guide.
 
@@ -108,13 +125,9 @@ def _page_state() -> PageFeedbackState:
     return state
 
 
-@pytest.mark.parametrize(
-    ("delivered", "step", "toasted"), [(True, "thanks", False), (False, "ask", True)]
-)
-def test_yes_is_sent_with_one_click(
-    monkeypatch, delivered: bool, step: str, toasted: bool
-) -> None:
-    """Thank the reader for a yes, and ask again if it could not be sent."""
+@pytest.mark.parametrize(("delivered", "step"), [(True, "thanks"), (False, "ask")])
+def test_yes_is_sent_once(monkeypatch, delivered: bool, step: str) -> None:
+    """Send a double-clicked yes once, and ask again if it could not be sent."""
     posts = _mock_slack(monkeypatch, delivered)
     state = _page_state()
 
@@ -122,13 +135,18 @@ def test_yes_is_sent_with_one_click(
     assert event is not None
     assert event.handler.fn is PageFeedbackState.post_answer.fn
     assert (state.page, state.step) == ("/docs/guide/", "thanks")
+    assert PageFeedbackState.answer.fn(state, True, "/docs/guide/") is None
+    assert len(state._pending) == 1
 
     toast = asyncio.run(PageFeedbackState.post_answer.fn(state))
     assert posts == [
         ("Page: https://reflex.dev/docs/guide/\nScore: 👍", "docs-feedback")
     ]
     assert state.step == step
-    assert (toast is not None) == toasted
+    if delivered:
+        assert toast is None
+    else:
+        _assert_not_sent(toast, "/docs/guide/")
 
 
 @pytest.mark.parametrize(("delivered", "step"), [(True, "sent"), (False, "failed")])
@@ -149,7 +167,11 @@ def test_no_opens_a_form_that_reports_its_result(
     assert state.step == "sending"
     assert PageFeedbackState.submit.fn(state, {"reason": "Out of date"}) is None
 
-    asyncio.run(PageFeedbackState.post_answer.fn(state))
+    toast = asyncio.run(PageFeedbackState.post_answer.fn(state))
+    if delivered:
+        assert toast is None
+    else:
+        _assert_not_sent(toast, "/docs/guide/")
     assert posts == [
         (
             "Page: https://reflex.dev/docs/guide/\n"
@@ -163,7 +185,7 @@ def test_no_opens_a_form_that_reports_its_result(
 
 
 def test_a_late_result_leaves_the_next_answer_alone(monkeypatch) -> None:
-    """Finishing one page's post must not report another page's as sent."""
+    """A failed post is reported by name and leaves the other page's step alone."""
     posts = []
     state = _page_state()
 
@@ -182,7 +204,7 @@ def test_a_late_result_leaves_the_next_answer_alone(monkeypatch) -> None:
         PageFeedbackState.answer.fn(state, False, "/docs/other/")
         PageFeedbackState.submit.fn(state, {"reason": "Out of date"})
         released.set()
-        assert await first is None
+        _assert_not_sent(await first, "/docs/guide/")
         assert (state.page, state.step) == ("/docs/other/", "sending")
         await PageFeedbackState.post_answer.fn(state)
 

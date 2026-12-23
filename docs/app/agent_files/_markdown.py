@@ -17,7 +17,7 @@ _FAQ_MARKER_OR_FENCE = re.compile(
 
 _CODE_OR_LINK = re.compile(
     # A fence, including one indented in a list or left open at the end.
-    r"^[ \t>]*(?P<ticks>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=ticks)[`~]*[ \t]*$|.*\Z)"
+    r"^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<ticks>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=ticks)[`~]*[ \t]*$|.*\Z)"
     # An inline code span within one paragraph.
     r"|(?<!`)(?P<span>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=span)(?!`)"
     # The destination of an inline link or image, or of a link definition.

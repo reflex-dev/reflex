@@ -33,8 +33,9 @@ UNPUBLISHED_CHANGELOGS = frozenset({
 _LINK_AFTER_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]+(\(\[#.*)$", re.MULTILINE)
 
 # A code sample, whose lines can start like a heading, or a release's heading.
+# The sample can open on the marker of a list item or quote.
 _SAMPLE_OR_RELEASE = re.compile(
-    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
+    r"^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
     r"|^(?P<release>## +)(?=\S)",
     re.MULTILINE | re.DOTALL,
 )

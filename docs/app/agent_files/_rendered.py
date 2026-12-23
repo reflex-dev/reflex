@@ -34,7 +34,7 @@ _SITE_WIDGETS = re.compile(
 )
 # A code sample, whose comments can look like headings, or a heading.
 _SAMPLE_OR_HEADING = re.compile(
-    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
+    r"^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
     r"|^(?P<level>#{1,6}) +(?P<title>[^\n]*)",
     re.MULTILINE | re.DOTALL,
 )

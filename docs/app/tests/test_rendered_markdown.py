@@ -212,3 +212,25 @@ def test_site_widgets_ignore_headings_in_code_samples():
     assert fill_site_widgets(source, html, "https://reflex.dev/docs/") == (
         "# Integrations\n\n```\n# Show all\n# FAQ\n```\n\nBox\n\n## FAQ\n\nYes.\n"
     )
+
+
+def test_samples_can_open_on_a_list_marker():
+    """The closing fence of such a sample does not open another one."""
+    from agent_files._markdown import absolute_links
+    from agent_files._rendered import fill_site_widgets
+
+    sample = "- ```python\n  # Run\n  ```\n\n"
+    source = (
+        f"{sample}# Integrations\n\n```python\nfrom reflex_docs.gallery import gallery\n```\n\n"
+        "```python\ngallery()\n```\n\n## FAQ\n\nYes.\n"
+    )
+    html = "<main><h1>Integrations</h1><p>Box</p><h2>FAQ</h2><p>Yes.</p></main>"
+    assert fill_site_widgets(source, html, "https://reflex.dev/docs/") == (
+        f"{sample}# Integrations\n\nBox\n\n## FAQ\n\nYes.\n"
+    )
+    exported = absolute_links(
+        f"{sample}[Home](/docs/)\n",
+        "https://reflex.dev/docs/a/",
+        lambda path: f"https://reflex.dev/docs{path}",
+    )
+    assert exported == f"{sample}[Home](https://reflex.dev/docs/)\n"
