@@ -207,6 +207,23 @@ def _is_form_control_component(component: BaseComponent) -> bool:
     )
 
 
+def _can_submit_value(control: Component) -> bool:
+    """Check whether a control can contribute a value to form data.
+
+    Args:
+        control: The form control to inspect.
+
+    Returns:
+        False for statically disabled controls and valueless input types.
+    """
+    disabled = _get_control_prop(control, "disabled")
+    return not (
+        disabled is True
+        or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
+        or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
+    )
+
+
 def _iter_form_controls(
     component: BaseComponent,
     field_name: Any = None,
@@ -509,20 +526,10 @@ class Form(BaseHTML):
         ):
             return
         for control, name in _iter_form_controls(self):
-            if (
-                _resolve_static_string(name) is not None
-                or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
-                # A disabled control is never submitted, named or not.
-                or (
-                    isinstance(
-                        disabled := _get_control_prop(control, "disabled"),
-                        LiteralVar,
-                    )
-                    and disabled._decode() is True
-                )
-            ):
+            if _resolve_static_string(name) or not _can_submit_value(control):
                 continue
-            control_id = _get_static_string_prop(control, "id")
+            get_id = getattr(control, "_get_form_control_id", None)
+            control_id = get_id() if get_id else _get_static_string_prop(control, "id")
             if isinstance(control_id, str):
                 logger.warning(
                     f"The form control with id {control_id!r} has no `name`, so "

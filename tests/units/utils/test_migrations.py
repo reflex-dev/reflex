@@ -16,7 +16,7 @@ from reflex_base import constants
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils import serializers
+from reflex_base.utils import log, serializers
 
 import reflex.model
 from reflex.model import Model, ModelRegistry, get_engine
@@ -1399,7 +1399,10 @@ def _assert_env_failure_reported(
         expected: The first line of the message, naming the failure.
     """
     (record,) = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert record.getMessage() == f"{expected}\n{migrations.CUSTOM_ENV_HINT}"
+    # Outside the reflex CLI the hint reaches the root logger without its markup.
+    assert record.getMessage() == (
+        f"{expected}\n{log.strip_markup(migrations.CUSTOM_ENV_HINT)}"
+    )
     # The traceback goes to the debug log only.
     assert record.exc_info is None
 
