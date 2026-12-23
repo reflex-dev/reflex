@@ -29,7 +29,7 @@ def mock_redis() -> Redis:
     Returns:
         The mocked redis client.
     """
-    keys: dict[bytes, EncodableT | set[EncodableT]] = {}
+    keys: dict[bytes, EncodableT | set[EncodableT] | list[bytes]] = {}
     expire_times: dict[bytes, float] = {}
     event_log: list[dict[str, bytes]] = []
     event_log_new_events = asyncio.Event()
@@ -140,6 +140,23 @@ def mock_redis() -> Redis:
             raise TypeError(WRONGTYPE_MESSAGE)
         return len(keyset)
 
+    async def mock_zrange(key: KeyT, start: int, end: int) -> list[bytes]:  # noqa: RUF029
+        _expire_keys()
+        queue = keys.get(_key_bytes(key), [])
+        if not isinstance(queue, list):
+            raise TypeError(WRONGTYPE_MESSAGE)
+        return queue[start : end + 1 or None]
+
+    async def mock_zrem(key: KeyT, value: KeyT) -> int:
+        queue = await redis_mock.zrange(key, 0, -1)
+        if (member := _key_bytes(value)) not in queue:
+            return 0
+        queue.remove(member)
+        keys[_key_bytes(key)] = queue
+        if not queue:
+            await redis_mock.delete(key)
+        return 1
+
     async def mock_delete(key: KeyT) -> int:  # noqa: RUF029
         _expire_keys()
         key = _key_bytes(key)
@@ -208,7 +225,9 @@ def mock_redis() -> Redis:
         and returns the ID that held it. The lock extension sets the lock's
         expiration to ARGV[2] milliseconds only while it holds ARGV[1], and
         returns 1 when it did. The contender count returns the size of the set
-        in KEYS[1], less one when ARGV[1] is a member.
+        in KEYS[1], less one when ARGV[1] is a member. The lock acquisition
+        takes a free lock nobody queues for, or queues the instance in ARGV[3]
+        in KEYS[2], a sorted set kept here as a list, and takes it in turn.
 
         Args:
             script: The Lua source, which must be one of the state manager's.
@@ -222,10 +241,27 @@ def mock_redis() -> Redis:
             NotImplementedError: If the script is not one of the state manager's.
         """
         if script == _ACQUIRE_LOCK_SCRIPT:
-            lock_key, lock_id, px = keys_and_args
+            lock_key, queue_key, lock_id, px, *waiter = keys_and_args
             owner = await redis_mock.get(lock_key)
-            if owner is not None and owner != lock_id:
-                return 0
+            if owner != lock_id:
+                queue = await redis_mock.zrange(queue_key, 0, -1)
+                if not waiter:
+                    if owner is not None or queue:
+                        return 0
+                else:
+                    instance, absent = map(_key_bytes, waiter)
+                    if instance not in queue:
+                        queue.append(instance)
+                    keys[_key_bytes(queue_key)] = queue
+                    await redis_mock.pexpire(queue_key, int(px))
+                    if owner is not None:
+                        return 0
+                    if queue[0] == absent != instance:
+                        queue.pop(0)
+                        keys[_key_bytes(queue_key)] = queue
+                    if queue[0] != instance:
+                        return queue[0]
+                    await redis_mock.zrem(queue_key, instance)
             await redis_mock.set(lock_key, lock_id, px=int(px))
             return 1
         if script == _RELEASE_LOCK_SCRIPT:
@@ -332,6 +368,8 @@ def mock_redis() -> Redis:
     redis_mock.sadd = mock_sadd
     redis_mock.srem = mock_srem
     redis_mock.scard = mock_scard
+    redis_mock.zrange = mock_zrange
+    redis_mock.zrem = mock_zrem
     redis_mock.pexpire = mock_pexpire
     redis_mock.pipeline = pipeline
     redis_mock.eval = mock_eval

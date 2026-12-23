@@ -942,20 +942,27 @@ async def test_oplock_late_own_waiter_keeps_lease(
 
     first_done = asyncio.Event()
     try_get_lock = state_manager._try_get_lock
+    try_get_queued_lock = state_manager._try_get_queued_lock
     late_attempts = 0
 
-    async def late_try_get_lock(lock_key: bytes, lock_id: bytes) -> bool | None:
+    async def late_try_get_lock(lock_key: bytes, lock_id: bytes) -> bool:
         nonlocal late_attempts
         if asyncio.current_task() is late_task:
             late_attempts += 1
-            if late_attempts == 1:
-                await first_done.wait()
-            elif late_attempts == 2:
-                # Registered as a contender: let the instance see it first.
-                await contention_handled.wait()
+            await first_done.wait()
         return await try_get_lock(lock_key, lock_id)
 
+    async def late_try_get_queued_lock(
+        lock_key: bytes, lock_id: bytes, absent: bytes
+    ) -> int | bytes:
+        nonlocal late_attempts
+        late_attempts += 1
+        # Registered as a contender: let the instance see it first.
+        await contention_handled.wait()
+        return await try_get_queued_lock(lock_key, lock_id, absent)
+
     monkeypatch.setattr(state_manager, "_try_get_lock", late_try_get_lock)
+    monkeypatch.setattr(state_manager, "_try_get_queued_lock", late_try_get_queued_lock)
 
     async def modify(done: asyncio.Event | None = None):
         async with state_manager.modify_state(token) as state:
@@ -2300,14 +2307,16 @@ async def test_oplock_remote_waiter_outlasting_a_lock_expiration_blocks_the_next
 
     # The remote waiter loses every race for the lock until it may take it.
     may_take_lock = asyncio.Event()
-    try_get_lock = remote._try_get_lock
+    try_get_queued_lock = remote._try_get_queued_lock
 
-    async def lose_until_allowed(key: bytes, lock_id: bytes) -> bool | None:
+    async def lose_until_allowed(
+        key: bytes, lock_id: bytes, absent: bytes
+    ) -> int | bytes:
         if not may_take_lock.is_set():
-            return None
-        return await try_get_lock(key, lock_id)
+            return 0
+        return await try_get_queued_lock(key, lock_id, absent)
 
-    monkeypatch.setattr(remote, "_try_get_lock", lose_until_allowed)
+    monkeypatch.setattr(remote, "_try_get_queued_lock", lose_until_allowed)
 
     async with state_manager_redis.modify_state(token):
         lease_task = await state_manager_redis._get_local_lease(token.lock_key)
@@ -2551,14 +2560,16 @@ async def test_oplock_waiter_leaving_keeps_the_next_lease_from_passing_over_its_
 
     # The remote waiters lose every race for the lock until the local instance took it back.
     may_take_lock = asyncio.Event()
-    try_get_lock = remote._try_get_lock
+    try_get_queued_lock = remote._try_get_queued_lock
 
-    async def lose_until_allowed(key: bytes, lock_id: bytes) -> bool | None:
+    async def lose_until_allowed(
+        key: bytes, lock_id: bytes, absent: bytes
+    ) -> int | bytes:
         if not may_take_lock.is_set():
-            return None
-        return await try_get_lock(key, lock_id)
+            return 0
+        return await try_get_queued_lock(key, lock_id, absent)
 
-    monkeypatch.setattr(remote, "_try_get_lock", lose_until_allowed)
+    monkeypatch.setattr(remote, "_try_get_queued_lock", lose_until_allowed)
 
     holder_started = asyncio.Event()
     release_holder = asyncio.Event()
@@ -2693,16 +2704,18 @@ async def test_cancelled_waiter_passes_its_wakeup_on(
     await _subscribed(state_manager_redis)
 
     first_retry = asyncio.Event()
-    try_get_lock = state_manager_redis._try_get_lock
+    try_get_queued_lock = state_manager_redis._try_get_queued_lock
 
-    async def first_waiter_stalls_on_retry(key: bytes, lock_id: bytes) -> bool | None:
-        if lock_id.startswith(b"first:") and state_manager_redis._n_lock_waiters(key):
+    async def first_waiter_stalls_on_retry(
+        key: bytes, lock_id: bytes, absent: bytes
+    ) -> int | bytes:
+        if lock_id.startswith(b"first:"):
             first_retry.set()
             await asyncio.Event().wait()
-        return await try_get_lock(key, lock_id)
+        return await try_get_queued_lock(key, lock_id, absent)
 
     monkeypatch.setattr(
-        state_manager_redis, "_try_get_lock", first_waiter_stalls_on_retry
+        state_manager_redis, "_try_get_queued_lock", first_waiter_stalls_on_retry
     )
 
     async def take_lock(event_name: str) -> float:
@@ -2828,6 +2841,185 @@ async def test_waiter_woken_when_the_holder_lock_expired(
 
     # Woken well before its next re-check of the lock.
     assert await waiting < state_manager_redis.lock_expiration / 10_000 / 2
+
+
+async def _wait_until_queued(
+    state_manager: StateManagerRedis, lock_key: bytes, count: int
+) -> None:
+    """Wait until a number of instances queue for a lock.
+
+    Args:
+        state_manager: The StateManagerRedis whose Redis holds the queue.
+        lock_key: The redis key for the lock.
+        count: The number of instances to wait for.
+    """
+    while (  # noqa: ASYNC110
+        len(await state_manager.redis.zrange(lock_key + b"_queue", 0, -1)) < count
+    ):
+        await asyncio.sleep(0.001)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oplock", [False, True])
+async def test_remote_waiter_not_passed_over_by_back_to_back_modifies(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    root_state: type[RedisTestState],
+    oplock: bool,
+):
+    """A waiter on another instance gets the lock while one instance modifies in a loop.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        other_state_manager: Creates the managers of other app instances.
+        root_state: The root state class.
+        oplock: Whether opportunistic locking is enabled.
+    """
+    loops = 100
+    other = await other_state_manager()
+    state_manager_redis._oplock_enabled = other._oplock_enabled = oplock
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    looped = 0
+    looping = asyncio.Event()
+
+    async def loop():
+        nonlocal looped
+        for _ in range(loops):
+            async with state_manager_redis.modify_state(token) as state:
+                assert isinstance(state, root_state)
+                state.count += 1
+                # Holding the lock a moment makes the waiter queue behind it.
+                await asyncio.sleep(0.002)
+            looped += 1
+            if looped == 5:
+                looping.set()
+
+    loop_task = asyncio.create_task(loop())
+    await looping.wait()
+    async with other.modify_state(token) as state:
+        looped_before_waiter = looped
+        assert isinstance(state, root_state)
+        state.count += 1
+    await loop_task
+
+    assert looped_before_waiter < loops / 5
+    async with other.modify_state(token) as state:
+        assert isinstance(state, root_state)
+        assert state.count == loops + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oplock", [False, True])
+async def test_instances_take_turns_on_a_lock(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    root_state: type[RedisTestState],
+    oplock: bool,
+):
+    """Neither the last holder nor an instance with several waiters skips the line.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        other_state_manager: Creates the managers of other app instances.
+        root_state: The root state class.
+        oplock: Whether opportunistic locking is enabled.
+    """
+    second, third = await other_state_manager(), await other_state_manager()
+    for manager in (state_manager_redis, second, third):
+        manager._oplock_enabled = oplock
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    lock_key = state_manager_redis._lock_key(token)
+    order: list[str] = []
+
+    async def take_turn(manager: StateManagerRedis, name: str):
+        async with manager._lock(token):
+            order.append(name)
+
+    async with asyncio.TaskGroup() as tasks:
+        async with state_manager_redis._lock(token):
+            tasks.create_task(take_turn(second, "second"))
+            await _wait_until_queued(state_manager_redis, lock_key, 1)
+            tasks.create_task(take_turn(second, "second again"))
+            while second._n_lock_waiters(lock_key) < 2:  # noqa: ASYNC110
+                await asyncio.sleep(0)
+            tasks.create_task(take_turn(third, "third"))
+            await _wait_until_queued(state_manager_redis, lock_key, 2)
+        await take_turn(state_manager_redis, "first again")
+
+    assert order[:2] == ["second", "third"]
+    assert sorted(order[2:]) == ["first again", "second again"]
+    assert await state_manager_redis.redis.zrange(lock_key + b"_queue", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_instance_gone_from_the_lock_queue_is_dropped(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    root_state: type[RedisTestState],
+):
+    """An instance that crashed while it queued holds a free lock up only once.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        other_state_manager: Creates the managers of other app instances.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = False
+    state_manager_redis.lock_expiration = 4000
+    gone = await other_state_manager()
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    lock_key = state_manager_redis._lock_key(token)
+    async with state_manager_redis._lock(token):
+        assert await gone._try_get_queued_lock(lock_key, b"gone", b"") == 0
+
+    started = time.monotonic()
+    async with state_manager_redis._lock(token):
+        waited = time.monotonic() - started
+    async with state_manager_redis._lock(token):
+        waited_again = time.monotonic() - started - waited
+
+    recheck = state_manager_redis.lock_expiration / 10_000
+    assert recheck <= waited < 2 * recheck
+    assert waited_again < recheck
+    assert await state_manager_redis.redis.zrange(lock_key + b"_queue", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_cancelled_waiter_leaves_the_lock_queue(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    root_state: type[RedisTestState],
+):
+    """An instance stays in line for a lock until its last waiter is cancelled.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        other_state_manager: Creates the managers of other app instances.
+        root_state: The root state class.
+    """
+    other = await other_state_manager()
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    lock_key = state_manager_redis._lock_key(token)
+
+    async def take_lock():
+        async with other._lock(token):
+            pass
+
+    async with state_manager_redis._lock(token):
+        waiters = [asyncio.create_task(take_lock()) for _ in range(2)]
+        while other._n_lock_waiters(lock_key) < 2:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        await _wait_until_queued(state_manager_redis, lock_key, 1)
+        queues = []
+        for waiter in waiters:
+            waiter.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiter
+            queues.append(
+                await state_manager_redis.redis.zrange(lock_key + b"_queue", 0, -1)
+            )
+
+    assert queues == [[other._instance_id.encode()], []]
 
 
 def test_oplock_hold_time_below_one_millisecond(
