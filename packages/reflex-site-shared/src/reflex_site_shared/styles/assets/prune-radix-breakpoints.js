@@ -17,7 +17,9 @@ export function responsiveValues(sources) {
   const values = new Map();
   for (const source of sources) {
     if (!source.includes("@radix-ui/themes")) continue;
-    for (const [, , name, double, single] of source.matchAll(BREAKPOINT_VALUE)) {
+    for (const [, , name, double, single] of source.matchAll(
+      BREAKPOINT_VALUE,
+    )) {
       if (!values.has(name)) values.set(name, new Set());
       values.get(name).add(double ?? single ?? null);
     }

@@ -122,7 +122,9 @@ _COPY_CODE = rx.vars.FunctionStringVar.create(
 )
 
 
-def _option(label: str, active: rx.Var[bool], on_click: rx.EventSpec) -> rx.Component:
+def _option(
+    label: str, active: rx.Var[bool], on_click: rx.event.EventSpec
+) -> rx.Component:
     """Render one choice of a playground control.
 
     Args:
@@ -155,7 +157,7 @@ def _options(*options: rx.Component) -> rx.Component:
 
 
 def _color_options(
-    colors: list[str], var: rx.Var[str], setter: Callable[[str], rx.EventSpec]
+    colors: list[str], var: rx.Var[str], setter: Callable[[str], rx.event.EventSpec]
 ) -> rx.Component:
     """Show a few colors as options and the rest in a menu of swatches.
 

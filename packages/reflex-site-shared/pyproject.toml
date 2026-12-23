@@ -46,6 +46,7 @@ artifacts = ["/src/**/*.pyi"]
 dependencies = [
     "email-validator",
     "httpx2 >=2.15.1,<3.0",
+    "pillow",
     "pyyaml",
     "reflex-base",
     "reflex-components-code",
