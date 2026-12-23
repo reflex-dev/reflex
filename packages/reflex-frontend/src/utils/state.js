@@ -2827,6 +2827,26 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+/***
+ * Python's float floor division. The rounded quotient can reach a whole number
+ * the exact one stays below (`6 / 0.1` is 60, `6.0 // 0.1` is 59), so this
+ * divides what is left after the remainder, as CPython does.
+ * Division by zero, which Python rejects, keeps JavaScript's result.
+ * @param {number} a The dividend.
+ * @param {number} b The divisor.
+ * @returns {number} The floored quotient of `a / b`.
+ */
+export const pyFloorDiv = (a, b) => {
+  if (b === 0) return a / b;
+  const r = a % b;
+  let quotient = (a - r) / b;
+  if (r !== 0 && r < 0 !== b < 0) quotient -= 1;
+  if (quotient === 0) return a / b < 0 || Object.is(a / b, -0) ? -0 : 0;
+  // The quotient is whole up to rounding, so snap to the nearest integer.
+  const floored = Math.floor(quotient);
+  return quotient - floored > 0.5 ? floored + 1 : floored;
+};
+
 /**
  * Round a binary64 value to the nearest decimal multiple, breaking ties to even.
  * @param {number} x

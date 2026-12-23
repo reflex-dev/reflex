@@ -34,6 +34,7 @@ import {
   pyAnd,
   pyCapitalize,
   pyFlatMap,
+  pyFloorDiv,
   pyLstrip,
   pyMod,
   pyOr,
@@ -167,6 +168,27 @@ describe("python number operations", () => {
     expect(pyMod(-48, -16)).toBe(0);
     expect(pyMod(6, -3, true)).toBe(-0);
     expect(pyMod(-6, 3, true)).toBe(0);
+  });
+
+  test.each([
+    // The quotient rounds up to a whole number, so flooring it is one too many.
+    [6, 0.1, 59],
+    [1, 0.1, 9],
+    [-1, 0.1, -10],
+    [0.7, 0.1, 6],
+    [-7.5, 2, -4],
+    [7.5, -2, -4],
+    [-7.5, -2, 3],
+    [-1, Infinity, -1],
+    // A zero quotient keeps the sign, like Python's.
+    [0, 5, 0],
+    [-0, 5, -0],
+    // Python raises; the page keeps what flooring the quotient gives.
+    [1, 0, Infinity],
+    [-1, 0, -Infinity],
+    [0, 0, NaN],
+  ])("pyFloorDiv(%d, %d) is %d, like Python's float //", (a, b, expected) => {
+    expect(pyFloorDiv(a, b)).toBe(expected);
   });
 
   test.each([
