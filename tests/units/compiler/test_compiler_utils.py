@@ -15,6 +15,7 @@ import pytest
 from reflex_base import constants
 from reflex_base.components.memo import create_passthrough_component_memo
 from reflex_base.js.modules import _SCRIPTS_ATTR, _app_modules, _ScriptModule
+from reflex_base.js.stubs import _TYPESCRIPT_PACKAGE
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_components_core.base.fragment import Fragment
@@ -1078,16 +1079,24 @@ def _script_exports(
     }
 
 
+@pytest.mark.parametrize("prod", [False, True])
 def test_compile_script_modules(
     script_app: tuple[Path, dict, list[list[Path]]],
     monkeypatch: pytest.MonkeyPatch,
+    prod: bool,
 ):
     """Modules are indexed through a link to the app's package.
+
+    Typescript, which reads their types for their stubs, is installed in every
+    mode, so that the app's lockfile is the same in development and production.
 
     Args:
         script_app: the app package, the stand-in script's output and its runs.
         monkeypatch: pytest monkeypatch fixture.
+        prod: whether to compile in production mode.
     """
+    if prod:
+        monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.PROD.value)
     package, report, runs = script_app
     # The directory the link points to; the modules' files are never read.
     package.mkdir()
@@ -1118,12 +1127,11 @@ def test_compile_script_modules(
         "errors": [],
     })
 
-    outputs, package_imports = utils.compile_script_modules(_app_modules())
+    outputs, package_imports, modules = utils.compile_script_modules(_app_modules())
 
     assert runs == [[widget, party, typed]]
     # A symbolic link, or a junction on Windows.
     assert (web_dir / "utils" / "script_modules" / "app").resolve() == package
-
     assert outputs == [
         (
             str(web_dir / "utils" / "scripts.js"),
@@ -1136,9 +1144,15 @@ def test_compile_script_modules(
             ),
         ),
     ]
+    packages = ["canvas-confetti", "dayjs", _TYPESCRIPT_PACKAGE]
     assert package_imports == {
-        "canvas-confetti": [rx.ImportVar(tag=None, render=False)],
-        "dayjs": [rx.ImportVar(tag=None, render=False)],
+        package: [rx.ImportVar(tag=None, render=False)] for package in packages
+    }
+    # What was read of each module, for its stub.
+    assert modules == {
+        widget: report["modules"][str(widget)],
+        party: report["modules"][str(party)],
+        typed: report["modules"][str(typed)],
     }
 
 
@@ -1357,7 +1371,7 @@ def test_compile_script_modules_reads_links_where_they_are(
         "imports": {},
         "errors": [],
     })
-    outputs, _ = utils.compile_script_modules(_app_modules())
+    outputs, _, _ = utils.compile_script_modules(_app_modules())
     assert runs == [[files[0]]]
     specifier = Path("$/utils/script_modules", files[0].relative_to(package.parent))
     assert outputs[-1][1] == (
@@ -1412,6 +1426,7 @@ def test_compile_script_modules_without_modules(
     assert utils.compile_script_modules({}) == (
         [(str(utils.get_web_dir() / "utils" / "scripts.js"), "export default null;\n")],
         {},
+        {},
     )
     assert runs == []
 
@@ -1428,11 +1443,14 @@ def _require_node(*, packages: bool = False) -> None:
 
     Args:
         packages: Whether the test also needs the frontend package's
-            dependencies, which ``npm --prefix packages/reflex-frontend ci``
-            installs.
+            dependencies, the scripts' vite and typescript, which
+            ``npm --prefix packages/reflex-frontend ci`` installs.
     """
     node_modules = FRONTEND_PACKAGE / "node_modules"
-    if shutil.which("node") and (not packages or (node_modules / "vite").is_dir()):
+    if shutil.which("node") and (
+        not packages
+        or ((node_modules / "vite").is_dir() and (node_modules / "typescript").is_dir())
+    ):
         return
     message = "Node.js is unavailable" + (
         f", or {node_modules} is not installed" if packages else ""

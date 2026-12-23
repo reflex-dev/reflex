@@ -18,7 +18,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, TypeVar, get_args, get_origin
 from urllib.parse import urlparse
 
 from reflex_base import constants
@@ -37,6 +37,7 @@ from reflex_base.components.memo import (
 from reflex_base.constants.base import Javascript
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.js.modules import _package_imports, _ScriptModule
+from reflex_base.js.stubs import _TYPESCRIPT_PACKAGE
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
@@ -70,6 +71,9 @@ if TYPE_CHECKING:
 # To re-export this function.
 merge_imports = imports.merge_imports
 write_file = path_ops.write_file
+
+# The type of JSON that Reflex reads back, such as a TypedDict.
+_Shape = TypeVar("_Shape")
 
 
 def installable_libraries(imports: Mapping[str, Collection[ImportVar]]) -> set[str]:
@@ -386,6 +390,76 @@ class _ScriptModulesReport(TypedDict):
     missing: list[_ScriptMissingImport]
 
 
+def _run_web_script(
+    script: str, paths: Iterable[Path], timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a script of ``.web`` on JavaScript modules, with Node.js or Bun.
+
+    Args:
+        script: The script, such as ``script-modules.js``.
+        paths: The modules.
+        timeout: How long it may run, in seconds; unlimited if None.
+
+    Returns:
+        The finished process, with its output.
+
+    Raises:
+        FileNotFoundError: If neither Node.js nor Bun is installed to run it.
+    """
+    runtime = path_ops.get_node_path() or path_ops.get_bun_path()
+    if runtime is None:
+        msg = (
+            "Node.js or Bun not found: Reflex runs one to read the JavaScript "
+            "modules the app imports from Python. You might need to rerun "
+            "`reflex init` or install either."
+        )
+        raise FileNotFoundError(msg)
+    return subprocess.run(
+        [str(runtime), script, *map(str, paths)],
+        cwd=get_web_dir(),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _parse_json(text: str, shape: type[_Shape]) -> _Shape | None:
+    """Parse JSON that Reflex wrote, if it has the shape this version reads.
+
+    Args:
+        text: The JSON, such as the output of a script of ``.web``.
+        shape: Its type, such as the TypedDict of that output.
+
+    Returns:
+        The value, or None if the text is not JSON of that shape, as one that
+        another Reflex version wrote can be.
+    """
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    # Every level: the types in a signature nest as deep as the code's own do.
+    return value if types._isinstance(value, shape, nested=sys.maxsize) else None
+
+
+def _unreadable_output(script: str) -> str:
+    """Say that a script of ``.web`` printed output of another shape, and the fix.
+
+    Args:
+        script: The script.
+
+    Returns:
+        The message.
+    """
+    web_dir = get_web_dir()
+    return (
+        f"{web_dir / script} printed output that this version of Reflex does not "
+        "read, so it is likely left over from another version. Delete "
+        f"{web_dir} so that the next run writes it again."
+    )
+
+
 def _read_script_modules(paths: Sequence[Path]) -> _ScriptModulesReport:
     """Read JavaScript modules with ``script-modules.js``, run in ``.web``.
 
@@ -403,45 +477,21 @@ def _read_script_modules(paths: Sequence[Path]) -> _ScriptModulesReport:
         ReflexRuntimeError: If the script fails, or prints output of another
             shape, as one that another Reflex version left in ``.web`` can.
     """
-    web_dir = get_web_dir()
-    runtime = path_ops.get_node_path() or path_ops.get_bun_path()
-    if runtime is None:
-        msg = (
-            "Node.js or Bun not found: Reflex runs one to read the JavaScript "
-            "modules the app imports from Python. You might need to rerun "
-            "`reflex init` or install either."
-        )
-        raise FileNotFoundError(msg)
-    process = subprocess.run(
-        [str(runtime), _SCRIPT_MODULES_SCRIPT, *map(str, paths)],
-        cwd=web_dir,
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
+    process = _run_web_script(_SCRIPT_MODULES_SCRIPT, paths)
     if process.returncode:
         msg = (
             "Reflex could not read the JavaScript modules the app imports from "
             f"Python: {_SCRIPT_MODULES_SCRIPT} failed. If this repeats, delete "
-            f"{web_dir / Javascript.NODE_MODULES} so that the next run reinstalls "
-            "the frontend packages, or report the error at "
+            f"{get_web_dir() / Javascript.NODE_MODULES} so that the next run "
+            "reinstalls the frontend packages, or report the error at "
             "https://github.com/reflex-dev/reflex/issues:\n"
             f"{process.stderr.strip()}"
         )
         raise ReflexRuntimeError(msg)
-    try:
-        report = json.loads(process.stdout)
-    except ValueError:
-        report = None
-    # Six levels reach the strings in the lists of each module's exports.
-    if not types._isinstance(report, _ScriptModulesReport, nested=6):
-        msg = (
-            f"{web_dir / _SCRIPT_MODULES_SCRIPT} printed output that this version "
-            "of Reflex does not read, so it is likely left over from another "
-            f"version. Delete {web_dir} so that the next run writes it again."
-        )
-        raise ReflexRuntimeError(msg)
-    return cast("_ScriptModulesReport", report)
+    report = _parse_json(process.stdout, _ScriptModulesReport)
+    if report is None:
+        raise ReflexRuntimeError(_unreadable_output(_SCRIPT_MODULES_SCRIPT))
+    return report
 
 
 def _check_script_names(
@@ -536,21 +586,25 @@ def _link_directory(link: Path, target: Path) -> None:
 
 def compile_script_modules(
     modules: Mapping[str, _ScriptModule],
-) -> tuple[list[tuple[str, str]], dict[str, list[ImportVar]]]:
+) -> tuple[
+    list[tuple[str, str]], dict[str, list[ImportVar]], dict[Path, _ScriptExports]
+]:
     """Compile the JavaScript modules the app imports from Python.
 
     They are read with the bundler's parser, so the frontend packages must be
     installed. ``utils/script_modules/<package>`` is linked to the app's
     package directory, so the bundler reads the modules and the files they
-    import where they are, ``utils/scripts.js`` maps each module's Python name
-    to a function that loads it through that link.
+    import where they are, and ``utils/scripts.js`` maps each module's Python
+    name to a function that loads it through that link. An app that imports
+    none runs nothing.
 
     Args:
         modules: The modules, by name.
 
     Returns:
-        The (path, code) outputs, and the npm packages the modules import, to
-        install.
+        The (path, code) outputs; the npm packages to install, which are those
+        the modules import and typescript, which reads their types for
+        ``write_script_stubs``; and what was read of each module, by its file.
 
     Raises:
         ReflexRuntimeError: If a file does not parse, imports a relative path
@@ -562,7 +616,7 @@ def compile_script_modules(
     web_dir = get_web_dir()
     index = str(web_dir / (constants.Dirs.SCRIPTS_PATH + constants.Ext.JS))
     if not modules:
-        return [(index, "export default null;\n")], {}
+        return [(index, "export default null;\n")], {}, {}
     # Not resolved: the bundler reads each file where the path Python imports
     # names it, through any link on the way.
     paths = {
@@ -599,7 +653,7 @@ def compile_script_modules(
         )
         raise ReflexRuntimeError(msg)
     modules_dir = web_dir / constants.Dirs.SCRIPT_MODULES_PATH
-    outputs: list[tuple[str, str]] = []
+    read: dict[Path, _ScriptExports] = {}
     loaders = ""
     for name, module in modules.items():
         path = paths[name]
@@ -609,17 +663,21 @@ def compile_script_modules(
         shown = path.relative_to(package_dir.parent)
         _check_script_names(name, module.names, exports, shown)
         _link_directory(modules_dir / package_dir.name, package_dir)
+        read[module.path] = exports
         specifier = json.dumps(
             f"$/{constants.Dirs.SCRIPT_MODULES_PATH}/{shown.as_posix()}"
         )
         loaders += f"  {json.dumps(name)}: () => import({specifier}),\n"
-    outputs.append((index, f"export default {{\n{loaders}}};\n"))
     package_imports = {
         package: [ImportVar(tag=None, render=False)]
         for file, specifiers in report["imports"].items()
         for package in _package_imports(Path(file), specifiers)
     }
-    return outputs, package_imports
+    # In every mode, so that the app's lockfile is the same in each. The browser
+    # bundle never imports it.
+    package_imports[_TYPESCRIPT_PACKAGE] = [ImportVar(tag=None, render=False)]
+    outputs = [(index, f"export default {{\n{loaders}}};\n")]
+    return outputs, package_imports, read
 
 
 def _restore_bundled_libraries() -> bool:

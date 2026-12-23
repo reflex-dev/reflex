@@ -54,7 +54,7 @@ from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
 from reflex.assets import AssetPathStr, _unlinked_shared_assets
-from reflex.compiler import page_cache, publication, templates, utils
+from reflex.compiler import page_cache, publication, script_stubs, templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
 from reflex.state import BaseState, _hash_frontend_schema, state_snapshot_hashes
@@ -1623,21 +1623,25 @@ def _install_frontend_packages(
     only the modules import, which it does not know yet, so a fresh checkout
     installs them at the versions saved in ``reflex.lock``. Later compiles find
     the parser and install once, which is skipped when the packages have not
-    changed.
+    changed. In development, the modules' type stubs are then written.
 
     Args:
         app: The app.
         imports: The imports of the compiled components.
 
     Returns:
-        The module index in ``utils/scripts.js``.
+        The outputs of the modules: ``utils/scripts.js``.
     """
     script_modules = _app_modules()
     vite = get_web_dir() / Javascript.NODE_MODULES / "vite"
     if script_modules and not vite.is_dir():
         app._get_frontend_packages(imports, prune=False)
-    outputs, script_imports = utils.compile_script_modules(script_modules)
+    outputs, script_imports, modules = utils.compile_script_modules(script_modules)
     app._get_frontend_packages(utils.merge_imports(imports, script_imports))
+    # Stubs are for type checkers during development: a production build leaves
+    # the source tree alone. After the install: reading types needs typescript.
+    if not is_prod_mode():
+        script_stubs.write_script_stubs(modules)
     return outputs
 
 
