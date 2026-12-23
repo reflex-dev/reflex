@@ -191,9 +191,19 @@ def test_a_late_result_leaves_the_next_answer_alone(monkeypatch) -> None:
     assert state.step == "failed"
 
 
-@pytest.mark.parametrize("form_data", [{}, {"comment": "  "}, {"comment": "x" * 501}])
-def test_page_feedback_needs_a_reason_or_a_short_comment(form_data: dict) -> None:
-    """Warn about an empty or oversized form and keep it open."""
+@pytest.mark.parametrize(
+    "form_data",
+    [
+        {},
+        {"comment": "  "},
+        {"comment": "x" * 501},
+        {"reason": "Not on the form", "comment": "Unclear."},
+    ],
+)
+def test_page_feedback_needs_an_offered_reason_or_a_short_comment(
+    form_data: dict,
+) -> None:
+    """Warn about an empty, oversized or altered form and keep it open."""
     state = _page_state()
     state.step = "form"
 

@@ -35,7 +35,7 @@ _LINK_AFTER_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]+(\(\[#.*)$", re.MUL
 # A code sample, whose lines can start like a heading, or a release's heading.
 _SAMPLE_OR_RELEASE = re.compile(
     r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
-    r"|^(?P<release>## )",
+    r"|^(?P<release>## +)(?=\S)",
     re.MULTILINE | re.DOTALL,
 )
 

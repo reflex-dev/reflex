@@ -212,7 +212,7 @@ p + .api-toggle-group { margin-top: 40px; }
 .api-toggle-group > .api-toggle-body { padding-bottom: 24px; }
 .api-permalink { color: var(--subtle-foreground); opacity: 0; }
 .api-permalink:focus-visible { opacity: 1; }
-.api-reference-detail :is(h2, h3, [data-docs-demo] *)[id] { scroll-margin-top: 120px; }
+.api-reference-detail :is(h2, h3, [data-docs-demo] *)[id] { scroll-margin-top: calc(var(--docs-header-height) + var(--docs-bar-height) + 32px); }
 .api-reference-detail :is(summary, .api-name a, .api-permalink, .api-code button):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

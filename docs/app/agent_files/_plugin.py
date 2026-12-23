@@ -2,7 +2,7 @@ import inspect
 import re
 import textwrap
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from html import unescape
@@ -525,6 +525,22 @@ def generate_markdown_file_parts(
         # The page shows these demos running, not their source.
         body = render(without_live_previews(source))
     return ((entry.url_path, f"{_markdown_directive()}\n\n{body.rstrip()}\n"),)
+
+
+def _titled_parts(entry: MarkdownFileEntry) -> Iterator[tuple[Path, str, str]]:
+    """Generate a page's markdown assets, each with the title it is listed by.
+
+    Args:
+        entry: The markdown file metadata and source path.
+
+    Yields:
+        The path, title and content of the page, then of any continuation files.
+    """
+    for path, content in generate_markdown_file_parts(entry):
+        title = entry.title
+        if path != entry.url_path:
+            title = _extract_markdown_title(content) or title
+        yield path, title, content
 
 
 def _component_from_frontmatter_ref(component_ref: str):
@@ -1149,11 +1165,7 @@ def generate_llms_full_txt(
         ).strip(),
         "",
     ]
-    static = (
-        (path, entry.title, content)
-        for entry in markdown_files
-        for path, content in generate_markdown_file_parts(entry)
-    )
+    static = (part for entry in markdown_files for part in _titled_parts(entry))
     dynamic = (
         (entry.url_path, entry.title, content)
         for entry, content in dynamic_markdown_files
@@ -1192,13 +1204,10 @@ def markdown_path_for_trailing_slash_url(path: Path) -> Path:
 
 def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
     markdown_file_entries = generate_markdown_file_entries()
-    markdown_index_entries = tuple(
-        MarkdownIndexEntry(
-            url_path=entry.url_path,
-            title=entry.title,
-            section=entry.section,
-        )
+    parts = tuple(
+        (MarkdownIndexEntry(path, title, entry.section), content)
         for entry in markdown_file_entries
+        for path, title, content in _titled_parts(entry)
     )
     dynamic_api_reference_files = (
         *generate_dynamic_api_reference_files(),
@@ -1207,11 +1216,7 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
     dynamic_api_reference_entries = dynamic_api_reference_index_entries(
         dynamic_api_reference_files
     )
-    markdown_files = tuple(
-        part
-        for entry in markdown_file_entries
-        for part in generate_markdown_file_parts(entry)
-    )
+    markdown_files = tuple((entry.url_path, content) for entry, content in parts)
     markdown_files_by_path = dict(markdown_files)
     legacy_markdown_files = tuple(
         (legacy_path, markdown_files_by_path[target_path])
@@ -1240,18 +1245,21 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
             for path, content in all_markdown_files
         ],
         generate_llms_txt((
-            *markdown_index_entries,
+            *(entry for entry, _content in parts),
             *dynamic_api_reference_entries,
         )),
         generate_llms_full_txt(
-            markdown_file_entries,
-            tuple(
-                (entry, content)
-                for entry, (_path, content) in zip(
-                    dynamic_api_reference_entries,
-                    dynamic_api_reference_files,
-                    strict=True,
-                )
+            (),
+            (
+                *parts,
+                *(
+                    (entry, content)
+                    for entry, (_path, content) in zip(
+                        dynamic_api_reference_entries,
+                        dynamic_api_reference_files,
+                        strict=True,
+                    )
+                ),
             ),
         ),
     )

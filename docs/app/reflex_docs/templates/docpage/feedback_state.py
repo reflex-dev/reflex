@@ -117,7 +117,11 @@ class PageFeedbackState(rx.State):
             return None
         reason = (form_data.get("reason") or "").strip()
         comment = (form_data.get("comment") or "").strip()
-        if not (reason or comment) or len(comment) > _MAX_COMMENT_LENGTH:
+        if (
+            not (reason or comment)
+            or (reason and reason not in _REASONS)
+            or len(comment) > _MAX_COMMENT_LENGTH
+        ):
             return rx.toast.warning(
                 "Please pick a reason or write a comment of up to "
                 f"{_MAX_COMMENT_LENGTH} characters.",

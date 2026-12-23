@@ -504,7 +504,15 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
             toc = [(level, text) for level, text in toc if level <= 2]
             return ((toc, _content), body)
 
-        return make_docpage(routes[index], title, docs[index], comp, actual_path)
+        description = (
+            f"Read the {package} release notes for {groups[index].span}, including "
+            "new features, bug fixes, and breaking changes."
+            if index
+            else None
+        )
+        return make_docpage(
+            routes[index], title, docs[index], comp, actual_path, description
+        )
 
     return tuple(page(index) for index in range(len(routes)))
 

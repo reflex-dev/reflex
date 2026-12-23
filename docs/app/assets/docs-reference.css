@@ -198,8 +198,8 @@ button.docs-reference-type { cursor: help; }
 .docs-reference-default code { font: 400 13px/20px var(--font-jetbrains); }
 .docs-reference-detail { margin-top: 2px; font-size: 13px; line-height: 20px; letter-spacing: normal; }
 .docs-reference-detail summary { width: fit-content; color: var(--subtle-foreground); cursor: pointer; list-style: none; }
-.docs-reference-detail summary::after { content: ' +' / ''; }
-.docs-reference-detail[open] summary::after { content: ' −' / ''; }
+.docs-reference-detail summary::after { content: ' +'; content: ' +' / ''; }
+.docs-reference-detail[open] summary::after { content: ' −'; content: ' −' / ''; }
 .docs-reference-detail code { font: 400 13px/20px var(--font-jetbrains); }
 .docs-reference-detail > code { display: block; margin-top: 4px; white-space: normal; }
 .docs-reference-detail pre {
@@ -224,8 +224,8 @@ button.docs-reference-type { cursor: help; }
   list-style: none;
 }
 .docs-reference summary::-webkit-details-marker { display: none; }
-.docs-disclosure > summary::after { content: '+' / ''; }
-.docs-disclosure[open] > summary::after { content: '−' / ''; }
+.docs-disclosure > summary::after { content: '+'; content: '+' / ''; }
+.docs-disclosure[open] > summary::after { content: '−'; content: '−' / ''; }
 .docs-disclosure > .docs-reference-table { margin-top: 5px; border-bottom: 0; }
 .docs-default-events {
   display: flex;
@@ -257,6 +257,7 @@ button.docs-reference-type { cursor: help; }
 }
 @media (any-pointer: coarse) {
   .docs-playground-option::before { content: ''; position: absolute; inset: -7px -2px; }
+  .docs-playground-options { row-gap: 14px; }
   .docs-playground-file button { height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -266,7 +267,7 @@ button.docs-reference-type { cursor: help; }
   .docs-reference { padding-bottom: 0; }
   /* Options that do not fit beside their name wrap below it. */
   .docs-playground-row { flex-wrap: wrap; justify-content: space-between; gap: 8px 0; }
-  .docs-playground-options { row-gap: 10px; }
+  .docs-playground-options { row-gap: 14px; }
   .docs-playground-code pre { font-size: 13px; }
   .docs-reference-table { margin-top: 14px; }
   .docs-reference-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

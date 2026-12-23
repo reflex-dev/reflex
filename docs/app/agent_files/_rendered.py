@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import textwrap
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
@@ -30,7 +32,12 @@ _SITE_WIDGETS = re.compile(
     r"^from reflex_docs\.\S+ import (?P<names>\([^)]*\)|[^\n]*)\n(?:(?!(?P=ticks)).)*?(?P=ticks)\n+",
     re.MULTILINE | re.DOTALL,
 )
-_SECTION = re.compile(r"^(?=#{1,6} )", re.MULTILINE)
+# A code sample, whose comments can look like headings, or a heading.
+_SAMPLE_OR_HEADING = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
+    r"|^(?P<level>#{1,6}) +(?P<title>[^\n]*)",
+    re.MULTILINE | re.DOTALL,
+)
 SKIP_TAGS = {"script", "style", "nav", "footer", "button", "svg", "form"}
 
 
@@ -91,10 +98,7 @@ def to_markdown(node: Element | str, page_url: str) -> str:
     if isinstance(node, str):
         return re.sub(r"\s+", " ", node)
     if (
-        (
-            node.tag in SKIP_TAGS
-            and not (node.tag == "nav" and node.attrs.get("data-docs-export") == "true")
-        )
+        (node.tag in SKIP_TAGS and node.attrs.get("data-docs-export") != "true")
         or node.attrs.get("aria-hidden") == "true"
         or "hidden" in node.attrs
         or node.attrs.get("data-slot") == "avatar"
@@ -102,6 +106,8 @@ def to_markdown(node: Element | str, page_url: str) -> str:
         return ""
     if "sr-only" in (node.attrs.get("class") or "").split():
         return ""
+    if command := node.attrs.get("data-command"):
+        return f"\n\n```bash\n{command}\n```\n\n"
     if node.tag == "pre":
         code = node.text().strip("\n")
         fence = "`" * max(
@@ -153,7 +159,11 @@ def to_markdown(node: Element | str, page_url: str) -> str:
         )
         return f"{delimiter}{content}{delimiter}"
     if node.tag == "li":
-        return f"\n- {content.strip()}\n"
+        # Blocks after the first line stay in the item only when indented.
+        return f"\n- {textwrap.indent(content.strip(), '  ').lstrip()}\n"
+    if node.tag == "nav" and (label := node.attrs.get("aria-label")):
+        # Without its landmark, the links would belong to the heading before it.
+        return f"\n\n## {label}\n\n{content.strip()}\n\n"
     if node.tag == "br":
         return "\n"
     if node.tag == "table":
@@ -191,6 +201,18 @@ def rendered_content(html: str, page_url: str) -> tuple[str, str]:
     return headings[0].text().strip(), re.sub(r"\n{3,}", "\n\n", content).strip() + "\n"
 
 
+def _headings(source: str) -> list[re.Match[str]]:
+    """Find the headings of a document outside its code samples.
+
+    Args:
+        source: The Markdown.
+
+    Returns:
+        A match for each heading, with its level and title.
+    """
+    return [match for match in _SAMPLE_OR_HEADING.finditer(source) if match["level"]]
+
+
 def fill_site_widgets(source: str, html: str, page_url: str) -> str:
     """Replace the code of a docs-app widget with what the widget displays.
 
@@ -207,17 +229,29 @@ def fill_site_widgets(source: str, html: str, page_url: str) -> str:
         return source
     names = re.findall(r"\w+", setup["names"])
     rendered = rendered_content(html, page_url)[1]
-    sections = _SECTION.split(source[: setup.start()] + source[setup.end() :])
+    shown = _headings(rendered)
+    source = source[: setup.start()] + source[setup.end() :]
+    starts = [match.start() for match in _headings(source)]
+    sections = [source[start:end] for start, end in pairwise([0, *starts, len(source)])]
     for index, section in enumerate(sections):
         if not any(f"{name}(" in section for name in names):
             continue
-        heading = section.partition("\n")[0]
-        level = len(heading) - len(heading.lstrip("#"))
-        _, found, rest = rendered.partition(f"\n{heading}\n")
-        if not found:
+        heading = section.partition("\n")[0].rstrip()
+        found = next((i for i, match in enumerate(shown) if match[0] == heading), None)
+        if found is None:
             msg = f"Missing the section that shows a site widget: {heading}"
             raise ValueError(msg)
-        body = re.split(rf"^#{{1,{level}}} ", rest, maxsplit=1, flags=re.MULTILINE)[0]
+        level = len(shown[found]["level"])
+        following = "".join(sections[index + 1 : index + 2]).partition("\n")[0]
+        end = next(
+            (
+                match.start()
+                for match in shown[found + 1 :]
+                if len(match["level"]) <= level or match[0] == following.rstrip()
+            ),
+            len(rendered),
+        )
+        body = rendered[shown[found].end() : end]
         sections[index] = f"{heading}\n\n{body.strip()}\n\n"
     return "".join(sections)
 

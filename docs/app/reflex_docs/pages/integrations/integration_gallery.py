@@ -50,7 +50,7 @@ def integration_filters() -> rx.Component:
 
 
 def integration_logo(name: str) -> rx.Component:
-    """Render an integration's logo for the current theme.
+    """Render an integration's logo, which decorates its name, for the current theme.
 
     Args:
         name: Integration key.
@@ -65,7 +65,6 @@ def integration_logo(name: str) -> rx.Component:
                 get_integration_logo_url(logo, "light"),
                 get_integration_logo_url(logo, "dark"),
             ),
-            alt=f"{name} logo",
             unstyled=True,
             class_name="size-full object-contain",
         ),

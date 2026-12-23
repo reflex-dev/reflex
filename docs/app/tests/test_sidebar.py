@@ -184,6 +184,7 @@ def test_api_reference_groups_related_symbols():
     )
 
     assert [item.names for item in api_reference] == [
+        "API Reference",
         "App",
         "Config",
         "Environment Variables",
@@ -220,8 +221,28 @@ def test_api_reference_section_order_places_every_page_once():
     paths = {route.path for route in vars(pages).values()}
     assert {f"/api-reference/{slug}/" for slug in section_order} == paths
 
-    links = [item.link for item in api_reference]
+    index, *links = [item.link for item in api_reference]
+    assert index == "/api-reference/"
     assert len(links) == len(set(links)) == len(paths)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("/changelog/", "/changelog/"),
+        ("/changelog/older/", "/changelog/"),
+        ("/docs/changelog/older-3/", "/changelog/"),
+        ("/changelog/reflex-base/", "/changelog/reflex-base/"),
+        ("/changelog/reflex-base-older/", "/changelog/reflex-base/"),
+        ("/changelog/reflex-base-older-2/", "/changelog/reflex-base/"),
+        ("/library/forms/button/low/", "/library/forms/button/"),
+    ],
+)
+def test_continued_pages_select_the_row_they_continue(url, expected):
+    """Pages without a row of their own keep their place in the sidebar."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import normalize_url
+
+    assert normalize_url(url) == expected
 
 
 def test_workflow_sidebar_labels_match_page_headings():

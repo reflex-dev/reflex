@@ -259,8 +259,19 @@ def test_split_changelog_groups_whole_releases():
 
 @pytest.mark.parametrize("fence", ["```", "~~~"])
 def test_split_changelog_ignores_headings_in_code_samples(fence: str):
-    """A comment in a sample is not a release."""
-    release = f"## v1 (2026-01-01)\n\n{fence}python\n## Run\ngo()\n{fence}\n\n- A.\n"
+    """A comment in a sample is not a release, even after a shorter fence."""
+    release = (
+        f"## v1 (2026-01-01)\n\n{fence}python\n## Run\ngo()\n{fence}\n\n"
+        f"{fence}{fence[0]}md\n{fence}\n## Run\n{fence}\n## Stop\n{fence}{fence[0]}\n\n- A.\n"
+    )
+    assert split_changelog(f"# Reflex Changelog\n\n{release}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v1", release)
+    ]
+
+
+def test_split_changelog_ignores_a_heading_without_a_version():
+    """An empty heading names no release."""
+    release = "## v1 (2026-01-01)\n\n- A.\n\n## \n\n- B.\n"
     assert split_changelog(f"# Reflex Changelog\n\n{release}", 1) == [
         ReleaseGroup("Reflex Changelog", "v1", release)
     ]
@@ -289,10 +300,14 @@ def test_older_releases_have_their_own_pages():
     """Every group of a long changelog has a page, titled by its versions."""
     from reflex_docs.pages.docs import _docs_dir, doc_routes
 
-    titles = {route.path: route.title for route in doc_routes}
+    pages = {route.path: route for route in doc_routes}
     for package, path in discover_changelogs(_docs_dir.parent).items():
         title = changelog_page_title(package)
         _, *older = split_changelog(normalize_changelog(path.read_text(), title))
         for index, group in enumerate(older, 1):
             route = f"/changelog/{older_releases_name(package, index)}/"
-            assert titles[route] == f"{group.title} · Changelog · Reflex Docs"
+            assert pages[route].title == f"{group.title} · Changelog · Reflex Docs"
+            assert pages[route].description == (
+                f"Read the {package} release notes for {group.span}, including new "
+                "features, bug fixes, and breaking changes."
+            )

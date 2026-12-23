@@ -5,12 +5,12 @@
 .docs-article a:has(> .docs-heading) { gap: 10px; }
 .docs-article a > .docs-heading,
 .docs-article a > .docs-heading + svg { margin-block: 0; }
-.docs-article a:has(> h1) { margin-block: 0 16px; }
-.docs-article a:has(> h2) { margin-block: 56px 24px; }
-.docs-article a:has(> h3) { margin-block: 40px 16px; }
-.docs-article a:has(> h4) { margin-block: 32px 8px; }
-.docs-article > a:has(> h2):not(:first-child),
-.docs-article > .rt-Box > a:has(> h2):not(:first-child) {
+.docs-article a:has(> h1:where(.docs-heading)) { margin-block: 0 16px; }
+.docs-article a:has(> h2:where(.docs-heading)) { margin-block: 56px 24px; }
+.docs-article a:has(> h3:where(.docs-heading)) { margin-block: 40px 16px; }
+.docs-article a:has(> h4:where(.docs-heading)) { margin-block: 32px 8px; }
+.docs-article > a:has(> h2:where(.docs-heading)):not(:first-child),
+.docs-article > .rt-Box > a:has(> h2:where(.docs-heading)):not(:first-child) {
   padding-top: 48px;
   border-top: 1px solid var(--border);
 }
@@ -69,7 +69,7 @@
   letter-spacing: -.01em;
   overflow-wrap: anywhere;
 }
-.docs-article a:has(> h1) + p.docs-prose { font-size: 17px; line-height: 27px; }
+.docs-article a:has(> h1:where(.docs-heading)) + p.docs-prose { font-size: 17px; line-height: 27px; }
 .docs-article .docs-prose strong { color: var(--foreground); font-weight: 500; }
 .docs-article :is(p, td, .docs-aside-body) > a:not([data-docs-demo] *),
 .docs-article .docs-prose a {
@@ -89,7 +89,7 @@
 }
 
 /* Under a third-level heading, text sits close to its code. */
-.docs-article a:has(> h3) + [data-language]:has(+ .docs-prose) { margin-bottom: 16px; }
+.docs-article a:has(> h3:where(.docs-heading)) + [data-language]:has(+ .docs-prose) { margin-bottom: 16px; }
 
 /* Lists. A string marker keeps the list role in Safari. */
 .docs-article :is(ul, ol):has(> li.docs-prose) {
@@ -117,7 +117,7 @@
 }
 .docs-article ul ul > li.docs-prose::before { opacity: .55; }
 .docs-article ol > li.docs-prose::before {
-  content: counter(list-item) '.' / '';
+  content: counter(list-item) '.';
   position: absolute;
   left: 0;
   color: var(--subtle-foreground);
@@ -133,7 +133,7 @@
 }
 .docs-onboarding .docs-article > ol:has(> li > :is(strong, a):first-child) > li:last-child { padding-bottom: 0; }
 .docs-onboarding .docs-article > ol:has(> li > :is(strong, a):first-child) > li::before {
-  content: counter(list-item) / '';
+  content: counter(list-item);
   display: grid;
   place-items: center;
   width: 26px;
@@ -160,7 +160,7 @@
   line-height: 26px;
 }
 .docs-onboarding .docs-article > ol > li > a:first-child { text-decoration: none; }
-.docs-onboarding .docs-article > ol > li > a:first-child::after { content: '\00a0\00a0→' / ''; }
+.docs-onboarding .docs-article > ol > li > a:first-child::after { content: '\00a0\00a0→'; content: '\00a0\00a0→' / ''; }
 .docs-onboarding .docs-article > ol > li > a:first-child:hover { text-decoration: underline 1px; }
 
 /* What happens in order, beside a line of small marks. */
@@ -233,7 +233,7 @@
   .docs-article .docs-tutorial-intro > div:first-child p { font-size: 17px !important; line-height: 27px !important; }
   .docs-article .docs-tutorial-intro > div:last-child p { font-size: 16px !important; line-height: 26px !important; }
 }
-.docs-article .docs-definition {
+.docs-article .docs-definition:is(*, :hover) {
   gap: 6px;
   padding: 0;
   border: 0;
@@ -816,7 +816,7 @@
 .docs-article .docs-tab {
   flex-shrink: 0;
   min-height: 44px;
-  scroll-margin-top: 112px;
+  scroll-margin-top: calc(var(--docs-header-height) + var(--docs-bar-height) + 32px);
   color: var(--secondary-text);
   font-size: 15px;
   line-height: 22px;
@@ -896,7 +896,7 @@
   width: 100%;
   padding: 16px 0;
   border-radius: 0;
-  scroll-margin-top: 112px;
+  scroll-margin-top: calc(var(--docs-header-height) + var(--docs-bar-height) + 32px);
   color: var(--foreground);
   font-size: 16px;
   font-weight: 500;
@@ -973,7 +973,7 @@
 .docs-link-row .docs-link-row-title { color: var(--foreground); font-size: 16px; font-weight: 450; line-height: 24px; }
 .docs-link-row > svg { flex-shrink: 0; }
 .docs-link-row:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
-.docs-article a:has(> h2):has(+ p + .docs-link-rows) { margin-bottom: 12px; }
+.docs-article a:has(> h2:where(.docs-heading)):has(+ p + .docs-link-rows) { margin-bottom: 12px; }
 .docs-article p + .docs-link-rows { margin-top: 28px; }
 .docs-link-cards {
   display: grid;

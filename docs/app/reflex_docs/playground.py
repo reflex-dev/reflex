@@ -71,6 +71,12 @@ _OPENING_VALUES = {
 }
 
 
+# A preview argument that takes the value of one control.
+_CONTROL_ARGUMENT = re.compile(
+    r"""^(?P<indent>\s*)(?P<name>\w+)=props\.get\("(?P=name)"\),?$"""
+)
+
+
 class PropOptions(NamedTuple):
     """The values a control offers and the one it opens with."""
 
@@ -116,6 +122,21 @@ def _literal_values(type_: object) -> tuple[object, ...]:
     )
 
 
+def _default_value(component: type[Component], name: str) -> object:
+    """Find the value a component gives a prop that is not passed.
+
+    Args:
+        component: The documented component.
+        name: The prop's name.
+
+    Returns:
+        The value, or None when the component leaves the prop unset.
+    """
+    field = component.get_fields().get(name)
+    default = field.default if field is not None else None
+    return default._var_value if isinstance(default, rx.vars.LiteralVar) else default
+
+
 def prop_options(
     prop: PropDocumentation, component: type[Component]
 ) -> PropOptions | None:
@@ -148,7 +169,16 @@ def prop_options(
     values = _literal_values(type_)
     if not values:
         return None
-    return PropOptions(values, opening if opening in values else values[0], False)
+    # A vertical stack opens as a column, not with the first direction there is.
+    opening = next(
+        (
+            value
+            for value in (opening, _default_value(component, prop.name))
+            if value in values
+        ),
+        values[0],
+    )
+    return PropOptions(values, opening, False)
 
 
 def playground_props(
@@ -202,11 +232,16 @@ def playground_lines(
         return [PropLine(indent, name) for name in names]
 
     if not preview:
-        return [f"{component_call}(", *props("    "), ")"]
+        return [f"{component_call}(", '    "Preview",', *props("    "), ")"]
 
     source = re.sub(r"^lambda\s+\*\*props\s*:\s*", "", preview.strip())
     lines: list[str | PropLine] = []
     for line in textwrap.dedent(source).rstrip().split("\n"):
+        if argument := _CONTROL_ARGUMENT.match(line):
+            # Without a control the preview passes None, the same as leaving it out.
+            if argument["name"] in names:
+                lines.append(PropLine(argument["indent"], argument["name"]))
+            continue
         before, marker, after = line.partition("**props")
         if not marker:
             lines.append(line)

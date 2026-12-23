@@ -161,3 +161,54 @@ def test_site_widgets_show_their_output(fence: str):
         f"{intro}## Browse\n\n### Box\n\nShare files.\n\n{faq}"
     )
     assert fill_site_widgets(intro + faq, html, url) == intro + faq
+
+
+def test_controls_that_carry_content_are_exported():
+    """A command, a word that opens a dialog and a landmark's name keep their place."""
+    from agent_files._rendered import rendered_content
+
+    assert rendered_content(
+        "<main><h1>Docs</h1><h2>Python Framework</h2>"
+        '<nav aria-label="Quick links" data-docs-export="true">'
+        '<a href="/docs/a/">A</a></nav>'
+        '<p>Request it <button data-docs-export="true">here</button>.</p>'
+        '<div><button data-docs-export="true" data-command="pip install reflex">'
+        '<span>pip install reflex</span></button><a href="/docs/b/">B</a></div></main>',
+        "https://reflex.dev/docs/",
+    ) == (
+        "Docs",
+        "# Docs\n\n## Python Framework\n\n## Quick links\n\n"
+        "[A](https://reflex.dev/docs/a/)\n\nRequest it here.\n\n"
+        "```bash\npip install reflex\n```\n\n[B](https://reflex.dev/docs/b/)\n",
+    )
+
+
+def test_list_items_keep_their_blocks():
+    """A paragraph after an item's first line is indented, so it stays in the item."""
+    from agent_files._rendered import rendered_content
+
+    assert rendered_content(
+        "<main><h1>Recipes</h1><ul><li><strong>Portable</strong><p>Easy to copy.</p>"
+        "</li><li>Themed</li></ul></main>",
+        "https://reflex.dev/docs/recipes/",
+    ) == (
+        "Recipes",
+        "# Recipes\n\n- Portable\n\n  Easy to copy.\n\n- Themed\n",
+    )
+
+
+def test_site_widgets_ignore_headings_in_code_samples():
+    """A comment is not a heading, and a widget can sit under the page's title."""
+    from agent_files._rendered import fill_site_widgets
+
+    source = (
+        "```python\nfrom reflex_docs.gallery import gallery\n```\n\n"
+        "# Integrations\n\n```python\n# Show all\ngallery()\n```\n\n## FAQ\n\nYes.\n"
+    )
+    html = (
+        "<main><h1>Integrations</h1><pre># Show all\n# FAQ</pre><p>Box</p>"
+        "<h2>FAQ</h2><p>Yes.</p></main>"
+    )
+    assert fill_site_widgets(source, html, "https://reflex.dev/docs/") == (
+        "# Integrations\n\n```\n# Show all\n# FAQ\n```\n\nBox\n\n## FAQ\n\nYes.\n"
+    )

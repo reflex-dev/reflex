@@ -16,6 +16,7 @@ def request_integration_dialog() -> rx.Component:
         trigger=rx.el.button(
             "here",
             type="button",
+            custom_attrs={"data-docs-export": "true"},
             class_name="cursor-pointer rounded-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         ),
         content=rx.el.form(

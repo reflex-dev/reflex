@@ -171,14 +171,22 @@ def collatz_example():
 ```
 
 ```python test
-def test_collatz_steps_down_to_one(demo):
+def test_collatz_steps_down_to_one(demo, page):
     count = demo.get_by_text(re.compile(r"^\d+$"))
     expect(count).to_have_text("1")
+    # Each step shows for half a second, so record them instead of polling.
+    count.evaluate("""node => {
+        window.steps = [node.textContent];
+        new MutationObserver(() => window.steps.push(node.textContent)).observe(
+            node, { characterData: true, childList: true, subtree: true }
+        );
+    }""")
     demo.get_by_role("textbox").fill("8")
     demo.get_by_role("textbox").blur()
-    expect(count).to_have_text("8")
-    expect(count).to_have_text("4")
-    expect(count).to_have_text("1")
+    page.wait_for_function(
+        "() => window.steps.length > 1 && window.steps.at(-1) === '1'"
+    )
+    assert page.evaluate("window.steps") == ["1", "8", "4", "2", "1"]
 ```
 
 In this example, we run the [Collatz Conjecture](https://en.wikipedia.org/wiki/Collatz_conjecture) on a number entered by the user.

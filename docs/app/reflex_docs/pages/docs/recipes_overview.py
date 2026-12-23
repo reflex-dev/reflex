@@ -55,6 +55,7 @@ def recipe_card(category: str, doc: str) -> rx.Component:
         sentence + stop.strip(),
         f"/recipes/{category}/{name.replace('_', '-')}/",
         rx.icon(RECIPE_ICONS.get(name, "shapes"), size=20, aria_hidden=True),
+        heading=rx.el.h4,
     )
 
 

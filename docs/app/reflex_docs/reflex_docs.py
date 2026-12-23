@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import cached_property, partial, wraps
+from functools import cached_property, partial, update_wrapper, wraps
 
 import reflex as rx
 import reflex_enterprise as rxe
@@ -90,8 +90,11 @@ def _stable_page_factory(
         """
         return deepcopy(template.pristine)
 
-    page.__module__ = _page_module(path)
-    return page
+    # The compiler tracks the source files of the wrapped function, which must stay
+    # those of the page: only the outer name decides where its components go.
+    named = update_wrapper(partial(page), page)
+    named.__module__ = _page_module(path)
+    return named
 
 
 def _llms_txt_directive() -> rx.Component:

@@ -527,7 +527,7 @@ div.docs-reading-layout > .docs-reading-column {
   letter-spacing: -.006em;
 }
 .docs-breadcrumb li { margin: 0; white-space: nowrap; }
-.docs-breadcrumb li + li::before { content: '/' / ''; margin-inline: 8px; }
+.docs-breadcrumb li + li::before { content: '/'; content: '/' / ''; margin-inline: 8px; }
 .docs-breadcrumb li > * { color: inherit; font: inherit; text-decoration: none; }
 .docs-breadcrumb li:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .docs-breadcrumb li:last-child > * { color: var(--foreground); }
@@ -681,8 +681,9 @@ div.docs-reading-layout > .docs-reading-column {
   .docs-page-actions > button:last-of-type { border-radius: 0 999px 999px 0; }
 }
 
-/* Demos with no color of their own take the brand's ink. */
-html .radix-themes[data-is-root-theme='true'][data-accent-color='gray'] {
+/* Demos with no color of their own take the brand's ink, as do their overlays:
+   Radix repeats the root theme on those, which only then carry its own classes. */
+html .radix-themes[data-accent-color='gray']:is([data-is-root-theme='true'], [class*='rt-']) {
   --accent-9: var(--foreground);
   --accent-10: color-mix(in srgb, var(--foreground) 85%, var(--background));
   --accent-11: color-mix(in srgb, var(--foreground) 95%, var(--background));

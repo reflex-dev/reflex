@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.parse import urlsplit
 
-from PIL import Image
+from PIL import ExifTags, Image
 
 import reflex as rx
 from reflex import constants
@@ -301,6 +301,29 @@ def img_comp_xd(src: rx.Var[str]) -> rx.Component:
     )
 
 
+def _image_size(path: Path) -> dict[str, int]:
+    """Read the size at which browsers show an image.
+
+    Args:
+        path: The image file.
+
+    Returns:
+        The width and height, or nothing when the file cannot be read as an image.
+    """
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+            # Metadata that follows the pixels is left out rather than decoded.
+            sideways = "exif" in image.info and image.getexif().get(
+                ExifTags.Base.Orientation, 1
+            ) in {5, 6, 7, 8}
+    except (OSError, ValueError, SyntaxError):
+        return {}
+    if sideways:
+        width, height = height, width
+    return {"width": width, "height": height}
+
+
 def doc_image(src: str) -> rx.Component:
     """Render a Markdown image, reserving its space when the file is a local asset.
 
@@ -310,13 +333,16 @@ def doc_image(src: str) -> rx.Component:
     Returns:
         The image, with its intrinsic size when it is known.
     """
-    address = urlsplit(src).path
-    asset = address.removeprefix(get_config().prepend_frontend_path("/")).lstrip("/")
+    address = urlsplit(src)
+    asset = address.path.removeprefix(get_config().prepend_frontend_path("/")).lstrip(
+        "/"
+    )
     path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
     size = {}
-    if src.startswith("/") and path.suffix in _SIZED_IMAGES and path.is_file():
-        with Image.open(path) as image:
-            size = {"width": image.width, "height": image.height}
+    # An address that starts with two slashes names another host.
+    local = src.startswith("/") and not address.netloc
+    if local and path.suffix in _SIZED_IMAGES and path.is_file():
+        size = _image_size(path)
     return rx.el.img(
         src=src,
         alt="Documentation image",

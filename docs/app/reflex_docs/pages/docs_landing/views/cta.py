@@ -47,7 +47,11 @@ def install_command() -> rx.Component:
         ),
         type="button",
         aria_label=f"Copy {INSTALL_COMMAND}",
-        custom_attrs={"data-command": INSTALL_COMMAND, "onClick": _COPY_COMMAND},
+        custom_attrs={
+            "data-command": INSTALL_COMMAND,
+            "data-docs-export": "true",
+            "onClick": _COPY_COMMAND,
+        },
         class_name="dl-action dl-action-primary dl-install",
     )
 

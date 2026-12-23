@@ -2,7 +2,18 @@
 components:
   - rx.avatar
 Avatar: |
-  lambda **props: rx.hstack(rx.avatar(src="https://web.reflex-assets.dev/other/logo.jpg", alt="Reflex logo", **props), rx.avatar(fallback="RX", **props), spacing="3")
+  lambda **props: rx.hstack(
+      rx.avatar(
+          src="https://web.reflex-assets.dev/other/logo.jpg",
+          alt="Reflex logo",
+          **props
+      ),
+      rx.avatar(
+          fallback="RX",
+          **props
+      ),
+      spacing="3",
+  )
 ---
 
 # Avatar

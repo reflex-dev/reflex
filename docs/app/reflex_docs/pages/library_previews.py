@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import reflex as rx
 from reflex.utils.format import to_snake_case
@@ -62,7 +62,11 @@ def browse_guide(source: str) -> tuple[list[tuple[int, str]], rx.Component]:
 
 
 def link_card(
-    title: str, description: str | rx.Component, href: str, media: rx.Component
+    title: str,
+    description: str | rx.Component,
+    href: str,
+    media: rx.Component,
+    heading: Callable[..., rx.Component] = rx.el.h3,
 ) -> rx.Component:
     """Link to a page with a mark, its name and one sentence.
 
@@ -71,13 +75,14 @@ def link_card(
         description: What the destination covers.
         href: Destination URL.
         media: Decorative logo or icon shown above the name.
+        heading: The element of the name, one level below the group's own.
 
     Returns:
         A single focusable card.
     """
     return rx.el.a(
         media,
-        rx.el.h3(
+        heading(
             title,
             rx.icon("arrow-right", size=16, aria_hidden=True),
             class_name="docs-browse-card-title",

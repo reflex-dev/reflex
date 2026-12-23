@@ -915,7 +915,7 @@ def test_class_reference_documents_defaults_and_method_details(monkeypatch):
 @pytest.mark.parametrize(
     ("preview", "expected"),
     [
-        ("", 'rx.spinner(\n    size="3",\n    loading=True,\n)'),
+        ("", 'rx.spinner(\n    "Preview",\n    size="3",\n    loading=True,\n)'),
         (
             "lambda **props: rx.hstack(\n"
             "    rx.spinner(**props),\n"

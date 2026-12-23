@@ -262,7 +262,6 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
     padding: 8px;
   }
   html .ReflexSearch-overlay .ReflexSearch-hit { padding: 12px; }
-  html .ReflexSearch-overlay .ReflexSearch-hit[data-selected="true"]:not(:active) { background: transparent; }
   html .ReflexSearch-overlay .ReflexSearch-hitArrow { display: none; }
   html .ReflexSearch-overlay .ReflexSearch-hitDescription { padding-right: 0; }
   html .ReflexSearch-overlay .ReflexSearch-emptyState {
@@ -271,6 +270,11 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
     text-align: left;
   }
   html .ReflexSearch-overlay .ReflexSearch-footer { padding-inline: 20px; }
+}
+
+/* Touch has no use for the row that the arrow keys would open. */
+@media (max-width: 40rem) and (hover: none) {
+  html .ReflexSearch-overlay .ReflexSearch-hit[data-selected="true"]:not(:active) { background: transparent; }
 }
 
 /* Copy page and its menu are one split pill. */
@@ -585,7 +589,18 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
   .docs-feedback-actions button { height: 44px; }
   .docs-feedback-actions button[type='submit'] { padding-inline: 20px; }
 }
+/* Shadows and backgrounds are dropped here, so edges and selection need borders. */
 @media (forced-colors: active) {
+  .docs-page-actions,
+  .docs-page-actions-menu,
+  .docs-feedback-form,
+  [data-slot="popover-popup"]:has(> .docs-feedback-content),
+  .docs-feedback-content :is(textarea, button, div:has(> input[data-slot="input"])),
+  .docs-feedback-form :is(textarea, button),
+  .cookie-panel,
+  .cookie-panel p + div button { border: 1px solid; }
+  .docs-page-actions:has(:focus-visible) { outline: 2px solid; outline-offset: 2px; }
+  .docs-feedback-content button[aria-pressed='true'] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .docs-feedback-reasons label { border: 1px solid; }
   .docs-feedback-reasons label:has(:checked) { background: Highlight; color: HighlightText; forced-color-adjust: none; }
 }
@@ -596,7 +611,7 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
   .docs-page-actions-menu > div > :is(a, button),
   [data-slot="popover-popup"]:has(> .docs-feedback-content),
   .docs-feedback-content :is(input, textarea, button),
-  .docs-feedback-spinner {
+  .docs-feedback-row .docs-feedback-spinner {
     transition: none;
     animation: none;
   }

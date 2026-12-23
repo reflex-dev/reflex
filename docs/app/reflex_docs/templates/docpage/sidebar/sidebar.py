@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import Sequence
 
 import reflex as rx
@@ -344,6 +345,10 @@ def create_sidebar_section(
     )
 
 
+# The pages that continue a changelog; the main one has no package in its route.
+_OLDER_CHANGELOG = re.compile(r"^(/changelog(?:/.+(?=-older))?)[/-]older(?:-\d+)?$")
+
+
 def normalize_url(url: str | None) -> str:
     """Normalize a docs route for static sidebar selection."""
     if not url:
@@ -358,6 +363,7 @@ def normalize_url(url: str | None) -> str:
         path = path.removeprefix("/docs")
     if path.startswith("/library/") and path.endswith("/low"):
         path = path.removesuffix("/low")
+    path = _OLDER_CHANGELOG.sub(r"\1", path)
     return path.rstrip("/") + "/"
 
 

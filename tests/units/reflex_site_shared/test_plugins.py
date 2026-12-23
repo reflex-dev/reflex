@@ -203,6 +203,9 @@ def test_paint_first_holds_the_modules_of_each_page(tmp_path: Path):
     )
     plain = _PRELOAD.format("modulepreload") + tail
     (tmp_path / "plain.html").write_text(plain, encoding="utf-8")
+    # The fallback is blank until its modules run, so it must not wait for a paint.
+    fallback = f'<script type="module" async="">{_ENTRY}</script>'
+    (tmp_path / "__spa-fallback.html").write_text(fallback, encoding="utf-8")
 
     PaintFirstPlugin().post_build(static_dir=tmp_path)
 
@@ -211,6 +214,7 @@ def test_paint_first_holds_the_modules_of_each_page(tmp_path: Path):
         f"{_ENTRY}</script>{plugins._START_AFTER_PAINT}{tail}"
     )
     assert (tmp_path / "plain.html").read_text(encoding="utf-8") == plain
+    assert (tmp_path / "__spa-fallback.html").read_text(encoding="utf-8") == fallback
 
 
 @_needs_node
@@ -310,14 +314,15 @@ def test_radix_breakpoints_keep_what_the_app_uses():
     output = _run_node(
         r"""
 const { responsiveValues, pruneBreakpoints } = await import(process.argv[1]);
-const theme = 'import {Grid} from "@radix-ui/themes"; ';
 const values = responsiveValues([
-  theme + 'jsx(Grid,{columns:({ ["initial"] : "1", ["sm"] : "2" }),className:"xs:flex lg:flex"})',
-  theme + "jsx(Grid,{gap:{ md: size, xl: '10px' }})",
-  'const theme = { ["lg"] : "3" }',
+  'jsx(Grid,{columns:({ ["initial"] : "1", ["sm"] : "2" }),className:"xs:flex lg:flex"})',
+  "jsx(Grid,{gap:{ md: size, xl: '10px' }})",
+  // A memo receives breakpoints from a page that imports nothing from Radix.
+  'jsx(Memo,{width:({ ["lg"] : "auto" })})',
 ]);
 const rule = (selector, parent) => ({
   selector,
+  nodes: [{ value: selector.endsWith("-w") ? `var(--width-${selector.slice(1, 3)})` : "0" }],
   get selectors() { return this.selector.split(", "); },
   set selectors(items) { this.selector = items.join(", "); },
   parent,
@@ -333,7 +338,8 @@ const media = (...selectors) => {
 media(".xs\\:rt-r-m-2");
 media(".sm\\:rt-r-m-2", ".sm\\:rt-r-m-3", ".sm\\:-rt-r-m-3, .sm\\:-rt-r-m-2", ".rt-Grid");
 media(".md\\:rt-r-m-9");
-media(".lg\\:rt-r-m-3");
+media(".lg\\:rt-r-m-3", ".lg\\:rt-r-mt-auto", ".lg\\:rt-r-w");
+media(".xs\\:rt-r-w");
 media(".xl\\:rt-r-w");
 root.walkRules = (visit) =>
   root.nodes.flatMap((node) => node.nodes).forEach((node) => visit(node));
@@ -347,10 +353,11 @@ console.log(JSON.stringify([
     )
 
     assert json.loads(output) == [
-        [["sm", ["2"]], ["md", [None]], ["xl", ["10px"]]],
+        [["sm", ["2"]], ["md", [None]], ["xl", ["10px"]], ["lg", ["auto"]]],
         [
             [".sm\\:rt-r-m-2", ".sm\\:-rt-r-m-2", ".rt-Grid"],
             [".md\\:rt-r-m-9"],
+            [".lg\\:rt-r-mt-auto", ".lg\\:rt-r-w"],
             [".xl\\:rt-r-w"],
         ],
     ]

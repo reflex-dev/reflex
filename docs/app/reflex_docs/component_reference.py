@@ -4,6 +4,7 @@ import functools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 from typing import TypeVar, get_args, get_origin, get_type_hints
 
@@ -16,6 +17,7 @@ from reflex_docgen import PropDocumentation, generate_documentation
 from reflex_docs.utils.component_types import type_label
 from reflex_docs.utils.library import prop_value_type
 
+_ENUM_MEMBER = re.compile(r"<(\w+\.\w+): .*>", re.DOTALL)
 # The repr of an object or an absolute path, which differs between computers.
 _MACHINE_VALUE = re.compile(r"""<|(?:Posix|Windows)Path\(['"](?:/|\w:)""")
 
@@ -31,7 +33,9 @@ def portable_default(default: object) -> str | None:
     """
     if default is None or (isinstance(default, Path) and default.is_absolute()):
         return None
-    text = str(default)
+    text = repr(default) if isinstance(default, Enum) else str(default)
+    if member := _ENUM_MEMBER.fullmatch(text):
+        return member[1]
     return None if _MACHINE_VALUE.match(text) else text
 
 

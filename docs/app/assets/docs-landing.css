@@ -605,7 +605,7 @@
   .dl-copyright-end { display: block; margin-top: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.dl-cover-link, .dl-text-link, .dl-row-link, .dl-more-link) > * { transition: none; }
+  :is(.dl-cover-link, .dl-text-link, .dl-row-link, .dl-more-link) > :is(*, svg:last-child) { transition: none; }
   .docs-landing .dl-section .dl-action { transition: background-color 160ms ease; }
   .docs-landing .dl-section .dl-action:active { scale: none; }
 }

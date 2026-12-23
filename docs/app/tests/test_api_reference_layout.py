@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import reflex as rx
+from reflex.constants import LogLevel
 from reflex_docgen import FieldDocumentation, generate_class_documentation
 from reflex_docgen.markdown import parse_document
 from reflex_site_shared.docs.markdown import (
@@ -17,6 +18,7 @@ from reflex_docs.component_reference import portable_default
 from reflex_docs.pages.docs.api_reference_layout import (
     Parameter,
     ReferencePageTransformer,
+    _highlight,
     field_row,
     generate_class_reference,
     group_members,
@@ -85,6 +87,42 @@ def test_default_is_hidden_only_when_it_is_none():
     field = {"name": "a", "type": str, "type_display": "str", "description": "A."}
     assert "Default " not in str(field_row(FieldDocumentation(**field, default="None")))
     assert "Default " in str(field_row(FieldDocumentation(**field, default="False")))
+
+
+def test_optional_parameters_show_a_none_default():
+    """Only a missing default marks a parameter as required."""
+
+    class Pages:
+        def add(self, path: str, title: str | None = None) -> None:
+            """Add a page.
+
+            Args:
+                path: The route.
+                title: The title.
+            """
+
+    [method] = generate_class_documentation(Pages).methods
+    parameters = method_details(Pages, method)[1]
+    assert [
+        re.findall(r'api-default".*?"code",\{\},"(\w+)"', str(row))
+        for row in parameters.children[1:]
+    ] == [[], ["None"]]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'f"Hi {name!r:>{width}}"',
+        'f"""a\n{f\'{b}\'}\nc"""',
+        "'plain'",
+    ],
+)
+def test_a_formatted_string_is_colored_whole(code):
+    """An f-string looks like any other string, whatever it contains."""
+    before, string, after = _highlight(f"x = {code}\ny", "python")
+    assert (before, after) == ("x = ", "\ny")
+    assert string.class_name == "api-code-string"
+    assert string.children[0].contents._var_value == code
 
 
 def test_event_members_become_rows_with_their_content():
@@ -210,6 +248,8 @@ def test_defaults_do_not_describe_the_building_computer():
     assert portable_default(Path("uploaded_files")) == "uploaded_files"
     assert portable_default("/ping") == "/ping"
     assert portable_default(False) == "False"
+    assert portable_default(LogLevel.DEFAULT) == "LogLevel.DEFAULT"
+    assert portable_default("<LogLevel.DEFAULT: 'default'>") == "LogLevel.DEFAULT"
 
 
 def test_toggle_heading_follows_the_requested_level():

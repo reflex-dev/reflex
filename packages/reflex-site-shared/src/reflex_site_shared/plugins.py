@@ -11,7 +11,7 @@ from typing import Any
 from reflex_base.config import get_config
 from reflex_base.plugins import Plugin
 
-from reflex.constants import Dirs
+from reflex.constants import Dirs, ReactRouter
 from reflex_site_shared.docs import DocsPage, DocsSiteConfig, discover_docs
 from reflex_site_shared.docs.markdown import strip_doc_tests
 
@@ -260,12 +260,15 @@ class PaintFirstPlugin(Plugin):
     """
 
     def post_build(self, **context: Any) -> None:
-        """Rewrite each prerendered page of the static build.
+        """Rewrite each prerendered page of the static build, but not its fallback.
 
         Args:
             context: Post-build plugin context containing ``static_dir``.
         """
         for path in Path(context["static_dir"]).rglob("*.html"):
+            # It is blank until its modules run, so there is no paint to wait for.
+            if path.name == ReactRouter.SPA_FALLBACK:
+                continue
             html = path.read_text(encoding="utf-8")
             if (page := _start_after_paint(html)) != html:
                 path.write_text(page, encoding="utf-8")

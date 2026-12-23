@@ -9,6 +9,8 @@ from reflex_site_shared.components.docs_page_actions import copy_state_icon
 
 EXPAND_THRESHOLD_LINES = 20
 COLLAPSED_MAX_HEIGHT = "400px"
+# Short names in Markdown, mapped to the names that the styles select.
+_LANGUAGE_ALIASES = {"py": "python"}
 DOCS_CODE_THEME = rx.color_mode_cond(
     light="github-light-high-contrast", dark="github-dark-high-contrast"
 )
@@ -95,6 +97,8 @@ def code_block(code: str, language: str, *, fold: bool = True):
     Returns:
         The component.
     """
+    if isinstance(language, str):
+        language = _LANGUAGE_ALIASES.get(language, language)
     # During import-graph introspection ``code`` may be a Var, not a Python str.
     # Skip the line-count check in that case and render the plain block.
     if not fold or not isinstance(code, str):
@@ -199,6 +203,7 @@ def doccmdoutput(
     return rx.vstack(
         shiki_code_block(
             command,
+            class_name="code-block",
             can_copy=True,
             copy_button=code_copy_button(command),
             border_radius=styles.DOC_BORDER_RADIUS,

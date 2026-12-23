@@ -46,6 +46,13 @@ _CARD_TITLES = {"python": "Python", "dotenv": ".env"} | dict.fromkeys(
 _MEMBER_NAME = re.compile(r"on_\w+|rx\.\w+")
 # A command option's flags, then its value: a metavar or a bracketed list of choices.
 _OPTION = re.compile(r"(?P<name>-.*?)(?: (?P<type>\[[^\]]+\]|[A-Z][A-Z_]*))?")
+# From Python 3.12 on, the parts of an f-string are tokens of their own.
+_STRING_START = {
+    getattr(tokenize, name, None) for name in ("FSTRING_START", "TSTRING_START")
+} - {None}
+_STRING_END = {
+    getattr(tokenize, name, None) for name in ("FSTRING_END", "TSTRING_END")
+} - {None}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 
 # Links open every closed group around their target. React Router changes the hash
@@ -128,8 +135,21 @@ def _highlight(code: str, language: str) -> list[rx.Component | str]:
         offsets.append(offsets[-1] + len(line))
     parts: list[rx.Component | str] = []
     end = 0
+    nested = opened = 0
     for token in tokenize.generate_tokens(io.StringIO(code).readline):
-        if token.type == tokenize.COMMENT:
+        start = offsets[token.start[0] - 1] + token.start[1]
+        if token.type in _STRING_START:
+            opened = opened if nested else start
+            nested += 1
+            continue
+        if token.type in _STRING_END:
+            nested -= 1
+            start = opened
+        if nested:
+            continue
+        if token.type in _STRING_END:
+            tone = "string"
+        elif token.type == tokenize.COMMENT:
             tone = "comment"
         elif token.type == tokenize.STRING:
             tone = "string"
@@ -137,11 +157,10 @@ def _highlight(code: str, language: str) -> list[rx.Component | str]:
             tone = "keyword"
         else:
             continue
-        start = offsets[token.start[0] - 1] + token.start[1]
         if start > end:
             parts.append(code[end:start])
-        parts.append(rx.el.span(token.string, class_name=f"api-code-{tone}"))
-        end = start + len(token.string)
+        end = offsets[token.end[0] - 1] + token.end[1]
+        parts.append(rx.el.span(code[start:end], class_name=f"api-code-{tone}"))
     if end < len(code):
         parts.append(code[end:])
     return parts
@@ -300,7 +319,7 @@ def member_row(
         name: The member's name, or its heading when it has its own anchor.
         description: The member's rendered or Markdown description.
         type_display: The member's type.
-        default: The default value, left out when it is None.
+        default: The default value as written, left out when it is None.
         env_var: The environment variable that overrides the member.
 
     Returns:
@@ -315,7 +334,7 @@ def member_row(
         for text in (type_display, env_var)
         if text
     ]
-    if default not in {None, "None"}:
+    if default is not None:
         description = rx.fragment(
             description,
             rx.el.p(
@@ -344,6 +363,7 @@ def field_row(
         The field's row.
     """
     slug = field.name.lower()
+    default = portable_default(field.default)
     return member_row(
         rx.el.h3(
             rx.el.a(field.name, href=f"#{slug}"),
@@ -352,7 +372,7 @@ def field_row(
         ),
         field.description or "",
         type_display=field.type_display,
-        default=portable_default(field.default),
+        default=None if default == "None" else default,
         env_var=""
         if env_var_prefix is None
         else f"{env_var_prefix}{field.name.upper()}",
