@@ -33,7 +33,8 @@ bump = true
 artifacts = ["/src/**/*.pyi"]
 
 [tool.hatch.build.hooks.reflex-pyi]
-dependencies = ["ruff", "reflex-base"]
+dependencies = ["ruff"]
+require-runtime-dependencies = true
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning", "hatch-reflex-pyi"]
