@@ -468,3 +468,17 @@ def test_frontend_package_is_where_the_build_hook_looks():
     frontend = REFLEX_BASE.parent / "reflex-frontend"
     assert (frontend / "src" / "utils" / "state.js").is_file()
     assert (frontend / "package.json").is_file()
+
+
+@pytest.mark.parametrize(
+    "package",
+    [path for path in stub_packages() if path.name != "reflex-components-core"],
+    ids=lambda path: path.name,
+)
+@BUILDERS
+def test_stub_build_uses_runtime_requirements(
+    builder_class: type[BuilderInterface], package: Path
+):
+    """Stub generation resolves every runtime dependency at its declared floor."""
+    builder = builder_class(str(package))
+    assert set(builder.metadata.core.dependencies) <= set(builder.config.dependencies)
