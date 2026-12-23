@@ -203,7 +203,7 @@ def multi_match_demo():
             rx.text("Unknown animal breed"),
         ),
         rx.select.root(
-            rx.select.trigger(aria_label="Color scheme"),
+            rx.select.trigger(aria_label="Animal breed"),
             rx.select.content(
                 rx.select.group(
                     rx.foreach(

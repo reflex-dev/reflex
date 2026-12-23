@@ -457,7 +457,7 @@ def _demo_section_end(blocks: tuple[Block, ...], start: int) -> int:
                 if "box" in flags or any(flag.startswith("id=") for flag in flags):
                     break
                 return position + 1
-            case CodeBlock(language="python", flags=("exec",)):
+            case CodeBlock(language="python", flags=flags) if "exec" in flags:
                 pass
             case _:
                 break

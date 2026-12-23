@@ -1056,9 +1056,10 @@ def _index_summary(entry: MarkdownIndexEntry, width: int) -> str:
 
     Returns:
         The first sentence that describes the page, shortened to fit, or an
-        empty string when the title already says what the page covers.
+        empty string when there is no room or the title already says what the
+        page covers.
     """
-    if entry.url_path.as_posix().startswith(SELF_DESCRIBING_PATHS):
+    if not width or entry.url_path.as_posix().startswith(SELF_DESCRIBING_PATHS):
         return ""
     sentences = re.split(r"(?<=[.!?]) (?=[A-Z])", entry.description)
     summary = next((s for s in sentences if not s.startswith("New in ")), "")

@@ -101,14 +101,19 @@ def index():
         rx.button(
             "Decrement",
             variant="outline",
+            size="3",
             on_click=State.decrement,
         ),
-        rx.heading(State.count, font_size="2em"),
+        rx.heading(State.count, as_="h2", size="8", weight="regular"),
         rx.button(
             "Increment",
+            size="3",
             on_click=State.increment,
         ),
-        spacing="4",
+        spacing="5",
+        align="center",
+        justify="center",
+        wrap="wrap",
     )
 
 

@@ -67,7 +67,9 @@ class PageFeedbackState(rx.State):
     page: str = ""
     step: FeedbackStep = "ask"
     # Backend-only, so a client cannot supply the text post_answer sends.
-    _pending_message: str = ""
+    # Each message has the number of the answer it belongs to.
+    _pending: list[tuple[int, str]] = []
+    _answer: int = 0
 
     @rx.event
     def answer(self, helpful: bool, page: str) -> rx.event.EventSpec | None:
@@ -80,16 +82,18 @@ class PageFeedbackState(rx.State):
         Returns:
             The background event that posts a yes, or None.
         """
-        if self.step == "sending":
+        if self.step == "sending" and self.page == page:
             return None
         self.page = page
+        self._answer += 1
         if not helpful:
             self.step = "form"
             return None
         self.step = "thanks"
-        self._pending_message = (
-            f"Page: {escape_slack_text(self.router.url)}\nScore: \N{THUMBS UP SIGN}"
-        )
+        self._pending.append((
+            self._answer,
+            f"Page: {escape_slack_text(self.router.url)}\nScore: \N{THUMBS UP SIGN}",
+        ))
         return PageFeedbackState.post_answer()
 
     @rx.event
@@ -120,12 +124,13 @@ class PageFeedbackState(rx.State):
                 close_button=True,
             )
         self.step = "sending"
-        self._pending_message = (
+        self._pending.append((
+            self._answer,
             f"Page: {escape_slack_text(self.router.url)}\n"
             "Score: \N{THUMBS DOWN SIGN}\n"
             f"Reason: {escape_slack_text(reason) or 'none'}\n"
-            f"Feedback: {escape_slack_text(comment) or 'none'}"
-        )
+            f"Feedback: {escape_slack_text(comment) or 'none'}",
+        ))
         return PageFeedbackState.post_answer()
 
     @rx.event(background=True)
@@ -137,19 +142,21 @@ class PageFeedbackState(rx.State):
             reports its own result.
         """
         async with self:
-            message, self._pending_message = self._pending_message, ""
-        if not message:
-            return None
-        delivered = False
+            if not self._pending:
+                return None
+            answer, message = self._pending.pop(0)
+        delivered = lost_yes = False
         try:
             delivered = await post_to_slack(message, SLACK_DOCS_FEEDBACK_CHANNEL)
         finally:
             async with self:
-                lost_yes = self.step == "thanks" and not delivered
-                if self.step == "sending":
-                    self.step = "sent" if delivered else "failed"
-                elif lost_yes:
-                    self.step = "ask"
+                # The reader may have answered again, such as on another page.
+                if self._answer == answer:
+                    lost_yes = self.step == "thanks" and not delivered
+                    if self.step == "sending":
+                        self.step = "sent" if delivered else "failed"
+                    elif lost_yes:
+                        self.step = "ask"
         if lost_yes:
             return rx.toast.error(
                 "Your answer wasn't sent. Check your connection and try again.",

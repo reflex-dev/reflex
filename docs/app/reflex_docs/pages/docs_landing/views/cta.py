@@ -11,12 +11,15 @@ _COPY_COMMAND = rx.vars.FunctionStringVar.create(
     """async (event) => {
         const button = event.currentTarget;
         const status = button.parentElement.querySelector('[role="status"]');
+        const attempt = button.attempt = Symbol();
         clearTimeout(button.resetTimer);
         let copied = false;
         try {
             await navigator.clipboard.writeText(button.dataset.command);
             copied = true;
         } catch {}
+        // A delayed permission response must not overwrite a newer copy.
+        if (button.attempt !== attempt) return;
         button.dataset.copyState = copied ? 'copied' : 'failed';
         status.textContent = copied ? 'Copied' : 'Copy failed';
         button.resetTimer = setTimeout(() => {

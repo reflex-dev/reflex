@@ -105,15 +105,17 @@ _COPY_CODE = rx.vars.FunctionStringVar.create(
         const button = event.currentTarget;
         const label = button.querySelector('[data-copy-label]');
         const code = button.closest('.docs-playground-code').querySelector('pre');
+        const attempt = button.attempt = Symbol();
         clearTimeout(button.resetTimer);
+        let copied = false;
         try {
             await navigator.clipboard.writeText(code.textContent);
-            button.dataset.copyState = 'copied';
-            label.textContent = 'Copied';
-        } catch {
-            button.dataset.copyState = 'failed';
-            label.textContent = 'Try again';
-        }
+            copied = true;
+        } catch {}
+        // A delayed permission response must not overwrite a newer copy.
+        if (button.attempt !== attempt) return;
+        button.dataset.copyState = copied ? 'copied' : 'failed';
+        label.textContent = copied ? 'Copied' : 'Try again';
         button.resetTimer = setTimeout(() => {
             delete button.dataset.copyState;
             label.textContent = 'Copy';

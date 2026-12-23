@@ -20,7 +20,7 @@ The design source is the "Docs · Wireframes" page of the Reflex Brand Definitio
 
 Styles are split by area, loaded in this order: `docs-theme.css` (tokens, frame, sidebar, page footer), `docs-header-theme.css` (header and phone menu), `docs-overlays-theme.css` (search, copy menu, feedback, 404, cookies), `docs-content.css` (article content), `docs-reference.css` (component reference), `docs-api.css` (API reference), `docs-browse.css` (index pages), `docs-previews.css` (drawn component previews) and `docs-landing.css` (homepage).
 
-Use Inter for all text and Geist Mono for code, both bundled as subsetted variable WOFF2 files with metric-matched fallbacks. Titles are 44/50 (36/42 on phones), section headings 28/34 (26/32), article text 16/26, labels 14/20, captions 13/20 and code 14/24 (13/24).
+Use Inter for all text and Geist Mono for code, both bundled as subsetted variable WOFF2 files with metric-matched fallbacks. Titles are 44/50 (36/42 on phones), section headings 26/32, article text 16/26, labels 14/20, captions 13/20 and code 14/24 (13/24).
 
 The frame is 1176px wide: a 248px sidebar, a 712px article and a 216px "On this page" column. Below 1024px the sidebar and page list move into the sticky page bar.
 
@@ -28,4 +28,4 @@ Controls are pills. Cards (`docs-card`) have a 16px radius and one hairline from
 
 New UI must not use numbered primary/secondary colors. Their CSS aliases remain for internal controls and downstream consumers. Scope editorial rules to `.docs-heading`, `.docs-prose` and named hooks. Never target every heading, paragraph or button inside an article: live examples must retain their own typography and interactions. Respect reduced-motion preferences and keep focus indicators visible.
 
-The header is 72px tall with a 40px announcement above it. Offsets follow `--docs-header-height`; dismissal removes only the announcement contribution. Preserve the existing dismissal state.
+The header is 72px tall, or 56px on phones, with a 40px announcement above it. Offsets follow `--docs-header-height`; dismissal removes only the announcement contribution. Preserve the existing dismissal state.

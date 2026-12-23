@@ -47,10 +47,12 @@ def test_signature_splits_parameters_without_splitting_nested_types():
 def test_every_method_parameter_keeps_its_type_and_default():
     """Types left out of the short signature are listed below it."""
     for method in generate_class_documentation(rx.App).methods:
-        rendered = str(method_details(rx.App, method))
+        rendered = str(rx.fragment(*method_details(rx.App, method)))
         for parameter in signature_parts(method.signature)[0]:
             for text in (parameter.name, parameter.type_display):
                 assert text in rendered
+            if parameter.default not in {None, "None"}:
+                assert str(rx.el.code(parameter.default)) in rendered
 
 
 @pytest.mark.parametrize(

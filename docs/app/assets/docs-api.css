@@ -70,7 +70,7 @@
   margin: 0;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 7%), 0 10px 24px rgb(9 9 9 / 6%);
 }
-.dark .api-example > .api-code { box-shadow: 0 0 0 1px rgb(255 255 255 / 12%), 0 12px 28px rgb(0 0 0 / 25%); }
+:is(.dark, .dark-theme) .api-example > .api-code { box-shadow: 0 0 0 1px rgb(255 255 255 / 12%), 0 12px 28px rgb(0 0 0 / 25%); }
 
 .api-row {
   display: grid;

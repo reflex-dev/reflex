@@ -3,7 +3,7 @@ components:
   - rx.heading
 
 Heading: |
-  lambda **props: rx.heading("Preview", **{"as_": "h3", **props})
+  lambda **props: rx.heading("Preview", as_="h3", **props)
 ---
 
 ```python exec

@@ -84,7 +84,7 @@
   box-shadow: var(--docs-hairline);
   color: var(--foreground);
 }
-.dark .docs-library-card { background: var(--muted); }
+:is(.dark, .dark-theme) .docs-library-card { background: var(--muted); }
 .docs-library-card-preview {
   height: 120px;
   overflow: clip;

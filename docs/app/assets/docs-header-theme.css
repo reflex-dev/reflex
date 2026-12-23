@@ -99,7 +99,7 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 112px; }
   letter-spacing: -.005em;
   outline: none;
 }
-.dark .docs-theme-menu { --theme-selected: var(--segment-selected); background: var(--accent-hover); }
+:is(.dark, .dark-theme) .docs-theme-menu { --theme-selected: var(--segment-selected); background: var(--accent-hover); }
 .docs-theme-option {
   display: flex;
   align-items: center;
@@ -114,7 +114,7 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 112px; }
 .docs-theme-option[data-checked] { background: var(--theme-selected); }
 .docs-theme-option[data-highlighted] { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .docs-theme-row { display: flex; padding: 3px; border-radius: 999px; background: var(--segment); }
-.dark .docs-theme-row { background: var(--card); }
+:is(.dark, .dark-theme) .docs-theme-row { background: var(--card); }
 .docs-theme-row > button {
   display: flex;
   flex: 1 1 0;
@@ -133,7 +133,7 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 112px; }
   color: var(--foreground);
   box-shadow: 0 0 0 .5px rgb(0 0 0 / 6%), 0 1px 2px rgb(9 9 9 / 8%);
 }
-.dark .docs-theme-row > button[aria-pressed='true'] { box-shadow: none; }
+:is(.dark, .dark-theme) .docs-theme-row > button[aria-pressed='true'] { box-shadow: none; }
 
 /* Compact menu: section tabs, the section's pages, then theme and actions. */
 .docs-navbar-menu-trigger {

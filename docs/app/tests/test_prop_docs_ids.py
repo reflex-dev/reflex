@@ -104,3 +104,27 @@ def test_cached_prop_types_keep_declared_literal_and_union_order():
         assert get_args(prop_value_type(component, reordered)) == expected
         # The web and Markdown reference tables print the same declared order.
         assert prop_entry(reordered, component).label == label
+
+
+def test_every_playground_sample_is_valid_python():
+    """Selected options are added without breaking the preview's own code."""
+    from pathlib import Path
+
+    from reflex_docgen.markdown import parse_document
+
+    from reflex_docs.playground import playground_lines
+
+    library = Path(__file__).parents[2] / "library"
+    previews = {
+        (path.name, preview.name): preview.source
+        for path in library.rglob("*.md")
+        if (meta := parse_document(path.read_text(encoding="utf-8")).frontmatter)
+        for preview in meta.component_previews
+    }
+    assert ("heading.md", "Heading") in previews
+    for name, preview in previews.items():
+        sample = "\n".join(
+            line if isinstance(line, str) else f'{line.indent}{line.name}="1",'
+            for line in playground_lines("rx.x", preview, ["size", "variant"])
+        )
+        compile(sample, str(name), "exec")

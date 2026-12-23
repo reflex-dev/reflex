@@ -11,6 +11,7 @@ distribution instead (it only appears once the published wheel ships a
 import re
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
+from itertools import pairwise
 from pathlib import Path
 
 ENTERPRISE_PACKAGE = "reflex-enterprise"
@@ -29,8 +30,14 @@ UNPUBLISHED_CHANGELOGS = frozenset({
 
 # A release note that ends in a code sample gets its issue link appended to the
 # closing fence, which then no longer closes the sample.
-_LINK_AFTER_FENCE = re.compile(r"^([ \t]*)(`{3,})[ \t]+(\(\[#.*)$", re.MULTILINE)
+_LINK_AFTER_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]+(\(\[#.*)$", re.MULTILINE)
 
+# A code sample, whose lines can start like a heading, or a release's heading.
+_SAMPLE_OR_RELEASE = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t]*(?P=fence)[`~]*[ \t]*$|.*\Z)"
+    r"|^(?P<release>## )",
+    re.MULTILINE | re.DOTALL,
+)
 
 # Agents truncate a document past 50,000 characters. This leaves room for each
 # page's title, notices and complete links.
@@ -180,7 +187,13 @@ def split_changelog(source: str, limit: int = MAX_RELEASES_CHARS) -> list[Releas
     Returns:
         The groups of releases, newest first, or nothing without any release.
     """
-    heading, *releases = re.split(r"^(?=## )", source, flags=re.MULTILINE)
+    starts = [
+        match.start()
+        for match in _SAMPLE_OR_RELEASE.finditer(source)
+        if match["release"]
+    ]
+    heading = source[: starts[0]] if starts else source
+    releases = [source[start:end] for start, end in pairwise([*starts, len(source)])]
     title = heading.strip().removeprefix("# ")
     pages: list[list[str]] = []
     size = 0

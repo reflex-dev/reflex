@@ -34,7 +34,7 @@ Create a dashboard with a supplier filter.
 | `md guide-cards <icons>` | A responsive grid of destinations | One space-separated icon per link and description pair, in order. See the Platform overview. |
 | `md guide-links` | The next steps after an article | One Markdown link and one plain description in a separate paragraph per row. |
 | `md guide-timeline` | What happens, in order | One numbered list, drawn with small marks in place of numerals. |
-| `md guide-meta` | A detail under the title, such as the reading time | One short paragraph. |
+| `md guide-meta` | A detail under the opening paragraph, such as the reading time | One short paragraph. |
 | `md guide-download` | A sample file | One Markdown link to a file in `/docs/platform-guides/`. |
 | `md guide-code <file name>` | A whole file | One fenced code block, shown in full under the file name. |
 | `md guide-code-group <label>` | Equivalent examples in different languages | One fenced code block per language. Use a unique label for the group. |

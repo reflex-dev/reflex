@@ -268,8 +268,12 @@ def _copy_action(copy_url: str | None):
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
       textarea.select();
-      const copied = document.execCommand('copy');
-      document.body.removeChild(textarea);
+      let copied = false;
+      try {{
+        copied = document.execCommand('copy');
+      }} finally {{
+        document.body.removeChild(textarea);
+      }}
       if (!copied) throw new Error('copy-rejected');
     }})
     .then(succeed, fail);

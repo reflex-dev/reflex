@@ -2,6 +2,8 @@
 
 from pathlib import Path, PurePosixPath
 
+import pytest
+
 from reflex_docs.changelogs import (
     ENTERPRISE_PACKAGE,
     TOWNCRIER_MARKER,
@@ -225,16 +227,17 @@ def test_normalize_changelog_marker_only_preamble():
     )
 
 
-def test_normalize_changelog_closes_code_sample_before_issue_link():
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_normalize_changelog_closes_code_sample_before_issue_link(fence: str):
     """An issue link appended to a closing fence must not leave it open."""
     source = (
-        "## v0.9.4 (2026-08-14)\n\n- A change:\n\n  ```python\n  go()\n"
-        "  ``` ([#239](https://example.com/239))\n- Another.\n"
+        f"## v0.9.4 (2026-08-14)\n\n- A change:\n\n  {fence}python\n  go()\n"
+        f"  {fence} ([#239](https://example.com/239))\n- Another.\n"
     )
 
     assert normalize_changelog(source, "reflex-enterprise Changelog") == (
         "# reflex-enterprise Changelog\n\n## v0.9.4 (2026-08-14)\n\n- A change:\n\n"
-        "  ```python\n  go()\n  ```\n\n  ([#239](https://example.com/239))\n"
+        f"  {fence}python\n  go()\n  {fence}\n\n  ([#239](https://example.com/239))\n"
         "- Another.\n"
     )
 
@@ -252,6 +255,15 @@ def test_split_changelog_groups_whole_releases():
         ReleaseGroup("Reflex Changelog", "v3 to v1", v3 + v2 + v1)
     ]
     assert split_changelog("# Reflex Changelog\n") == []
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_split_changelog_ignores_headings_in_code_samples(fence: str):
+    """A comment in a sample is not a release."""
+    release = f"## v1 (2026-01-01)\n\n{fence}python\n## Run\ngo()\n{fence}\n\n- A.\n"
+    assert split_changelog(f"# Reflex Changelog\n\n{release}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v1", release)
+    ]
 
 
 def test_older_releases_name():

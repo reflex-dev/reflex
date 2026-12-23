@@ -217,7 +217,7 @@ def test_on_key_down_reports_key(demo):
 
 ### on_scroll
 
-When the user scrolls the page.
+When the user scrolls the element.
 
 ```python demo exec
 class ScrollState(rx.State):

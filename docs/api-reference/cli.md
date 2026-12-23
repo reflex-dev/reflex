@@ -12,6 +12,7 @@ Every command also accepts `--help`, and `reflex --version` shows the installed 
 
 * `reflex init`: Initialize a new Reflex app in the current directory.
 * `reflex run`: Run the app in the current directory.
+* `reflex compile`: Compile the app in the current directory.
 * `reflex export`: Export the app to a zip file.
 * `reflex deploy`: Deploy the app to the Reflex hosting service.
 * `reflex rename`: Rename the app in the current directory.
@@ -33,7 +34,7 @@ $ reflex init [OPTIONS]
 **Options**
 
 * `--name APP_NAME`: The name of the app to initialize.
-* `--template [demo|sidebar|blank]`: The template to initialize the app with.
+* `--template TEXT`: The template to initialize the app with.
 * `--loglevel [debug|info|warning|error|critical]`: The log level to use. Default: `info`
 
 ## Run
@@ -52,12 +53,13 @@ $ reflex run [OPTIONS]
 
 **Options**
 
-* `--env [dev|prod]`: The environment to run the app in. Default: `dev`
+* `--env [dev|preview|prod]`: The environment to run the app in. Default: `dev`, or `preview` in GitHub Codespaces
 * `--frontend-only`: Execute only frontend.
 * `--backend-only`: Execute only backend.
 * `--frontend-port TEXT`: Specify a different frontend port. Default: `3000`
 * `--backend-port TEXT`: Specify a different backend port. Default: `8000`
 * `--backend-host TEXT`: Specify the backend host. Default: `0.0.0.0`
+* `--single-port`: Run both frontend and backend on the same port.
 * `--loglevel [debug|info|warning|error|critical]`: The log level to use. Default: `info`
 
 ## Export

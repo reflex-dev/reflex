@@ -705,6 +705,7 @@ rx.text("Example")
         (f"### Title\n\nOne.\n\nTwo.\n\n{_DEMO}\n\nAfter.", [4, None]),
         (f"## Title\n\nOne.\n\nTwo.\n\nThree.\n\n{_DEMO}", [None] * 5),
         (f"# Title\n\n{_DEMO}", [None, None]),
+        (f"## Title\n\n```python exec hidden\nx = 1\n```\n\n{_DEMO}", [3]),
         (f"## Title\n\n- Item\n\n{_DEMO}", [None] * 3),
         ('## Title\n\n```python demo box\nrx.text("Example")\n```', [None, None]),
         ('## Title\n\n```python demo id=here\nrx.text("Example")\n```', [None, None]),

@@ -336,7 +336,10 @@ Composing `text` with a form control like `checkbox`, `radiogroup`, or `switch` 
 rx.box(
     rx.text(
         rx.flex(
-            rx.checkbox(default_checked=True, aria_label="I understand"),
+            rx.checkbox(
+                default_checked=True,
+                aria_label="I understand that these documents are confidential and cannot be shared with a third party.",
+            ),
             "I understand that these documents are confidential and cannot be shared with a third party.",
         ),
         as_="label",

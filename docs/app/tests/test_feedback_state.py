@@ -141,9 +141,11 @@ def test_no_opens_a_form_that_reports_its_result(
 
     assert PageFeedbackState.answer.fn(state, False, "/docs/guide/") is None
     assert state.step == "form"
-    PageFeedbackState.submit.fn(
+    event = PageFeedbackState.submit.fn(
         state, {"reason": "Out of date", "comment": " Old <!here> example "}
     )
+    assert event is not None
+    assert event.handler.fn is PageFeedbackState.post_answer.fn
     assert state.step == "sending"
     assert PageFeedbackState.submit.fn(state, {"reason": "Out of date"}) is None
 
@@ -160,6 +162,35 @@ def test_no_opens_a_form_that_reports_its_result(
     assert state.step == step
 
 
+def test_a_late_result_leaves_the_next_answer_alone(monkeypatch) -> None:
+    """Finishing one page's post must not report another page's as sent."""
+    posts = []
+    state = _page_state()
+
+    async def answer_two_pages() -> None:
+        released = asyncio.Event()
+
+        async def post_to_slack(text: str, channel: str) -> bool:
+            posts.append(text.partition("Score: ")[2].partition("\n")[0])
+            await released.wait()
+            return False
+
+        monkeypatch.setattr(feedback_state, "post_to_slack", post_to_slack)
+        PageFeedbackState.answer.fn(state, True, "/docs/guide/")
+        first = asyncio.create_task(PageFeedbackState.post_answer.fn(state))
+        await asyncio.sleep(0)
+        PageFeedbackState.answer.fn(state, False, "/docs/other/")
+        PageFeedbackState.submit.fn(state, {"reason": "Out of date"})
+        released.set()
+        assert await first is None
+        assert (state.page, state.step) == ("/docs/other/", "sending")
+        await PageFeedbackState.post_answer.fn(state)
+
+    asyncio.run(answer_two_pages())
+    assert posts == ["👍", "👎"]
+    assert state.step == "failed"
+
+
 @pytest.mark.parametrize("form_data", [{}, {"comment": "  "}, {"comment": "x" * 501}])
 def test_page_feedback_needs_a_reason_or_a_short_comment(form_data: dict) -> None:
     """Warn about an empty or oversized form and keep it open."""
@@ -170,7 +201,7 @@ def test_page_feedback_needs_a_reason_or_a_short_comment(form_data: dict) -> Non
 
     assert "pick a reason or write a comment" in str(toast)
     assert state.step == "form"
-    assert state._pending_message == ""
+    assert state._pending == []
 
 
 def test_page_feedback_offers_named_native_controls() -> None:

@@ -16,7 +16,7 @@ _CODE_OR_LINK = re.compile(
     # An inline code span within one paragraph.
     r"|(?<!`)(?P<span>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=span)(?!`)"
     # The destination of an inline link or image, or of a link definition.
-    r"|(?P<open>\]\([ \t]*<?|^[ ]{0,3}\[[^\]\n]+\]:[ \t]+)(?P<url>[^\s)>]+)",
+    r"|(?P<open>\]\([ \t]*<?|^[ ]{0,3}\[[^\]\n]+\]:[ \t]+<?)(?P<url>[^\s)>]+)",
     re.MULTILINE | re.DOTALL,
 )
 _PUBLIC_ORIGIN = "https://reflex.dev"

@@ -36,7 +36,7 @@ html .ReflexSearch-root .ReflexSearch-button {
   letter-spacing: -.012em;
 }
 html .ReflexSearch-root .ReflexSearch-button:hover { background: var(--accent); }
-.dark .ReflexSearch-root .ReflexSearch-button:hover { background: var(--accent-hover); }
+:is(.dark, .dark-theme) .ReflexSearch-root .ReflexSearch-button:hover { background: var(--accent-hover); }
 html .ReflexSearch-root .ReflexSearch-shortcut {
   display: inline-flex;
   height: auto;
@@ -134,7 +134,7 @@ html .ReflexSearch-overlay .ReflexSearch-hit {
   font-weight: 400;
 }
 html .ReflexSearch-overlay .ReflexSearch-hit[data-selected="true"] { background: var(--muted); }
-.dark .ReflexSearch-overlay .ReflexSearch-hit[data-selected="true"] { background: var(--accent-hover); }
+:is(.dark, .dark-theme) .ReflexSearch-overlay .ReflexSearch-hit[data-selected="true"] { background: var(--accent-hover); }
 html .ReflexSearch-overlay .ReflexSearch-hitTitleRow { gap: 14px; }
 html .ReflexSearch-overlay .ReflexSearch-hitTitleRow strong {
   font: 500 15px/22px var(--font-sans);
@@ -305,8 +305,8 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
 }
 .docs-page-actions > button:focus-visible { outline: none; }
 .docs-page-actions > button:is(:hover, :focus-visible, [data-popup-open]) { background: var(--muted); }
-.dark .docs-page-actions > button:is(:hover, :focus-visible) { background: var(--accent-hover); }
-.dark .docs-page-actions > button[data-popup-open] { background: var(--border-strong); }
+:is(.dark, .dark-theme) .docs-page-actions > button:is(:hover, :focus-visible) { background: var(--accent-hover); }
+:is(.dark, .dark-theme) .docs-page-actions > button[data-popup-open] { background: var(--border-strong); }
 .docs-page-actions > button[data-popup-open] > svg { rotate: 180deg; }
 .docs-page-actions-label {
   display: block;
@@ -346,7 +346,7 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
 .docs-page-actions-menu > div > :is(a, button):is(:hover, :focus-visible, [data-copy-state]) {
   background: var(--docs-menu-selected);
 }
-.dark .docs-page-actions-menu > div > :is(a, button):is(:hover, :focus-visible, [data-copy-state]) .text-xs {
+:is(.dark, .dark-theme) .docs-page-actions-menu > div > :is(a, button):is(:hover, :focus-visible, [data-copy-state]) .text-xs {
   color: var(--foreground);
 }
 .docs-page-actions-menu > div > .h-px {
@@ -379,8 +379,8 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
   font: 400 14px/22px var(--font-sans);
   letter-spacing: -.006em;
 }
-.dark .docs-feedback-content div:has(> input[data-slot="input"]),
-.dark :is(.docs-feedback-content, .docs-feedback-form) textarea { background: var(--card); }
+:is(.dark, .dark-theme) .docs-feedback-content div:has(> input[data-slot="input"]),
+:is(.dark, .dark-theme) :is(.docs-feedback-content, .docs-feedback-form) textarea { background: var(--card); }
 .docs-feedback-content textarea,
 .docs-feedback-form textarea {
   min-height: 88px;
@@ -703,7 +703,7 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
   cursor: pointer;
 }
 .docs-404-search:hover { background: var(--accent); }
-.dark .docs-404-search:hover { background: var(--accent-hover); }
+:is(.dark, .dark-theme) .docs-404-search:hover { background: var(--accent-hover); }
 .docs-404-search > svg { flex-shrink: 0; width: 18px; height: 18px; color: var(--foreground); }
 .docs-404-search > span { flex-grow: 1; }
 .docs-404-search > kbd { color: var(--subtle-foreground); font: 400 14px/20px var(--font-sans); }
@@ -728,7 +728,7 @@ html .ReflexSearch-overlay .ReflexSearch-footer strong { font-weight: inherit; }
   stroke-width: .6;
   stroke-linejoin: round;
 }
-.dark .docs-404-illustration { --line: #8e8e96; --soft: #5a5a62; --socket: var(--muted); }
+:is(.dark, .dark-theme) .docs-404-illustration { --line: #8e8e96; --soft: #5a5a62; --socket: var(--muted); }
 .docs-404-ground { fill: none; stroke: var(--soft); stroke-dasharray: .6 3; stroke-linecap: round; }
 .docs-404-socket { fill: var(--socket); }
 .docs-404-block { fill: none; stroke-dasharray: 2 3; stroke-linecap: round; }

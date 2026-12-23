@@ -1,11 +1,13 @@
 """Render guide directives while keeping guide content in Markdown."""
 
 import re
+from dataclasses import replace
 
 import reflex as rx
 from reflex_docgen.markdown import (
     CodeBlock,
     DirectiveBlock,
+    HeadingBlock,
     ImageSpan,
     LinkSpan,
     TableBlock,
@@ -152,6 +154,20 @@ class GuideTransformer(ReflexDocTransformer):
             raise ValueError(f"Invalid download in {self.virtual_filepath}")
         if block.name in {"guide-tabs", "guide-accordion", "guide-callout"}:
             sections = self._split_children_by_heading(block.children)
+            if block.name == "guide-tabs":
+                # A tab's title is not a heading, so the headings in it move up.
+                sections = [
+                    (
+                        title,
+                        tuple(
+                            replace(child, level=child.level - 1)
+                            if isinstance(child, HeadingBlock)
+                            else child
+                            for child in body
+                        ),
+                    )
+                    for title, body in sections
+                ]
             if block.name == "guide-callout":
                 ((title, body),) = sections
                 return callout(block.args[0], title, self._render_children(body))

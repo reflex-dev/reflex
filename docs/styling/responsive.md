@@ -44,6 +44,10 @@ rx.text(
 def test_list_breakpoint_colors(demo, page, width, color):
     page.set_viewport_size({"width": width, "height": 800})
     text = demo.get_by_text("Hello World")
+    # A missing variable would give both sides the same inherited color.
+    assert text.evaluate(
+        "(el, name) => getComputedStyle(el).getPropertyValue(`--${name}-11`)", color
+    )
     expected = text.evaluate(
         "(el, name) => { const p = el.parentElement.appendChild(document.createElement('i')); p.style.color = `var(--${name}-11)`; const c = getComputedStyle(p).color; p.remove(); return c; }",
         color,
@@ -80,6 +84,10 @@ rx.text(
 def test_named_breakpoint_colors(demo, page, width, color):
     page.set_viewport_size({"width": width, "height": 800})
     text = demo.get_by_text("Hello World")
+    # A missing variable would give both sides the same inherited color.
+    assert text.evaluate(
+        "(el, name) => getComputedStyle(el).getPropertyValue(`--${name}-11`)", color
+    )
     expected = text.evaluate(
         "(el, name) => { const p = el.parentElement.appendChild(document.createElement('i')); p.style.color = `var(--${name}-11)`; const c = getComputedStyle(p).color; p.remove(); return c; }",
         color,

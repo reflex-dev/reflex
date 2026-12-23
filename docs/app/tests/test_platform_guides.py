@@ -279,3 +279,21 @@ def test_panel_fragment_destinations():
             "docs",
             "setup",
         ]
+
+
+def test_tab_headings_follow_the_section_above_the_tabs():
+    """Tab titles are not headings, so the ones below them move up a level."""
+    from reflex_docgen.markdown import HeadingBlock, TextSpan, parse_document
+
+    from reflex_docs.components.docpage.guides.renderer import GuideTransformer
+
+    transformer = GuideTransformer()
+    page = transformer.transform(
+        parse_document(
+            "````md guide-tabs Tools\n### One\n\n#### Setup\n\nRun it.\n````\n"
+        )
+    )
+    heading = transformer.heading(
+        HeadingBlock(level=3, children=(TextSpan(text="Setup"),))
+    )
+    assert str(heading) in str(page)

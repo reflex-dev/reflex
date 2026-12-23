@@ -585,7 +585,7 @@
     linear-gradient(in oklab 147deg, #feb089 0%, #fd6841 28%, #ea4025 42%, #fc7755 50%, #b8422e 60%, #804633 76%, #f5a366 96%);
   box-shadow: none;
 }
-.dark .docs-article #counter > .docs-demo-preview {
+:is(.dark, .dark-theme) .docs-article #counter > .docs-demo-preview {
   background-image:
     radial-gradient(ellipse 60% 90% at 96% 100% in oklab, #8a3a22 0%, #5a241600 100%),
     radial-gradient(ellipse 50% 85% at 4% 100% in oklab, #3a3452 0%, #2a264000 100%),
@@ -609,7 +609,7 @@
   background: var(--card);
   box-shadow: 0 0 0 .5px #3a120a1f, 0 16px 40px #3a120a33;
 }
-.dark .docs-article #counter [data-docs-demo] { box-shadow: var(--docs-hairline); }
+:is(.dark, .dark-theme) .docs-article #counter [data-docs-demo] { box-shadow: var(--docs-hairline); }
 @media (max-width: 639px) {
   .docs-article #counter > .docs-demo-preview { min-height: 200px; padding-inline: 8px; }
   .docs-article #counter [data-docs-demo] { padding-inline: 12px; }
@@ -760,7 +760,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.dark [data-prompt-copy] { background: var(--accent-hover); }
+:is(.dark, .dark-theme) [data-prompt-copy] { background: var(--accent-hover); }
 [data-prompt-open] {
   min-width: 158px;
   background: var(--primary);
@@ -771,7 +771,7 @@
 @media (hover: hover) and (pointer: fine) {
   :is(.docs-pill, [data-prompt-copy]):hover { background: var(--accent-hover); }
   [data-prompt-open]:hover { background: var(--primary-hover); }
-  .dark [data-prompt-copy]:hover { background: var(--segment-selected); }
+  :is(.dark, .dark-theme) [data-prompt-copy]:hover { background: var(--segment-selected); }
 }
 @media (max-width: 359px) {
   [data-prompt-copy], [data-prompt-open] { padding-inline: 10px; }
@@ -857,7 +857,7 @@
   }
   .docs-article .pill-tab:hover { color: var(--foreground) !important; }
   .docs-article .pill-tab[data-state='active'],
-  .dark .docs-article .pill-tab[data-state='active'] {
+  :is(.dark, .dark-theme) .docs-article .pill-tab[data-state='active'] {
     background: none !important;
     box-shadow: inset 0 -1px var(--foreground) !important;
     color: var(--foreground) !important;
@@ -1058,7 +1058,7 @@
   font-size: 13px;
   line-height: 18px;
 }
-.dark .docs-badge { color: var(--foreground); }
+:is(.dark, .dark-theme) .docs-badge { color: var(--foreground); }
 .docs-term {
   color: var(--foreground);
   text-decoration: underline 1px dotted;

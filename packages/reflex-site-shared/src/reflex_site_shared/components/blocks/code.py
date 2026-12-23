@@ -14,7 +14,7 @@ DOCS_CODE_THEME = rx.color_mode_cond(
 )
 
 # Copy in the browser, so the result shows without a server connection. Shiki's
-# "[!code ...]" markers style the sample and are not part of the code.
+# "[!code ...]" comments style the sample and are not part of the code.
 _COPY_CODE = rx.vars.FunctionStringVar.create(
     r"""(async (code, event) => {
         const button = event.currentTarget;
@@ -23,7 +23,7 @@ _COPY_CODE = rx.vars.FunctionStringVar.create(
         clearTimeout(button.resetTimer);
         let copied = true;
         try {
-            await navigator.clipboard.writeText(code.replace(/[\/#]+ *\[!code.*?\]/g, ''));
+            await navigator.clipboard.writeText(code.replace(/(?:\/\/+|#+|--|\/\*|<!--) *\[!code.*?\](?: *(?:\*\/|-->))?/g, ''));
         } catch {
             copied = false;
         }

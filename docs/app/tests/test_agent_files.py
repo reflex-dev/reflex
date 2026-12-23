@@ -686,6 +686,7 @@ def test_page_links_are_absolute_and_prefer_markdown(monkeypatch, tmp_path, depl
         "[Pricing](/pricing), [Here](#links), [Mail](mailto:a@example.com), "
         "[Old](/docs/overview/)\n\n"
         '![Shot](/docs/shot.png?v=1 "Title")\n\n'
+        "[next]: </docs/xy/>\n\n"
         "`[Code](/docs/xy/)`\n\n"
         "- Item:\n\n  ```md\n  [Fenced](/docs/xy/)\n  ```\n",
         encoding="utf-8",
@@ -707,6 +708,7 @@ def test_page_links_are_absolute_and_prefer_markdown(monkeypatch, tmp_path, depl
         "[Mail](mailto:a@example.com), "
         "[Old](https://reflex.dev/docs/overview.md)\n\n"
         '![Shot](https://reflex.dev/docs/shot.png?v=1 "Title")\n\n'
+        "[next]: <https://reflex.dev/docs/xy/>\n\n"
         "`[Code](/docs/xy/)`\n\n"
         "- Item:\n\n  ```md\n  [Fenced](/docs/xy/)\n  ```\n"
     )
@@ -832,6 +834,12 @@ def test_llms_txt_shortens_summaries_to_stay_readable(monkeypatch):
     many = lines(350)
     assert len(many) == 700
     assert many[0] == f"- [Page 0]({url}/database/page-0.md): Declare tables…"
+    # Links alone can outgrow the limit; every page stays listed.
+    monkeypatch.setattr("agent_files._plugin.MAX_LLMS_TXT_CHARS", 0)
+    assert lines(1) == [
+        f"- [Page 0]({url}/database/page-0.md)",
+        f"- [Page 0]({url}/library/page-0.md)",
+    ]
 
 
 def test_generated_files_fit_in_one_agent_request(monkeypatch):

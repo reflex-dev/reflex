@@ -1095,6 +1095,29 @@ def test_prompt_latest_copy_wins(page: Page):
     expect(copy).to_have_attribute("data-copied", "")
 
 
+@pytest.mark.parametrize(
+    ("path", "button"),
+    [("/", ".dl-install"), ("/library/forms/button/", ".docs-playground-code button")],
+)
+def test_button_latest_copy_wins(page: Page, path: str, button: str):
+    """Ignore the late failure of a previous clipboard request."""
+    page.add_init_script("""let rejectFirst;
+        const first = new Promise((_, reject) => { rejectFirst = reject; });
+        let writes = 0;
+        window.denyFirst = () => rejectFirst(new Error("denied"));
+        Object.defineProperty(navigator, "clipboard", {
+            value: {writeText: () => writes++ ? Promise.resolve() : first}
+        });""")
+    page.goto(f"{PREVIEW_URL}/docs{path}", wait_until="networkidle")
+    copy = page.locator(button).first
+    copy.click()
+    copy.click()
+    expect(copy).to_have_attribute("data-copy-state", "copied")
+    page.evaluate("window.denyFirst()")
+    page.wait_for_timeout(100)
+    expect(copy).to_have_attribute("data-copy-state", "copied")
+
+
 def test_region_names_fit_narrow_screens(page: Page):
     """Long locations stay inside the table at the smallest layout."""
     page.set_viewport_size({"width": 320, "height": 844})
