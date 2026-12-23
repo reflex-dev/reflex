@@ -1335,15 +1335,16 @@ def test_library_mode_leaves_a_format_error_to_the_handler(
     """
     handler = _Records()
     monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
-    logger.error("[bold]%s[/bold] and %s", "only one", extra={"rich": True})
+    msg, args = "[bold]%s[/bold] and %s", ("only one",)
+    logger.error(msg, *args, extra={"rich": True})
     (record,) = handler.records
-    with pytest.raises(TypeError, match=r"^not enough arguments for format string$"):
+    # The wording of this error differs between Python versions.
+    with pytest.raises(TypeError) as expected:
+        _ = msg % args
+    with pytest.raises(TypeError) as raised:
         record.getMessage()
-    assert (record.msg, record.args, getattr(record, "rich", None)) == (
-        "[bold]%s[/bold] and %s",
-        ("only one",),
-        True,
-    )
+    assert str(raised.value) == str(expected.value)
+    assert (record.msg, record.args, getattr(record, "rich", None)) == (msg, args, True)
 
 
 def test_only_records_of_reflex_loggers_are_stripped(library_mode, caplog):
