@@ -15,6 +15,24 @@ from reflex.utils.exec import frontend_env, is_in_app_harness
 
 logger = logging.getLogger(__name__)
 
+_DATABASE_FILE_SUFFIXES = tuple(
+    f"{extension}{sidecar}"
+    for extension in (".db", ".sqlite", ".sqlite3")
+    for sidecar in ("", "-wal", "-shm", "-journal")
+)
+
+
+def _is_database_file(filename: str) -> bool:
+    """Check whether a filename is a SQLite database or sidecar.
+
+    Args:
+        filename: The filename to check.
+
+    Returns:
+        Whether the filename has a database or sidecar suffix.
+    """
+    return filename.lower().endswith(_DATABASE_FILE_SUFFIXES)
+
 
 def set_env_json():
     """Write the upload url to a REFLEX_JSON."""
@@ -136,7 +154,7 @@ def _zip(
             subfile_name
             for subfile_name in subfiles_names
             if not subfile_name.startswith(".")
-            and (include_db_file or not subfile_name.endswith(".db"))
+            and (include_db_file or not _is_database_file(subfile_name))
         ]
         files_to_zip += [
             directory_path / subfile_name
@@ -151,6 +169,7 @@ def _zip(
                 file
                 for file in root_directory.glob(glob)
                 if not _is_excluded_archive_path(file, excluded_file_ids)
+                and (include_db_file or not _is_database_file(file.name))
             ]
     # Create a progress bar for zipping the component.
     progress = console.progress()

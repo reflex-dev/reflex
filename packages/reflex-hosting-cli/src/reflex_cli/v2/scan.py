@@ -19,6 +19,25 @@ from reflex_cli.utils.output import interactive_option, json_option, print_json
 
 logger = logging.getLogger(__name__)
 
+_DATABASE_FILE_SUFFIXES = tuple(
+    f"{extension}{sidecar}"
+    for extension in (".db", ".sqlite", ".sqlite3")
+    for sidecar in ("", "-wal", "-shm", "-journal")
+)
+
+
+def _is_database_file(filename: str) -> bool:
+    """Check whether a filename is a SQLite database or sidecar.
+
+    Args:
+        filename: The filename to check.
+
+    Returns:
+        Whether the filename has a database or sidecar suffix.
+    """
+    return filename.lower().endswith(_DATABASE_FILE_SUFFIXES)
+
+
 # Directory names whose contents are dependencies or build artifacts, never
 # app source, so the upload stays small instead of shipping bytes the reviewer
 # will discard. Hidden directories such as .git, .venv and .web are skipped by
@@ -79,9 +98,9 @@ def _zip_app_source(directory: Path) -> bytes:
             ]
             root_path = Path(root)
             for name in files:
-                # Hidden files such as .env hold secrets, and SQLite .db files
-                # hold app data; build._zip skips both too.
-                if name.startswith(".") or name.endswith(".db"):
+                # Hidden files such as .env hold secrets, and SQLite database
+                # files hold app data; build._zip skips both too.
+                if name.startswith(".") or _is_database_file(name):
                     continue
                 path = root_path / name
                 if not path.is_file():

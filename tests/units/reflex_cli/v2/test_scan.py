@@ -144,20 +144,44 @@ def test_scan_zip_excludes_dotfiles(mocker: MockFixture, tmp_path: Path):
 
 
 def test_scan_zip_excludes_sqlite_db_files(tmp_path: Path):
-    """SQLite ``.db`` files hold app data, not source, and never leave the machine.
+    """SQLite databases and sidecars hold app data and never leave the machine.
 
     Args:
         tmp_path: Temporary directory path.
     """
-    (tmp_path / "app.py").write_text("import reflex as rx\n")
-    (tmp_path / "reflex.db").write_bytes(b"SQLite format 3\x00user@example.com")
+    database_names = [
+        "app.db",
+        "app.DB",
+        "app.db-wal",
+        "app.db-shm",
+        "app.db-journal",
+        "app.sqlite",
+        "app.SQLITE",
+        "app.sqlite-wal",
+        "app.sqlite-shm",
+        "app.sqlite-journal",
+        "app.sqlite3",
+        "app.SQLITE3",
+        "app.sqlite3-wal",
+        "app.sqlite3-shm",
+        "app.sqlite3-journal",
+    ]
+    preserved_names = ["app.py", "app.db.py", "app.sqlite.zip", "database.txt"]
+    for name in database_names + preserved_names:
+        (tmp_path / name).write_text(name)
     package = tmp_path / "pkg"
     package.mkdir()
     (package / "mod.py").write_text("x = 1\n")
-    (package / "cache.db").write_bytes(b"SQLite format 3\x00")
+    (package / "cache.SQLITE3-JOURNAL").write_bytes(b"SQLite format 3\x00")
 
     with zipfile.ZipFile(io.BytesIO(_zip_app_source(tmp_path))) as archive:
-        assert sorted(archive.namelist()) == ["app.py", "pkg/mod.py"]
+        assert sorted(archive.namelist()) == [
+            "app.db.py",
+            "app.py",
+            "app.sqlite.zip",
+            "database.txt",
+            "pkg/mod.py",
+        ]
 
 
 def test_scan_no_files(

@@ -96,6 +96,55 @@ def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
         assert archive.namelist() == []
 
 
+def test_zip_excludes_sqlite_database_files(tmp_path: Path):
+    """Exclude SQLite databases and sidecars while preserving other files."""
+    root = tmp_path / "app"
+    root.mkdir()
+    database_names = [
+        "app.db",
+        "app.DB",
+        "app.db-wal",
+        "app.db-shm",
+        "app.db-journal",
+        "app.sqlite",
+        "app.SQLITE",
+        "app.sqlite-wal",
+        "app.sqlite-shm",
+        "app.sqlite-journal",
+        "app.sqlite3",
+        "app.SQLITE3",
+        "app.sqlite3-wal",
+        "app.sqlite3-shm",
+        "app.sqlite3-journal",
+    ]
+    preserved_names = ["app.py", "app.db.py", "app.sqlite.zip", "database.txt"]
+    for name in database_names + preserved_names:
+        (root / name).write_text(name)
+
+    web_backend = root / ".web" / "backend"
+    web_backend.mkdir(parents=True)
+    (web_backend / "state.SQLITE-WAL").write_text("database sidecar")
+    (web_backend / "compiled.py").write_text("compiled source")
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+        globs_to_include=[".web/backend/*"],
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == [
+            ".web/backend/compiled.py",
+            "app.db.py",
+            "app.py",
+            "app.sqlite.zip",
+            "database.txt",
+        ]
+
+
 def _make_exportable_app(root: Path):
     """Create the smallest app directory that zip_app can export.
 
