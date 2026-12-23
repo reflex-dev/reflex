@@ -339,6 +339,14 @@ class IsIframedState(rx.State):
         self.is_iframed = is_iframed
 
 
+# The keys of the access-token cookie's query string. Browsers already hold
+# cookies written with them, so after a rename those would read as having no
+# token, no expiry or no signature.
+_COOKIE_KEY_ACCESS_TOKEN = "access_token"
+_COOKIE_KEY_EXPIRES_AT = "expires_at"
+_COOKIE_KEY_SIGNATURE = "sig"
+
+
 @dataclasses.dataclass
 class AccessTokenMetadata:
     """Metadata about an access token stored in a cookie."""
@@ -386,16 +394,16 @@ class AccessTokenMetadata:
             data = dict(parse_qsl(at_data_qs))
         except Exception:
             return None
-        if not data or not (access_token := data.get("access_token")):
+        if not data or not (access_token := data.get(_COOKIE_KEY_ACCESS_TOKEN)):
             return None
         try:
-            expires_at = float(data["expires_at"])
+            expires_at = float(data[_COOKIE_KEY_EXPIRES_AT])
         except (KeyError, TypeError, ValueError):
             expires_at = float("inf")
         return cls(
             access_token=access_token,
             expires_at=expires_at,
-            signature=data.get("sig", ""),
+            signature=data.get(_COOKIE_KEY_SIGNATURE, ""),
         )
 
     def to_cookie_value(self) -> str:
@@ -405,11 +413,11 @@ class AccessTokenMetadata:
             The access token metadata as a query string.
         """
         data = {
-            "access_token": self.access_token,
-            "expires_at": str(self.expires_at),
+            _COOKIE_KEY_ACCESS_TOKEN: self.access_token,
+            _COOKIE_KEY_EXPIRES_AT: str(self.expires_at),
         }
         if self.signature:
-            data["sig"] = self.signature
+            data[_COOKIE_KEY_SIGNATURE] = self.signature
         return urlencode(data)
 
     def signed(self, provider: str) -> "AccessTokenMetadata":

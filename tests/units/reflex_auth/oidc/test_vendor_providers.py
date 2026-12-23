@@ -667,6 +667,43 @@ async def test_tearing_down_a_copy_of_the_tokens_keeps_their_session(snowflake):
     assert await snowflake._validate_tokens()
 
 
+# Access-token cookie
+
+
+@pytest.mark.parametrize(
+    ("cookie", "metadata"),
+    [
+        pytest.param(
+            "access_token=at-1&expires_at=100.0&sig=c2ln",
+            AccessTokenMetadata("at-1", expires_at=100.0, signature="c2ln"),
+            id="signed",
+        ),
+        pytest.param(
+            "access_token=at-1&expires_at=100.0",
+            AccessTokenMetadata("at-1", expires_at=100.0),
+            id="unsigned",
+        ),
+        pytest.param(
+            "access_token=at-1&expires_at=inf",
+            AccessTokenMetadata("at-1", expires_at=float("inf")),
+            id="no-expiry",
+        ),
+        pytest.param(
+            "access_token=a%2Bb%2Fc%3D&expires_at=100.0",
+            AccessTokenMetadata("a+b/c=", expires_at=100.0),
+            id="reserved-characters",
+        ),
+    ],
+)
+def test_the_access_token_cookie_format_is_stable(
+    cookie: str, metadata: AccessTokenMetadata
+) -> None:
+    # Browsers hold cookies written in this format, so it is spelled out here
+    # rather than built from the constants the code uses.
+    assert metadata.to_cookie_value() == cookie
+    assert AccessTokenMetadata.from_cookie_value(cookie) == metadata
+
+
 # Signing keys
 
 
