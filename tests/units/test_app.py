@@ -3039,6 +3039,125 @@ def compile_app_root_from_page_wraps(
     )
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    ("plugin_cls", "tailwind_entries"),
+    [
+        (
+            rx.plugins.TailwindV3Plugin,
+            (
+                '    "postcss-import": {},\n'
+                "tailwindcss: {},\n"
+                "    autoprefixer: noVendorPrefix ? false : {},\n"
+            ),
+        ),
+        (rx.plugins.TailwindV4Plugin, '  "@tailwindcss/postcss": {},\n'),
+    ],
+)
+def test_compile_resets_postcss_config_when_tailwind_is_removed(
+    plugin_cls: type[rx.plugins.Plugin],
+    tailwind_entries: str,
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A removed Tailwind plugin leaves nothing behind in postcss.config.js.
+
+    Args:
+        plugin_cls: The Tailwind plugin that the first compile is configured with.
+        tailwind_entries: The postcss plugin entries that the plugin compiles to.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(app_name="testing", plugins=[plugin_cls()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    postcss_config = web_dir / constants.Dirs.POSTCSS_JS
+    template = (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
+
+    template_entries = (
+        '    "postcss-import": {},\n    autoprefixer: noVendorPrefix ? false : {},\n'
+    )
+
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template.replace(
+        template_entries, tailwind_entries
+    ).removesuffix("\n")
+
+    conf.plugins = []
+    app._compile()
+    assert postcss_config.read_text(encoding="utf-8") == template
+
+
+@pytest.mark.parametrize("provider", ["save", "asset", "both"])
+def test_postcss_plugin_replacements(
+    provider, compilable_app, mocker, clean_registration_context
+):
+    """Only competing plugin outputs should warn when replacing PostCSS.
+
+    Args:
+        provider: Which plugin output hooks supply the file.
+        compilable_app: App and web directory for the compile.
+        mocker: Mock fixture.
+        clean_registration_context: Isolate the plugin configuration.
+    """
+
+    class PostCSSPlugin(rx.plugins.Plugin):
+        """Replace the config before applying a final edit."""
+
+        def pre_compile(self, **context):
+            """Schedule a replacement and a modifier.
+
+            Args:
+                context: Compiler hooks.
+            """
+            if provider in ("save", "both"):
+                context["add_save_task"](lambda: (constants.Dirs.POSTCSS_JS, "saved"))
+            context["add_modify_task"](
+                constants.Dirs.POSTCSS_JS, lambda source: source + "!"
+            )
+
+        def get_static_assets(self, **context):
+            """Supply a whole file through the static asset hook.
+
+            Args:
+                context: Compiler hooks.
+
+            Returns:
+                The requested static asset, if any.
+            """
+            if provider in ("asset", "both"):
+                return [(Path(constants.Dirs.POSTCSS_JS), b"static")]
+            return []
+
+    conf = rx.Config(app_name="testing", plugins=[PostCSSPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    warn = mocker.patch("reflex.compiler.compiler.logger.warning")
+    path = web_dir / constants.Dirs.POSTCSS_JS
+    app._compile()
+    assert path.read_text(encoding="utf-8") == (
+        "saved!" if provider == "save" else "static!"
+    )
+    if provider == "both":
+        warn.assert_called_once_with(
+            f"Plugin PostCSSPlugin is overwriting existing files at {path}."
+        )
+    else:
+        warn.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "react_strict_mode",
     [True, False],

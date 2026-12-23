@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+import pytest
 from reflex_base.constants.base import Dirs
 from reflex_base.vars.base import Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
@@ -58,3 +59,28 @@ def test_round_uses_python_semantics():
     assert [
         import_var.tag for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
     ] == ["pyRound"]
+
+
+@pytest.mark.parametrize(
+    ("spec", "decimals", "separator"),
+    [(".0f", 0, ""), (".2f", 2, ""), (",.2f", 2, ","), ("_.1f", 1, "_")],
+)
+def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: str):
+    """A decimal format rounds with pyRound, as toLocaleString shows 0.125 as 0.13, not 0.12."""
+    options = (
+        "((decimals) => ({minimumFractionDigits: decimals, "
+        f"maximumFractionDigits: decimals}}))({decimals})"
+    )
+    x = Var(_js_expr="x").to(float)
+    for value, js in ((x, "x"), (-x, "-(x)")):
+        formatted = Var.create(f"{value:{spec}}")
+        assert str(formatted) == (
+            f"(pyRound({js}, {decimals})?.toLocaleString('en-US', {options})"
+            f""".replaceAll(',', "{separator}"))"""
+        )
+        var_data = formatted._get_all_var_data()
+        assert var_data is not None
+        assert [
+            import_var.tag
+            for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
+        ] == ["pyRound"]

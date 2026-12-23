@@ -780,6 +780,17 @@ def initialize_vite_config():
     )
 
 
+def _compile_postcss_config() -> str:
+    """Get the default postcss.config.js, before any plugin modifies it.
+
+    Returns:
+        The content of the template file.
+    """
+    return (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
+
+
 def initialize_bun_config():
     """Initialize the bun config file."""
     bun_config_path = get_web_dir() / constants.Bun.CONFIG_PATH

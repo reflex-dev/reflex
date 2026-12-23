@@ -1865,6 +1865,13 @@ def _apply_plugin_outputs(
                 content.decode("utf-8") if isinstance(content, bytes) else content
             )
 
+    # Apply the default PostCSS config after whole-file
+    # replacements and before modifiers, even on hits from older caches.
+    postcss = utils.resolve_path_of_web_dir(constants.Dirs.POSTCSS_JS)
+    if postcss not in output_mapping:
+        with page_cache.untracked():
+            output_mapping[postcss] = frontend_skeleton._compile_postcss_config()
+
     for plugin_name, file_path, modify_fn in modify_files_tasks:
         path = utils.resolve_path_of_web_dir(file_path)
         file_content = output_mapping.get(path, cached_sources.get(str(path)))
