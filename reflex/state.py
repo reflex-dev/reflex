@@ -2342,6 +2342,11 @@ class _InitialSnapshot:
 _initial_snapshot_cache: dict[type[BaseState], _InitialSnapshot] = {}
 
 
+# Shared by every var of every hydrate: building an encoder per call costs more
+# than encoding a small value.
+_snapshot_encoder = json.JSONEncoder(ensure_ascii=False, default=serialize_snapshot)
+
+
 def _serialize_var(value: Any) -> str:
     """Serialize a var value exactly as it reaches the frontend.
 
@@ -2354,7 +2359,7 @@ def _serialize_var(value: Any) -> str:
     Returns:
         The JSON text of the value.
     """
-    return format.json_dumps(value, default=serialize_snapshot)
+    return _snapshot_encoder.encode(value)
 
 
 def cache_initial_snapshot(root_cls: type[BaseState], snapshot: Delta) -> None:

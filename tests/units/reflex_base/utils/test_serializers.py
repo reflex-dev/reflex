@@ -17,7 +17,7 @@ from reflex_base.constants.base import LogLevel
 from reflex_base.environment import environment
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.object import ObjectVar
 
 pytest.importorskip("sqlalchemy")
@@ -1291,22 +1291,56 @@ _snapshot_json = partial(json_dumps, default=serializers.serialize_snapshot)
 
 def test_snapshot_preserves_custom_set_serializer():
     """A registered serializer takes precedence over default set ordering."""
-    with mock.patch.object(
-        serializers, "get_serializer", return_value=lambda _: "custom"
-    ):
-        assert _snapshot_json({2, 1}) == '"custom"'
+
+    class Tags(set):
+        pass
+
+    try:
+
+        @serializers.serializer
+        def serialize_tags(value: Tags) -> str:
+            return "custom"
+
+        assert _snapshot_json(Tags({2, 1})) == '"custom"'
+        assert _snapshot_json({"tags": [Tags({2, 1})]}) == '{"tags": ["custom"]}'
+    finally:
+        serializers.SERIALIZERS.pop(Tags)
+        serializers.SERIALIZER_TYPES.pop(Tags)
+        serializers.get_serializer.cache_clear()
+        serializers.get_serializer_type.cache_clear()
 
 
 def test_set_serialization_order():
     """Only unordered collections are reordered, including nested frozensets."""
     assert _snapshot_json({10, 2, 1}) == "[1, 2, 10]"
     assert _snapshot_json(frozenset({"z", "a"})) == '["a", "z"]'
+    assert _snapshot_json({10.0, 9.0, 2.5}) == "[2.5, 9.0, 10.0]"
+    # Anything else sorts by its serialized form.
     assert _snapshot_json({1, "two"}) == '["two", 1]'
+    assert _snapshot_json({1.5, 10}) == "[1.5, 10]"
+    assert _snapshot_json({float("nan"), 1.0}) == "[1.0, NaN]"
+    assert _snapshot_json({(10, "a"), (2, "b")}) == '[[10, "a"], [2, "b"]]'
     assert (
         _snapshot_json({frozenset({"d", "a"}), frozenset({"c", "b"})})
         == '[["a", "d"], ["b", "c"]]'
     )
     assert _snapshot_json(["z", "a", "z"]) == '["z", "a", "z"]'
+
+
+def test_sorted_set_orders_like_a_snapshot():
+    """A set literal keeps its elements, in the order a snapshot gives them."""
+    assert serializers.sorted_set({10.0, 9.0, 2.5}) == [2.5, 9.0, 10.0]
+    assert serializers.sorted_set({(10, "a"), (2, "b")}) == [(10, "a"), (2, "b")]
+    assert serializers.sorted_set({frozenset({"b", "a"}), 1, "two"}) == [
+        "two",
+        1,
+        frozenset({"a", "b"}),
+    ]
+    # A string enum's own ordering fails against a plain string.
+    ordered = serializers.sorted_set({LogLevel.DEBUG, "custom"})
+    assert ordered == ["custom", "debug"]
+    assert ordered[1] is LogLevel.DEBUG
+    assert str(LiteralVar.create({LogLevel.DEBUG, "custom"})) == '["custom", "debug"]'
 
 
 def test_set_serialization_orders_int_enums_numerically():

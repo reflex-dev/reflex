@@ -676,6 +676,22 @@ async def test_compile_state_resolves_async_computed_vars_with_running_event_loo
     assert values[f"async_value{FIELD_MARKER}"] == "resolved"
 
 
+def test_serialize_initial_state_orders_set_defaults():
+    """Set defaults are baked into the frontend in sorted order."""
+    initial_state = {
+        "state": {
+            "tags": {"z", "x", "y", "w"},
+            "frozen": frozenset({10, 2, 1}),
+            "mixed": {42, "x", "y"},
+            "listed": ["z", "a"],
+        }
+    }
+    assert utils._serialize_initial_state(initial_state) == (
+        '{"state": {"tags": ["w", "x", "y", "z"], "frozen": [1, 2, 10], '
+        '"mixed": ["x", "y", 42], "listed": ["z", "a"]}}'
+    )
+
+
 def test_compile_contexts_with_set_defaults_is_reproducible():
     """Set defaults and their hydration hashes are stable across processes."""
     script = """

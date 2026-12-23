@@ -10,6 +10,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import sys
 import uuid
 import warnings
@@ -454,6 +455,31 @@ def serialize_set(value: set) -> list:
     return list(value)
 
 
+def _sorted_primitives(value: set | frozenset) -> list | None:
+    """Sort a set holding only ints, only strs or only floats.
+
+    The elements compare as their JSON primitives, never through a subclass's
+    own ordering: an enum may order its members differently, or fail against
+    a plain value.
+
+    Args:
+        value: The set.
+
+    Returns:
+        The elements in ascending order, or None for any other mix of types.
+    """
+    if all(isinstance(item, int) for item in value):
+        return sorted(value, key=int.__int__)
+    if all(isinstance(item, str) for item in value):
+        return sorted(value, key=str.__str__)
+    # NaN has no order, so a set holding one sorts by its serialized form.
+    if all(isinstance(item, float) for item in value) and not any(
+        map(math.isnan, value)
+    ):
+        return sorted(value, key=float.__float__)
+    return None
+
+
 def sorted_set(value: set | frozenset) -> list:
     """Order a set for output that must be the same in every process.
 
@@ -465,15 +491,13 @@ def sorted_set(value: set | frozenset) -> list:
         value: The set.
 
     Returns:
-        The elements, sorted; elements of mixed types sort by their
-        serialized form.
+        The elements, sorted; elements that are not all ints, all strs or
+        all floats sort by their serialized form.
     """
-    try:
-        return sorted(value)
-    except TypeError:
-        return sorted(
-            value, key=lambda item: json.dumps(item, default=serialize, sort_keys=True)
-        )
+    ordered = _sorted_primitives(value)
+    if ordered is not None:
+        return ordered
+    return sorted(value, key=json.JSONEncoder(default=serialize_snapshot).encode)
 
 
 @serializer
@@ -507,18 +531,14 @@ def serialize_snapshot(
     ):
         return serialize(value)
 
-    # Compare the JSON primitives, not an enum's custom ordering.
-    if all(isinstance(item, int) for item in value):
-        return sorted(value, key=int.__int__)
-    if all(isinstance(item, str) for item in value):
-        return sorted(value, key=str.__str__)
+    ordered = _sorted_primitives(value)
+    if ordered is not None:
+        return ordered
 
     # Nested frozensets have no total order. Reuse the encoded sort keys so
     # the outer encoder doesn't serialize each subtree a second time.
-    encoded = sorted(
-        json.dumps(item, default=default or serialize_snapshot) for item in value
-    )
-    return [json.loads(item) for item in encoded]
+    encode = json.JSONEncoder(default=default or serialize_snapshot).encode
+    return [json.loads(item) for item in sorted(map(encode, value))]
 
 
 @serializer
