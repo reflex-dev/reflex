@@ -378,14 +378,22 @@ def test_build_fails_when_a_module_cannot_be_imported(
         hook = stub_package_hook(tmp_path, directory)
         marker = hook._marker()
     package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    if hook_path == BUILD_HOOK:
+        (package.parent / "__init__.py").touch()
     # Two modules, since a single one is never handed to the worker pool.
     (package / "working.py").write_text("VALUE = 1\n")
-    (package / "broken.py").write_text("import missing_build_dependency\n")
+    (package / "broken.py").write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).with_suffix('.attempted').touch()\n"
+        "import missing_build_dependency\n"
+    )
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(subprocess.CalledProcessError):
         hook.initialize("standard", {})
 
+    assert (package / "broken.attempted").exists()
     assert not marker.exists()
 
 

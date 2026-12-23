@@ -12,11 +12,13 @@ import linecache
 import sys
 import types as builtin_types
 import typing
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal, Optional, Union
 
 import pytest
 from reflex_base.components.component import Component, ComponentNamespace
+from reflex_base.utils import pyi_generator
 from reflex_base.utils.pyi_generator import (
     StubGenerator,
     _get_type_hint,
@@ -516,3 +518,26 @@ class CreateComp(Component):
     assert "**props" in result
     # Return type should reference the class.
     assert "CreateComp" in result
+
+
+@pytest.mark.parametrize("strict", [None, "0", "1"])
+def test_single_file_import_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: str | None
+):
+    """A single file uses the serial scanner and honors the build hook setting."""
+    source = tmp_path / "broken_stub_target.py"
+    source.write_text("import missing_build_dependency\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(pyi_generator, "PWD", tmp_path)
+    if strict is None:
+        monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", raising=False)
+    else:
+        monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", strict)
+    generator = pyi_generator.PyiGenerator()
+    if strict != "0":
+        with pytest.raises(ModuleNotFoundError) as exc:
+            generator.scan_all([source])
+        assert exc.value.name == "missing_build_dependency"
+    else:
+        generator.scan_all([source])
+        assert generator.written_files == []
