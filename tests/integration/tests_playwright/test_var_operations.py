@@ -36,6 +36,7 @@ def VarOperations():
         float_var1: rx.Field[float] = rx.field(10.5)
         float_var2: rx.Field[float] = rx.field(5.5)
         long_float: rx.Field[float] = rx.field(13212312312.1231231)
+        half_float: rx.Field[float] = rx.field(2.5)
         list1: rx.Field[list] = rx.field([1, 2])
         list2: rx.Field[list] = rx.field([3, 4])
         list3: rx.Field[list] = rx.field(["first", "second", "third"])
@@ -911,6 +912,18 @@ def VarOperations():
                 rx.text.span(f"{rx.Var.create(13212312312.1231231):_.2f}"),
                 id="float_format_underscore_2f",
             ),
+            rx.box(
+                rx.text.span(f"{rx.Var.create(0.125):.2f}"),
+                id="float_format_2f_half_even",
+            ),
+            rx.box(
+                rx.text.span(f"{rx.Var.create(1.005):.2f}"),
+                id="float_format_2f_below_half",
+            ),
+            rx.box(
+                rx.text.span(f"{-rx.Var.create(1234.5):,.2f}"),
+                id="float_format_comma_2f_negated",
+            ),
             # ObjectVar
             rx.box(
                 rx.text.span(VarOperationState.obj.name),
@@ -939,6 +952,14 @@ def VarOperations():
             rx.box(
                 rx.text.span(round(VarOperationState.long_float, 2)),
                 id="float_round_2",
+            ),
+            rx.box(
+                rx.text.span(round(VarOperationState.half_float)),
+                id="float_round_half",
+            ),
+            rx.box(
+                rx.text.span(round(VarOperationState.int_var3, -1)),
+                id="int_round_negative",
             ),
         )
 
@@ -1184,6 +1205,9 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("float_format_underscore_0f", "13_212_312_312"),
         ("float_format_underscore_1f", "13_212_312_312.1"),
         ("float_format_underscore_2f", "13_212_312_312.12"),
+        ("float_format_2f_half_even", "0.12"),
+        ("float_format_2f_below_half", "1.00"),
+        ("float_format_comma_2f_negated", "-1,234.50"),
         ("obj_name", "hello"),
         ("obj_optional_none", ""),
         ("obj_optional_str", "hello"),
@@ -1191,6 +1215,8 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("obj_optional_none_get_foo", "foo"),
         ("float_round", "13212312312"),
         ("float_round_2", "13212312312.12"),
+        ("float_round_half", "2"),
+        ("int_round_negative", "10"),
         ("optional_list_length", "0"),
         ("optional_list_contains", "false"),
         ("optional_list_join", ""),

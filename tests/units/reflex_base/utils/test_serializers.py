@@ -12,7 +12,9 @@ from functools import partial
 from unittest import mock
 
 import pytest
+from reflex_base import constants
 from reflex_base.constants.base import LogLevel
+from reflex_base.environment import environment
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import Var
@@ -33,6 +35,7 @@ from sqlalchemy.orm import (
     selectinload,
     synonym,
 )
+from sqlalchemy.orm.attributes import instance_state
 
 
 def test_declarative_base_serializer_handles_loaded_and_unloaded_attributes():
@@ -116,6 +119,146 @@ def test_declarative_base_serializer_handles_loaded_and_unloaded_attributes():
     assert "heroes" not in unloaded_payload
     assert "private_note" not in unloaded_payload
 
+    engine.dispose()
+
+
+@pytest.fixture
+def env_mode(request):
+    """Set the serializer mode and restore it after the test.
+
+    Args:
+        request: The mode selected by parametrization.
+
+    Yields:
+        The selected mode.
+    """
+    flag = environment.REFLEX_ENV_MODE
+    previous = flag.getenv()
+    flag.set(constants.Env(request.param))
+    try:
+        yield request.param
+    finally:
+        flag.set(previous)
+
+
+def _serializer_warnings(caplog) -> list[str]:
+    """Collect the warnings from this serializer.
+
+    Args:
+        caplog: The captured test log.
+
+    Returns:
+        Messages logged by the serializer.
+    """
+    return [
+        record.message
+        for record in caplog.records
+        if record.name == serializers.__name__
+    ]
+
+
+@pytest.mark.parametrize(
+    ("env_mode", "warns"), [("dev", True), ("prod", False)], indirect=["env_mode"]
+)
+def test_serialize_expired_sqlalchemy_model_warns_only_in_dev(
+    caplog, monkeypatch, env_mode: str, warns: bool
+) -> None:
+    """Warn once in development and skip expiration scans in production.
+
+    Args:
+        caplog: Fixture for inspecting serialization warnings.
+        monkeypatch: Fixture for selecting the mode and guarding production scans.
+        env_mode: The Reflex environment mode.
+        warns: Whether the serializer should emit a warning.
+    """
+
+    class UnscannedExpiration(set[str]):
+        def __contains__(self, column: object) -> bool:
+            """Reject a warning-only column scan in production.
+
+            Args:
+                column: The column being checked.
+
+            Raises:
+                AssertionError: If the serializer checks the column's expiration.
+            """
+            msg = f"Production serializer checked whether {column!r} expired."
+            raise AssertionError(msg)
+
+    class ExpiredBase(DeclarativeBase):
+        pass
+
+    class ExpiredUser(ExpiredBase):
+        __tablename__ = "expired_user_warning"
+
+        id: Mapped[int] = mapped_column(primary_key=True)
+        name: Mapped[str]
+
+    engine = create_engine("sqlite://")
+    ExpiredBase.metadata.create_all(engine)
+    with Session(engine) as session:
+        user = ExpiredUser(name="Ada")
+        session.add(user)
+        session.commit()
+        if env_mode == "prod":
+            state = instance_state(user)
+            monkeypatch.setattr(
+                state,
+                "expired_attributes",
+                UnscannedExpiration(state.expired_attributes),
+            )
+
+        with caplog.at_level("WARNING", logger=serializers.__name__):
+            assert serializers.serialize_sqlalchemy_base(user) == {}
+            assert serializers.serialize_sqlalchemy_base(user) == {}
+        assert set(user.__dict__) == {"_sa_instance_state"}
+    engine.dispose()
+
+    warning = (
+        "SQLAlchemy model ExpiredUser has all mapped columns expired and will "
+        "serialize without them. Set expire_on_commit=False or reload the model "
+        "in an open session before serializing it."
+    )
+    assert _serializer_warnings(caplog) == ([warning] if warns else [])
+
+
+@pytest.mark.parametrize("env_mode", ["dev"], indirect=True)
+@pytest.mark.parametrize("expired_attribute", [None, "name"], ids=["loaded", "partial"])
+def test_serialize_loaded_sqlalchemy_model_does_not_warn_about_expiration(
+    caplog, env_mode, expired_attribute: str | None
+) -> None:
+    """Avoid expiration warnings for loaded and partially expired models.
+
+    Args:
+        caplog: Fixture for inspecting serialization warnings.
+        env_mode: Fixture for selecting development mode.
+        expired_attribute: Optional mapped column to expire before serialization.
+    """
+
+    class LoadedBase(DeclarativeBase):
+        pass
+
+    class LoadedUser(LoadedBase):
+        __tablename__ = "loaded_user_warning_check"
+
+        id: Mapped[int] = mapped_column(primary_key=True)
+        name: Mapped[str]
+
+    engine = create_engine("sqlite://")
+    LoadedBase.metadata.create_all(engine)
+    with Session(engine, expire_on_commit=False) as session:
+        user = LoadedUser(name="Ada")
+        session.add(user)
+        session.commit()
+        if expired_attribute is not None:
+            session.expire(user, [expired_attribute])
+
+        with caplog.at_level("WARNING", logger=serializers.__name__):
+            result = serializers.serialize_sqlalchemy_base(user)
+
+    expected = {"id": 1} if expired_attribute else {"id": 1, "name": "Ada"}
+    assert result == expected
+    assert _serializer_warnings(caplog) == []
     engine.dispose()
 
 
@@ -1199,3 +1342,69 @@ def test_nested_frozensets_are_serialized_once():
     ) as serialize:
         assert json.dumps(value, default=serialize) == expected
         assert serialize.call_count == 13
+
+
+@pytest.mark.parametrize(
+    ("value", "serialized"),
+    [
+        (datetime.timedelta(), "0:00:00"),
+        (datetime.timedelta(hours=2), "2:00:00"),
+        (datetime.timedelta(microseconds=1), "0:00:00.000001"),
+        (datetime.timedelta(days=1), "1 day, 0:00:00"),
+        (datetime.timedelta(days=-1), "-1 day, 0:00:00"),
+        (datetime.timedelta(days=45, seconds=3723), "45 days, 1:02:03"),
+        (datetime.timedelta(seconds=-0.5), "-1 day, 23:59:59.500000"),
+        (datetime.timedelta.max, "999999999 days, 23:59:59.999999"),
+        (datetime.timedelta.min, "-999999999 days, 0:00:00"),
+    ],
+)
+def test_deserialize_timedelta_round_trips(value: datetime.timedelta, serialized: str):
+    """A serialized timedelta is rebuilt to the same value.
+
+    Args:
+        value: The timedelta.
+        serialized: Its serialized form.
+    """
+    assert serializers.serialize(value) == serialized
+    assert serializers._deserialize_timedelta(serialized) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "2 hours",
+        "2:00",
+        "2:0:00",
+        "1 day 2:00:00",
+        "2:00:00.5",
+        " 2:00:00",
+        "PT2H",
+        "0:99:00",
+        "0:60:00",
+        "0:00:60",
+        "24:00:00",
+        "99:99:99",
+        "02:00:00",
+        "2:00:00.000000",
+        "1 days, 0:00:00",
+        "2 day, 0:00:00",
+        "0 days, 2:00:00",
+        "-0 days, 2:00:00",
+        "1000000000 days, 0:00:00",
+        "-1000000000 days, 0:00:00",
+        "1" + "0" * 400 + " days, 0:00:00",
+        "1" + "0" * 5000 + " days, 0:00:00",
+        "\uff12:\uff10\uff10:\uff10\uff10",
+        "\u0662:\u0660\u0660:\u0660\u0660",
+    ],
+)
+def test_deserialize_timedelta_rejects_other_formats(value: str):
+    """Only the output of str(timedelta) is accepted.
+
+    Args:
+        value: A string in another format.
+    """
+    with pytest.raises(ValueError) as exc_info:
+        serializers._deserialize_timedelta(value)
+    assert str(exc_info.value) == f"Invalid timedelta format: {value!r}"

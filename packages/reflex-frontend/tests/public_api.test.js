@@ -47,6 +47,7 @@ const PUBLIC_API = {
     "pyLstrip",
     "pyMod",
     "pyOr",
+    "pyRound",
     "pyRstrip",
     "pyStrAt",
     "pyStrChars",

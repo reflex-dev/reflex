@@ -1567,10 +1567,32 @@ class BaseState(StateNode, state_root=True):
         # Client-side storage is reset during hydrate so that clearing cookies
         # on the browser also resets the values on the backend.
         fields = self.get_fields()
+        has_storage = False
         for prop_name in self.base_vars:
             field = fields[prop_name]
-            if self._is_client_storage(field):
-                setattr(self, prop_name, field.default_value())
+            if not self._is_client_storage(field):
+                continue
+            has_storage = True
+            default = field.default_value()
+            if getattr(self, prop_name) != default:
+                setattr(self, prop_name, default)
+            elif prop_name in self._var_dependencies:
+                # Preserve the hydrate refresh of cached dependents without
+                # emitting an unchanged storage field in the delta.
+                self._mark_dirty((prop_name,))
+
+        # A snapshot also reads defaults into the instance. Only renew
+        # mixed substates that actually have a stored record to keep alive.
+        if (
+            has_storage
+            and self._was_persisted
+            and not self._was_touched
+            and any(
+                field._owner is type(self) and not self._is_client_storage(field)
+                for field in fields.values()
+            )
+        ):
+            self._was_touched = True
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():
