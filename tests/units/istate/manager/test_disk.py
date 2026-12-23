@@ -346,9 +346,13 @@ def test_close_drains_slow_writes_before_loop_teardown(
         close = asyncio.create_task(manager.close())
         try:
             await asyncio.wait_for(started.wait(), timeout=5)
-            # The old five-second timeout returned while the batch was still pending.
-            done, _ = await asyncio.wait({close}, timeout=6)
-            assert not done
+            # Jump the loop clock an hour ahead, so any deadline in close() is due.
+            loop = asyncio.get_running_loop()
+            now = loop.time
+            monkeypatch.setattr(loop, "time", lambda: now() + 3600)
+            for _ in range(10):
+                await asyncio.sleep(0)
+            assert not close.done()
         finally:
             release.set()
             await asyncio.wait_for(close, timeout=5)
