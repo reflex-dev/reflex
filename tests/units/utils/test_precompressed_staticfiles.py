@@ -8,6 +8,7 @@ import os
 import threading
 from pathlib import Path
 
+import anyio.to_thread
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
@@ -452,3 +453,47 @@ async def test_precompressed_static_files_stat_sidecars_off_the_event_loop(
     assert response.headers["content-encoding"] == "gzip"
     assert await _collect_body(response, scope) == b"compressed-gzip"
     assert on_loop == []
+
+
+@pytest.mark.asyncio
+async def test_precompressed_static_files_pick_the_sidecar_in_the_path_lookup(
+    tmp_path: Path, monkeypatch
+):
+    """The sidecar is picked in the worker thread call that resolves the path.
+
+    A thread hop of its own would cost each request more than the stats it
+    keeps off the event loop.
+    """
+    (tmp_path / "app.js").write_text("console.log('hello');")
+    (tmp_path / "app.js.gz").write_bytes(b"compressed-gzip")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, encodings=["gzip"])
+
+    run_sync = anyio.to_thread.run_sync
+    worker_calls: list[str] = []
+
+    async def counting_run_sync(func, *args, **kwargs):
+        worker_calls.append(func.__name__)
+        return await run_sync(func, *args, **kwargs)
+
+    monkeypatch.setattr(anyio.to_thread, "run_sync", counting_run_sync)
+
+    response = await static_files.get_response("app.js", _scope("/app.js", "gzip"))
+
+    assert worker_calls == ["lookup_path"]
+    assert response.headers["content-encoding"] == "gzip"
+
+
+def test_file_response_picks_the_sidecar_outside_get_response(tmp_path: Path):
+    """file_response called on its own still serves the matching sidecar."""
+    asset = tmp_path / "app.js"
+    asset.write_text("console.log('hello');")
+    (tmp_path / "app.js.gz").write_bytes(b"compressed-gzip")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, encodings=["gzip"])
+
+    response = static_files.file_response(
+        str(asset), asset.stat(), _scope("/app.js", "gzip")
+    )
+
+    assert isinstance(response, FileResponse)
+    assert response.path == str(tmp_path / "app.js.gz")
+    assert response.headers["content-encoding"] == "gzip"
