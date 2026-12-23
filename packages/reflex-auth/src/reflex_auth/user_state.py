@@ -17,6 +17,8 @@ per-event user on the backend from the event token's own ``AuthUserState``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
 import reflex as rx
@@ -27,6 +29,25 @@ if TYPE_CHECKING:
     from reflex_auth.oidc.state import OIDCAuthState
 
 __all__ = ["AuthUserState", "User"]
+
+
+def _subject_of(userinfo: OIDCUserInfo) -> str:
+    """Name the user that claims describe, to tell one identity from another.
+
+    Args:
+        userinfo: The resolved claims.
+
+    Returns:
+        The ``sub`` claim. OIDC requires one, but a custom provider may not send
+        it: then a digest of all the claims, so that two such users still
+        differ. ``""`` when there are no claims.
+    """
+    if sub := userinfo.get("sub"):
+        return str(sub)
+    if not userinfo:
+        return ""
+    claims = json.dumps(userinfo, sort_keys=True, default=str)
+    return "claims:" + hashlib.sha256(claims.encode()).hexdigest()
 
 
 class AuthUserState(rx.State):
@@ -44,7 +65,7 @@ class AuthUserState(rx.State):
 
     _userinfo: OIDCUserInfo = {}
     _provider_name: str = ""
-    #: The last identity's ``sub``. Server-only, and unlike ``_userinfo`` it
+    #: The last identity's subject (``_subject_of``). Server-only, and unlike ``_userinfo`` it
     #: survives the claims-only clear an expired session gets, so a later
     #: identity can still tell it replaced someone.
     _last_subject: str = ""
@@ -139,7 +160,7 @@ class AuthUserState(rx.State):
         """
         self._userinfo = userinfo.copy()
         self._provider_name = provider_name
-        self._last_subject = str(userinfo.get("sub", ""))
+        self._last_subject = _subject_of(userinfo)
         # Identity changes can change every protected value's allow/deny result.
         self._needs_protected_redeliver = True
 

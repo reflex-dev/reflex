@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING
 
 import reflex as rx
 from reflex_auth.audit import AuditAction, AuditOutcome, emit_audit, snapshot_identity
-from reflex_auth.enforcement import get_auth_providers, reset_app_state
+from reflex_auth.enforcement import (
+    get_auth_providers,
+    recorded_provider_first,
+    reset_app_state,
+)
 from reflex_auth.user_state import AuthUserState
 
 if TYPE_CHECKING:
@@ -118,7 +122,8 @@ class AuthRouteState(rx.State):
     async def do_logout(self):
         """Chain ``redirect_to_logout`` of the active provider.
 
-        The active provider is the first one actually holding tokens, resolved
+        The active provider is the recorded identity's own when it holds tokens,
+        else the first one that does (as in ``resolve_userinfo``), resolved
         from the browser's token cookies (so logout is correct per provider and
         survives state eviction). If none holds tokens there is nobody to bounce
         through the provider's OIDC end-session endpoint. If a prior session's
@@ -133,7 +138,13 @@ class AuthRouteState(rx.State):
             The active provider's ``redirect_to_logout`` event, or a redirect to
             the index page when no provider holds tokens.
         """
-        for provider in get_auth_providers():
+        try:
+            recorded_provider = (await self.get_state(AuthUserState))._provider_name
+        except Exception:
+            recorded_provider = ""  # the tokens alone can still pick a provider
+        for provider in recorded_provider_first(
+            get_auth_providers(), recorded_provider
+        ):
             if await self._provider_has_token(provider):
                 return provider.redirect_to_logout
         # No live tokens. Clear state only when a prior session's identity is
@@ -148,6 +159,8 @@ class AuthRouteState(rx.State):
             provider_name = auth_user._provider_name
             userinfo = await snapshot_identity(self, auth_user=auth_user)
             try:
+                # First, so that a reset that raises leaves nobody authorized.
+                auth_user._userinfo = {}
                 await reset_app_state(self)
                 auth_user.reset()
             except Exception:

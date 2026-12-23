@@ -710,10 +710,29 @@ async def evaluate_auth_async(
     return AuthOutcome.DENY_TOAST
 
 
+def recorded_provider_first(
+    providers: list[type[OIDCAuthState]], recorded_provider: str
+) -> list[type[OIDCAuthState]]:
+    """Order providers so that the current user's own is asked first.
+
+    Several can hold a live session on one client token. Asking the recorded one
+    first keeps the user until that session ends, wherever it is in the list.
+
+    Args:
+        providers: The active providers, in configured order.
+        recorded_provider: The ``__provider__`` recorded on ``AuthUserState``.
+
+    Returns:
+        The same providers, the recorded one first.
+    """
+    return sorted(providers, key=lambda p: p.__provider__ != recorded_provider)
+
+
 async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
     """Resolve the active provider's userinfo once for the current event.
 
-    Iterates the active providers in order, ``get_state``-ing each off ``state``
+    Iterates the active providers, the recorded identity's own first and the
+    rest in order, ``get_state``-ing each off ``state``
     and returning the first valid ``userinfo`` (the provider's own ``userinfo``
     var is cached, so repeat lookups this event hit no network). On success it
     syncs the freshly resolved claims into this token's ``AuthUserState`` (see
@@ -729,6 +748,10 @@ async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
     suppress (and thus permanently lose, since the claims are cleared) the
     recorded session's expiry record.
 
+    An identity that replaces a different one on this token is only accepted once
+    the previous user's app state is reset (``_adopt_identity``), and not while
+    the recorded identity's own provider is the one that raised.
+
     The ``AuthUserState`` is loaded into the tree first, so that a failed
     resolution clears the claims the token has stored, not only a copy the
     tree happened to hold: with redis an event's tree holds only the states its
@@ -740,7 +763,9 @@ async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
         state: The root state for the current token (used for ``get_state``).
 
     Returns:
-        The matched provider's ``userinfo``, or ``None``.
+        The matched provider's ``userinfo``, or ``None`` when there is none, the
+        recorded identity's provider raised, or the previous user's state could
+        not be reset.
 
     Raises:
         Exception: Whatever loading the ``AuthUserState`` raised.
@@ -754,6 +779,7 @@ async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
     indeterminate = False
     from reflex_auth.mock import resolve_mock_identity
 
+    # In configured order: a mock cookie that names no provider means the first.
     providers = get_auth_providers()
     # Ahead of every provider's real session and its cached ``userinfo`` var,
     # so a mock identity's expiry and the prod refusal hold on every event.
@@ -764,19 +790,18 @@ async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
         mock = None
     if mock is not None:
         userinfo, provider = mock
-        await _reset_on_identity_change(state, userinfo, provider)
-        await _sync_auth_user(state, userinfo, provider)
-        return userinfo
-    for provider in providers:
+        return await _adopt_identity(state, userinfo, provider)
+    for provider in recorded_provider_first(providers, recorded_provider):
         try:
             provider_state = await state.get_state(provider)
             userinfo = await provider_state.userinfo
         except Exception:
             indeterminate = indeterminate or provider.__provider__ == recorded_provider
             continue
-        if userinfo:
-            await _sync_auth_user(state, userinfo, provider)
-            return userinfo
+        # The recorded user's own provider failing to answer does not make another
+        # live session the user: adopting that one would reset their state.
+        if userinfo and not indeterminate:
+            return await _adopt_identity(state, userinfo, provider)
     cleared = _clear_stale_auth_user(state)
     if cleared is not None and not indeterminate:
         # The cookies died out-of-band (expiry, cleared by the user) and the
@@ -792,30 +817,65 @@ async def resolve_userinfo(state: BaseState) -> OIDCUserInfo | None:
     return None
 
 
-async def _reset_on_identity_change(
+async def _adopt_identity(
     state: BaseState, userinfo: OIDCUserInfo, provider: type[OIDCAuthState]
-) -> None:
-    """Reset the app state a previous identity left when a mock one replaces it.
-
-    A real sign-in only ever follows a logout, which resets it; a mock cookie can
-    be swapped for another user's on the same client token with no logout, so
-    the swap has to reset it here. Compared against ``_last_subject`` rather
-    than the claims, which an expired identity has already had cleared.
+) -> OIDCUserInfo | None:
+    """Make a resolved identity the token's current one, if it is safe to.
 
     Args:
         state: The root state for the current token.
-        userinfo: The mock identity's claims.
-        provider: The provider it signs in through.
+        userinfo: The resolved identity's claims.
+        provider: The provider that resolved them.
+
+    Returns:
+        ``userinfo``, or ``None`` when a previous user's state could not be
+        reset: the event then runs with no user, and the next one tries again.
     """
-    from reflex_auth.user_state import AuthUserState
+    try:
+        await _reset_on_identity_change(state, userinfo, provider)
+    except Exception:
+        logger.exception(
+            "Could not reset the previous user's state; treating the new user as "
+            "signed out."
+        )
+        return None
+    await _sync_auth_user(state, userinfo, provider)
+    return userinfo
+
+
+async def _reset_on_identity_change(
+    state: BaseState, userinfo: OIDCUserInfo, provider: type[OIDCAuthState]
+) -> None:
+    """Reset the app state a previous identity left when another replaces it.
+
+    A logout resets it too, but a new identity does not always follow one that
+    succeeded: the logout's reset can fail, the cookies can expire or be
+    cleared, another tab can sign in as someone else, and a mock cookie can be
+    swapped. Compared against ``_last_subject`` rather than the claims, which an
+    expired identity has already had cleared; a successful logout clears it, so
+    the state is not reset twice.
+
+    Args:
+        state: Any state instance off the current event's state tree.
+        userinfo: The new identity's claims.
+        provider: The provider it signs in through.
+
+    Raises:
+        Exception: The ``AuthUserState`` could not be loaded or a state could
+            not be reset.
+    """
+    from reflex_auth.user_state import AuthUserState, _subject_of
 
     auth_user = await state.get_state(AuthUserState)
     previous = auth_user._last_subject
     if not previous or (
-        previous == userinfo.get("sub")
+        previous == _subject_of(userinfo)
         and auth_user._provider_name == provider.__provider__
     ):
         return
+    # First, so that a reset that raises leaves nobody authorized. The recorded
+    # subject stays until it succeeds, which makes the next event try again.
+    auth_user._userinfo = {}
     await reset_app_state(state)
     auth_user.reset()
 
@@ -1045,15 +1105,21 @@ async def reset_app_state(state: BaseState) -> None:
         state: Any state instance off the current event's state tree.
 
     Raises:
-        Exception: A state failed to reset, after the remaining states have
-            also been attempted.
+        Exception: A state failed to load or reset, after the remaining states
+            have also been attempted.
     """
     first_reset_error: Exception | None = None
     for state_cls, overrides in _PROTECTION.items():
         try:
             substate = await state.get_state(state_cls)
-        except Exception:
-            continue  # fail closed: an unloadable state just stays as-is
+        except Exception as exc:
+            # Its stored values survive, so this is a failed reset like any other.
+            logger.exception(
+                "Failed to load protected state %s for reset", state_cls.get_full_name()
+            )
+            if first_reset_error is None:
+                first_reset_error = exc
+            continue
         try:
             _reset_protected(substate, overrides)
         except Exception as exc:

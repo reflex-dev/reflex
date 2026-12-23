@@ -1150,8 +1150,10 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         from reflex_auth.enforcement import reset_app_state
         from reflex_auth.user_state import AuthUserState
 
-        await reset_app_state(self)
         auth_user = await self.get_state(AuthUserState)
+        # First, so that a reset that raises leaves nobody authorized.
+        auth_user._userinfo = {}
+        await reset_app_state(self)
         auth_user.reset()
 
     @rx.event
@@ -1237,13 +1239,18 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
         Called after a successful token exchange (``auth_callback``,
         ``on_iframe_auth_success``) so frontend ``Var``s bound to
         ``AuthUserState`` reflect the logged-in user regardless of which
-        provider authenticated them. Fail-open: logs on any error so the auth
-        flow always completes even if the userinfo fetch fails.
+        provider authenticated them. Logs any error instead of raising, so the
+        auth flow always completes; the claims are then left for
+        ``resolve_userinfo``, which accepts the user only once a previous
+        user's app state is reset.
 
         Args:
             clear_previous_provider: Whether to clear the provider that was
-                recorded before this provider takes over the user state.
+                recorded before this provider takes over the user state, as a
+                sign-in does. Otherwise a user another provider signed in is
+                left alone.
         """
+        from reflex_auth.enforcement import _reset_on_identity_change
         from reflex_auth.user_state import AuthUserState
 
         try:
@@ -1255,6 +1262,11 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
                 auth_user = await self.get_state(AuthUserState)
                 if clear_previous_provider:
                     await self._reset_previous_provider_auth(auth_user)
+                elif auth_user._provider_name not in ("", self.__class__.__provider__):
+                    # Refreshed claims are not a sign-in: ``resolve_userinfo``
+                    # decides which of two live sessions is the user.
+                    return
+                await _reset_on_identity_change(self, userinfo, type(self))
                 auth_user._set_user(userinfo, self.__class__.__provider__)
         except Exception:
             self._logger.warning(

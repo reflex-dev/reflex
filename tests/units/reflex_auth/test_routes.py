@@ -59,8 +59,8 @@ class _ProviderStateStub:
 @pytest.fixture
 def providers(bind_plugin):
     """Two fake provider classes registered as the active providers."""
-    primary = Mock(name="PrimaryProvider")
-    secondary = Mock(name="SecondaryProvider")
+    primary = Mock(name="PrimaryProvider", __provider__="primary")
+    secondary = Mock(name="SecondaryProvider", __provider__="secondary")
     bind_plugin(auth_providers=[primary, secondary])
     return [primary, secondary]
 
@@ -68,7 +68,7 @@ def providers(bind_plugin):
 @pytest.fixture
 def single_provider(bind_plugin):
     """A single fake provider class registered as the active provider."""
-    provider = Mock(name="OnlyProvider")
+    provider = Mock(name="OnlyProvider", __provider__="only")
     bind_plugin(auth_providers=[provider])
     return provider
 
@@ -287,6 +287,22 @@ async def test_do_logout_picks_provider_with_tokens(providers) -> None:
         provider_states={
             primary: _provider_instance(has_any_token=False),
             secondary: _provider_instance(has_any_token=True),
+        },
+    )
+
+    result = await AuthRouteState.event_handlers["do_logout"].fn(stub)
+
+    assert result is secondary.redirect_to_logout
+
+
+async def test_do_logout_prefers_the_current_users_provider(providers) -> None:
+    """With two live sessions, logout ends the one the user is signed in with."""
+    primary, secondary = providers
+    stub = _route_state(
+        provider_states={
+            primary: _provider_instance(has_any_token=True),
+            secondary: _provider_instance(has_any_token=True),
+            AuthUserState: _auth_user(provider_name=secondary.__provider__),
         },
     )
 
