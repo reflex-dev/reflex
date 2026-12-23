@@ -2080,11 +2080,32 @@ class ArraySliceOperation(CachedVarOperation, ArrayVar):
         )
 
 
+def _determine_field_type(item_type: GenericType, field: str) -> GenericType:
+    """Determine the type of a field of an array item.
+
+    Args:
+        item_type: The type of the item.
+        field: The name of the field.
+
+    Returns:
+        The type of the field, or Any if the item type does not declare it.
+    """
+    if types.is_union(item_type):
+        # `e?.[field]` reads undefined from an item that is None.
+        return unionize(*[
+            arg if arg is type(None) else _determine_field_type(arg, field)
+            for arg in get_args(item_type)
+        ])
+    if get_origin(item_type) in (dict, Mapping):
+        return get_args(item_type)[1]
+    return types.get_attribute_access_type(item_type, field) or Any
+
+
 @var_operation
 def array_pluck_operation(
     array: ArrayVar[ARRAY_VAR_TYPE],
     field: StringVar | str,
-) -> CustomVarOperationReturn[ARRAY_VAR_TYPE]:
+) -> CustomVarOperationReturn[list[Any]]:
     """Pluck a field from an array of objects.
 
     Args:
@@ -2092,11 +2113,18 @@ def array_pluck_operation(
         field: The field to pluck from the objects in the array.
 
     Returns:
-        The reversed array.
+        The array of the field's values.
     """
+    field_type = (
+        _determine_field_type(
+            _determine_value_of_array_index(array._var_type), field._var_value
+        )
+        if isinstance(field, LiteralStringVar)
+        else Any
+    )
     return var_operation_return(
         js_expression=f"{array!s}.map(e=>e?.[{field!s}])",
-        var_type=array._var_type,
+        var_type=list[field_type],
     )
 
 

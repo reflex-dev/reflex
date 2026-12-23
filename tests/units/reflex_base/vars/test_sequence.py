@@ -1,12 +1,14 @@
 """Tests for reflex_base.vars.sequence."""
 
+import dataclasses
 import json
 import operator
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Generic, TypedDict, TypeVar, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -79,6 +81,63 @@ def test_optional_array_operation_results():
     # Indexing is already null-safe, and the var itself still reads as None.
     assert str(maybe[0]) == "state.maybe?.at?.(0)"
     assert str(maybe.is_none()) == "!(isNotNullOrUndefined(state.maybe))"
+
+
+_T = TypeVar("_T")
+
+
+@dataclasses.dataclass
+class _PluckItem:
+    name: str
+    age: int
+    tags: list[str]
+
+
+class _PluckDict(TypedDict):
+    name: str
+    age: int
+
+
+class _PluckGenericDict(TypedDict, Generic[_T]):
+    value: _T
+
+
+@pytest.mark.parametrize(
+    ("array_type", "field", "expected"),
+    [
+        (list[_PluckItem], "name", list[str]),
+        (list[_PluckItem], "tags", list[list[str]]),
+        (tuple[_PluckItem, ...], "age", list[int]),
+        (list[_PluckItem] | None, "name", list[str]),
+        (list[_PluckItem | None], "name", list[str | None]),
+        (list[_PluckDict], "age", list[int]),
+        (list[_PluckGenericDict[int]], "value", list[int]),
+        (list[dict[str, int]], "age", list[int]),
+        (list[Mapping[str, int]], "age", list[int]),
+        (list[Counter[str]], "age", list[Any]),
+        (list[_PluckItem | _PluckDict], "name", list[str]),
+        (list[_PluckItem], Var(_js_expr="field").to(str), list[Any]),
+        (list[_PluckItem], "missing", list[Any]),
+        (list[dict], "name", list[Any]),
+        (list, "name", list[Any]),
+    ],
+)
+def test_array_pluck_is_typed_as_the_field(array_type: Any, field: Any, expected: Any):
+    """The plucked array holds the values of the field, not the objects."""
+    assert _array(array_type).pluck(field)._var_type == expected
+
+
+def test_array_pluck_items_support_the_operations_of_the_field():
+    """An item of a plucked array is the field's own kind of Var."""
+    items = _array(list[_PluckItem], "state.items")
+    assert (
+        str(cast(StringVar, items.pluck("name")[0]).lower())
+        == 'state.items.map(e=>e?.["name"])?.at?.(0).toLowerCase()'
+    )
+    assert (
+        str(items.pluck("age")[0] + 1)
+        == '(state.items.map(e=>e?.["age"])?.at?.(0) + 1)'
+    )
 
 
 def _string(var_type: Any, js_expr: str = "state.maybe") -> StringVar:
