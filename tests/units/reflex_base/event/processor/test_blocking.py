@@ -792,10 +792,14 @@ def app_root(
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
-    modules = set(sys.modules)
     yield tmp_path
-    for name in set(sys.modules) - modules:
-        del sys.modules[name]
+    # Drop only the app's own modules. Another module first imported during the
+    # test may already be bound into an older one (a lazy import), and importing it
+    # again would create a second copy, with its own classes.
+    for name, module in list(sys.modules.items()):
+        file = getattr(module, "__file__", None)
+        if file is not None and Path(file).is_relative_to(tmp_path):
+            del sys.modules[name]
 
 
 async def test_import_is_reported_at_the_import_site(
