@@ -31,12 +31,15 @@ This module turns a resolved ``_auth`` value into a decision:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import enum
+import functools
 import inspect
 import itertools
 import logging
 import sys
+from contextvars import ContextVar
 from types import CodeType
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import quote, urlparse
@@ -66,7 +69,7 @@ from reflex_auth.types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterator
 
     from reflex.state import BaseState, Delta
     from reflex_auth.access import AccessSurface
@@ -178,6 +181,25 @@ async def _stored_state(token: str, state_cls: type[_S]) -> _S:
 # resolved auth}. Populated by the protection sweep (``default_protect_state``)
 # and read by the gate, delta filter, logout reset, and redeliver.
 _PROTECTION: dict[type, dict[str, AuthValue]] = {}
+
+# Per state class, the recorded var names whose auth is a plain bool, keyed as
+# they appear in a delta (``name + FIELD_MARKER``): ``(public, protected)``.
+# Rebuilt whenever a class's protection entry changes, so the delta filter
+# settles those keys with set arithmetic instead of a per-key lookup chain.
+_DELTA_KEYS: dict[type, tuple[frozenset[str], frozenset[str]]] = {}
+
+
+def _index_delta_keys(state_cls: type, overrides: dict[str, AuthValue]) -> None:
+    """Rebuild the bool-auth key index for ``state_cls`` from its protection entry.
+
+    Args:
+        state_cls: The state class whose entry changed.
+        overrides: The class's protection entry.
+    """
+    _DELTA_KEYS[state_cls] = (
+        frozenset(n + FIELD_MARKER for n, a in overrides.items() if a is False),
+        frozenset(n + FIELD_MARKER for n, a in overrides.items() if a is True),
+    )
 
 
 # Explicit reflex_auth.field overrides, recorded at class creation via the tagged
@@ -1133,6 +1155,7 @@ def default_protect_state(state_cls: type[BaseState]) -> None:
         getter = getattr(computed, "_fget", None)
         explicit = _auth_on_callable(getter) if getter is not None else _UNSET
         overrides[name] = explicit if explicit is not _UNSET else get_default_auth()
+    _index_delta_keys(state_cls, overrides)
 
 
 class _Withhold(enum.Enum):
@@ -1221,6 +1244,7 @@ def _auth_for(
         # walk happens once per (class, var).
         auth = _explicit_field_auth(state_cls, var_name)
         overrides[var_name] = auth
+        _index_delta_keys(state_cls, overrides)
     return auth
 
 
@@ -1277,8 +1301,226 @@ def _anon_placeholder(state_cls: type[BaseState], var_name: str) -> Any:
     return _field_default(field)
 
 
+class _TrackedVarAuthContext(VarAuthContext):
+    """A ``VarAuthContext`` that reports a read of ``field_or_var``.
+
+    Anything that reads it counts, ``repr`` and ``dataclasses.replace``
+    included: a read that did not matter only costs the reuse.
+    """
+
+    __slots__ = ("_on_var_read",)
+
+    def __getattribute__(self, name: str) -> Any:
+        """Report a read of ``field_or_var``, then read as usual.
+
+        Args:
+            name: The attribute to read.
+
+        Returns:
+            The attribute's value.
+        """
+        if name == "field_or_var":
+            try:
+                on_var_read = super().__getattribute__("_on_var_read")
+            except AttributeError:
+                pass  # a copy the check made, which read the original to do it
+            else:
+                on_var_read()
+        return super().__getattribute__(name)
+
+
+class _SharedCheck:
+    """One run of an async check, awaited by every guard of one delta that needs it.
+
+    The check was called with the context of one var, its owner. The run starts
+    with the first guard that waits for it, inside ``_resolve_delta``. Its
+    decision holds for the other vars only if it never read
+    ``ctx.field_or_var``, so the first read sends them off to run the check for
+    themselves rather than have them wait for the owner's run to end.
+
+    A cancelled guard cancels the run: guards are cancelled with the delta they
+    belong to, and no other delta awaits this run.
+    """
+
+    def __init__(self, auth: Any, owner: tuple[type[BaseState], str]) -> None:
+        """Prepare to share a run of ``auth``.
+
+        Args:
+            auth: The check.
+            owner: The state class and name of the var the check is called with.
+        """
+        self.owner = owner
+        self.var_read = False
+        #: What the check returned, set once it was called.
+        self.result: Any = None
+        self._auth = auth
+        self._run: asyncio.Future[bool] | None = None
+        #: The decision for every var, or ``None`` when each needs its own.
+        self._shared: asyncio.Future[bool | None] | None = None
+
+    def on_var_read(self) -> None:
+        """Note that the decision is about the owner only."""
+        if self.var_read:
+            return
+        self.var_read = True
+        if self._shared is not None:
+            # The check may be reading its context from a worker thread.
+            self._shared.get_loop().call_soon_threadsafe(self._settle, None)
+
+    def _settle(self, decision: bool | None) -> None:
+        """Answer the guards waiting on the shared decision, once.
+
+        Args:
+            decision: The decision, or ``None`` when each var needs its own.
+        """
+        if self._shared is not None and not self._shared.done():
+            self._shared.set_result(decision)
+
+    async def _settled(self) -> bool:
+        """Run the check to its end, failing closed and logging once.
+
+        Returns:
+            The decision for the owner.
+        """
+        try:
+            allow = await _run_check(self.result)
+        except Exception:
+            logger.exception(f"Auth check {self._auth!r} raised; withholding.")
+            allow = False
+        self._settle(None if self.var_read else allow)
+        return allow
+
+    def _run_ended(self, _run: asyncio.Future[bool]) -> None:
+        """Release the guards still waiting when a run ended without a decision."""
+        if self._shared is not None:
+            self._shared.cancel()  # a no-op once there is a decision
+
+    async def decide(
+        self, state_cls: type[BaseState], var_name: str, auth_user: Any
+    ) -> bool:
+        """The decision for one var.
+
+        Args:
+            state_cls: The state class owning the var.
+            var_name: The var's name.
+            auth_user: The ``AuthUserState`` the check runs against.
+
+        Returns:
+            Whether the var is delivered.
+        """
+        if self._run is None or self._shared is None:
+            self._shared = asyncio.get_running_loop().create_future()
+            self._run = asyncio.ensure_future(self._settled())
+            self._run.add_done_callback(self._run_ended)
+        if self.owner == (state_cls, var_name):
+            return await self._run
+        try:
+            allow = await self._shared
+        except asyncio.CancelledError:
+            self._run.cancel()
+            raise
+        if allow is not None:
+            return allow
+        own = _run_inline_field_check(self._auth, state_cls, var_name, auth_user)
+        if isinstance(own, _Withhold):
+            return own is _Withhold.NO
+        try:
+            return await _run_check(own)
+        except Exception:
+            # Logged here, where the check is known: the guard only holds
+            # this coroutine, and would name that instead.
+            logger.exception(f"Auth check {self._auth!r} raised; withholding.")
+            return False
+
+
+class _DeltaChecks:
+    """The decisions of callable checks made while one delta is built.
+
+    Building a delta is synchronous, so no handler and no other delta runs
+    between the first decision and the last. ``closed`` once it is built: a
+    task started meanwhile inherits the context variable, and must not read
+    decisions out of it later.
+    """
+
+    __slots__ = ("_decisions", "closed")
+
+    def __init__(self) -> None:
+        """Start with no decisions."""
+        self.closed = False
+        #: By ``(id(auth_user), id(check))``, with both objects: holding them
+        #: keeps their ids from being reused by another user's state, when code
+        #: run by the build makes and frees trees of its own.
+        self._decisions: dict[
+            tuple[int, int], tuple[Any, Any, _Withhold | _SharedCheck]
+        ] = {}
+
+    def get(self, auth_user: Any, auth: Any) -> _Withhold | _SharedCheck | None:
+        """Look up the decision made for a user.
+
+        Args:
+            auth_user: The resolved ``AuthUserState``.
+            auth: The check.
+
+        Returns:
+            A settled ``_Withhold``, an async ``_SharedCheck``, or ``None`` when
+            the check was not decided for this user yet.
+        """
+        made = self._decisions.get((id(auth_user), id(auth)))
+        return None if made is None else made[2]
+
+    def add(
+        self, auth_user: Any, auth: Any, decision: _Withhold | _SharedCheck
+    ) -> None:
+        """Keep a decision for the rest of the delta.
+
+        Args:
+            auth_user: The resolved ``AuthUserState``.
+            auth: The check.
+            decision: What it decided, or the run that will.
+        """
+        self._decisions[id(auth_user), id(auth)] = (auth_user, auth, decision)
+
+    def close(self) -> None:
+        """End the reuse, and let go of the states held."""
+        self.closed = True
+        self._decisions.clear()
+
+
+_delta_checks: ContextVar[_DeltaChecks | None] = ContextVar(
+    "_delta_checks", default=None
+)
+
+
+@contextlib.contextmanager
+def _building_delta() -> Iterator[_DeltaChecks]:
+    """Share check decisions for the block, joining the delta already being built.
+
+    Nested states are built inside their parents, so the outermost call is the
+    whole delta.
+
+    Yields:
+        The decisions of the delta being built.
+    """
+    current = _delta_checks.get()
+    if current is not None and not current.closed:
+        yield current
+        return
+    checks = _DeltaChecks()
+    reset_token = _delta_checks.set(checks)
+    try:
+        yield checks
+    finally:
+        checks.close()
+        _delta_checks.reset(reset_token)
+
+
 def _run_inline_field_check(
-    auth: Any, state_cls: type[BaseState], var_name: str, auth_user: Any
+    auth: Any,
+    state_cls: type[BaseState],
+    var_name: str,
+    auth_user: Any,
+    checks: _DeltaChecks | None = None,
+    share_async: bool = False,
 ) -> Any:
     """Run a callable field/var check inline against the resolved ``AuthUserState``.
 
@@ -1298,32 +1540,43 @@ def _run_inline_field_check(
         state_cls: The state class owning the var.
         var_name: The base field or computed var name.
         auth_user: The resolved ``AuthUserState``, or ``None`` (fail closed).
+        checks: The decisions of the delta being built, to reuse and add to. A
+            decision that read ``ctx.field_or_var`` is not added.
+        share_async: Whether to return an async check as a ``_SharedCheck``, for
+            a caller that awaits it.
 
     Returns:
         ``_Withhold.NO`` / ``_Withhold.YES`` for a sync decision, or the check's
-        awaitable for an async check.
+        awaitable (or a ``_SharedCheck``) for an async check.
     """
     if auth_user is None:
         return _Withhold.YES  # a callable check with no resolvable user -> fail closed
+    if checks is not None and (made := checks.get(auth_user, auth)) is not None:
+        return made
     surface, token_scopes = _access_for_state(auth_user)
-    ctx = VarAuthContext(
+    ctx = _TrackedVarAuthContext(
         auth_user_state=auth_user,
         field_or_var=_field_or_var(state_cls, var_name),
         surface=surface,
         token_scopes=token_scopes,
     )
+    shared = _SharedCheck(auth, (state_cls, var_name))
+    object.__setattr__(ctx, "_on_var_read", shared.on_var_read)
     try:
         result = auth(ctx)
+        if inspect.isawaitable(result):
+            if checks is None or not share_async or shared.var_read:
+                return result
+            shared.result = result
+            checks.add(auth_user, auth, shared)
+            return shared
+        settled = _Withhold.NO if result else _Withhold.YES
     except Exception:
         logger.exception(f"Auth check {auth!r} raised; withholding.")
-        return _Withhold.YES
-    if inspect.isawaitable(result):
-        return result
-    try:
-        return _Withhold.NO if result else _Withhold.YES
-    except Exception:
-        logger.exception(f"Auth check {auth!r} result is not boolable; withholding.")
-        return _Withhold.YES
+        settled = _Withhold.YES
+    if checks is not None and not shared.var_read:
+        checks.add(auth_user, auth, settled)
+    return settled
 
 
 def _withhold_decision(
@@ -1468,21 +1721,21 @@ async def _guarded_by_stored_identity(
 
 
 async def _guarded_value(
-    check_result: Any, original_value: Any, placeholder: Any = _NO_PLACEHOLDER
+    allowed: Any, original_value: Any, placeholder: Any = _NO_PLACEHOLDER
 ) -> Any:
     """Resolve an async field/var check as a delta-value coroutine.
 
-    Runs in ``_resolve_delta``: awaits the check's already-created awaitable
-    (``filter_protected_delta`` called the check once and handed its awaitable
-    here, so the check is never invoked twice), then returns the original value —
-    awaited first if it is itself a coroutine, e.g. an async computed var — when
-    the check passes, or the anonymous ``placeholder`` (when one is available) /
-    ``_DROP_FROM_DELTA`` (when not) when it fails / raises. Returning the
-    placeholder blanks out a stale authed value on the client instead of leaving
-    it rendered.
+    Runs in ``_resolve_delta``: awaits the check's decision, then returns the
+    original value — awaited first if it is itself a coroutine, e.g. an async
+    computed var — when the check passes, or the anonymous ``placeholder``
+    (when one is available) / ``_DROP_FROM_DELTA`` (when not) when it fails /
+    raises. Returning the placeholder blanks out a stale authed value on the
+    client instead of leaving it rendered. A guard cancelled while it waits
+    closes the value it held, as ``_guarded_by_stored_identity`` does.
 
     Args:
-        check_result: The awaitable returned by calling the check.
+        allowed: The check's decision for this var: the awaitable the check
+            returned, or ``_SharedCheck.decide``.
         original_value: The delta value to deliver if allowed (maybe a coroutine).
         placeholder: The anonymous placeholder to deliver on denial, or
             ``_NO_PLACEHOLDER`` to prune the key instead.
@@ -1492,12 +1745,15 @@ async def _guarded_value(
         available) or ``_DROP_FROM_DELTA``.
     """
     try:
-        allow = await _run_check(check_result)
+        allow = await _run_check(allowed)
     except Exception:
         # ERROR so a broken check reaches the backend console even when the app
         # never configures logging (Python only auto-emits WARNING+).
-        logger.exception(f"Auth check {check_result!r} raised; withholding.")
+        logger.exception(f"Auth check {allowed!r} raised; withholding.")
         allow = False
+    except BaseException:
+        _withheld(original_value, placeholder)
+        raise
     if not allow:
         return _withheld(original_value, placeholder)
     return await _delivered(original_value)
@@ -1567,6 +1823,24 @@ def filter_protected_delta(
     stored_identity = (
         _StoredIdentity(state) if auth_user is None and defer_to_guard else None
     )
+    checks = _delta_checks.get()
+    if checks is None or checks.closed:
+        checks = _DeltaChecks()  # called on its own: share within this call
+    if state_cls not in _DELTA_KEYS:  # its sweep failed before indexing it
+        _index_delta_keys(state_cls, overrides)
+    public_keys, protected_keys = _DELTA_KEYS[state_cls]
+    keys = subdelta.keys()
+    if userinfo is not None:
+        # Authenticated: bool-protected and public vars are delivered as-is, so
+        # only callable checks and not-yet-recorded names (inherited fields
+        # memoized lazily by ``_auth_for``) need a per-key decision.
+        keys = keys - public_keys - protected_keys
+    else:
+        # Anonymous: only public vars are delivered; the rest are withheld
+        # without running any check.
+        keys = keys - public_keys
+    if not keys:
+        return delta
     dropped: set[str] = set()  # truly removed (no placeholder available)
     replaced: dict[str, Any] = {}  # key -> anonymous placeholder value
     deferred: dict[str, Any] = {}
@@ -1579,7 +1853,7 @@ def filter_protected_delta(
         else:
             replaced[key] = placeholder
 
-    for key in subdelta:
+    for key in keys:
         var_name = key.removesuffix(FIELD_MARKER)
         if (
             stored_identity is not None
@@ -1595,9 +1869,11 @@ def filter_protected_delta(
         if decision is _Withhold.YES:
             _record_withhold(key, var_name)
             continue
-        # DEFER: a callable check. Run it once against the resolved AuthUserState
-        # (a missing user fails closed to YES inside the helper).
-        result = _run_inline_field_check(auth, state_cls, var_name, auth_user)
+        # DEFER: a callable check, run once per delta unless it reads the var (a
+        # missing user fails closed to YES inside the helper).
+        result = _run_inline_field_check(
+            auth, state_cls, var_name, auth_user, checks, defer_to_guard
+        )
         if result is _Withhold.NO:
             continue
         if result is _Withhold.YES:
@@ -1607,7 +1883,11 @@ def filter_protected_delta(
         # awaited (the get_delta path), else close it and withhold (the dict path).
         if defer_to_guard:
             deferred[key] = _guarded_value(
-                result, subdelta[key], _anon_placeholder(state_cls, var_name)
+                result.decide(state_cls, var_name, auth_user)
+                if isinstance(result, _SharedCheck)
+                else result,
+                subdelta[key],
+                _anon_placeholder(state_cls, var_name),
             )
         else:
             if inspect.iscoroutine(result):
@@ -1641,19 +1921,55 @@ def filter_protected_delta(
     return new_delta
 
 
-def _mark_override(fn: Any) -> None:
+def _mark_override(fn: Any, installed: str) -> None:
     """Stamp the auth-override markers onto a wrapper method.
 
-    ``_auth_delta_filtered`` keeps ``install_delta_filter`` idempotent; reflex's
+    ``installed`` keeps the function that installs the wrapper idempotent; reflex's
     state machinery reads ``__override_base_method__`` to accept the override.
     Setting them through ``setattr`` with a non-literal name sidesteps both
     pyright's function-member check and ruff's B010.
 
     Args:
         fn: The wrapper function about to be installed onto a state class.
+        installed: The marker of the function installing it.
     """
-    for marker in ("_auth_delta_filtered", "__override_base_method__"):
+    for marker in (installed, "__override_base_method__"):
         setattr(fn, marker, True)
+
+
+def _install_delta_scope() -> None:
+    """Make a whole client update, not each state, the extent of a check's decision.
+
+    Every delta and full dict starts at the root state, which is exempt and so
+    has no filter of its own. Wrapping the two methods it inherits opens the
+    scope the filters of the states below it join. They are wrapped on
+    ``BaseState``: a ``dict`` set on ``State`` itself would shadow the builtin
+    its annotations are evaluated with. Idempotent.
+    """
+    base = reflex.state.BaseState
+    if getattr(base.get_delta, "_auth_shares_checks", False):
+        return
+
+    def _scoped(original: Any) -> Any:
+        """Wrap one method to share check decisions while it runs.
+
+        Args:
+            original: The method to wrap.
+
+        Returns:
+            The wrapper to install in its place.
+        """
+
+        @functools.wraps(original)
+        def wrapper(self: BaseState, *args: Any, **kwargs: Any) -> Any:
+            with _building_delta():
+                return original(self, *args, **kwargs)
+
+        _mark_override(wrapper, "_auth_shares_checks")
+        return wrapper
+
+    base.get_delta = _scoped(base.get_delta)
+    base.dict = _scoped(base.dict)
 
 
 def install_delta_filter(state_cls: type[BaseState]) -> None:
@@ -1672,6 +1988,7 @@ def install_delta_filter(state_cls: type[BaseState]) -> None:
     """
     if is_exempt(state_cls):
         return
+    _install_delta_scope()
     original = state_cls.get_delta
     if getattr(original, "_auth_delta_filtered", False):
         return
@@ -1688,9 +2005,10 @@ def install_delta_filter(state_cls: type[BaseState]) -> None:
         # get_delta always flows through ``_resolve_delta`` (via
         # ``_get_resolved_delta``), so an async check can be deferred into the
         # delta as a guard coroutine that is guaranteed to be awaited.
-        return filter_protected_delta(self, original(self), defer_to_guard=True)
+        with _building_delta():
+            return filter_protected_delta(self, original(self), defer_to_guard=True)
 
-    _mark_override(get_delta)
+    _mark_override(get_delta, "_auth_delta_filtered")
     state_cls.get_delta = get_delta
 
     original_dict = state_cls.dict
@@ -1720,30 +2038,31 @@ def install_delta_filter(state_cls: type[BaseState]) -> None:
         # **kwargs down to each substate's ``dict``, but this override pulls the
         # flag out as a named parameter, so it must be handed back explicitly to
         # keep it reaching protected states nested under this one.
-        d = original_dict(
-            self,
-            include_computed=include_computed,
-            initial=initial,
-            defer_to_guard=defer_to_guard,
-            **kwargs,
-        )
-        if initial:
-            return d
-        # ``BaseState.dict`` returns the nested ``{full_name: {var+FIELD_MARKER:
-        # value}}`` shape (recursing into substates), i.e. the same Delta format
-        # ``filter_protected_delta`` consumes -- not a flat ``{var: value}`` dict.
-        # If a future reflex changed this to flat, the filter's
-        # ``delta.get(full_name)`` lookup would miss and silently stop filtering
-        # the hydrate, so this contract must hold for the hydrate path to be safe.
-        #
-        # ``defer_to_guard`` (keyword-only) is forwarded to the filter: a caller
-        # that awaits the result through ``_resolve_delta`` (the headless MCP /
-        # REST ``resolve_state_dict`` path, which has no page guard to redeliver
-        # protected vars later) passes ``True`` so async-checked fields resolve
-        # inline via guard coroutines instead of being withheld.
-        return filter_protected_delta(self, d, defer_to_guard=defer_to_guard)
+        with _building_delta():
+            d = original_dict(
+                self,
+                include_computed=include_computed,
+                initial=initial,
+                defer_to_guard=defer_to_guard,
+                **kwargs,
+            )
+            if initial:
+                return d
+            # ``BaseState.dict`` returns the nested ``{full_name: {var+FIELD_MARKER:
+            # value}}`` shape (recursing into substates), i.e. the same Delta format
+            # ``filter_protected_delta`` consumes -- not a flat ``{var: value}`` dict.
+            # If a future reflex changed this to flat, the filter's
+            # ``delta.get(full_name)`` lookup would miss and silently stop filtering
+            # the hydrate, so this contract must hold for the hydrate path to be safe.
+            #
+            # ``defer_to_guard`` (keyword-only) is forwarded to the filter: a caller
+            # that awaits the result through ``_resolve_delta`` (the headless MCP /
+            # REST ``resolve_state_dict`` path, which has no page guard to redeliver
+            # protected vars later) passes ``True`` so async-checked fields resolve
+            # inline via guard coroutines instead of being withheld.
+            return filter_protected_delta(self, d, defer_to_guard=defer_to_guard)
 
-    _mark_override(filtered_dict)
+    _mark_override(filtered_dict, "_auth_delta_filtered")
     state_cls.dict = filtered_dict
 
 

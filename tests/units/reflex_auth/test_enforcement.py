@@ -1297,3 +1297,99 @@ async def test_logout_delta_resets_client_to_placeholders(
     assert "no_placeholder" + FIELD_MARKER not in logout
     # ...and not eagerly recomputed during the logout delta just to be discarded.
     assert no_placeholder_calls == calls_before_logout
+
+
+def _five_field_state(check: Any) -> type[rx.State]:
+    """A state with five fields all guarded by ``check``, swept and filtered."""
+
+    class FiveFieldState(rx.State):
+        f1: rx.Field[str] = reflex_auth.field("a", auth=check)
+        f2: rx.Field[str] = reflex_auth.field("a", auth=check)
+        f3: rx.Field[str] = reflex_auth.field("a", auth=check)
+        f4: rx.Field[str] = reflex_auth.field("a", auth=check)
+        f5: rx.Field[str] = reflex_auth.field("a", auth=check)
+
+    default_protect_state(FiveFieldState)
+    install_delta_filter(FiveFieldState)
+    return FiveFieldState
+
+
+def _dirty_all(inst: Any) -> None:
+    for name in ("f1", "f2", "f3", "f4", "f5"):
+        setattr(inst, name, "changed")
+
+
+async def test_user_level_check_runs_once_per_delta(
+    mock_event_context: Any, authed_state: Any, sample_userinfo: OIDCUserInfo
+) -> None:
+    """A check that only reads the user runs once per delta, not per var."""
+    calls: list[str] = []
+
+    def is_admin(ctx: VarAuthContext) -> bool:
+        calls.append(ctx.auth_user_state.userinfo.get("sub", ""))
+        return True
+
+    inst = await authed_state(_five_field_state(is_admin), userinfo=sample_userinfo)
+    _dirty_all(inst)
+    sub = inst.get_delta()[inst.get_full_name()]
+    assert len(sub) == 5
+    assert calls == ["user-1"]
+    # The next delta asks again, in the same event too.
+    _dirty_all(inst)
+    inst.get_delta()
+    assert calls == ["user-1", "user-1"]
+
+
+async def test_var_level_check_runs_per_var(
+    mock_event_context: Any, authed_state: Any, sample_userinfo: OIDCUserInfo
+) -> None:
+    """A check that reads ``ctx.field_or_var`` is evaluated for every var."""
+    seen: list[str] = []
+
+    def per_var(ctx: VarAuthContext) -> bool:
+        seen.append(ctx.field_or_var._js_expr.rpartition(".")[2])  # type: ignore[union-attr]
+        return ctx.field_or_var._js_expr.rpartition(".")[2] != "f3" + FIELD_MARKER  # type: ignore[union-attr]
+
+    inst = await authed_state(_five_field_state(per_var), userinfo=sample_userinfo)
+    _dirty_all(inst)
+    sub = inst.get_delta()[inst.get_full_name()]
+    assert len(seen) == 5
+    assert sub["f3" + FIELD_MARKER] == "a"  # withheld: placeholder
+    assert sub["f1" + FIELD_MARKER] == "changed"
+
+
+async def test_async_user_level_check_runs_once_per_delta(
+    mock_event_context: Any, authed_state: Any, sample_userinfo: OIDCUserInfo
+) -> None:
+    """An async user-level check is awaited once and shared by every var."""
+    calls: list[int] = []
+
+    async def is_admin(ctx: VarAuthContext) -> bool:  # noqa: RUF029
+        calls.append(1)
+        return False
+
+    inst = await authed_state(_five_field_state(is_admin), userinfo=sample_userinfo)
+    _dirty_all(inst)
+    resolved = await rx.state._resolve_delta(inst.get_delta())
+    sub = resolved[inst.get_full_name()]
+    assert len(calls) == 1
+    assert all(sub[f"f{i}" + FIELD_MARKER] == "a" for i in range(1, 6))
+
+
+async def test_async_var_level_check_runs_per_var(
+    mock_event_context: Any, authed_state: Any, sample_userinfo: OIDCUserInfo
+) -> None:
+    """An async check that reads ``ctx.field_or_var`` decides every var itself."""
+    seen: list[str] = []
+
+    async def per_var(ctx: VarAuthContext) -> bool:  # noqa: RUF029
+        seen.append(ctx.field_or_var._js_expr.rpartition(".")[2])  # type: ignore[union-attr]
+        return ctx.field_or_var._js_expr.rpartition(".")[2] != "f3" + FIELD_MARKER  # type: ignore[union-attr]
+
+    inst = await authed_state(_five_field_state(per_var), userinfo=sample_userinfo)
+    _dirty_all(inst)
+    resolved = await rx.state._resolve_delta(inst.get_delta())
+    sub = resolved[inst.get_full_name()]
+    assert sorted(seen) == sorted(f"f{i}" + FIELD_MARKER for i in range(1, 6))
+    assert sub["f3" + FIELD_MARKER] == "a"
+    assert sub["f1" + FIELD_MARKER] == "changed"

@@ -72,7 +72,12 @@ class EventAuthContext:
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
 class VarAuthContext:
-    """The context a field / computed-var check receives: ``check(ctx) -> CheckResult``."""
+    """The context a field / computed-var check receives: ``check(ctx) -> CheckResult``.
+
+    Within one update to the client, a check is asked once and its decision is
+    reused for every var it guards, unless it reads ``field_or_var``: then it is
+    asked for each var. Every update asks again.
+    """
 
     auth_user_state: AuthUserState  # the current user; claims via ``.userinfo``
     field_or_var: Var | None  # the base / computed ``Var`` (``None`` if unresolved)

@@ -18,6 +18,7 @@ from reflex_auth._fields import get_backend_var_names
 from reflex_auth.oidc.types import OIDCUserInfo
 from reflex_auth.user_state import AuthUserState
 from reflex_base.event.context import EventContext
+from reflex_base.registry import RegistrationContext
 
 from reflex.vars import Var
 
@@ -289,3 +290,30 @@ def test_auth_package_exports_resolve_to_deep_imports() -> None:
     assert auth_pkg.AuthUserState is AuthUserState
     # ``User`` is the friendly public alias for the same class.
     assert auth_pkg.User is AuthUserState
+
+
+async def test_userinfo_on_a_substate_reads_the_parents_claims(auth_tree: Any) -> None:
+    """A state that adds claims to ``AuthUserState`` reads the same ``userinfo``."""
+
+    class GroupsState(AuthUserState):
+        pass
+
+    claims = cast("OIDCUserInfo", {"sub": "abc", "groups": ["admin"]})
+    try:
+        root, _ = await auth_tree(claims)
+        assert (await root.get_state(GroupsState)).userinfo == claims
+    finally:
+        # Other tests' trees hold every registered substate of a real state.
+        registry = RegistrationContext.ensure_context()
+        registry.base_states.pop(GroupsState.get_full_name())
+        registry.base_state_substates[AuthUserState.get_full_name()].discard(
+            GroupsState
+        )
+
+
+async def test_a_claim_set_through_userinfo_is_stored(auth_tree: Any) -> None:
+    """Writing into ``userinfo`` marks the state changed, so redis keeps the write."""
+    root, auth_user = await auth_tree(cast("OIDCUserInfo", {"sub": "abc"}))
+    root._clean()
+    auth_user.userinfo["groups"] = ["admin"]
+    assert "_userinfo" in auth_user.dirty_vars
