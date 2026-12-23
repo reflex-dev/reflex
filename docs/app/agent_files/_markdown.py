@@ -51,8 +51,13 @@ def absolute_links(source: str, base_url: str, docs_url: Callable[[str], str]) -
             else:
                 url = docs_url(parts.path.removeprefix("/docs"))
                 url += f"#{parts.fragment}" if parts.fragment else ""
-        elif not urlsplit(url).scheme:
-            url = urljoin(base_url, url)
+        else:
+            try:
+                # An absolute URL is returned as it is written.
+                url = url if urlsplit(url).scheme else urljoin(base_url, url)
+            except ValueError:
+                # The host is malformed, such as brackets without an address.
+                return match[0]
         return f"{match['open']}{url}"
 
     return _CODE_OR_LINK.sub(replace, source)

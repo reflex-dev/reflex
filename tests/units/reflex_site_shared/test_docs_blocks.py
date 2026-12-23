@@ -47,6 +47,8 @@ def test_image_size_follows_the_orientation(assets: Path, suffix: str):
         ("/shot.png?v=2", {"width": 40, "height": 30}),
         ("//cdn.example/shot.png", {}),
         ("https://cdn.example/shot.png", {}),
+        ("https://[cdn]/shot.png", {}),
+        ("//[cdn]/shot.png", {}),
         ("/broken.png?v=2", {}),
     ],
 )

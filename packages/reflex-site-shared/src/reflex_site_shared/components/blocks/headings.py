@@ -333,16 +333,17 @@ def doc_image(src: str) -> rx.Component:
     Returns:
         The image, with its intrinsic size when it is known.
     """
-    address = urlsplit(src)
-    asset = address.path.removeprefix(get_config().prepend_frontend_path("/")).lstrip(
-        "/"
-    )
-    path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
     size = {}
     # An address that starts with two slashes names another host.
-    local = src.startswith("/") and not address.netloc
-    if local and path.suffix in _SIZED_IMAGES and path.is_file():
-        size = _image_size(path)
+    if src.startswith("/") and not src.startswith("//"):
+        asset = (
+            urlsplit(src)
+            .path.removeprefix(get_config().prepend_frontend_path("/"))
+            .lstrip("/")
+        )
+        path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
+        if path.suffix in _SIZED_IMAGES and path.is_file():
+            size = _image_size(path)
     return rx.el.img(
         src=src,
         alt="Documentation image",

@@ -235,3 +235,12 @@ def test_samples_can_open_on_a_list_marker():
         lambda path: f"https://reflex.dev/docs{path}",
     )
     assert exported == f"{sample}[Home](https://reflex.dev/docs/)\n"
+
+
+@pytest.mark.parametrize("url", ["https://[cdn]/shot.png", "//[cdn]/shot.png"])
+def test_a_malformed_address_is_exported_as_written(url: str):
+    """One bad address does not stop the export of every page."""
+    from agent_files._markdown import absolute_links
+
+    source = f"![Shot]({url})\n"
+    assert absolute_links(source, "https://reflex.dev/docs/a/", str) == source
