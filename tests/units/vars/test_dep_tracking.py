@@ -113,6 +113,25 @@ def test_list_comprehension_dependencies_2():
     assert tracker.dependencies == expected_deps
 
 
+class _Counter:
+    count = 0
+
+
+def _passthrough(state: object, value: int) -> int:
+    return value
+
+
+def test_state_passed_as_a_value_takes_no_attribute_of_the_next_load():
+    """An attribute loaded off another object after self is not one of self."""
+
+    def func(self: DependencyTestState):
+        return _passthrough(self, _Counter.count) + len(self.name)
+
+    tracker = DependencyTracker(func, DependencyTestState)
+
+    assert tracker.dependencies == {DependencyTestState.get_full_name(): {"name"}}
+
+
 def test_invalid_attribute_access():
     """Test that accessing invalid attributes raises VarValueError."""
 

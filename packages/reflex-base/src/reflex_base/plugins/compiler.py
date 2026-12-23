@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import inspect
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeAlias, TypeVar, cast
 
@@ -39,6 +40,7 @@ else:
 
 
 _BaseComponentT = TypeVar("_BaseComponentT", bound=BaseComponent)
+_PageT = TypeVar("_PageT", bound="PageDefinition")
 
 
 class PageDefinition(Protocol):
@@ -80,6 +82,10 @@ class CompilerHooks:
     """Dispatch compiler hooks across an ordered plugin chain."""
 
     plugins: tuple[Plugin, ...] = ()
+    _eval_page_scope_hooks: tuple[Callable[..., Any], ...] = dataclasses.field(
+        init=False,
+        repr=False,
+    )
     _eval_page_hooks: tuple[Callable[..., Any], ...] = dataclasses.field(
         init=False,
         repr=False,
@@ -103,6 +109,9 @@ class CompilerHooks:
 
     def __post_init__(self) -> None:
         """Resolve the active compiler hook callables once."""
+        object.__setattr__(
+            self, "_eval_page_scope_hooks", self._resolve_hooks("eval_page_scope")
+        )
         object.__setattr__(self, "_eval_page_hooks", self._resolve_hooks("eval_page"))
         object.__setattr__(
             self,
@@ -263,6 +272,34 @@ class CompilerHooks:
             return leave_component
 
         return bind
+
+    @contextlib.contextmanager
+    def eval_page_scope(
+        self,
+        page: _PageT,
+        /,
+        **kwargs: Any,
+    ) -> Iterator[_PageT]:
+        """Enter every plugin's ``eval_page_scope`` context, in plugin order.
+
+        A context entering with a page passes that page on to the later
+        plugins' hooks and to the evaluation.
+
+        Args:
+            page: The page about to be evaluated.
+            kwargs: Additional compiler-specific context.
+
+        Yields:
+            The page to evaluate, while all the contexts are entered.
+        """
+        with contextlib.ExitStack() as stack:
+            for hook_impl in self._eval_page_scope_hooks:
+                scope = hook_impl(page, **kwargs)
+                if scope is None:
+                    continue
+                if (replacement := stack.enter_context(scope)) is not None:
+                    page = replacement
+            yield page
 
     def eval_page(
         self,
@@ -771,32 +808,32 @@ class CompileContext(BaseContext):
         if render_page is None:
             render_page = compiler.compile_page_from_context
         for page in self.pages:
-            page_fn = page.component
             n_states_before = len(all_base_state_classes)
             # Names generated for a page are a function of the page alone, so
             # recompiling any subset of pages reproduces them (see
             # ``seed_unique_variable_names``).
             seed_unique_variable_names(page.route)
             # Memos registered while this page evaluates (e.g. from modules
-            # imported inside the page function) are owned by this route.
-            with registration_owner(page.route):
-                if page_source_recorder is not None:
-                    with page_source_recorder() as read_set:
-                        page_ctx = self.hooks.eval_page(
-                            page_fn,
-                            page=page,
-                            compile_context=self,
-                            **kwargs,
-                        )
-                    if page_ctx is not None:
-                        page_ctx.source_files = read_set
-                else:
-                    page_ctx = self.hooks.eval_page(
-                        page_fn,
-                        page=page,
-                        compile_context=self,
-                        **kwargs,
-                    )
+            # imported inside the page function) are owned by this route. The
+            # recorder also sees what the plugins' page scopes read.
+            with (
+                registration_owner(page.route),
+                page_source_recorder()
+                if page_source_recorder is not None
+                else contextlib.nullcontext() as read_set,
+                self.hooks.eval_page_scope(
+                    page, compile_context=self, **kwargs
+                ) as scoped_page,
+            ):
+                page_fn = scoped_page.component
+                page_ctx = self.hooks.eval_page(
+                    page_fn,
+                    page=scoped_page,
+                    compile_context=self,
+                    **kwargs,
+                )
+            if read_set is not None and page_ctx is not None:
+                page_ctx.source_files = read_set
             if page_ctx is None:
                 page_name = getattr(page_fn, "__name__", repr(page_fn))
                 msg = (
