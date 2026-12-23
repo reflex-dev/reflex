@@ -1,1 +1,0 @@
-`reflex init` no longer deletes or replaces files already in the directory. A template's files are added only where nothing has their name, and init warns about each file it kept, such as a `pyproject.toml` or `README.md` from a remote template. When a file or folder named after the app already exists, init stops with an error before it writes anything.

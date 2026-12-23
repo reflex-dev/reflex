@@ -23,7 +23,9 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar, get_type_hints, overload
 from uuid import UUID
 
+from reflex_base import constants
 from reflex_base.constants.colors import Color
+from reflex_base.environment import _on_env_var_set, environment
 from reflex_base.utils import _serializer_types, types
 
 logger = logging.getLogger(__name__)
@@ -44,6 +46,10 @@ _OPTIONAL_SERIALIZER_MODULES: dict[str, tuple[str, ...]] = {}
 
 SERIALIZED_FUNCTION = TypeVar("SERIALIZED_FUNCTION", bound=Serializer)
 _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
+
+# Lookups are cached per type. The bound is far above the types an app serializes,
+# and stops classes made at runtime from accumulating.
+_TYPE_CACHE_SIZE = 4096
 
 
 deserializers = {
@@ -163,7 +169,7 @@ def serializer(
     return wrapper
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -312,7 +318,7 @@ def _find_serializer(
     return best
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -325,7 +331,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return _find_serializer(type_, SERIALIZERS, _OPTIONAL_SERIALIZERS)
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 
@@ -411,6 +417,28 @@ def serialize_set(value: set) -> list:
         The serialized list.
     """
     return list(value)
+
+
+def sorted_set(value: set | frozenset) -> list:
+    """Order a set for output that must be the same in every process.
+
+    A set's iteration order varies with the per-process hash seed; compiled
+    JSX embeds set literals, so a compile sorts them (a state delta does
+    not: its order carries no meaning and sorting costs on every update).
+
+    Args:
+        value: The set.
+
+    Returns:
+        The elements, sorted; elements of mixed types sort by their
+        serialized form.
+    """
+    try:
+        return sorted(value)
+    except TypeError:
+        return sorted(
+            value, key=lambda item: json.dumps(item, default=serialize, sort_keys=True)
+        )
 
 
 @serializer
@@ -656,6 +684,20 @@ class _SQLAlchemyLayout(NamedTuple):
 _SQLALCHEMY_LAYOUTS: weakref.WeakKeyDictionary[type, _SQLAlchemyLayout] = (
     weakref.WeakKeyDictionary()
 )
+_WARNED_EXPIRED_SQLALCHEMY_MODELS: weakref.WeakSet[type] = weakref.WeakSet()
+
+
+@functools.cache
+def _in_dev_mode() -> bool:
+    """Return whether development warnings are enabled.
+
+    Returns:
+        Whether Reflex is in development mode.
+    """
+    return environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+
+
+_on_env_var_set(environment.REFLEX_ENV_MODE.name, _in_dev_mode.cache_clear)
 
 
 def _get_sqlalchemy_layout(cls: type) -> _SQLAlchemyLayout:
@@ -734,6 +776,23 @@ def _serialize_sqlalchemy_model(
     values = state.dict
     committed = state.committed_state
     has_identity_key = state.key is not None
+
+    if (
+        (expired_attributes := state.expired_attributes)
+        and has_identity_key
+        and layout.columns
+        and type(m) not in _WARNED_EXPIRED_SQLALCHEMY_MODELS
+        and _in_dev_mode()
+        and all(key in expired_attributes for key in layout.columns)
+    ):
+        logger.warning(
+            "SQLAlchemy model %s has all mapped columns expired and will serialize "
+            "without them. Set expire_on_commit=False or reload the model in an open "
+            "session before serializing it.",
+            type(m).__name__,
+        )
+        _WARNED_EXPIRED_SQLALCHEMY_MODELS.add(type(m))
+
     seen.add(id(m))
 
     try:

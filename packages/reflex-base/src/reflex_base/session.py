@@ -26,10 +26,15 @@ logger = logging.getLogger(__name__)
 _SESSION_KEY_PURPOSE = b"reflex-session"
 _SID = re.compile(r"[0-9a-f]{32}\Z")
 _CLIENT_TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\Z")
+# The state idents of shared states start with this, and no client token may.
+SHARED_TOKEN_PREFIX = "reflex-shared/"
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 _AUTH_CACHE_SIZE = 128
 # Seconds that a credential sent over a socket stays exchangeable for a cookie.
 _EXCHANGE_TTL = 60
+# Seconds that a credential may be issued ahead of this backend's clock, so
+# replicas whose clocks differ accept each other's credentials.
+_CLOCK_LEEWAY = 60
 
 
 def _base64url(value: bytes) -> str:
@@ -123,8 +128,9 @@ def ensure_secret_key() -> str:
         )
     else:
         logger.warning(
-            "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-            "`reflex run` restarts."
+            "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+            "browser sessions reset when the backend restarts, and backend "
+            "processes that do not share the key reject each other's sessions."
         )
     return key
 
@@ -225,15 +231,22 @@ def session_token_mode() -> Literal["off", "warn", "enforce"]:
 def authorize(session: SessionToken | None, client_token: str) -> None:
     """Check that a session may access the state of a client token.
 
+    Every mode rejects a token in the namespace of shared states: only
+    SessionToken.SYSTEM reaches a shared state by its state ident.
+
     Args:
         session: The session that requests access, or None for anonymous access.
         client_token: The client token whose state is requested.
 
     Raises:
-        SessionAuthorizationError: If enforcement rejects the client token.
+        SessionAuthorizationError: If enforcement rejects the client token, or
+            the token names a shared state.
     """
     if not client_token or (session is not None and session.authorizes(client_token)):
         return
+    if client_token.startswith(SHARED_TOKEN_PREFIX):
+        msg = "A shared state token is not a client token."
+        raise SessionAuthorizationError(msg)
     mode = session_token_mode()
     if mode == "off":
         return
@@ -247,7 +260,7 @@ def authorize(session: SessionToken | None, client_token: str) -> None:
             "Trusted server-side work may explicitly use SessionToken.SYSTEM. "
             "REFLEX_SESSION_TOKEN_MODE=enforce rejects this access."
         ),
-        deprecation_version="0.11.1",
+        deprecation_version="0.12.0",
         removal_version="1.0",
     )
 
@@ -296,6 +309,7 @@ class SessionTokenManager:
         )
         self._configured_secrets = secrets
         self._unknown_key_warned = False
+        self._clock_skew_warned = False
 
     @cached_property
     def _keys(self) -> dict[str, bytes]:
@@ -357,6 +371,10 @@ class SessionTokenManager:
     def decode(self, token: str, *, exchange: bool = False) -> SessionToken | None:
         """Verify the signature, schema, version, and lifetime of a session JWT.
 
+        A credential issued up to a minute ahead of this backend's clock, by a
+        backend whose clock runs ahead, is accepted. Rejecting one further
+        ahead, or an expired exchange credential, logs a likely clock skew.
+
         Args:
             token: An untrusted cookie value or exchange credential.
             exchange: Whether to accept only a credential encoded for exchange.
@@ -404,17 +422,58 @@ class SessionTokenManager:
                 or type(issued_at) is not int
                 or type(expires_at) is not int
                 or type(created_at) is not int
-                or not issued_at <= int(time.time()) < expires_at
-                or not created_at <= issued_at
+                or not created_at <= issued_at < expires_at
                 or expires_at > created_at + self.max_age
+                or not self._current(issued_at, expires_at, exchange=exchange)
             ):
                 return None
             return SessionToken(issued_at, expires_at, created_at, sid)
         except (ValueError, UnicodeError, binascii.Error, RecursionError):
             return None
 
+    def _current(self, issued_at: int, expires_at: int, *, exchange: bool) -> bool:
+        """Check a verified credential's lifetime against this backend's clock.
+
+        A browser exchanges a credential within seconds of its issue, so one
+        that expired after its full exchange lifetime, or one issued over a
+        minute ahead, points to a backend whose clock differs, which is logged
+        once per worker. An expired cookie is not logged: it is only old. Nor
+        is an exchange credential that the end of its session cut short.
+
+        Args:
+            issued_at: The credential's time of issue.
+            expires_at: The credential's time of expiry.
+            exchange: Whether the credential is an exchange credential.
+
+        Returns:
+            Whether the credential is valid now.
+        """
+        now = int(time.time())
+        if issued_at > now + _CLOCK_LEEWAY:
+            rejected = f"issued {issued_at - now} seconds ahead of this backend's clock"
+        elif now < expires_at:
+            return True
+        elif exchange and expires_at - issued_at >= _EXCHANGE_TTL:
+            rejected = (
+                f"for exchange issued {now - issued_at} seconds before this "
+                f"backend's clock time, past its {_EXCHANGE_TTL}-second lifetime"
+            )
+        else:
+            return False
+        if not self._clock_skew_warned:
+            self._clock_skew_warned = True
+            logger.warning(
+                f"Rejected a session credential {rejected}, so browser sessions "
+                "are lost. Backend clocks may be out of sync: synchronize them, "
+                "for example with NTP. This warning is logged once per worker."
+            )
+        return False
+
     def refresh(self, session: SessionToken) -> SessionToken:
         """Renew a session while preserving its client-token bindings.
+
+        A session issued ahead of this backend's clock keeps its time of issue,
+        which stays at or after its time of first issue.
 
         Args:
             session: The verified session to renew.
@@ -422,7 +481,7 @@ class SessionTokenManager:
         Returns:
             The session with updated issuance and expiration times.
         """
-        now = int(time.time())
+        now = max(int(time.time()), session.issued_at)
         return SessionToken(
             now,
             min(now + self.ttl, session.created_at + self.max_age),
@@ -434,7 +493,8 @@ class SessionTokenManager:
         """Get the client token that a tab uses with its session.
 
         A tab keeps the token that it presents when the session owns it. The
-        compatibility modes also keep a token that the session does not own.
+        compatibility modes also keep a token that the session does not own,
+        unless it is in the namespace of shared states.
 
         Args:
             session: The session of the tab.
@@ -444,7 +504,11 @@ class SessionTokenManager:
             The presented token, or a new token bound to the session.
         """
         if client_token and (
-            session.authorizes(client_token) or session_token_mode() != "enforce"
+            session.authorizes(client_token)
+            or (
+                session_token_mode() != "enforce"
+                and not client_token.startswith(SHARED_TOKEN_PREFIX)
+            )
         ):
             return client_token
         return self.create_client_token(session)

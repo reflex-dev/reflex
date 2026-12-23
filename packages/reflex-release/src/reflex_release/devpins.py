@@ -30,6 +30,7 @@ import re
 import subprocess
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import InvalidSpecifier
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -124,7 +125,7 @@ def parse_requirement(requirement: str) -> tuple[str, bool]:
     """
     try:
         parsed = Requirement(requirement)
-    except InvalidRequirement:
+    except (InvalidRequirement, InvalidSpecifier):
         return "", False
     return (
         canonicalize_name(parsed.name),
@@ -300,7 +301,7 @@ def _pin_upgrades(
     for requirement in published_dependencies(project):
         try:
             parsed = Requirement(requirement)
-        except InvalidRequirement:
+        except (InvalidRequirement, InvalidSpecifier):
             continue
         name = canonicalize_name(parsed.name)
         if name in exact:

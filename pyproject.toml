@@ -32,21 +32,20 @@ dependencies = [
   "rich >=13,<16",
   "starlette >=1.3.1",
   "typing_extensions >=4.13.0",
-  "wrapt >=1.17.0,<2.6",
-  "reflex-base >= 0.11.1.dev0",
-  "reflex-components-code >= 0.11.0",
-  "reflex-components-core >= 0.11.1.dev0",
-  "reflex-components-dataeditor >= 0.10.1",
-  "reflex-components-gridjs >= 0.10.0",
-  "reflex-components-lucide >= 1.1.2",
-  "reflex-components-markdown >= 0.10.0",
-  "reflex-components-moment >= 0.10.1",
-  "reflex-components-plotly >= 0.10.0",
-  "reflex-components-radix >= 0.11.0",
-  "reflex-components-react-player >= 0.10.0",
-  "reflex-components-recharts >= 0.10.0",
-  "reflex-components-sonner >= 0.10.0",
-  "reflex-hosting-cli >= 0.2.2.post2.dev0",
+  "reflex-base >= 0.12.1.post2.dev0",
+  "reflex-components-code >= 0.11.1",
+  "reflex-components-core >= 0.12.1",
+  "reflex-components-dataeditor >= 0.10.3",
+  "reflex-components-gridjs >= 0.10.1",
+  "reflex-components-lucide >= 1.1.3",
+  "reflex-components-markdown >= 0.12.0",
+  "reflex-components-moment >= 0.10.2",
+  "reflex-components-plotly >= 0.11.1",
+  "reflex-components-radix >= 0.12.2.dev0",
+  "reflex-components-react-player >= 0.10.1",
+  "reflex-components-recharts >= 0.10.1",
+  "reflex-components-sonner >= 0.10.2",
+  "reflex-hosting-cli >= 0.2.10",
 ]
 
 classifiers = [
@@ -117,11 +116,13 @@ dev = [
   "pytest-playwright",
   "pytest-rerunfailures",
   "pytest-split",
+  "pytest-xdist",
   "pytest",
   "python-dotenv",
   "pyyaml",
   "reflex-bench",
   "reflex-docgen",
+  "reflex-feedback",
   "reflex-otel",
   "reflex-release",
   "reflex-build-sdk[aiohttp,httpx,httpx2,triggers]",
@@ -138,6 +139,7 @@ dev = [
   "uvicorn",
   "cronsim",
   "croniter",
+  "hypothesis>=6.170.29",
 ]
 # The benchmark CI jobs: the harness without the dev group (libsass builds from
 # source on arm64), and the playground's own dependencies beyond reflex[db].
@@ -152,7 +154,12 @@ build-backend = "hatchling.build"
 source = "uv-dynamic-versioning"
 
 [tool.uv-dynamic-versioning]
-fallback-version = "0.0.0dev0"
+# strict makes a checkout without tags, such as Dependabot's shallow clone,
+# use the fallback instead of 0.0.1.devN. reflex-enterprise, which docs/app depends
+# on, requires reflex >= 0.9.6, so the fallback must stay at or above that floor for
+# `uv lock` to resolve there.
+fallback-version = "0.12.2.dev0"
+strict = true
 bump = true
 
 [tool.hatch.build]
@@ -187,6 +194,7 @@ extraPaths = [
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
   "packages/reflex-components-internal/src",
+  "packages/reflex-feedback/src",
   "packages/reflex-otel/src",
   "packages/reflex-build-sdk/src",
   "packages/reflex-site-shared/src",
@@ -326,6 +334,7 @@ asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 markers = [
   "performance: scheduled wall-time, service, memory, lifecycle, or browser benchmark",
+  "ignore_console_error: expected error-level framework logs do not fail the integration test",
 ]
 
 [tool.codespell]
@@ -350,6 +359,7 @@ source = [
   "reflex_components_sonner",
   "reflex_base",
   "reflex_docgen",
+  "reflex_feedback",
   "reflex_otel",
   "reflex_release",
   "reflex_build_sdk",
@@ -499,10 +509,6 @@ backend_pinned = [
     "ruff",
 ]
 frontend_held = [
-    # 18.x removes the bundled MIME fallback table; 19.x partially accepts batches
-    # over max_files instead of rejecting them. Preserve rx.upload behavior until
-    # these changes have a compatibility path.
-    "react-dropzone",
     # Held at 4.3.0: 4.3.1+ reworked source-file scanning (tailwindlabs/tailwindcss#20214)
     # and walks the git-ignored `.web` tree, which collapses the docs prod build at scale.
     # See the note on `Constants.VERSION` in reflex_base/plugins/tailwind_v4.py and #7022.
@@ -516,9 +522,12 @@ frontend_pinned = [
     "lucide-react",
     "@splinetool/runtime",
     "framer-motion",
+    "@mantine/core",
+    "@xyflow/react",
     # ag-grid-community, -enterprise and -react release in lockstep; the shell filter
-    # needed both `ag-grid` and `ag-grid-react` to cover them.
+    # needed both `ag-grid` and `ag-grid-react` to cover them. ag-charts-* likewise.
     "ag-grid*",
+    "ag-charts*",
 ]
 
 [tool.uv]
@@ -555,9 +564,7 @@ reflex-components-recharts = false
 reflex-components-sonner = false
 reflex-enterprise = false
 reflex-hosting-cli = false
-pillow = "2026-10-21T00:00:00Z"
-certifi = "2026-10-21T00:00:00Z"
-virtualenv = "2026-10-23T00:00:00Z"
+xy = false
 
 [tool.uv.sources]
 hatch-reflex-pyi.workspace = true
@@ -578,6 +585,7 @@ reflex-components-sonner.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true
+reflex-feedback.workspace = true
 reflex-otel.workspace = true
 reflex-build-sdk.workspace = true
 reflex-components-internal.workspace = true

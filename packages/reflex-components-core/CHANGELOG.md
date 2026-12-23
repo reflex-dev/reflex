@@ -1,3 +1,55 @@
+## v0.12.2 (2026-12-21)
+
+### Bug Fixes
+
+- Fix `TypeError: _user_safe_decode() takes 1 positional argument but 2 were given` on every streaming upload (`rx.upload_files_chunk`) with Starlette 1.11 or newer. ([#8443](https://github.com/reflex-dev/reflex/issues/8443))
+
+
+## v0.12.1 (2026-12-17)
+
+### Features
+
+- When an event handler, an upload handler included, returns `rx.download(url=rx.get_upload_url("report.pdf"))` or an `rx.redirect` to such a URL, the URL is now resolved on the backend against the client-reported `router.session.backend_url`, falling back to the configured upload endpoint when there is none, instead of parsed by the browser. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+
+### Bug Fixes
+
+- A buffered upload whose `files` part is a plain form field instead of a file is now answered with a 400, not a 500 with a traceback that logged the content of the field. ([#8217](https://github.com/reflex-dev/reflex/issues/8217))
+- Fixed `rx.cond` so type checkers, including mypy, see all of its overloads again. Calls such as `rx.cond(flag, "a", "b")` now infer `Var[str]` instead of failing with a no-overload error. ([#8259](https://github.com/reflex-dev/reflex/issues/8259))
+
+### Documentation
+
+- The `enter_key_hint` prop's description now says it sets the label or icon of the virtual keyboard's Enter key, instead of describing media playback. ([#7875](https://github.com/reflex-dev/reflex/issues/7875))
+
+
+## v0.12.0 (2026-12-10)
+
+### Breaking Changes
+
+- File uploads carry the browser session cookie, and an upload for a client token that the session does not own returns HTTP 403. Keep the default `enforce` mode: `REFLEX_SESSION_TOKEN_MODE=warn` or `off` turns the rejection off and is only an escape hatch. See the [browser session guide](https://reflex.dev/docs/api-routes/sessions/) for configuration and migration. ([#7364](https://github.com/reflex-dev/reflex/issues/7364))
+- Form `on_submit` now builds `form_data` only from each control's `name`, as deprecated in 0.10.1: a control's `id` no longer adds a field, and no longer replaces the value submitted under a `name` equal to it. Give every submitted control a `name`, e.g. `rx.input(id="email")` becomes `rx.input(id="email", name="email")`. Compiling a form whose submit handler takes the form data still warns about each value-bearing control that has a static `id` but no `name`. ([#7540](https://github.com/reflex-dev/reflex/issues/7540))
+- `rx.html` now sanitizes HTML that depends on state with DOMPurify in the browser, removing scripts, event handlers, iframes and other markup that can run code, as well as `<style>` elements and `style` attributes, since state may hold user input. Literal HTML written in the app still renders as is. To keep rendering trusted dynamic HTML unchanged, pass `sanitize=False`, e.g. `rx.html(State.trusted_html, sanitize=False)`; `sanitize=True` sanitizes literal HTML too. ([#8185](https://github.com/reflex-dev/reflex/issues/8185))
+
+### Features
+
+- File uploads now carry the browser session cookie, and with `REFLEX_SESSION_TOKEN_MODE=enforce` an upload for a client token that the session does not own returns HTTP 403. ([#7362](https://github.com/reflex-dev/reflex/issues/7362))
+- `rx.el.img`, `rx.el.link`, `rx.el.script` and `rx.script` take `fetch_priority` (`"high"`, `"low"` or `"auto"`), rendered as the `fetchpriority` attribute, and `rx.el.source` takes the `width` and `height` of its image in pixels. Since `width` and `height` on `rx.el.img` stay CSS, give the fallback image of a picture its size as attributes with `custom_attrs={"width": 800, "height": 400}`. ([#8051](https://github.com/reflex-dev/reflex/issues/8051))
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+- A control rendered by `rx.form.control` inside a named `rx.form.field` now counts as submitting under the field's `name`, so compiling the form no longer warns that it is only submitted by its `id`, and the name fills a required field of a `TypedDict` submit handler. ([#7724](https://github.com/reflex-dev/reflex/issues/7724))
+- `rx.match` now matches a set case by set equality, so `rx.match(State.tags, ({"c", "d"}, ...))` no longer depends on the order in which the server sent the set. Matches without a set compile as before. ([#7890](https://github.com/reflex-dev/reflex/issues/7890))
+- `rx.window_event_listener` registers its handler again whenever the handler changes, so a handler that reads state or client state no longer keeps the values from the first render. ([#7941](https://github.com/reflex-dev/reflex/issues/7941))
+- An object or boolean Var rendered as a child now brings along the hooks and imports of its `to_string()`, so a Var type with its own string form no longer breaks the page. ([#7944](https://github.com/reflex-dev/reflex/issues/7944))
+- `rx.foreach` validates and names its render function's parameters by the positional ones only, so a bound method, a keyword-only parameter or `**kwargs` no longer counts as the index parameter. ([#7957](https://github.com/reflex-dev/reflex/issues/7957))
+- Upload filenames are now sanitized for Windows: a drive letter can no longer survive behind a leading `./` or `../` segment, colons and control characters become `_`, and Win32 device names such as `CON` or `NUL.txt` get a `_` prefix. ([#8181](https://github.com/reflex-dev/reflex/issues/8181))
+
+### Documentation
+
+- Fix a doubled word in the `x2` and `y2` prop descriptions of `rx.el.line`. ([#7930](https://github.com/reflex-dev/reflex/issues/7930))
+- Fix the docstrings of `rx.el.h2` through `rx.el.h6`, which all described the h1 element. ([#7979](https://github.com/reflex-dev/reflex/issues/7979))
+
+
 ## v0.11.0 (2026-11-11)
 
 ### Deprecations

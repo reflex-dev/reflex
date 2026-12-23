@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import traceback
 import urllib.request
 from email.message import Message
 from types import SimpleNamespace
@@ -55,9 +56,8 @@ def test_socket_client_reconnects_with_the_bound_token_and_cookie():
 
     socket_client._connect(client, "http://localhost:8000", session, "/_event", 10)
 
-    assert (
-        client.connect.call_args.args[0] == "http://localhost:8000?token=bound-client"
-    )
+    assert client.connect.call_args.args[0] == "http://localhost:8000"
+    assert client.connect.call_args.kwargs["auth"] == {"token": "bound-client"}
     assert client.connect.call_args.kwargs["headers"]["Cookie"] == "session=signed"
 
 
@@ -331,7 +331,9 @@ async def test_capture_async_diagnostics_formats_each_frame_once(tmp_path):
         for line in task_info["stack"]
     )
     assert ", in test_capture_async_diagnostics_formats_each_frame_once" in stack
-    assert stack.count(", in <module>") == 1
+    # A pytest-xdist worker's bootstrap nests several module frames.
+    module_frames = sum(frame.name == "<module>" for frame in traceback.extract_stack())
+    assert stack.count(", in <module>") == module_frames
 
 
 def test_lifecycle_app_source_uses_public_api_transformer():
@@ -339,6 +341,23 @@ def test_lifecycle_app_source_uses_public_api_transformer():
     source = lifecycle_app_source(rows=1, pages=1)
     assert "_api" not in source
     assert "api_transformer" in source
+
+
+def test_socket_client_round_trips_against_the_baseline_server():
+    """The bare substrate accepts the client's CONNECT auth payload and answers."""
+    pytest.importorskip("socketio")
+    pytest.importorskip("uvicorn")
+    from tests.benchmarks.support.baseline_server import BaselineSocketServer
+
+    with BaselineSocketServer({"delta": {"state": {"count": 1}}}) as baseline:
+        result = asyncio.run(
+            socket_client.run_socket_client(
+                baseline.url, "baseline-token", {"name": "noop"}, 2, timeout=5
+            )
+        )
+
+    assert result.errors == ()
+    assert len(result.latencies_ms) == 2
 
 
 def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):

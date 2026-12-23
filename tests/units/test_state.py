@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections import namedtuple
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 from hashlib import md5
 from pathlib import Path
 from textwrap import dedent
@@ -39,6 +39,14 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import (
+    Delta,
+    _resolve_delta,
+    _snapshot_errors,
+    _suppress_delta_recording,
+)
+from reflex_base.state.proxy import MutableProxy
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
 from reflex_base.utils.exceptions import (
     EventHandlerValueError,
@@ -53,7 +61,7 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Field, Var, computed_var, field
+from reflex_base.vars.base import ComputedVar, Field, Var, computed_var, field
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -63,17 +71,13 @@ from reflex.istate.data import (
     HeaderData,
     RouterData,
     RouterDataVar,
-    SessionData,
     URLData,
     _FrozenDictStrStr,
 )
-from reflex.istate.delta import Delta, _suppress_delta_recording
 from reflex.istate.manager import StateManager
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
-from reflex.istate.proxy import MutableProxy, StateProxy
 from reflex.state import (
     BaseState,
     ImmutableStateError,
@@ -130,6 +134,7 @@ formatted_router_vars = {
         "client_token": "",
         "client_ip": "",
         "session_id": "",
+        "backend_url": "",
     },
     "rx_router_headers" + FIELD_MARKER: {
         "host": "",
@@ -1205,6 +1210,17 @@ def test_get_client_ip(test_state, router_data):
     assert test_state.router.session.client_ip == "127.0.0.1"
 
 
+def test_get_backend_url(test_state, router_data):
+    """Test getting the backend url the client reported at connect.
+
+    Args:
+        test_state: A state.
+        router_data: The router data fixture.
+    """
+    test_state.router = RouterData.from_router_data(router_data)
+    assert test_state.router.session.backend_url == "http://localhost:8000/"
+
+
 def test_get_current_page(test_state):
     assert test_state.router._page.path == ""
 
@@ -1345,6 +1361,327 @@ def test_interdependent_state_initial_dict() -> None:
         "v1x2x2" + FIELD_MARKER: 0,
         "v3x2" + FIELD_MARKER: 2,
     }
+
+
+class InitialValueDependencyState(BaseState):
+    """A state whose computed vars read computed vars that have an initial value."""
+
+    getter_calls: ClassVar[list[str]] = []
+
+    @rx.var(initial_value=10)
+    def cached_source(self) -> int:
+        """A cached computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("cached_source")
+        return 1
+
+    @rx.var(initial_value=20, cache=False)
+    def uncached_source(self) -> int:
+        """An uncached computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("uncached_source")
+        return 2
+
+    @rx.var
+    def no_initial_source(self) -> int:
+        """A computed var without an initial value, reading one that has it.
+
+        Returns:
+            The cached source plus 100.
+        """
+        self.getter_calls.append("no_initial_source")
+        return self.cached_source + 100
+
+    @rx.var(cache=False)
+    def uncached_no_initial_source(self) -> int:
+        """An uncached computed var without an initial value, reading one that has it.
+
+        Returns:
+            The uncached source plus 1000.
+        """
+        self.getter_calls.append("uncached_no_initial_source")
+        return self.uncached_source + 1000
+
+    @rx.var
+    def total(self) -> int:
+        """Depends on every source.
+
+        Returns:
+            The sum of the sources.
+        """
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
+
+
+class InitialValueDependencyChildState(InitialValueDependencyState):
+    """A substate reading its parent's computed vars that have an initial value."""
+
+    @rx.var
+    def child_total(self) -> int:
+        """Depends on the inherited sources.
+
+        Returns:
+            The sum of the inherited sources.
+        """
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
+
+
+def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
+    """A computed var read by another one yields its initial value in the initial dict.
+
+    The getter of a computed var with an initial value does not run while the
+    initial dict is built, and one without an initial value, cached or not, runs
+    once per build, even when a substate reads it too.
+    Nothing computed from initial values is cached on the state: a regular read
+    afterwards runs the getters.
+    """
+    InitialValueDependencyState.getter_calls.clear()
+    s = InitialValueDependencyState()
+    child = s.substates[InitialValueDependencyChildState.get_name()]
+    assert isinstance(child, InitialValueDependencyChildState)
+    d = s.dict(initial=True)
+    parent_vars = d[InitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        parent_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        InitialValueDependencyState.get_full_name(): {
+            "cached_source" + FIELD_MARKER: 10,
+            "uncached_source" + FIELD_MARKER: 20,
+            "no_initial_source" + FIELD_MARKER: 110,
+            "uncached_no_initial_source" + FIELD_MARKER: 1020,
+            "total" + FIELD_MARKER: 1160,
+        },
+        InitialValueDependencyChildState.get_full_name(): {
+            "child_total" + FIELD_MARKER: 1160,
+        },
+    }
+    assert InitialValueDependencyState.getter_calls == [
+        "no_initial_source",
+        "uncached_no_initial_source",
+    ]
+    InitialValueDependencyState.getter_calls.clear()
+
+    assert s.total == 1106
+    assert child.child_total == 1106
+    assert InitialValueDependencyState.getter_calls == [
+        "cached_source",
+        "uncached_source",
+        "no_initial_source",
+        "uncached_no_initial_source",
+        "uncached_source",
+        "uncached_source",
+        "uncached_no_initial_source",
+        "uncached_source",
+    ]
+    d = s.dict()
+    parent_vars = d[InitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        parent_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        InitialValueDependencyState.get_full_name(): {
+            "cached_source" + FIELD_MARKER: 1,
+            "uncached_source" + FIELD_MARKER: 2,
+            "no_initial_source" + FIELD_MARKER: 101,
+            "uncached_no_initial_source" + FIELD_MARKER: 1002,
+            "total" + FIELD_MARKER: 1106,
+        },
+        InitialValueDependencyChildState.get_full_name(): {
+            "child_total" + FIELD_MARKER: 1106,
+        },
+    }
+
+
+class AsyncInitialValueDependencyState(BaseState):
+    """A state whose async computed vars read computed vars that have an initial value."""
+
+    getter_calls: ClassVar[list[str]] = []
+
+    @rx.var(initial_value=10)
+    async def async_source(self) -> int:
+        """An async computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("async_source")
+        return 1
+
+    @rx.var(initial_value=20)
+    def sync_source(self) -> int:
+        """A computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("sync_source")
+        return 2
+
+    @rx.var
+    async def async_no_initial(self) -> int:
+        """An async computed var without an initial value, reading both sources.
+
+        Returns:
+            The sum of the sources plus 100.
+        """
+        self.getter_calls.append("async_no_initial")
+        return await self.async_source + self.sync_source + 100
+
+    @rx.var
+    async def async_total(self) -> int:
+        """Reads the async computed vars.
+
+        Returns:
+            The sum of the async computed vars.
+        """
+        self.getter_calls.append("async_total")
+        return await self.async_no_initial + await self.async_source
+
+
+@pytest.mark.parametrize("collect_errors", [False, True])
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies(
+    collect_errors: bool,
+) -> None:
+    """Async computed vars read initial values in the initial dict as sync ones do.
+
+    Each getter without an initial value runs once per build, even though the
+    dict and another getter both await it, and nothing it computes is cached.
+    Hydration builds the same dict while it collects the errors of raising
+    vars, which defers each async getter until the dict is resolved.
+
+    Args:
+        collect_errors: Whether errors of raising vars are collected, as in hydration.
+    """
+    AsyncInitialValueDependencyState.getter_calls.clear()
+    s = AsyncInitialValueDependencyState()
+    errors: list[Exception] = []
+    token = _snapshot_errors.set(errors if collect_errors else None)
+    try:
+        d = await _resolve_delta(s.dict(initial=True))
+    finally:
+        _snapshot_errors.reset(token)
+    assert errors == []
+    state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        state_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        AsyncInitialValueDependencyState.get_full_name(): {
+            "async_source" + FIELD_MARKER: 10,
+            "sync_source" + FIELD_MARKER: 20,
+            "async_no_initial" + FIELD_MARKER: 130,
+            "async_total" + FIELD_MARKER: 140,
+        },
+    }
+    assert sorted(AsyncInitialValueDependencyState.getter_calls) == [
+        "async_no_initial",
+        "async_total",
+    ]
+    AsyncInitialValueDependencyState.getter_calls.clear()
+
+    assert await s.async_total == 104
+    assert AsyncInitialValueDependencyState.getter_calls == [
+        "async_total",
+        "async_no_initial",
+        "async_source",
+        "sync_source",
+    ]
+
+
+class MutableInitialValueState(BaseState):
+    """A state whose computed var mutates the initial values it reads."""
+
+    @rx.var(initial_value=[])
+    def cached_items(self) -> list[int]:
+        """A cached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [1]
+
+    @rx.var(initial_value=[], cache=False)
+    def uncached_items(self) -> list[int]:
+        """An uncached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [2]
+
+    @rx.var
+    def appended(self) -> list[int]:
+        """Append to the values it reads, as is safe at runtime for fresh values.
+
+        Returns:
+            Both sources, each with an item appended, the cached one read again.
+        """
+        self.cached_items.append(3)
+        more = self.uncached_items
+        more.append(4)
+        return self.cached_items + more
+
+
+def test_initial_dict_does_not_share_mutable_initial_values() -> None:
+    """A getter that mutates an initial value it reads does not change the default.
+
+    Within one build, every read of a cached var yields the same copy, as reads of
+    its cached value do at runtime.
+    """
+    for _ in range(2):
+        d = MutableInitialValueState().dict(initial=True)
+        state_vars = d[MutableInitialValueState.get_full_name()]
+        for router_var in constants.ROUTER_VARS:
+            state_vars.pop(router_var + FIELD_MARKER)
+        assert d == {
+            MutableInitialValueState.get_full_name(): {
+                "cached_items" + FIELD_MARKER: [],
+                "uncached_items" + FIELD_MARKER: [],
+                "appended" + FIELD_MARKER: [3, 4],
+            },
+        }
+
+
+class PlaceholderInitialValueState(BaseState):
+    """A state whose computed var cannot handle the initial value it reads."""
+
+    @rx.var(initial_value=None)
+    def name(self) -> str:
+        """A computed var whose initial value does not match its type.
+
+        Returns:
+            The runtime value.
+        """
+        return "bob"
+
+    @rx.var
+    def shout(self) -> str:
+        """Upper-case the name.
+
+        Returns:
+            The name in upper case.
+        """
+        return self.name.upper()
+
+
+def test_initial_dict_raises_when_a_getter_cannot_handle_an_initial_value() -> None:
+    """The initial dict is built from the initial value, not the getter's value."""
+    with pytest.raises(AttributeError) as err:
+        PlaceholderInitialValueState().dict(initial=True)
+    assert str(err.value) == "'NoneType' object has no attribute 'upper'"
 
 
 def test_not_dirty_computed_var_from_var(
@@ -1797,11 +2134,17 @@ async def test_uncached_computed_var_mutable_value_mutated_in_place():
     assert await ums._get_resolved_delta() == {}
 
 
-async def test_uncached_computed_var_recorded_per_client_token():
+async def test_uncached_computed_var_recorded_per_client_token(
+    mock_root_event_context: EventContext,
+):
     """A value already sent to one client is still sent to another client.
 
     A single state instance can serve multiple clients (linked shared states),
-    so the recorded value only suppresses the delta for the client that got it.
+    so the recorded value only suppresses the delta for the client of the event
+    context it is delivered in.
+
+    Args:
+        mock_root_event_context: The mock root event context.
     """
 
     class MultiClientState(BaseState):
@@ -1810,23 +2153,17 @@ async def test_uncached_computed_var_recorded_per_client_token():
             return 1
 
     mcs = MultiClientState()
-    mcs.router = RouterData(session=SessionData(client_token="token_a"))
-    mcs._clean()
-    assert await mcs._get_resolved_delta() == {
-        mcs.get_name(): {"no_cache_v" + FIELD_MARKER: 1}
-    }
-    mcs._clean()
-    assert await mcs._get_resolved_delta() == {}
-    mcs._clean()
-
-    # The same state instance now produces a delta for a different client.
-    mcs.router = RouterData(session=SessionData(client_token="token_b"))
-    mcs._clean()
-    assert await mcs._get_resolved_delta() == {
-        mcs.get_name(): {"no_cache_v" + FIELD_MARKER: 1}
-    }
-    mcs._clean()
-    assert await mcs._get_resolved_delta() == {}
+    for client in ("token_a", "token_b"):
+        reset = EventContext.set(mock_root_event_context.fork(token=client))
+        try:
+            mcs._clean()
+            assert await mcs._get_resolved_delta() == {
+                mcs.get_name(): {"no_cache_v" + FIELD_MARKER: 1}
+            }
+            mcs._clean()
+            assert await mcs._get_resolved_delta() == {}
+        finally:
+            EventContext.reset(reset)
 
 
 async def test_uncached_computed_var_unkeyable_value_always_sent():
@@ -1910,6 +2247,10 @@ async def test_uncached_var_withheld_by_delta_override_is_resent(
         async def secret(self) -> str:
             return f"secret-{self.n}"
 
+    # Here, not before the classes: defining one clears the schema caches, which
+    # can be all that still holds a coroutine an earlier test leaked.
+    gc.collect()
+    recwarn.clear()
     state_cls = AsyncWithheldState if is_async else WithheldState
     full_name = state_cls.get_full_name()
     key = "secret" + FIELD_MARKER
@@ -2157,11 +2498,14 @@ def test_computed_var_depends_on_parent_non_cached():
 
 
 @pytest.mark.parametrize("use_partial", [True, False])
-def test_cached_var_depends_on_event_handler(use_partial: bool):
+def test_cached_var_depends_on_event_handler(
+    use_partial: bool, monkeypatch: pytest.MonkeyPatch
+):
     """A cached var that calls an event handler calculates deps correctly.
 
     Args:
         use_partial: if true, replace the EventHandler with functools.partial
+        monkeypatch: The pytest monkeypatch fixture.
     """
     counter = 0
 
@@ -2186,7 +2530,8 @@ def test_cached_var_depends_on_event_handler(use_partial: bool):
             def __get__(self, instance: Any, owner: Any = None) -> Any:
                 return self if instance is None else MethodType(self, instance)
 
-        HandlerState.handler = MethodPartial(HandlerState.handler.fn)  # pyright: ignore [reportFunctionMemberAccess]
+        handler_fn = HandlerState.event_handlers["handler"].fn
+        monkeypatch.setattr(HandlerState, "handler", MethodPartial(handler_fn))
         assert isinstance(HandlerState.handler, functools.partial)
     else:
         assert isinstance(HandlerState.handler, EventHandler)
@@ -2404,7 +2749,7 @@ async def test_state_with_invalid_yield(
     token: str,
     mock_base_state_event_processor: BaseStateEventProcessor,
 ):
-    """Test that an error is thrown when a state yields an invalid value.
+    """A yielded value is a result, but events mixed with other values still raise.
 
     Args:
         token: A token.
@@ -2412,15 +2757,23 @@ async def test_state_with_invalid_yield(
     """
 
     class StateWithInvalidYield(BaseState):
-        """A state that yields an invalid value."""
+        """A state that yields a result and an invalid value."""
+
+        def result_handler(self):
+            """Yield a plain value, which is a result.
+
+            Yields:
+                a result value.
+            """
+            yield 1
 
         def invalid_handler(self):
             """Invalid handler.
 
             Yields:
-                an invalid value.
+                an event mixed with a plain value.
             """
-            yield 1
+            yield [StateWithInvalidYield.result_handler, 1]
 
     captured_exceptions: list[Exception] = []
 
@@ -2429,17 +2782,24 @@ async def test_state_with_invalid_yield(
 
     mock_base_state_event_processor.backend_exception_handler = capture_exception
 
-    event = Event(
-        name=f"{StateWithInvalidYield.get_full_name()}.invalid_handler",
-        payload={},
-    )
     async with mock_base_state_event_processor as processor:
-        await processor.enqueue(token, event)
+        for name in ("result_handler", "invalid_handler"):
+            future = await processor.enqueue(
+                token,
+                Event(name=f"{StateWithInvalidYield.get_full_name()}.{name}"),
+            )
+            with contextlib.suppress(TypeError):
+                await future
 
     assert len(captured_exceptions) == 1
     assert isinstance(captured_exceptions[0], TypeError)
-    assert "must only return/yield: None, Events or other EventHandlers" in str(
-        captured_exceptions[0]
+    assert str(captured_exceptions[0]) == (
+        "Your handler test_state_with_invalid_yield.<locals>.StateWithInvalidYield"
+        ".invalid_handler must only return/yield: None, Events or other "
+        "EventHandlers referenced by their class (i.e. using `type(self)` or other "
+        "class references), or a result value; not events mixed with other values, "
+        "nor coroutines it did not await. Returned events of types "
+        "<class 'reflex_base.event.EventHandler'>, <class 'int'>."
     )
 
 
@@ -2552,10 +2912,10 @@ async def test_state_manager_legacy_token(state_manager: StateManager, token: st
     """
     from unittest.mock import patch
 
+    from reflex_base.utils import console
     from reflex_base.utils import log as _base_log
 
     from reflex.state import State
-    from reflex.utils import console
 
     legacy_token = f"{token}_{OnLoadState.get_full_name()}"
     dedupe_state = _base_log._dedupe_filter().seen.copy()
@@ -2935,14 +3295,14 @@ class ModelDC:
 
 
 @pytest.mark.asyncio
-async def test_state_proxy(
+async def test_state_read_only_until_entered(
     grandchild_state: GrandchildState,
     token: str,
     attached_mock_base_state_event_processor: BaseStateEventProcessor,
     emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
     attached_mock_event_context: EventContext,
 ):
-    """Test that the state proxy works.
+    """A state loaded by an event is read-only once the lock is released, until entered.
 
     Args:
         grandchild_state: A grandchild state.
@@ -2978,49 +3338,33 @@ async def test_state_proxy(
                 ex=state_manager.token_expiration,
             )
 
-    sp = StateProxy(grandchild_state)
-    assert sp.__wrapped__ == grandchild_state
-    assert sp._self_substate_path == tuple(grandchild_state.get_full_name().split("."))
-    assert not sp._self_mutable
-    assert sp._self_actx is None
+    # As loaded by an event whose lock was released since.
+    parent_state._event_context = attached_mock_event_context
 
-    # cannot use normal contextmanager protocol
-    with pytest.raises(TypeError), sp:
+    # cannot use normal contextmanager protocol: Python 3.10 raises AttributeError.
+    with pytest.raises((TypeError, AttributeError)), grandchild_state:  # pyright: ignore [reportGeneralTypeIssues]
         pass
 
     with pytest.raises(ImmutableStateError):
-        # cannot directly modify state proxy outside of async context
-        sp.value2 = "16"
+        # cannot directly modify the state outside of async context
+        grandchild_state.value2 = "16"
 
-    with pytest.raises(ImmutableStateError):
-        # Cannot get_state
-        await sp.get_state(ChildState)
+    # Reading, including other states in the tree, is allowed.
+    assert await grandchild_state.get_state(ChildState) is child_state
+    assert grandchild_state.get_substate([]) is grandchild_state
+    assert grandchild_state.parent_state is child_state
 
-    with pytest.raises(ImmutableStateError):
-        # Cannot access get_substate
-        sp.get_substate([])
-
-    with pytest.raises(ImmutableStateError):
-        # Cannot access parent state
-        sp.parent_state.get_name()
-
-    with pytest.raises(ImmutableStateError):
-        # Cannot access substates
-        sp.substates[""]
-
-    async with sp:
-        assert sp._self_actx is not None
-        assert sp._self_mutable  # proxy is mutable inside context
+    async with grandchild_state:
         if isinstance(state_manager, (StateManagerMemory, StateManagerDisk)):
             # For in-process store, only one instance of the state exists
-            assert sp.__wrapped__ is grandchild_state
+            assert grandchild_state.parent_state is child_state
         else:
-            # When redis is used, a new+updated instance is assigned to the proxy
-            assert sp.__wrapped__ is not grandchild_state
-        sp.value2 = "42"
-    assert not sp._self_mutable  # proxy is not mutable after exiting context
-    assert sp._self_actx is None
-    assert sp.value2 == "42"
+            # When redis is used, the state takes the place of the reloaded one.
+            assert grandchild_state.parent_state is not child_state
+        grandchild_state.value2 = "42"
+    with pytest.raises(ImmutableStateError):
+        grandchild_state.value2 = "43"
+    assert grandchild_state.value2 == "42"
 
     if environment.REFLEX_OPLOCK_ENABLED.get():
         await state_manager.close()
@@ -3037,7 +3381,9 @@ async def test_state_proxy(
         assert gotten_state is parent_state
     else:
         assert gotten_state is not parent_state
-    gotten_grandchild_state = gotten_state.get_substate(sp._self_substate_path)
+    gotten_grandchild_state = gotten_state.get_substate(
+        grandchild_state.get_full_name().split(".")
+    )
     assert gotten_grandchild_state is not None
     assert isinstance(gotten_grandchild_state, GrandchildState)
     assert gotten_grandchild_state.value2 == "42"
@@ -3095,7 +3441,6 @@ class BackgroundTaskState(BaseState):
         if BackgroundTaskState._started is not None:
             BackgroundTaskState._started.set()
 
-        assert isinstance(self, StateProxy)
         with pytest.raises(ImmutableStateError):
             self.order.append("bad idea")
 
@@ -3123,10 +3468,10 @@ class BackgroundTaskState(BaseState):
         while len(self.order) == 1:
             await asyncio.sleep(0.01)
             async with self:
-                pass  # update proxy instance
+                pass  # reload the state
 
         async with self:
-            # Methods on ImmutableMutableProxy should return their wrapped return value.
+            # Methods on MutableProxy should return their wrapped return value.
             assert self.dict_list.pop("foo") == [1, 2, 3]
 
             self.order.append("background_task:stop")
@@ -3287,7 +3632,6 @@ class YieldFromBackgroundState(BaseState):
 
     counter: int = 0
     follow_up_self_type: str = ""
-    follow_up_was_proxy: bool = True
     dict_field: dict[str, int] = {"a": 1}
 
     @rx.event(background=True)
@@ -3297,8 +3641,6 @@ class YieldFromBackgroundState(BaseState):
         Yields:
             A reference to the non-background follow_up handler.
         """
-        # Sanity check: the background handler itself receives a StateProxy.
-        assert isinstance(self, StateProxy)
         yield YieldFromBackgroundState.follow_up()
 
     @rx.event(background=True)
@@ -3308,10 +3650,7 @@ class YieldFromBackgroundState(BaseState):
         Yields:
             A reference to the non-background follow_up handler.
         """
-        assert isinstance(self, StateProxy)
         async with self:
-            # Inside the lock, `self` is still a StateProxy (now mutable).
-            assert isinstance(self, StateProxy)
             self.counter += 1
             yield YieldFromBackgroundState.follow_up()
 
@@ -3323,8 +3662,8 @@ class YieldFromBackgroundState(BaseState):
             A reference to the non-background follow_up_with_arg handler,
             passing `self.dict_field` (a state-owned mutable) as the argument.
         """
-        # Access the mutable through the StateProxy (returns ImmutableMutableProxy)
-        # and pass it as an argument to the yielded non-background handler.
+        # Access the mutable outside the lock (a read-only MutableProxy) and
+        # pass it as an argument to the yielded non-background handler.
         yield YieldFromBackgroundState.follow_up_with_arg(self.dict_field)
 
     @rx.event
@@ -3332,13 +3671,9 @@ class YieldFromBackgroundState(BaseState):
         """A non-background handler invoked via yield from a background handler.
 
         Writes to state directly (no `async with self`); this only works if
-        `self` is the real state, not a StateProxy.
+        its event holds the lock.
         """
-        # Record what we observed *before* mutating, in case the write fails.
-        self.follow_up_was_proxy = isinstance(self, StateProxy)
         self.follow_up_self_type = type(self).__name__
-        # If `self` were a StateProxy outside an `async with self` block, this
-        # would raise ImmutableStateError.
         self.counter += 1
 
     @rx.event
@@ -3348,8 +3683,8 @@ class YieldFromBackgroundState(BaseState):
         Args:
             arg: A dict argument that the handler will mutate.
         """
-        # Mutating the arg should succeed: it must NOT be an
-        # ImmutableMutableProxy bound to the (now-immutable) trigger StateProxy.
+        # Mutating the arg should succeed: it must NOT be a MutableProxy bound
+        # to the trigger's (now read-only) state.
         arg["b"] = 2
         # Persist a copy onto the (real) state so the test can verify what was seen.
         self.dict_field = dict(arg)
@@ -3373,8 +3708,8 @@ async def test_yielded_non_background_event_receives_real_state(
 ):
     """A non-background event yielded by a background event must run on the real state.
 
-    The yielded handler must NOT receive a StateProxy and must be able to
-    modify state directly without `async with self`. This holds whether the
+    The yielded handler must be able to modify state directly without
+    `async with self`. This holds whether the
     yield happens outside or inside the background handler's `async with self`.
 
     Args:
@@ -3405,8 +3740,6 @@ async def test_yielded_non_background_event_receives_real_state(
     assert isinstance(state, YieldFromBackgroundState)
     # Direct mutation by the yielded handler succeeded and was persisted.
     assert state.counter == expected_counter
-    # The yielded handler did not receive a StateProxy.
-    assert state.follow_up_was_proxy is False
     assert state.follow_up_self_type == YieldFromBackgroundState.__name__
 
 
@@ -3420,9 +3753,8 @@ async def test_yielded_event_arg_from_background_state_is_mutable(
     """A mutable arg passed by a background event must be mutable in the yielded handler.
 
     Regression: when a background handler yields ``Handler(self.some_dict)``,
-    ``self.some_dict`` is an ``ImmutableMutableProxy`` tied to the trigger's
-    ``StateProxy``. Once the trigger releases the lock, that proxy refuses
-    writes -- so the yielded non-background handler can't mutate the arg it
+    ``self.some_dict`` is a ``MutableProxy`` tied to the trigger's state,
+    which is read-only outside of its lock: that proxy refuses writes -- so the yielded non-background handler can't mutate the arg it
     was given. The arg must be unwrapped (or otherwise made mutable) before
     being delivered to the yielded handler.
 
@@ -4732,6 +5064,17 @@ def test_update_router_vars_granular_delta(test_state: TestState) -> None:
     assert test_state.router.session.session_id == "sid2"
     test_state._clean()
 
+    # A reconnect through another backend url also rebuilds only the session.
+    moved_router_data = {
+        **reconnect_router_data,
+        RouteVar.BACKEND_URL: "https://app.example.com/",
+    }
+    test_state._update_router_vars(moved_router_data, reconnect_router_data)
+    assert test_state.dirty_vars & set(constants.ROUTER_VARS) == {"rx_router_session"}
+    assert test_state.router.session.backend_url == "https://app.example.com/"
+    test_state._clean()
+    reconnect_router_data = moved_router_data
+
     # Header change: headers, and the page/URL whose host derives from them.
     # route_id derives from the path alone, so it is left clean.
     new_headers_router_data = {
@@ -5671,6 +6014,27 @@ def test_settable_names_are_kept_per_class():
     assert "num" not in parent_names
 
 
+def test_substate_takes_place_of_twin_built_in_its_tree():
+    """A substate takes the place of a twin that never held an event context."""
+
+    class TwinRoot(BaseState):
+        pass
+
+    class TwinChild(TwinRoot):
+        value: int = 0
+
+    name = TwinChild.get_name()
+    tree = TwinRoot()  # pyright: ignore [reportCallIssue]
+    twin_tree = TwinRoot()  # pyright: ignore [reportCallIssue]
+    kept, live = tree.substates[name], twin_tree.substates[name]
+    live.value = 3  # pyright: ignore [reportAttributeAccessIssue]
+
+    kept._take_place_of(live)
+    assert kept.value == 3  # pyright: ignore [reportAttributeAccessIssue]
+    assert kept.parent_state is twin_tree
+    assert twin_tree.substates[name] is kept
+
+
 def test_backend_var_inherits_field_default_and_surfaces_factory_errors():
     """A Field on a plain base supplies its default; a failing factory is not swallowed."""
 
@@ -6247,6 +6611,71 @@ async def test_storage_annotations_accept_browser_strings(
     assert declared.options() == options
 
 
+@pytest.mark.parametrize("stored", ["never_read", "browser_strings"])
+async def test_reset_client_storage_leaves_default_values_untouched(
+    stored: str, clean_registration_context: RegistrationContext
+):
+    """Resetting browser storage vars that hold their defaults touches no state.
+
+    Hydration resets them on every connect, and the state manager persists every
+    touched state, so each connect would otherwise write every substate with a
+    browser storage var, including those the client never used.
+
+    Args:
+        stored: Whether the vars were never read, or hold the plain strings the
+            browser sends, equal to their defaults.
+        clean_registration_context: An isolated state registry.
+    """
+
+    class DefaultStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: rx.Field[str] = rx.field(rx.LocalStorage(""))
+        session: str = rx.SessionStorage("light")
+
+    root = State()
+    state = await root.get_state(DefaultStorageState)
+    if stored == "browser_strings":
+        state.cookie = "light"
+        state.local = ""
+        state.session = "light"
+        root._clean()
+        state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert not state._was_touched
+    assert not state.dirty_vars
+    assert not root.dirty_substates
+
+
+async def test_reset_client_storage_resets_changed_values(
+    clean_registration_context: RegistrationContext,
+):
+    """A browser storage var that differs from its default is reset and sent.
+
+    Args:
+        clean_registration_context: An isolated state registry.
+    """
+
+    class ChangedStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: str = rx.LocalStorage("light")
+
+    root = State()
+    state = await root.get_state(ChangedStorageState)
+    state.cookie = "dark"
+    root._clean()
+    state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert state.cookie == "light"
+    assert state._was_touched
+    assert await root._get_resolved_delta() == {
+        ChangedStorageState.get_full_name(): {"cookie" + FIELD_MARKER: "light"}
+    }
+
+
 @pytest.mark.parametrize(
     "breakage",
     [
@@ -6433,6 +6862,65 @@ def test_dict_and_get_delta():
     }
 
 
+def test_dict_closes_its_coroutines_when_a_substate_raises(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """A snapshot that fails to build closes the async var coroutines it already made.
+
+    Nothing resolves such a snapshot, so each would warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncSnapshotState(BaseState):
+        count: int = 0
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    class RaisingSnapshotSubstate(AsyncSnapshotState):
+        _data: dict[str, str] = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+    made = async_var_coroutines(AsyncSnapshotState)
+
+    with pytest.raises(KeyError, match=r"^'user'$"):
+        AsyncSnapshotState().dict()
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
+
+
+def test_repr_closes_the_coroutines_of_async_computed_vars(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """The repr of a state closes the coroutines it makes of its async computed vars.
+
+    Logging a state, or an error reporter capturing it as a local, would
+    otherwise leave one per async var to warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncReprState(BaseState):
+        count: int = 1
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    made = async_var_coroutines(AsyncReprState)
+
+    repr(AsyncReprState())
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
+
+
 def test_dict_reads_stored_fields_from_instance_dict(monkeypatch: pytest.MonkeyPatch):
     """Stored fields skip get_value; unread fields and computed vars go through it."""
 
@@ -6519,26 +7007,6 @@ def test_get_value(key_factory, expected_result, should_raise):
         initial_dirty_vars = copy.copy(state.dirty_vars)
         state.get_value(key)
         assert state.dirty_vars == initial_dirty_vars
-
-
-def test_get_value_through_a_state_proxy(
-    grandchild_state: GrandchildState,
-    attached_mock_event_context: EventContext,
-):
-    """A StateProxy reads field values with get_value outside of its context.
-
-    Args:
-        grandchild_state: A grandchild state.
-        attached_mock_event_context: The event context the proxy takes its token from.
-    """
-    grandchild_state.value2 = "own"
-    proxy = StateProxy(grandchild_state)
-
-    assert proxy.get_value("value2") == "own"
-    assert proxy.get_value("value") == grandchild_state.value
-    array = proxy.get_value("array")
-    assert not isinstance(array, MutableProxy)
-    assert array == [1, 2, 3.15]
 
 
 def test_init_mixin() -> None:
@@ -7609,7 +8077,7 @@ def test_serialize_applies_the_perf_mode_set_at_call_time(
         caplog: Pytest log capture fixture.
         mode: The performance mode to serialize with.
     """
-    import reflex.state as state_module
+    import reflex_base.state.node as state_module
 
     class SizeLimitParent(BaseState):
         payload: str = ""
@@ -8045,7 +8513,7 @@ def test_wrapper_above_rx_event_is_deprecated_and_still_runs() -> None:
         )
 
 
-def _wrapped_handler_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+def _deprecation_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     """Collect the messages of the deprecation warnings that were logged.
 
     Args:
@@ -8074,7 +8542,7 @@ def _expected_wrapped_handler_warning(name: str) -> str:
 
     Returns:
         The complete expected message, as normalized by
-        ``_wrapped_handler_warnings``.
+        ``_deprecation_warnings``.
     """
     return (
         "Decorators above @rx.event has been deprecated in version 0.11.0. "
@@ -8103,7 +8571,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
             def second_wrapped(self):
                 pass
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("first_wrapped"),
         _expected_wrapped_handler_warning("second_wrapped"),
     ]
@@ -8112,7 +8580,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
     caplog.clear()
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         ManyWrappedState._item_is_event_handler("first_wrapped", class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == []
+    assert _deprecation_warnings(caplog) == []
 
 
 def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
@@ -8153,7 +8621,7 @@ def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
         components = [WrappedCounter.create() for _ in range(10)]
         local_states = [make_local_state() for _ in range(3)]
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("increment"),
         _expected_wrapped_handler_warning("decrement"),
         _expected_wrapped_handler_warning("local_first"),
@@ -8206,7 +8674,7 @@ def test_wrapper_above_rx_event_of_callable_without_qualname_warns(
         class NoQualnameState(BaseState):
             wrapped_no_qualname = _logged(rx.event(fn))
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("wrapped_no_qualname"),
     ]
     assert isinstance(NoQualnameState.wrapped_no_qualname, EventHandler)
@@ -8228,7 +8696,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
             aliased_copy = aliased_original
             class_body_values.append(aliased_original)
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("aliased_original"),
         _expected_wrapped_handler_warning("aliased_copy"),
     ]
@@ -8238,7 +8706,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         for name in ("aliased_original", "aliased_copy", "not_yet_warned"):
             AliasedWrappedState._item_is_event_handler(name, class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("not_yet_warned"),
     ]
 
@@ -8510,3 +8978,396 @@ async def test_shared_storage_name_conflicting_writes_pick_by_name(
     (await root.get_state(AWriter)).value = "a"
     await root._get_resolved_delta()
     assert (await root.get_state(MSibling)).value == "a"
+
+
+def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
+    """Applying @rx.dynamic logs a deprecation warning at the decorated definition."""
+    frame = inspect.currentframe()
+    assert frame is not None
+    with caplog.at_level("WARNING", logger="reflex.deprecation"):
+        decorator_line = frame.f_lineno + 2
+
+        @rx.dynamic
+        def dynamic_label(state: State) -> rx.Component:
+            return rx.text(state.router.page.path)
+
+    assert _deprecation_warnings(caplog) == [
+        (
+            "@rx.dynamic has been deprecated. "
+            "It will be completely removed in 1.0. (<location>)"
+        )
+    ]
+    (record,) = caplog.records
+    assert record.location == (  # pyright: ignore[reportAttributeAccessIssue]
+        f"{Path(__file__).relative_to(Path.cwd())}:{decorator_line}"
+    )
+
+
+def test_state_update_serializes_results_only_when_present():
+    """Result records ride a state update and are left off when there are none."""
+    assert json.loads(json_dumps(StateUpdate(delta={"s": {"x": 1}}))) == {
+        "delta": {"s": {"x": 1}}
+    }
+    records = [{"id": "a:1", "value": 42}, {"id": "a:1", "done": True}]
+    assert json.loads(json_dumps(StateUpdate(results=records))) == {"results": records}
+
+
+def test_state_update_serializes_every_field():
+    """The serializer names each field, so a field added to StateUpdate must be added there too."""
+    fields: dict[str, Any] = {
+        field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
+    }
+    assert json.loads(json_dumps(StateUpdate(**fields))) == fields
+
+
+def _dependency_tables(root: type[BaseState]) -> dict[str, Any]:
+    """Collect the dependency tables of a state tree.
+
+    Args:
+        root: The root state.
+
+    Returns:
+        Each state's var dependencies and potentially dirty states, by name.
+    """
+    tables = {}
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        tables[state.get_full_name()] = (
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+        )
+        pending.extend(state.get_substates())
+    return tables
+
+
+@pytest.mark.parametrize("reader_first", [True, False])
+@pytest.mark.parametrize("one_call", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_dependencies_ignore_substate_order(
+    monkeypatch: pytest.MonkeyPatch, reader_first: bool, one_call: bool
+):
+    """A computed var reading a route arg through another substate depends on it.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        reader_first: Whether the reading substate is visited before the owner.
+        one_call: Whether all route args are installed in one call.
+    """
+
+    class ArgRoot(BaseState):
+        pass
+
+    class ArgOwner(ArgRoot):
+        def _route_item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReader(ArgRoot):
+        @rx.var
+        async def item(self) -> str:
+            return (await self.get_state(ArgOwner))._route_item()
+
+        @rx.var
+        def both(self) -> str:
+            return self.item_id + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReaderChild(ArgReader):
+        @rx.var
+        def nested(self) -> str:
+            return self.both + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    order = [ArgReader, ArgOwner] if reader_first else [ArgOwner, ArgReader]
+    get_substates = ArgRoot.get_substates.__func__  # pyright: ignore[reportFunctionMemberAccess]
+    monkeypatch.setattr(
+        ArgRoot,
+        "get_substates",
+        classmethod(lambda cls: order if cls is ArgRoot else get_substates(cls)),
+    )
+
+    args = {
+        "page_id": constants.RouteArgType.SINGLE,
+        "item_id": constants.RouteArgType.SINGLE,
+    }
+    if one_call:
+        ArgRoot.setup_dynamic_args(args)
+    else:
+        for name, arg_type in args.items():
+            ArgRoot.setup_dynamic_args({name: arg_type})
+
+    reader = ArgReader.get_full_name()
+    child = ArgReaderChild.get_full_name()
+    assert ArgRoot._var_dependencies["item_id"] == {(reader, "item"), (reader, "both")}
+    assert ArgRoot._var_dependencies["page_id"] == {(reader, "both"), (child, "nested")}
+
+    installed = _dependency_tables(ArgRoot)
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._var_dependencies = {}
+        state._potentially_dirty_states = set()
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._init_var_dependency_dicts()
+    assert installed == _dependency_tables(ArgRoot)
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
+    """A cached var reading a property the route arg replaces depends on the arg."""
+
+    class ShadowRoot(BaseState):
+        fallback: str = ""
+
+        @property
+        def slug(self) -> str:
+            return self.fallback
+
+        @rx.var
+        def shown(self) -> str:
+            return self.slug
+
+    assert ShadowRoot._var_dependencies["fallback"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
+
+    ShadowRoot.setup_dynamic_args({"slug": constants.RouteArgType.SINGLE})
+
+    assert ShadowRoot._var_dependencies["slug"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
+
+
+class _OwnerRoutedValue:
+    """A data descriptor whose dependents are tracked on the state defining it."""
+
+    def __get__(self, instance: object, owner: type) -> str:
+        """Read the value.
+
+        Args:
+            instance: The state instance.
+            owner: The state class.
+
+        Returns:
+            A fixed value.
+        """
+        return "token"
+
+    def __set__(self, instance: object, value: str):
+        """Discard the value.
+
+        Args:
+            instance: The state instance.
+            value: The value to discard.
+        """
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A state replacing ``_init_var_dependency_dicts`` keeps its routing.
+
+    reflex-enterprise replaces the hook with an argument-free classmethod that
+    calls the original and then moves the dependencies of a custom descriptor
+    to the state defining it. Adding a route arg must call that override
+    as it is, and only analyze the other states incrementally.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    hooked = []
+
+    def routed_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+        for state in (cls, *cls.get_substates()):
+            dependencies = state._var_dependencies.pop("_token", None)
+            if dependencies and state is not HookOwner:
+                HookOwner._var_dependencies.setdefault("_token", set()).update(
+                    dependencies
+                )
+
+    class HookRoot(BaseState):
+        pass
+
+    class HookOwner(HookRoot):
+        _token = _OwnerRoutedValue()
+
+    HookOwner._init_var_dependency_dicts = classmethod(  # pyright: ignore[reportAttributeAccessIssue]
+        functools.partial(
+            routed_init,
+            original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+        )
+    )
+
+    class HookReader(HookOwner):
+        @rx.var
+        def label(self) -> str:
+            return self._token + self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class PlainReader(HookRoot):
+        value: str = ""
+
+        @rx.var
+        def unrelated(self) -> str:
+            return self.value
+
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    reader = HookReader.get_full_name()
+    plain = PlainReader.get_full_name()
+    assert hooked == ["HookReader"]
+    assert HookOwner._var_dependencies == {"_token": {(reader, "label")}}
+    assert HookReader._var_dependencies == {}
+
+    hooked.clear()
+    analyzed = []
+    dep_analysis = ComputedVar._dep_analysis
+
+    def record_dep_analysis(self: ComputedVar, objclass: type[BaseState]):
+        analyzed.append((objclass.__name__, self._name))
+        return dep_analysis(self, objclass=objclass)
+
+    monkeypatch.setattr(ComputedVar, "_dep_analysis", record_dep_analysis)
+
+    HookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["HookOwner", "HookReader"]
+    assert sorted(analyzed) == [
+        ("HookReader", "label"),
+        ("HookRoot", "item_id"),
+        ("PlainReader", "item"),
+    ]
+    root = HookRoot.get_full_name()
+    assert _dependency_tables(HookRoot) == {
+        root: (
+            {
+                "rx_router_page": {(root, "item_id")},
+                "item_id": {(reader, "label"), (plain, "item")},
+            },
+            {root, reader, plain},
+        ),
+        HookOwner.get_full_name(): ({"_token": {(reader, "label")}}, set()),
+        reader: ({}, {reader}),
+        plain: (
+            {"value": {(plain, "unrelated")}},
+            {plain},
+        ),
+    }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A hook replaced on ``BaseState`` itself is called for every state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+
+    class BaseHookRoot(BaseState):
+        pass
+
+    class BaseHookChild(BaseHookRoot):
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    hooked = []
+
+    def recording_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+
+    monkeypatch.setattr(
+        BaseState,
+        "_init_var_dependency_dicts",
+        classmethod(
+            functools.partial(
+                recording_init,
+                original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+            )
+        ),
+    )
+
+    BaseHookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["BaseHookChild", "BaseHookRoot"]
+    root = BaseHookRoot.get_full_name()
+    assert BaseHookRoot._var_dependencies == {
+        "rx_router_page": {(root, "item_id")},
+        "item_id": {(BaseHookChild.get_full_name(), "item")},
+    }
+
+
+@pytest.mark.parametrize("auto_deps", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: bool):
+    """A route arg added later must invalidate readers with an explicit dependency.
+
+    Args:
+        auto_deps: Whether to also infer dependencies from the getter.
+    """
+
+    class StaticRoot(BaseState):
+        pass
+
+    class StaticReader(StaticRoot):
+        @rx.var(deps=["item_id"], auto_deps=auto_deps)
+        def label(self) -> str:
+            return "item"
+
+    StaticRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert StaticRoot._var_dependencies["item_id"] == {
+        (StaticReader.get_full_name(), "label")
+    }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_inferred_dependencies_do_not_become_rebindable():
+    """Repeated analysis must keep inferred fields separate from declared deps."""
+
+    class Reader(BaseState):
+        value: str = ""
+
+        @rx.var(deps=["item_id"])
+        def label(self) -> str:
+            return self.value
+
+    label = Reader.computed_vars["label"]
+    deps, rebindable = label._dep_analysis(objclass=Reader)
+
+    assert deps == {Reader.get_full_name(): {"item_id", "value"}}
+    assert rebindable == frozenset({"item_id"})
+    assert label._static_deps == {None: {"item_id"}}
+
+
+async def test_storage_reset_invalidates_cached_dependent(clean_registration_context):
+    """A new hydration refreshes cached results even with the same storage value.
+
+    Args:
+        clean_registration_context: Isolated state registry.
+    """
+    external = ["first"]
+
+    class CachedStorageState(State):
+        theme: str = rx.LocalStorage("light")
+
+        @rx.var(cache=True)
+        def display(self) -> str:
+            return self.theme + external[0]
+
+    root = State()
+    child = await root.get_state(CachedStorageState)
+    assert child.display == "lightfirst"
+    external[0] = "next"
+    root._reset_client_storage()
+    assert await root._get_resolved_delta() == {
+        CachedStorageState.get_full_name(): {"display" + FIELD_MARKER: "lightnext"}
+    }
+    assert child.display == "lightnext"

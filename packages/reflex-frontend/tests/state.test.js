@@ -8,7 +8,10 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, createElement, useLayoutEffect } from "react";
+import { createRoot } from "react-dom/client";
 
+import { app } from "$/utils/context-registry";
 import {
   applyDelta,
   applyEvent,
@@ -17,6 +20,7 @@ import {
   generateUUID,
   getBackendURL,
   getFormData,
+  getRegisteredRef,
   getRefValue,
   getRefValues,
   getToken,
@@ -28,10 +32,12 @@ import {
   mergeRefs,
   mergeSlotProps,
   pyAnd,
+  pyCapitalize,
   pyFlatMap,
   pyLstrip,
   pyMod,
   pyOr,
+  pyRound,
   pyRstrip,
   pyStrAt,
   pyStrChars,
@@ -41,8 +47,12 @@ import {
   pyStrSplit,
   pyTitle,
   ReflexEvent,
+  refs,
   spreadArraysOrObjects,
+  useRegisteredRef,
 } from "$/utils/state";
+
+import { connectedSocket, realSocket } from "./fixtures/sockets";
 
 const clearCookies = () => {
   for (const cookie of document.cookie.split("; ")) {
@@ -56,6 +66,44 @@ const clearCookies = () => {
 beforeEach(() => {
   localStorage.clear();
   clearCookies();
+});
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("a sibling can read a target ref in its first layout effect", async () => {
+  const name = "ref_target";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let observed;
+  function Reader() {
+    useLayoutEffect(() => {
+      observed = handle.current;
+    }, []);
+    return null;
+  }
+  function Example() {
+    const ref = useRegisteredRef(name);
+    return createElement(
+      "div",
+      null,
+      createElement("input", { ref }),
+      createElement(Reader),
+    );
+  }
+  try {
+    expect(handle.current).toBeNull();
+    await act(() => root.render(createElement(Example)));
+    expect(observed).toBe(container.querySelector("input"));
+    expect(getRegisteredRef(name)).toBe(handle);
+    expect(() => {
+      handle.current = null;
+    }).toThrow(TypeError);
+  } finally {
+    await act(() => root.unmount());
+    delete refs[name];
+  }
+  expect(handle.current).toBeNull();
 });
 
 describe("python truthiness", () => {
@@ -120,6 +168,39 @@ describe("python number operations", () => {
     expect(pyMod(6, -3, true)).toBe(-0);
     expect(pyMod(-6, 3, true)).toBe(0);
   });
+
+  test.each([
+    [2.5, 0, 2],
+    [3.5, 0, 4],
+    [-2.5, 0, -2],
+    [-3.5, 0, -4],
+    [0.5, 0, 0],
+    [0.125, 2, 0.12],
+    [2.675, 2, 2.67],
+    [125, -1, 120],
+    [135, -1, 140],
+    [-125, -1, -120],
+    [1234, -2, 1200],
+    [1234.5, -1, 1230],
+    [1.45, 1, 1.4],
+    [-0.04, 1, -0],
+    [-0, -1, -0],
+    [-0.5, 0, -0],
+    [Number.MIN_VALUE, 323, 0],
+    [Number.MIN_VALUE, 324, Number.MIN_VALUE],
+    [1e308, -308, 1e308],
+    [1.49e308, -308, 1e308],
+    [1e308, -309, 0],
+    [125, -1000000, 0],
+    [-125, -1000000, -0],
+  ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
+    expect(pyRound(x, ndigits)).toBe(expected);
+  });
+
+  test("pyRound reports overflow when the rounded value is out of range", () => {
+    expect(() => pyRound(1.5e308, -308)).toThrow(RangeError);
+    expect(() => pyRound(-1.5e308, -308)).toThrow(RangeError);
+  });
 });
 
 describe("python string operations", () => {
@@ -127,6 +208,22 @@ describe("python string operations", () => {
     expect(pyStrip(" \t a b \n")).toBe("a b");
     expect(pyLstrip("  a  ")).toBe("a  ");
     expect(pyRstrip("  a  ")).toBe("  a");
+  });
+
+  test("strip uses Python's whitespace set, not JavaScript's", () => {
+    expect(pyStrip("\u001c\u001d\u001e\u001f\u0085a\u0085\u001f")).toBe("a");
+    expect(pyLstrip("\u0085a\u0085")).toBe("a\u0085");
+    expect(pyRstrip("\u0085a\u0085")).toBe("\u0085a");
+    expect(pyStrip("\ufeffa\ufeff")).toBe("\ufeffa\ufeff");
+    // Every character for which Python's str.isspace() is true.
+    const pythonWhitespace =
+      "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+      "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+      "\u2028\u2029\u202f\u205f\u3000";
+    expect(pyStrip(`${pythonWhitespace}a${pythonWhitespace}`)).toBe("a");
+    // Neither Python nor trim strips the zero width space or the Mongolian
+    // vowel separator.
+    expect(pyStrip("\u200ba\u180e")).toBe("\u200ba\u180e");
   });
 
   test("strip removes any of the given characters, from the ends only", () => {
@@ -179,6 +276,44 @@ describe("python string operations", () => {
     expect(pyTitle("\u{1F600}abc")).toBe("\u{1F600}Abc");
     // Deseret letters are cased and outside the BMP.
     expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
+  });
+
+  test("title starts each word in its titlecase form, like str.title", () => {
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyTitle("\u01c6emal \u01c9ubljana")).toBe(
+      "\u01c5emal \u01c8ubljana",
+    );
+    expect(pyTitle("\ufb01sh \ufb02our")).toBe("Fish Flour");
+    expect(pyTitle("\u00dfa \u00dfb")).toBe("Ssa Ssb");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyTitle("\u10d0\u10d1 \u10d2")).toBe("\u10d0\u10d1 \u10d2");
+    expect(pyTitle("\u1fb3\u03c3 \u1f80")).toBe("\u1fbc\u03c3 \u1f88");
+  });
+
+  test("capitalize title-cases the first character and lower-cases the rest, like str.capitalize", () => {
+    expect(pyCapitalize("hello WORLD")).toBe("Hello world");
+    expect(pyCapitalize("1st PLACE")).toBe("1st place");
+    expect(pyCapitalize("")).toBe("");
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyCapitalize("\u01c6emal")).toBe("\u01c5emal");
+    expect(pyCapitalize("\u00dfa")).toBe("Ssa");
+    expect(pyCapitalize("\ufb01x")).toBe("Fix");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyCapitalize("\u10d0\u10d1")).toBe("\u10d0\u10d1");
+    expect(pyCapitalize("\u1f80\u03b1")).toBe("\u1f88\u03b1");
+    // The first character is a whole code point, even outside the BMP.
+    expect(pyCapitalize("\u{10428}\u{10428}")).toBe("\u{10400}\u{10428}");
+    // The rest starts after the first character's lower-cased form, which can be longer.
+    expect(pyCapitalize("İSTANBUL")).toBe("İstanbul");
+  });
+
+  test("capitalize picks the sigma form from the whole string", () => {
+    expect(pyCapitalize("\u0391\u03a3")).toBe("\u0391\u03c2");
+    expect(pyCapitalize("\u03a3\u03a3")).toBe("\u03a3\u03c2");
+    expect(pyCapitalize("\u039f\u0394\u039f\u03a3 \u0391")).toBe(
+      "\u039f\u03b4\u03bf\u03c2 \u03b1",
+    );
+    expect(pyCapitalize("\u039f\u03a3'\u0391")).toBe("\u039f\u03c3'\u03b1");
   });
 
   test("pyFlatMap iterates each result the way python does", () => {
@@ -345,6 +480,77 @@ describe("refs", () => {
     ).toEqual(["a", "3", null]);
     expect(getRefValues(undefined)).toBeUndefined();
   });
+
+  test("ref events find a registered ref by its name and an element by its id", async () => {
+    // An id built from a loop variable differs per row, so no ref is
+    // registered under it: the event carries the id each row evaluates to.
+    // Such an id never names a registered ref, even one spelled like it or
+    // like a name every object inherits.
+    document.body.innerHTML =
+      '<input id="row-a"><input id="ref_named"><input id="toString"><input id="null">';
+    const rowA = document.getElementById("row-a");
+    const spelledNull = document.getElementById("null");
+    const sameName = document.getElementById("ref_named");
+    const inherited = document.getElementById("toString");
+    const registered = document.createElement("input");
+    refs.ref_named = { current: registered };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await applyEvent({
+        name: "_set_value",
+        payload: { ref: "ref_named", value: "by name" },
+      });
+      expect([registered.value, sameName.value]).toEqual(["by name", ""]);
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "ref_named", value: "by id" },
+      });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "toString", value: "inherited name" },
+      });
+      expect([
+        registered.value,
+        rowA.value,
+        sameName.value,
+        inherited.value,
+      ]).toEqual(["by name", "", "by id", "inherited name"]);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(rowA);
+      await applyEvent({ name: "_blur_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(document.body);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
+      await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
+      // An id that evaluates to undefined (a missing key) or null (an unset
+      // state var) finds nothing, not an element whose id is spelled "null".
+      await applyEvent({ name: "_set_focus", payload: { id: undefined } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: undefined, value: "lost" },
+      });
+      await applyEvent({ name: "_set_focus", payload: { id: null } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: null, value: "lost" },
+      });
+      expect([document.activeElement, spelledNull.value]).toEqual([
+        document.body,
+        "",
+      ]);
+      expect(error.mock.calls).toEqual([
+        ["No element found for row-c in _set_focus"],
+        ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
+        ["No element found for undefined in _set_focus"],
+      ]);
+    } finally {
+      error.mockRestore();
+      delete refs.ref_named;
+      document.body.innerHTML = "";
+    }
+  });
 });
 
 describe("form data", () => {
@@ -360,24 +566,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };
@@ -488,6 +681,29 @@ describe("client storage", () => {
   test("hydrateClientStorage sends nothing for an app without client storage", () => {
     expect(hydrateClientStorage({})).toEqual({});
   });
+
+  test("hydrateClientStorage sends no stored values when the browser denies storage", () => {
+    // What Chromium does for a cross-site iframe with third-party cookies blocked.
+    const denied = ["localStorage", "sessionStorage"].map((name) =>
+      vi.spyOn(window, name, "get").mockImplementation(() => {
+        throw new DOMException(
+          "Access is denied for this document.",
+          "SecurityError",
+        );
+      }),
+    );
+    try {
+      expect(
+        hydrateClientStorage({
+          local_storage: { "state.local": {} },
+          session_storage: { "state.session": {} },
+        }),
+      ).toEqual({});
+      for (const spy of denied) expect(spy).toHaveBeenCalled();
+    } finally {
+      for (const spy of denied) spy.mockRestore();
+    }
+  });
 });
 
 describe("applyDelta", () => {
@@ -590,15 +806,19 @@ describe("events", () => {
   test("debounce runs the last call with its own args once the delay passes", () => {
     const target = vi.fn();
     const actions = { debounce: 100 };
-    expect(applyEventActions(target, actions, ["first"], "debounced")).toBe(
-      undefined,
-    );
+    // Every call in the window shares the result of the call that fires.
+    const first = applyEventActions(target, actions, ["first"], "debounced");
+    expect(first.settled).toBe(false);
     vi.advanceTimersByTime(50);
-    applyEventActions(target, actions, ["second"], "debounced");
+    expect(applyEventActions(target, actions, ["second"], "debounced")).toBe(
+      first,
+    );
     vi.advanceTimersByTime(99);
     expect(target).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(target.mock.calls).toEqual([["second"]]);
+    // The target dispatched nothing to wait for, so the shared result is done.
+    expect(first.settled).toBe(true);
   });
 
   test("_download saves a data: url through a blob: url only when it has a comma before the fragment", async () => {
@@ -674,6 +894,394 @@ describe("events", () => {
       ["text/plain;charset=us-ascii", "hello"],
       ["text/plain;charset=utf-8", "hé"],
       ["text/csv", "a,b"],
+    ]);
+  });
+});
+
+describe("events too large for the backend", () => {
+  const MESSAGE_TOO_LARGE = (size, max, unit) =>
+    `The event state.handler is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`;
+  // An event with router data already set, so its message is the same on
+  // every run.
+  const event = (value) => ({
+    name: "state.handler",
+    payload: { value },
+    router_data: { pathname: "/" },
+  });
+  // The text frame the event's message is sent in, with its Engine.IO type.
+  const textFrame = (socket, value) => {
+    const [text] = socket.io.encoder.encode({
+      type: 2,
+      nsp: socket.nsp,
+      data: ["event", event(value)],
+    });
+    return `4${text}`;
+  };
+  const base64Length = (size) => 4 * Math.ceil(size / 3);
+  let onerror;
+  let alert;
+  beforeEach(() => {
+    onerror = window.onerror = vi.fn();
+    alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    refs.__toast = { error: vi.fn() };
+    app.isDevMode = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    window.onerror = null;
+    delete refs.__toast;
+    delete app.isDevMode;
+    vi.restoreAllMocks();
+  });
+
+  // Sends the event over the real socket and returns the frames the backend
+  // received (one, or two with a binary attachment), or the error the send
+  // rejected with.
+  const send = async (transport, maxPayload, value) => {
+    const { socket, received } = await realSocket(transport, maxPayload);
+    try {
+      await applyEvent(event(value), socket, null, null);
+      if (onerror.mock.calls.length) {
+        expect(received).toEqual([]);
+        return { error: onerror.mock.lastCall[4] };
+      }
+      const frames = typeof value === "string" ? 1 : 2;
+      await vi.waitFor(() => expect(received.length).toBe(frames));
+      return { received: [...received] };
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test.each([
+    ["websocket", "characters"],
+    ["polling", "bytes"],
+  ])("over %s, sends an event of text at the limit and rejects one a unit over it (%s)", async (transport, unit) => {
+    const frame = textFrame(connectedSocket(), "x".repeat(100));
+    const max = frame.length;
+    expect(await send(transport, max, "x".repeat(100))).toEqual({
+      received: [frame],
+    });
+    const { error } = await send(transport, max, "x".repeat(101));
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, unit));
+  });
+
+  test("over websocket, measures each binary attachment as its own frame", async () => {
+    // A form's file input sends its File as a binary attachment.
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    const max = text + 10;
+    const { received } = await send("websocket", max, new Uint8Array(max));
+    expect(received.map((frame) => frame.byteLength ?? frame.length)).toEqual([
+      text,
+      max,
+    ]);
+    const { error } = await send("websocket", max, new Uint8Array(max + 1));
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, "bytes"));
+  });
+
+  test("over polling, measures the request body carrying the message and its base64 attachments", async () => {
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    // The separator, the marker and the base64 of 30 bytes follow the text.
+    const max = text + 2 + base64Length(30);
+    const { received } = await send("polling", max, new Uint8Array(30));
+    expect(received.join("\x1e").length).toBe(max);
+    const { error } = await send("polling", max, new Uint8Array(31));
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(text + 2 + base64Length(31), max, "bytes"),
+    );
+  });
+
+  // Sends the event over a real websocket that takes 10 characters a frame,
+  // and returns the error the send rejected with.
+  const sendTooLarge = async (sent = event("too long")) => {
+    const { socket, received } = await realSocket("websocket", 10);
+    try {
+      await applyEvent(sent, socket, null, null);
+      expect(received).toEqual([]);
+      return onerror.mock.lastCall?.[4];
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test("an event is encoded once, by the send that measures it", async () => {
+    const { socket, received } = await realSocket("websocket", 1_000_000);
+    try {
+      const encode = vi.spyOn(socket.io.encoder, "encode");
+      await applyEvent(event("x"), socket, null, null);
+      expect(encode).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(received).toHaveLength(1));
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  test("a rejected event is logged, shown, reported to the backend and traced as rejected", async () => {
+    const otel = {
+      onEventSend: vi.fn(),
+      onEventRejected: vi.fn(),
+    };
+    window.__reflex_otel = otel;
+    let error;
+    try {
+      error = await sendTooLarge();
+    } finally {
+      delete window.__reflex_otel;
+    }
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(
+        textFrame(connectedSocket(), "too long").length,
+        10,
+        "characters",
+      ),
+    );
+    expect(console.error.mock.calls).toEqual([[error.message]]);
+    expect(refs.__toast.error.mock.calls).toEqual([
+      [
+        "The data is too large to send.",
+        {
+          description: error.message,
+          position: "top-center",
+          id: "event_too_large",
+        },
+      ],
+    ]);
+    expect(alert).not.toHaveBeenCalled();
+    expect(onerror.mock.calls).toEqual([
+      [error.message, null, null, null, error],
+    ]);
+    // The span opened for the send learns, in the same task, that it failed.
+    const [[sent]] = otel.onEventSend.mock.calls;
+    expect(otel.onEventRejected.mock.calls).toEqual([[sent, error]]);
+  });
+
+  test("a frontend exception report too large to send is not reported again", async () => {
+    app.exception_state_name = "state.exception";
+    try {
+      await sendTooLarge({
+        name: "state.exception.handle_frontend_exception",
+        payload: { info: "too long" },
+        router_data: { pathname: "/" },
+      });
+    } finally {
+      delete app.exception_state_name;
+    }
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(refs.__toast.error).toHaveBeenCalledTimes(1);
+    expect(onerror).not.toHaveBeenCalled();
+  });
+
+  test("in production the toast leaves the backend setting out, and without a toast provider an alert shows it", async () => {
+    app.isDevMode = false;
+    delete refs.__toast;
+    expect(await sendTooLarge()).toBeInstanceOf(RangeError);
+    expect(alert.mock.calls).toEqual([
+      [
+        "The data is too large to send. Send less data at once, or contact the website administrator.",
+      ],
+    ]);
+  });
+});
+
+// Urls with a scheme that `new URL()` rejects even against a base, which
+// a scheme check reading the parsed url cannot see.
+const INVALID_URLS = [
+  "javascript://a b/%0aglobalThis.pwned=1",
+  "javascript://x:99999999/%0aglobalThis.pwned=1",
+  "javascript://[/%0aglobalThis.pwned=1",
+  "http://a b/",
+];
+
+describe("_redirect", () => {
+  let assign;
+  let open;
+  let navigate;
+  let errors;
+
+  // jsdom's location.assign is unforgeable, so swap the whole location.
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+
+  beforeEach(() => {
+    assign = vi.fn();
+    const { host, href, origin, pathname } = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { host, href, origin, pathname, assign },
+    });
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    navigate = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, "location", location);
+  });
+
+  const redirect = (payload) =>
+    applyEvent({ name: "_redirect", payload }, null, navigate, {});
+
+  test.each([
+    ["javascript:alert(document.domain)", "javascript:"],
+    ["JAVASCRIPT:alert(1)", "javascript:"],
+    ["  java\tscript:alert(1)", "javascript:"],
+    ["\u0000javascript:alert(1)", "javascript:"],
+    ["vbscript:msgbox(1)", "vbscript:"],
+    ["data:text/html,<script>alert(1)</script>", "data:"],
+  ])("blocks %j in the same tab and in a new one", async (path, scheme) => {
+    await redirect({ path, external: false, replace: false });
+    await redirect({ path, external: false, replace: true });
+    await redirect({ path, external: true, popup: false });
+    await redirect({ path, external: true, popup: true });
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(4).fill([`Blocked _redirect with a ${scheme} url.`]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none reaches a sink", async () => {
+    for (const path of INVALID_URLS) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length * 2).fill([
+        "Blocked _redirect with an invalid url.",
+      ]),
+    );
+  });
+
+  test("follows web, mail and app urls and relative paths", async () => {
+    const here = window.location.origin;
+    for (const path of [
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    await redirect({ path: "/replaced", external: false, replace: true });
+    expect(assign.mock.calls).toEqual([
+      ["https://reflex.dev/docs"],
+      ["http://reflex.dev"],
+      ["mailto:team@example.com"],
+      ["tel:+15555550100"],
+      ["slack://open"],
+    ]);
+    expect(navigate.mock.calls).toEqual([
+      ["/same/origin?q=1#top"],
+      ["/dashboard"],
+      ["settings"],
+      ["/replaced", { replace: true }],
+    ]);
+    expect(open.mock.calls.map(([url]) => url)).toEqual([
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("_download urls", () => {
+  let clicked;
+  let errors;
+
+  beforeEach(() => {
+    clicked = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        clicked.push(this.href);
+      },
+    );
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.pwned;
+  });
+
+  const download = (url) =>
+    applyEvent(
+      { name: "_download", payload: { url, filename: "f" } },
+      null,
+      null,
+      null,
+    );
+
+  test("downloads the url a backend handler sent, evaluating none", async () => {
+    // The backend resolves `rx.get_upload_url` before sending; source text it
+    // could not resolve is refused, never run as code nor clicked.
+    for (const url of [
+      "https://app.example.com/api/_upload/a.txt?v=2",
+      '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
+      '(getBackendURL(env.UPLOAD)+"/"+reflex___state____state.file_name)',
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual(["https://app.example.com/api/_upload/a.txt?v=2"]);
+    expect(errors.mock.calls).toEqual(
+      Array(2).fill([
+        "Blocked _download of an upload url the backend could not resolve.",
+      ]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none is clicked", async () => {
+    for (const url of INVALID_URLS) {
+      await download(url);
+    }
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length).fill([
+        "Blocked _download with an invalid url.",
+      ]),
+    );
+  });
+
+  test("blocks script urls and keeps web, data and relative ones", async () => {
+    for (const url of [
+      "javascript:globalThis.pwned=1",
+      "JAVASCRIPT:globalThis.pwned=1",
+      " java\tscript:globalThis.pwned=1",
+      "vbscript:msgbox(1)",
+      "https://reflex.dev/file.pdf",
+      "/assets/guide.pdf",
+      "data:text/plain;base64",
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([
+      "https://reflex.dev/file.pdf",
+      new URL("/assets/guide.pdf", document.baseURI).href,
+      "data:text/plain;base64",
+    ]);
+    expect(errors.mock.calls).toEqual([
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a vbscript: url."],
     ]);
   });
 });

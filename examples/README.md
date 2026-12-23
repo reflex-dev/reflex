@@ -26,7 +26,8 @@ uv run --directory examples/playground --project ../.. reflex run
   Reflex is split into (`reflex_base`, `reflex_components_*`, `reflex_docgen`, ...):
   they are implementation details, and older releases do not have them.
   `examples/ruff.toml` bans them (ruff `TID251`), so `uv run ruff check examples/` fails
-  on such an import.
+  on such an import. An add-on an app installs on its own, such as `reflex_feedback`,
+  is imported by name and declared in the example's `pyproject.toml`.
 - **Stay standalone.** Declare dependencies in the example's own `pyproject.toml` (the
   repository ignores `requirements.txt`), and keep the example out of the uv workspace.
 
@@ -35,3 +36,6 @@ uv run --directory examples/playground --project ../.. reflex run
 - [`playground`](playground/): a small multi-page app exercising state, events and
   routing. It is also the app the Reflex macro benchmarks drive, which adds a few rules;
   see its README.
+- [`feedback`](feedback/): collects recordings of the current tab, with comments
+  pinned to the page, through the `reflex-feedback` add-on. Until it is released, run it
+  against this checkout.

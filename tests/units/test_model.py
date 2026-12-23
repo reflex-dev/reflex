@@ -322,18 +322,24 @@ Unnamed = make_base()
 """
 
 
-def _import_bases_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+def _import_bases_module(
+    monkeypatch: pytest.MonkeyPatch,
+    module_name: str = BASES_MODULE,
+    source: str = BASES_SOURCE,
+) -> types.ModuleType:
     """Import a fresh module of model bases, as an app module would be.
 
     Args:
         monkeypatch: Removes the module from ``sys.modules`` afterwards.
+        module_name: The name to register the temporary module under.
+        source: The module source to execute.
 
     Returns:
         The module.
     """
-    module = types.ModuleType(BASES_MODULE)
-    monkeypatch.setitem(sys.modules, BASES_MODULE, module)
-    exec(BASES_SOURCE, module.__dict__)
+    module = types.ModuleType(module_name)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    exec(source, module.__dict__)
     return module
 
 
@@ -429,3 +435,105 @@ def test_metadata_detects_bases_once(
     assert len(calls) == 1
     assert "user" in metadata.tables
     assert module.Base in registry.get_models()
+
+
+def test_metadata_rejects_duplicate_tables_from_different_bases(
+    monkeypatch: pytest.MonkeyPatch, registry: type[ModelRegistry]
+):
+    """Reject two bases that define the same table instead of choosing one."""
+    module = _import_bases_module(
+        monkeypatch,
+        "_model_duplicate_bases_app",
+        """
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from reflex.model import Model
+
+class First(Model, table=True):
+    __tablename__ = "duplicate_issue_7830"
+    name: str
+
+class SecondBase(DeclarativeBase):
+    pass
+
+class Second(SecondBase):
+    __tablename__ = "duplicate_issue_7830"
+    id: Mapped[int] = mapped_column(primary_key=True)
+""",
+    )
+    monkeypatch.setattr(
+        registry,
+        "_find_bases",
+        staticmethod(lambda: {module.SecondBase}),
+    )
+
+    try:
+        with pytest.raises(sa.exc.InvalidRequestError) as exc_info:
+            registry.get_metadata()
+
+        assert str(exc_info.value) == (
+            "Table 'duplicate_issue_7830' is defined by both "
+            "_model_duplicate_bases_app.SecondBase and reflex.model.Model."
+        )
+    finally:
+        Model.metadata.remove(module.First.__table__)
+
+
+def test_metadata_merges_registered_bases_by_qualified_name(
+    monkeypatch: pytest.MonkeyPatch, registry: type[ModelRegistry]
+):
+    """Merge registered model metadata by qualified name."""
+    module = _import_bases_module(
+        monkeypatch,
+        "_model_ordered_bases_app",
+        """
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+class FirstBase(DeclarativeBase):
+    pass
+
+class First(FirstBase):
+    __tablename__ = "first_issue_7830"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+class SecondBase(DeclarativeBase):
+    pass
+
+class Second(SecondBase):
+    __tablename__ = "second_issue_7830"
+    id: Mapped[int] = mapped_column(primary_key=True)
+""",
+    )
+    monkeypatch.setattr(registry, "models", set())
+    monkeypatch.setattr(registry, "_find_bases", staticmethod(lambda: ()))
+    registry.register(module.SecondBase)
+    registry.register(module.FirstBase)
+
+    metadata = registry.get_metadata()
+
+    assert tuple(metadata.tables) == ("first_issue_7830", "second_issue_7830")
+
+
+def test_registered_base_reimport(
+    monkeypatch: pytest.MonkeyPatch, registry: type[ModelRegistry]
+):
+    """A reimported registered base supersedes its previous metadata."""
+    old = _import_bases_module(monkeypatch)
+    registry.register(old.Base)
+    new = _import_bases_module(monkeypatch)
+    registry.register(new.Base)
+    old.Base.metadata.tables["user"].append_column(sa.Column("stale", sa.Integer))
+    assert tuple(registry.get_metadata().tables["user"].columns.keys()) == tuple(
+        new.Base.metadata.tables["user"].columns.keys()
+    )
+
+
+def test_empty_reimport_removes_previous_tables(
+    monkeypatch: pytest.MonkeyPatch, registry: type[ModelRegistry]
+):
+    """An empty registered replacement must still supersede the prior base."""
+    old = _import_bases_module(monkeypatch)
+    registry.register(old.Base)
+    new = _import_bases_module(monkeypatch)
+    new.Base.metadata.clear()
+    registry.register(new.Base)
+    assert "user" not in registry.get_metadata().tables

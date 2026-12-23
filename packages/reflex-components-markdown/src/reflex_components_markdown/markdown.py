@@ -82,7 +82,28 @@ class Plugin(SimpleNamespace):
         },
     )
     raw = create("rehype-raw@7.0.0", "rehypeRaw")
+    sanitize = create("rehype-sanitize@6.0.0", "rehypeSanitize")
     _undefined = Var(_js_expr="() => undefined")
+
+
+# Sanitize raw HTML with GitHub's schema, plus the classes remark-math puts on
+# code for rehype-katex. rehype-sanitize prefixes every id against DOM
+# clobbering, so the second plugin collapses the double prefix it gives the
+# footnote ids remark-rehype already prefixed, which their links point to.
+_SANITIZE_PLUGINS = (
+    LiteralArrayVar.create([
+        Plugin.sanitize,
+        Var(
+            _js_expr='{...defaultSchema, attributes: {...defaultSchema.attributes, code: [["className", /^language-./, "math-inline", "math-display"]]}}',
+            _var_data=VarData(
+                imports={"rehype-sanitize@6.0.0": ImportVar(tag="defaultSchema")}
+            ),
+        ),
+    ]),
+    Var(
+        _js_expr='(() => (tree) => {const p = "user-content-"; const visit = (node) => {const id = node.properties?.id; if (typeof id === "string" && id.startsWith(p + p)) node.properties.id = id.slice(p.length); node.children?.forEach(visit);}; visit(tree);})'
+    ),
+)
 
 
 def _h1(value: object):
@@ -465,6 +486,24 @@ let {_LANGUAGE!s} = match ? match[1] : '';
         )
 
 
+def _plugins_if(enabled: bool | Var[bool], *plugins: Var) -> list[Var]:
+    """Get the plugins to use when a flag is enabled.
+
+    Args:
+        enabled: Whether to use the plugins, possibly decided at runtime.
+        *plugins: The plugins.
+
+    Returns:
+        The plugins, each switched off at runtime when enabled is a false Var.
+    """
+    if isinstance(enabled, Var):
+        return [
+            ternary_operation(enabled, plugin, markdown.plugin._undefined)
+            for plugin in plugins
+        ]
+    return list(plugins) if enabled else []
+
+
 class MarkdownWrapper(Div):
     """A markdown component, with optional div-wrapping when style props are given."""
 
@@ -477,6 +516,7 @@ class MarkdownWrapper(Div):
         use_unwrap_images: bool | Var[bool] = True,
         use_katex: bool | Var[bool] = True,
         use_raw: bool | Var[bool] = True,
+        sanitize: bool | None = None,
         **props,
     ) -> Component:
         """Create a markdown component.
@@ -488,6 +528,11 @@ class MarkdownWrapper(Div):
             use_unwrap_images: Whether to use the unwrap images plugin.
             use_katex: Whether to use the KaTeX plugin.
             use_raw: Whether to use the raw HTML plugin.
+            sanitize: Whether to sanitize raw HTML with rehype-sanitize, removing
+                scripts, event handlers, iframes and other markup that can run
+                code. Defaults to sanitizing markdown that depends on state, which
+                may hold user input; literal markdown written in the app is
+                trusted. Has no effect when use_raw is False.
             **props: The properties of the component.
 
         Returns:
@@ -496,57 +541,31 @@ class MarkdownWrapper(Div):
         Raises:
             ValueError: If the children are not valid.
         """
-        # Assemble the plugin lists.
-        builtin_remark_plugins = []
-        if isinstance(use_math, Var):
-            builtin_remark_plugins.append(
-                ternary_operation(
-                    use_math, markdown.plugin.math, markdown.plugin._undefined
-                )
+        if sanitize is None:
+            sanitize = (
+                len(children) == 1
+                and isinstance(children[0], (str, Var))
+                and not isinstance(Var.create(children[0]), LiteralVar)
             )
-        elif use_math:
-            builtin_remark_plugins.append(markdown.plugin.math)
-        if isinstance(use_gfm, Var):
-            builtin_remark_plugins.append(
-                ternary_operation(
-                    use_gfm, markdown.plugin.gfm, markdown.plugin._undefined
-                )
-            )
-        elif use_gfm:
-            builtin_remark_plugins.append(markdown.plugin.gfm)
-        remark_plugins = LiteralArrayVar.create(builtin_remark_plugins)
+        remark_plugins = LiteralArrayVar.create([
+            *_plugins_if(use_math, markdown.plugin.math),
+            *_plugins_if(use_gfm, markdown.plugin.gfm),
+        ])
         if (user_remark_plugins := props.pop("remark_plugins", None)) is not None:
             if not isinstance(user_remark_plugins, Var):
                 user_remark_plugins = Var.create(user_remark_plugins)
             remark_plugins = remark_plugins + user_remark_plugins.to(list)
 
-        builtin_rehype_plugins = []
-        if isinstance(use_katex, Var):
-            builtin_rehype_plugins.append(
-                ternary_operation(
-                    use_katex, markdown.plugin.katex, markdown.plugin._undefined
-                )
-            )
-        elif use_katex:
-            builtin_rehype_plugins.append(markdown.plugin.katex)
-        if isinstance(use_raw, Var):
-            builtin_rehype_plugins.append(
-                ternary_operation(
-                    use_raw, markdown.plugin.raw, markdown.plugin._undefined
-                )
-            )
-        elif use_raw:
-            builtin_rehype_plugins.append(markdown.plugin.raw)
-        if isinstance(use_unwrap_images, Var):
-            builtin_rehype_plugins.append(
-                ternary_operation(
-                    use_unwrap_images,
-                    markdown.plugin.unwrap_images,
-                    markdown.plugin._undefined,
-                )
-            )
-        elif use_unwrap_images:
-            builtin_rehype_plugins.append(markdown.plugin.unwrap_images)
+        # Raw HTML is parsed and sanitized before KaTeX adds its own markup.
+        builtin_rehype_plugins = [
+            *_plugins_if(
+                use_raw,
+                markdown.plugin.raw,
+                *(_SANITIZE_PLUGINS if sanitize else ()),
+            ),
+            *_plugins_if(use_katex, markdown.plugin.katex),
+            *_plugins_if(use_unwrap_images, markdown.plugin.unwrap_images),
+        ]
         rehype_plugins = LiteralArrayVar.create(builtin_rehype_plugins)
         if (user_rehype_plugins := props.pop("rehype_plugins", None)) is not None:
             if not isinstance(user_rehype_plugins, Var):

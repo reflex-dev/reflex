@@ -151,6 +151,9 @@ def repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
         news.mkdir()
         (news / ".gitkeep").touch()
     git(root, "init", "-q", "-b", "main")
+    # A commit otherwise starts detached auto-maintenance, whose transient
+    # objects/maintenance.lock can vanish while `repo` copies the template.
+    git(root, "config", "maintenance.auto", "false")
     commit_all(root, "init")
     return root
 

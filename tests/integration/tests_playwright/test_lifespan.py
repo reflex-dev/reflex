@@ -27,9 +27,9 @@ def LifespanApp(
     from contextlib import asynccontextmanager
 
     from reflex_base.registry import RegistrationContext
+    from reflex_base.state.token import BaseStateToken
 
     import reflex as rx
-    from reflex.istate.manager.token import BaseStateToken
 
     lifespan_task_global = 0
     lifespan_context_global = 0
@@ -206,7 +206,7 @@ def mount_cached_fastapi(request: pytest.FixtureRequest) -> bool:
     return request.param
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def lifespan_app(
     tmp_path_factory: pytest.TempPathFactory,
     app_harness_env: type[AppHarness],

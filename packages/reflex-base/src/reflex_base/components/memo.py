@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from copy import copy
 from enum import Enum
 from functools import cache, partial, update_wrapper
@@ -51,7 +53,7 @@ from reflex_base.utils.deterministic_hash import deterministic_hash
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.utils.types import safe_issubclass, typehint_issubclass
 from reflex_base.vars import VarData, scoped_var_data
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, seeded_unique_variable_names
 from reflex_base.vars.function import (
     ArgsFunctionOperation,
     DestructuredArg,
@@ -244,12 +246,18 @@ class _LazyBody(Generic[_BodyT]):
         """
         return self._ready
 
-    def get(self, thunk: Callable[[], _BodyT] | None = None) -> _BodyT:
+    def get(
+        self,
+        thunk: Callable[[], _BodyT] | None = None,
+        *,
+        memo: MemoDefinition | None = None,
+    ) -> _BodyT:
         """Return the body, running and caching ``thunk`` on first read.
 
         Args:
             thunk: Optional one-time replacement for the default thunk. Ignored
                 after the body has been computed.
+            memo: Definition whose generated names belong to this body.
 
         Returns:
             The cached body, or the placeholder when read mid-evaluation.
@@ -269,7 +277,14 @@ class _LazyBody(Generic[_BodyT]):
             return self._placeholder
         self._busy = True
         try:
-            self._value = (self._thunk if thunk is None else thunk)()
+            # First use may be on any page or in a memo-only rebuild. Draw
+            # names from the memo's own sequence and resume its caller's.
+            with (
+                seeded_unique_variable_names(f"memo:{_memo_registry_key(memo)!r}")
+                if memo is not None
+                else nullcontext()
+            ):
+                self._value = (self._thunk if thunk is None else thunk)()
             self._ready = True
         finally:
             self._busy = False
@@ -289,6 +304,12 @@ class MemoDefinition:
     # used for memos that can't be mirrored. ``kw_only`` so subclasses can keep
     # their own required fields.
     source_module: str | None = dataclasses.field(default=None, kw_only=True)
+    # The page route whose evaluation triggered this memo's registration (see
+    # ``registration_owner``), or None for memos registered at module import
+    # outside any page evaluation. The compile cache attributes the memo's
+    # output file to this route: the file is reusable while the route's page
+    # is, and is recompiled by re-evaluating that page.
+    owner_route: str | None = dataclasses.field(default=None, kw_only=True)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -305,7 +326,7 @@ class MemoFunctionDefinition(MemoDefinition):
         Returns:
             The compiled ``ArgsFunctionOperation`` for this memo.
         """
-        return self._function.get()
+        return self._function.get(memo=self)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -318,12 +339,9 @@ class MemoComponentDefinition(MemoDefinition):
         default_factory=frozenset, repr=False, compare=False
     )
     # For passthrough wrappers built by the auto-memoize plugin: the
-    # ``Bare``-wrapped ``{children}`` placeholder used when rendering the memo
-    # body. The ``component`` keeps its ORIGINAL children so compile-time
-    # walkers (``Form._get_form_refs`` etc.) can introspect the subtree; the
-    # compiler swaps to this placeholder only for the JSX render and for
-    # imports collection, so descendants emit their refs/imports/hooks in the
-    # page scope rather than being duplicated inside the memo body.
+    # ``Bare``-wrapped ``{children}`` placeholder that replaces the root's
+    # descendants in the memo body, so descendants emit their refs, imports
+    # and hooks in the page scope rather than inside the memo body.
     passthrough_hole_child: Component | None = None
     # For wrappers built by the auto-memoize plugin: make the wrapper
     # transparent to its parent by forwarding runtime-injected props to the
@@ -377,7 +395,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The compiled ``Component`` for this memo.
         """
-        return self._component.get()
+        return self._component.get(memo=self)
 
     def rest_target_field_names(self) -> set[str]:
         """Field names of the body's ``rx.RestProp`` target(s).
@@ -388,7 +406,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The union of the rest target components' declared field names.
         """
-        self._component.get()
+        self._component.get(memo=self)
         return self._rest_target_fields
 
 
@@ -598,6 +616,36 @@ def reset_memo_component_classes() -> None:
 
 MEMOS: dict[tuple[str, str | None], MemoDefinition] = {}
 
+# The route of the page currently being evaluated, if any. Modules imported
+# during a page's evaluation register their memos inside this scope, so the
+# registered definition records that page as its owner.
+_registration_owner: ContextVar[str | None] = ContextVar(
+    "_registration_owner", default=None
+)
+
+
+@contextmanager
+def registration_owner(route: str) -> Iterator[None]:
+    """Attribute memo registrations to the page route that triggers them.
+
+    Salsa-style entity ownership: a memo registered while a page evaluates
+    (e.g. from a module imported inside the page function) is an artifact of
+    that page's compilation, not of app import. Recording the owning route
+    lets the compile cache validate the memo's output file by the page's
+    hit/miss status and recompile it by re-evaluating that page.
+
+    Args:
+        route: The route of the page being evaluated.
+
+    Yields:
+        None.
+    """
+    token = _registration_owner.set(route)
+    try:
+        yield
+    finally:
+        _registration_owner.reset(token)
+
 
 def _memo_registry_key(definition: MemoDefinition) -> tuple[str, str | None]:
     """Get the registry key for a memo.
@@ -659,7 +707,7 @@ def _register_memo_definition(definition: MemoDefinition) -> None:
         )
         raise ValueError(msg)
 
-    MEMOS[key] = definition
+    MEMOS[key] = dataclasses.replace(definition, owner_route=_registration_owner.get())
 
 
 def _annotation_inner_type(annotation: Any) -> Any:
@@ -1357,6 +1405,19 @@ def _analyze_params(
     for parameter in signature.parameters.values():
         _check_parameter_kind(parameter, fn.__name__)
 
+        # React strips ``key`` even when the Python name is ``key_``.
+        js_prop_name = format.to_camel_case(parameter.name)
+        if for_component and js_prop_name == "key":
+            msg = (
+                f"`{fn.__name__}` cannot declare a parameter named `{parameter.name}`: "
+                "React reserves `key` and never passes it to the component as a prop, "
+                "so the memo body would always read it as undefined. Rename the "
+                "parameter (for example `item_id`). To key the memo under "
+                "`rx.foreach`, declare an `rx.RestProp` and pass `key=` at the "
+                "call site."
+            )
+            raise TypeError(msg)
+
         annotation = hints.get(parameter.name, parameter.annotation)
         is_missing = annotation is inspect.Parameter.empty
         # Legacy `@rx.memo` (the old `custom_component`) accepted missing and
@@ -1407,7 +1468,6 @@ def _analyze_params(
                 msg = f"`@rx.memo` only supports one `rx.RestProp` in `{fn.__name__}`."
                 raise TypeError(msg)
 
-        js_prop_name = format.to_camel_case(parameter.name)
         placeholder_name = spec.placeholder_name(
             parameter.name, js_prop_name, for_component
         )
@@ -1864,7 +1924,8 @@ class _MemoComponentWrapper:
                     definition.params,
                     definition._rest_target_fields,
                     runtime_values,
-                )
+                ),
+                memo=definition,
             )
         else:
             component = definition.component
@@ -2189,19 +2250,8 @@ def create_passthrough_component_memo(
         captured_hole_child.append(hole_bare)
         # Substitute the ``{children}`` hole for the original descendants so
         # the memo body's hash and JSX both reflect the placeholder, not the
-        # specific children at any given call site. Original descendants stay
-        # reachable on the page-level wrapper via the plugin's
-        # ``_get_all_refs`` delegation back to the source component.
+        # specific children at any given call site.
         new_component.children = [hole_bare]
-        object.__setattr__(new_component, "_form_control_source", component)
-        # Compile-time walkers that need the real subtree (notably
-        # ``Form._get_form_refs`` collecting id-based input refs into the
-        # generated ``handleSubmit`` JS) call ``self._get_all_refs()`` while
-        # the memo body's hooks are computed. With the hole substituted in,
-        # that walk would return nothing and the form handler would emit an
-        # empty ``field_ref_mapping``. Delegate ref collection back to the
-        # source component so descendants behind the hole remain visible.
-        object.__setattr__(new_component, "_get_all_refs", component._get_all_refs)
         return new_component
 
     # The compiler owns this fixed signature; no user annotations need resolving.

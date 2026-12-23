@@ -1,40 +1,25 @@
 ---
 tags: AI
-description: Connect your apps to Replicate to run and deploy open-source machine learning models with ease.
+description: Run a model hosted on Replicate and show the result when the prediction finishes.
 ---
-# Replicate Integration
 
-The **Replicate Integration** allows your app to use [Replicate](https://replicate.com/) to run open-source AI models in the cloud without managing infrastructure. Once connected, you can use Replicate to generate text, images, audio, and more — directly from workflows and UI actions.
+# Replicate
 
-## What You Can Do
+Run a model hosted on Replicate and show the result when the prediction finishes.
 
-With Replicate, your app can:
-- Run open-source **AI models** without GPU or hosting setup.  
-- Access models for **text generation**, **image generation**, **audio**, and **multimodal tasks**.  
-- Automate workflows like content generation, data processing, or AI-powered features.  
-- Use prebuilt models or deploy your own custom models.  
-- Scale effortlessly with serverless infrastructure.
+## Connect Replicate
 
-## Step 1: Obtain a Replicate API Token
+1. Create a token under [Replicate API tokens](https://replicate.com/account/api-tokens).
+2. In your project, open **Data & integrations → Explore → Replicate**.
+3. Enter the credential in **API token**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-1. Go to [Replicate](https://replicate.com/).
-2. Log in or create an account.
-3. Open the [API tokens](https://replicate.com/account/api-tokens) page.
-4. Copy the default token created when you signed up, or create a new one.
+## Check the connection
 
-   * **Example:** `r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-## Step 2: Configure the Integration in Your App
+```text prompt copy-only
+Add a form for one Replicate model. Show the prediction status while it runs, then display the output or the error.
+```
 
-1. In Reflex Build, open the **Integrations** tab and select the **Replicate** card.
-2. Click **Add connection** and paste your API token into **REPLICATE_API_TOKEN**.
-3. Click **Connect** to save the connection.
-
-Once connected, your app can call Replicate models directly in workflows, UI actions, or automations.
-
-## Step 3: Notes
-
-* **Keep your token secure:** Do not hardcode your Replicate token in public code repositories.  
-* **Use environment-specific tokens:** Separate dev, staging, and production environments for security.  
-* **Secure API access:** The token allows your app to interact with Replicate endpoints safely and efficiently.  
-* **Model flexibility:** You can use community models or deploy your own for full control.
+In **Preview**, use a sample input from the model’s page. Compare the prediction ID and final status with Replicate. If validation fails, compare the field names and types with the model’s input schema.

@@ -482,16 +482,30 @@ async def test_unregistered_event_is_reported_with_event_name(
 
 
 async def test_blocking_just_over_threshold_is_detected(
-    caplog_blocking: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    caplog_blocking: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    warned: threading.Event,
 ):
-    """Account for the time between responsiveness probes."""
+    """Count the 4 ms polling gap toward a block just over the 40 ms threshold."""
     probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    elapsed = 0.0
+    monkeypatch.setattr(EventLoopBlockingMonitor, "_clock", lambda self: elapsed)
+
+    async def blocking_handler():  # noqa: RUF029
+        """Hold the probe at 37 ms until the monitor samples the handler."""
+        nonlocal elapsed
+        assert probe_pending.wait(timeout=1)
+        elapsed = 0.037
+        assert warned.wait(timeout=5)
 
     await _run_monitored(
-        _blocking(probe_pending, 0.055), f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
+        blocking_handler, f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
     )
 
-    assert "state.blocking" in caplog_blocking.text
+    assert (
+        "Event handler state.blocking blocked the event loop for 0.037s in total."
+        in caplog_blocking.messages
+    )
 
 
 async def test_blocking_outside_event_task_is_reported_with_task_name(
@@ -530,6 +544,24 @@ async def test_garbage_collection_is_not_reported(
 ):
     """Do not blame the task that a slow garbage collection interrupts."""
     probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    # The clock only runs in the finalizer, so a runner stall between timing the
+    # probe and starting the collection cannot add to the blocked time.
+    now = 0.0
+    collected = False
+    reads_after_collection = threading.Semaphore(0)
+    loop_thread_id = threading.get_ident()
+
+    def perf_counter() -> float:
+        """Read the fake clock and count a monitor read after the collection.
+
+        Returns:
+            The seconds the finalizer has spent.
+        """
+        if collected and threading.get_ident() != loop_thread_id:
+            reads_after_collection.release()
+        return now
+
+    monkeypatch.setattr(blocking, "time", SimpleNamespace(perf_counter=perf_counter))
 
     class _SlowGarbage:
         """A reference cycle whose finalizer holds up the collection."""
@@ -538,13 +570,20 @@ async def test_garbage_collection_is_not_reported(
             self.cycle = self
 
         def __del__(self) -> None:
-            time.sleep(_BLOCK_SECONDS)
+            nonlocal now
+            now += _BLOCK_SECONDS
 
     async def collecting_handler():  # noqa: RUF029
         """Hold the loop in a garbage collection once a probe waits for it."""
+        nonlocal collected
         _SlowGarbage()
         assert probe_pending.wait(timeout=1)
         gc.collect()
+        collected = True
+        # Hold the loop until the monitor reads the clock twice after the
+        # collection: it checks the first read before it takes the second.
+        assert reads_after_collection.acquire(timeout=1)
+        assert reads_after_collection.acquire(timeout=1)
 
     await _run_monitored(
         collecting_handler, f"{EVENT_TASK_PREFIX}state.collecting|token|txid"
@@ -617,12 +656,25 @@ async def test_hung_event_is_reported_while_still_blocked(
 
     async def hung_handler():  # noqa: RUF029
         """Hold the loop until the monitor warns, like a handler that never returns."""
-        assert warned.wait(timeout=1)
+        assert warned.wait(timeout=5)
 
     await _run_monitored(hung_handler, f"{EVENT_TASK_PREFIX}state.hung|token|txid")
 
-    assert "state.hung is blocking the event loop" in caplog_blocking.text
-    assert "warned.wait(timeout=1)" in caplog_blocking.text
+    warning, total = caplog_blocking.messages
+    # The frames inside Event.wait vary across Python versions.
+    handler_stack, _, _ = warning.partition(f'\n  File "{threading.__file__}",')
+    location = f"{Path(__file__).relative_to(Path.cwd())}:N in hung_handler"
+    assert re.sub(r"(?<=:)\d+(?= in )|(?<=line )\d+", "N", handler_stack) == (
+        f"Event handler state.hung is blocking the event loop at {location} "
+        "(threshold: 0.040s), including state updates such as computed vars. "
+        "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
+        "Stack when the threshold was reached (most recent call last):\n"
+        f'  File "{__file__}", line N, in hung_handler\n'
+        "    assert warned.wait(timeout=5)"
+    )
+    assert re.sub(r"(?<=for )\d+\.\d+(?=s)", "N", total) == (
+        "Event handler state.hung blocked the event loop for Ns in total."
+    )
 
 
 async def test_stop_as_the_loop_responds_still_reports_the_total(
@@ -740,10 +792,14 @@ def app_root(
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
-    modules = set(sys.modules)
     yield tmp_path
-    for name in set(sys.modules) - modules:
-        del sys.modules[name]
+    # Drop only the app's own modules. Another module first imported during the
+    # test may already be bound into an older one (a lazy import), and importing it
+    # again would create a second copy, with its own classes.
+    for name, module in list(sys.modules.items()):
+        file = getattr(module, "__file__", None)
+        if file is not None and Path(file).is_relative_to(tmp_path):
+            del sys.modules[name]
 
 
 async def test_import_is_reported_at_the_import_site(

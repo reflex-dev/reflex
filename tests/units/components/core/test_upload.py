@@ -6,10 +6,18 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from reflex_base.event import EventChain, EventHandler, EventSpec, parse_args_spec
+from reflex_base import constants
+from reflex_base.event import (
+    Event,
+    EventChain,
+    EventHandler,
+    EventSpec,
+    parse_args_spec,
+)
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
-from reflex_base.utils.exceptions import BackendVarFormatError
+from reflex_base.utils.exceptions import BackendVarFormatError, ConfigError
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
@@ -17,7 +25,9 @@ from reflex_components_core.core._upload import (
     UploadChunkIterator,
     _buffered_upload_args,
     _decode_event_args,
+    _decode_form_text,
     _sanitize_upload_filename,
+    _upload_buffered_file,
     _upload_file_from_starlette,
     _UploadChunkMultipartParser,
     upload,
@@ -31,11 +41,15 @@ from reflex_components_core.core.upload import (
     cancel_upload,
     get_upload_url,
 )
+from starlette.applications import Starlette
 from starlette.datastructures import FormData, Headers
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+from starlette.testclient import TestClient
 
 import reflex as rx
 from reflex import event
@@ -223,7 +237,136 @@ def test_cancel_upload():
 
 def test_get_upload_url():
     url = get_upload_url("foo_file")
-    assert isinstance(url, Var)
+    assert str(url) == '(getBackendURL(env.UPLOAD)+"/foo_file")'
+    assert url._get_all_var_data() == VarData(
+        imports={
+            "$/utils/state": [ImportVar(tag="getBackendURL")],
+            "$/env.json": [ImportVar(tag="env", is_default=True)],
+        }
+    )
+
+
+def _backend_handler_downloads() -> list[Event]:
+    """The events of a backend handler that downloads uploaded files.
+
+    Returns:
+        The events, built in the active EventContext, if any.
+    """
+    return Event.from_event_type([
+        *(
+            rx.download(url=get_upload_url(name))
+            for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
+        ),
+        rx.download(url=get_upload_url("a.txt").to(str) + "?v=2"),
+        rx.download(url=Var.create(f"{get_upload_url('a.txt')}?v=2")),
+        rx.redirect(get_upload_url("a.txt")),
+        rx.redirect(f"{get_upload_url('a.txt')}?v=2"),
+        rx.download(url=get_upload_url("a.txt").to(str)),
+    ])
+
+
+def _payload_urls(events: list[Event]) -> list[str]:
+    """Get the url each download or redirect event carries.
+
+    Args:
+        events: The events a handler returned.
+
+    Returns:
+        The ``url`` of each download and the ``path`` of each redirect.
+    """
+    return [
+        event.payload["url" if "url" in event.payload else "path"] for event in events
+    ]
+
+
+@pytest.mark.parametrize(
+    "backend_url", ["https://app.example.com/api/", "http://10.0.0.5:8000/"]
+)
+def test_upload_url_from_backend_handler_resolves_to_backend_url(backend_url: str):
+    """A handler's upload url resolves against the backend url its page reached."""
+    with EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data={constants.RouteVar.BACKEND_URL: backend_url},
+    ):
+        events = _backend_handler_downloads()
+
+    upload_url = f"{backend_url}_upload"
+    assert _payload_urls(events) == [
+        f"{upload_url}/a.txt",
+        f"{upload_url}/dir/b c.txt",
+        f'{upload_url}/"+alert(1)+"',
+        f"{upload_url}/\u00fc\u2028x",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+    ]
+
+
+@pytest.mark.parametrize("router_data", [None, {}, {"backend_url": ""}])
+def test_upload_url_from_backend_handler_without_backend_url(
+    router_data: dict[str, str] | None,
+):
+    """Without a reported backend url, a handler's upload url is the configured one.
+
+    Args:
+        router_data: The router data of the active EventContext, None for none.
+    """
+    if router_data is None:
+        events = _backend_handler_downloads()
+    else:
+        with EventContext(
+            token="",
+            session_token=SessionToken.SYSTEM,
+            state_manager=Mock(),
+            enqueue_impl=AsyncMock(),
+            router_data=router_data,
+        ):
+            events = _backend_handler_downloads()
+
+    upload_url = constants.Endpoint.UPLOAD.get_url()
+    assert _payload_urls(events) == [
+        f"{upload_url}/a.txt",
+        f"{upload_url}/dir/b c.txt",
+        f'{upload_url}/"+alert(1)+"',
+        f"{upload_url}/\u00fc\u2028x",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+    ]
+
+
+def test_upload_url_in_a_script_stays_frontend_source():
+    """A script argument is code, so its upload url is left for the browser."""
+    with EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data={constants.RouteVar.BACKEND_URL: "https://app.example.com/"},
+    ):
+        events = Event.from_event_type([
+            rx.call_script(get_upload_url("a.txt")),
+            rx.call_function(get_upload_url("a.txt")),
+        ])
+    assert [event.payload for event in events] == [
+        {"javascript_code": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+        {"function": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+    ]
+
+
+def test_upload_url_of_a_frontend_var_stays_frontend_source():
+    """An upload url built on a frontend-only var cannot resolve on the backend."""
+    events = Event.from_event_type(
+        rx.download(url=get_upload_url(Var(_js_expr="name").to(str)))
+    )
+    assert events[0].payload["url"] == '(getBackendURL(env.UPLOAD)+"/"+name)'
 
 
 class BackendUploadUrlState(BaseState):
@@ -282,6 +425,61 @@ def test_upload_files_chunk_requires_iterator_annotation():
         == f"`{StreamingUploadStateTest.get_full_name()}.chunk_drop_handler_missing_annotation` "
         "handler should have a parameter annotated as rx.UploadChunkIterator"
     )
+
+
+@pytest.mark.parametrize(
+    ("api", "call"),
+    [
+        ("rx.upload", lambda: rx.upload(id="upload")),
+        ("rx.upload", lambda: rx.upload.root(id="upload")),
+        ("rx.get_upload_url", lambda: rx.get_upload_url("file.png")),
+    ],
+    ids=["upload", "upload-root", "get_upload_url"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_an_upload_api_needing_the_endpoint_refuses_a_disabled_upload_plugin(
+    mocker, monkeypatch: pytest.MonkeyPatch, api: str, call
+):
+    """With UploadPlugin disabled, building uploads into a page raises where it happens.
+
+    Args:
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        api: The upload API the error names.
+        call: Calls that API.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    with pytest.raises(ConfigError) as error:
+        call()
+
+    assert str(error.value) == (
+        f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
+        f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+    assert Upload.is_used is False
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_get_upload_dir_works_with_upload_plugin_disabled(
+    tmp_path: Path, mocker, monkeypatch: pytest.MonkeyPatch
+):
+    """``rx.get_upload_dir`` is a directory on the backend, needing no endpoint.
+
+    Args:
+        tmp_path: The uploaded files directory.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path))
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    assert rx.get_upload_dir() == tmp_path
 
 
 def test_upload_create():
@@ -524,6 +722,52 @@ def test_buffered_upload_args_file_rejected():
 
 
 @pytest.mark.parametrize(
+    "files",
+    [
+        [("files", (None, b"hello"))],
+        [("files", ("a.txt", b"data")), ("files", (None, b"hello"))],
+    ],
+    ids=["plain_field", "file_then_plain_field"],
+)
+def test_buffered_upload_files_part_without_filename_is_bad_request(
+    files: list[tuple[str, tuple[str | None, bytes]]],
+):
+    """A ``files`` part sent as a plain form field is refused without echoing it.
+
+    Args:
+        files: The multipart parts of the request.
+    """
+    app = Mock()
+
+    async def endpoint(request: Request) -> Response:
+        """Run the buffered upload for a handler that takes ``files``.
+
+        Args:
+            request: The upload request.
+
+        Returns:
+            The upload response.
+        """
+        return await _upload_buffered_file(
+            request,
+            app,
+            token="token",
+            handler_name="handler",
+            handler_upload_param=("files", list[rx.UploadFile]),
+        )
+
+    api = Starlette(routes=[Route("/_upload", endpoint, methods=["POST"])])
+    with TestClient(api) as client:
+        response = client.post("/_upload", files=files)
+
+    assert (response.status_code, response.text) == (
+        400,
+        "Each files part must be a file.",
+    )
+    assert not app.mock_calls
+
+
+@pytest.mark.parametrize(
     ("filename", "expected"),
     [
         ("plain.txt", "plain.txt"),
@@ -533,6 +777,21 @@ def test_buffered_upload_args_file_rejected():
         ("nested/path/report.csv", "nested/path/report.csv"),
         (r"..\secret.txt", "secret.txt"),
         (r"C:\Users\name\report.csv", "report.csv"),
+        # A drive behind dot-only segments still roots the path on Win32.
+        ("./C:/target/file.txt", "file.txt"),
+        ("././C:/Windows/Temp/file.txt", "file.txt"),
+        (". /D:/folder/file.txt", "file.txt"),
+        ("../C:/folder/file.txt", "file.txt"),
+        (r".\C:\target\file.txt", "file.txt"),
+        ("C:relative_drive.txt", "relative_drive.txt"),
+        ("./C:relative_drive.txt", "relative_drive.txt"),
+        ("//server/share/file.txt", "file.txt"),
+        ("a/C:/b/file.txt", "a/C_/b/file.txt"),
+        # Only the leading segment can name a drive; a later colon is replaced.
+        ("/folder/a:report.txt", "a_report.txt"),
+        ("C:/folder/a:report.txt", "a_report.txt"),
+        ("C:/.", "upload"),
+        ("./C:", "upload"),
     ],
 )
 def test_upload_filename_sanitization_drops_path_segments(filename: str, expected: str):
@@ -574,6 +833,37 @@ def test_upload_filename_sanitization_traversal_only_falls_back(filename: str):
 def test_upload_filename_sanitization_keeps_dot_like_names(filename: str):
     """Dot-like names that are not traversal tokens are kept unchanged."""
     assert _sanitize_upload_filename(filename) == filename
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        ("notes.txt:hidden_stream", "notes.txt_hidden_stream"),
+        ("dir:x/file.txt", "dir_x/file.txt"),
+        ("bad\x00name.txt", "bad_name.txt"),
+        ("ctrl\x07\x1fname\x7f.txt", "ctrl__name_.txt"),
+        ("tab\tnew\nline.txt", "tab_new_line.txt"),
+        ("CON", "_CON"),
+        ("nul", "_nul"),
+        ("NUL.txt", "_NUL.txt"),
+        ("con .txt", "_con .txt"),
+        ("Aux.tar.gz", "_Aux.tar.gz"),
+        ("COM1.log", "_COM1.log"),
+        ("com\xb9", "_com\xb9"),
+        ("LPT0", "_LPT0"),
+        ("CONIN$", "_CONIN$"),
+        ("sub/LPT1.dat", "sub/_LPT1.dat"),
+        ("PRN/report.csv", "_PRN/report.csv"),
+        ("CONSOLE.txt", "CONSOLE.txt"),
+        ("COM10.log", "COM10.log"),
+        ("my CON.txt", "my CON.txt"),
+    ],
+)
+def test_upload_filename_sanitization_neutralizes_windows_names(
+    filename: str, expected: str
+):
+    """Colons, control characters and Win32 device names are made inert."""
+    assert _sanitize_upload_filename(filename) == expected
 
 
 def test_buffered_upload_traversal_only_filename_falls_back():
@@ -713,6 +1003,40 @@ async def test_chunk_parser_bogus_charset_does_not_crash():
     assert b"".join(chunks) == b"hello"
 
 
+@pytest.mark.parametrize(
+    ("src", "charset", "expected"),
+    [
+        (b"\xc3\xbcber", "utf-8", "über"),
+        (bytearray(b"\xf4\xe0\xe9\xeb"), "cp1251", "файл"),
+        (b"\xfcber", "utf-8", "über"),
+        (b"\xc3\xbcber", "bogus-cs", "Ã¼ber"),
+    ],
+    ids=["utf-8", "request-charset", "invalid-bytes", "unknown-charset"],
+)
+def test_decode_form_text(src: bytes | bytearray, charset: str, expected: str):
+    """Multipart text decodes as the request charset, else as latin-1.
+
+    Args:
+        src: The raw bytes to decode.
+        charset: The charset the request advertised.
+        expected: The decoded text.
+    """
+    assert _decode_form_text(src, charset) == expected
+
+
+async def test_chunk_parser_decodes_request_charset():
+    """Filenames and bound args are decoded with the charset the request names."""
+    body = (
+        _multipart_body("BOUNDARY", filename="файл.txt", args='{"field": "значение"}')
+        .decode()
+        .encode("cp1251")
+    )
+    raw, chunks, filenames = await _run_chunk_parser(body, "BOUNDARY", charset="cp1251")
+    assert _decode_event_args(raw) == {"field": "значение"}
+    assert chunks == [b"hello"]
+    assert filenames == ["файл.txt"]
+
+
 async def test_chunk_parser_args_after_file_rejected():
     """Bound args sent after a file part are rejected, not silently dropped."""
     body = _multipart_body("BOUNDARY", args='{"field": "value"}', file_first=True)
@@ -726,6 +1050,15 @@ async def test_chunk_parser_preserves_relative_directory_filename():
         _multipart_body("BOUNDARY", filename="photos/2026/image.png"), "BOUNDARY"
     )
     assert filenames == ["photos/2026/image.png"]
+
+
+async def test_chunk_parser_drive_behind_dot_segment_keeps_basename():
+    """A drive hidden behind a dot segment cannot root a streamed upload."""
+    _, chunks, filenames = await _run_chunk_parser(
+        _multipart_body("BOUNDARY", filename="./C:/target/file.txt"), "BOUNDARY"
+    )
+    assert filenames == ["file.txt"]
+    assert b"".join(chunks) == b"hello"
 
 
 async def test_chunk_parser_traversal_only_filename_falls_back():

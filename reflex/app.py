@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import gc
 import importlib
 import inspect
 import ipaddress
@@ -16,6 +17,7 @@ import operator
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import urllib.parse
@@ -26,6 +28,7 @@ from collections.abc import (
     Collection,
     Coroutine,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -38,7 +41,7 @@ from typing import TYPE_CHECKING, Any, ForwardRef, overload
 from reflex_base import constants, otel
 from reflex_base.client_state import _collect_declarations
 from reflex_base.components.component import Component, ComponentStyle
-from reflex_base.config import Config, get_config, reload_config
+from reflex_base.config import Config, get_config
 from reflex_base.context.base import BaseContext
 from reflex_base.environment import auto_reload_cooldown, environment
 from reflex_base.event import (
@@ -51,10 +54,22 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.browser_calls import (
+    RID_KEY,
+    ClientToken,
+    PageId,
+    RequestId,
+)
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.session import (
+    SHARED_TOKEN_PREFIX,
+    SessionToken,
+    SessionTokenManager,
+    authorize,
+)
+from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
 from reflex_base.utils.compat import MISSING_TYPE
@@ -67,7 +82,7 @@ from reflex_base.utils.types import (
     Send,
     is_non_string_sequence,
 )
-from reflex_base.vars.base import Field
+from reflex_base.vars.base import Field, seeded_unique_variable_names
 from reflex_base.vars.dep_tracking import is_dependency
 from reflex_components_core.base.error_boundary import ErrorBoundary
 from reflex_components_core.base.fragment import Fragment
@@ -78,6 +93,7 @@ from reflex_components_core.core.banner import (
 )
 from reflex_components_core.core.breakpoints import set_breakpoints
 from reflex_components_core.core.sticky import sticky
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_sonner.toast import toast
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncNamespace, AsyncServer
@@ -86,31 +102,34 @@ from starlette.datastructures import Headers
 from starlette.middleware import cors
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.staticfiles import StaticFiles
 from typing_extensions import Unpack, evaluate_forward_ref
 
-from reflex._upload import UploadedFilesHeadersMiddleware, upload
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
+from reflex.app_mixins.lifespan import _transformer_lifespans
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
+from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
-from reflex.istate.manager.token import BaseStateToken
 from reflex.route import (
     get_route_args,
     replace_brackets_with_keywords,
     verify_route_validity,
 )
 from reflex.session_middleware import (
+    _DEFAULT_PORTS,
     SessionMiddleware,
+    _clip,
+    _origin_matches_request,
+    _request_hosts,
+    _trusted_forwarded_value,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
 from reflex.utils import (
-    codespaces,
     exceptions,
     format,
     js_runtimes,
@@ -281,7 +300,6 @@ def default_overlay_component() -> Component:
                 if get_compile_context() == constants.CompileContext.DEPLOY
                 else []
             ),
-            *codespaces.codespaces_auto_redirect(),
         )
 
     return Fragment.create(memo(default_overlay_components)())
@@ -508,9 +526,6 @@ def _is_location_specifier(specifier: str) -> bool:
     )
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
 def _cors_origins_explicit(config: Config) -> bool:
     """Whether ``cors_allowed_origins`` was set in rxconfig.py or the environment.
 
@@ -605,69 +620,6 @@ def _get_typed_annotation(annotation: Any, globalns: dict[str, Any]) -> Any:
     return annotation
 
 
-def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | None:
-    """Split a ``Host`` header value into a lowercase hostname and a port.
-
-    Args:
-        host: The header value; only its first comma-separated entry is used.
-        default_port: The port to assume when the value names none.
-
-    Returns:
-        The (hostname, port) pair, or None when the value is malformed.
-    """
-    try:
-        parts = urllib.parse.urlsplit(f"//{host.partition(',')[0].strip()}")
-        port = parts.port
-    except ValueError:
-        return None
-    return parts.hostname, port or default_port
-
-
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
-
-
-def _trusted_forwarded_value(
-    value: str, trusted_proxy_hops: int, *, appended: bool = True
-) -> str | None:
-    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
-
-    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
-    from the right the outermost trusted proxy's, and any entry left of it the
-    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
-    than append to them, so for those a chain shorter than
-    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
-    leftmost entry is the outermost one.
-
-    Args:
-        value: The header value, e.g. of ``X-Forwarded-For``.
-        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
-        appended: Whether every trusted proxy appends an entry, as for
-            ``X-Forwarded-For``.
-
-    Returns:
-        The trusted entry, or None when no proxy is trusted, the header is
-        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
-    """
-    if not trusted_proxy_hops:
-        return None
-    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
-    if len(entries) >= trusted_proxy_hops:
-        return entries[-trusted_proxy_hops]
-    return None if appended or not entries else entries[0]
-
-
 def _is_port(text: str) -> bool:
     """Return whether text is a port number.
 
@@ -710,45 +662,6 @@ def _forwarded_client_ip(entry: str) -> str | None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return str(ip)
-
-
-def _origin_matches_request(
-    origin: str, hosts: Iterable[str | None], forwarded_proto: str | None
-) -> bool:
-    """Whether a browser ``Origin`` names the host the request was sent to.
-
-    An https origin matches a request that arrived over plain http, since a
-    TLS-terminating proxy need not send ``X-Forwarded-Proto``, but an http
-    origin never matches a request that a trusted proxy reports as https.
-
-    Args:
-        origin: The request's ``Origin`` header.
-        hosts: The request's ``Host`` header and any trusted forwarded host.
-        forwarded_proto: The trusted ``X-Forwarded-Proto`` entry, if any.
-
-    Returns:
-        Whether the origin is the request's own origin.
-    """
-    try:
-        parts = urllib.parse.urlsplit(origin)
-        port = parts.port
-    except ValueError:
-        return False
-    default_port = _DEFAULT_PORTS.get(parts.scheme)
-    # A browser serializes an origin as scheme://host[:port], nothing more.
-    if (
-        default_port is None
-        or not parts.hostname
-        or "@" in parts.netloc
-        or origin != f"{parts.scheme}://{parts.netloc}"
-    ):
-        return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
-        return False
-    authority = (parts.hostname, port or default_port)
-    return any(
-        _host_authority(host, default_port) == authority for host in hosts if host
-    )
 
 
 class _SocketOriginCheck:
@@ -803,12 +716,8 @@ class _SocketOriginCheck:
         hops = self._trusted_proxy_hops
         host = environ.get("HTTP_HOST")
         forwarded_host = environ.get("HTTP_X_FORWARDED_HOST")
-        hosts = (
-            host,
-            _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
-        )
-        forwarded_proto = _trusted_forwarded_value(
-            environ.get("HTTP_X_FORWARDED_PROTO", ""), hops, appended=False
+        hosts, forwarded_proto = _request_hosts(
+            host, forwarded_host, environ.get("HTTP_X_FORWARDED_PROTO"), hops
         )
         if _origin_matches_request(origin, hosts, forwarded_proto):
             return True
@@ -895,6 +804,54 @@ def _socket_cors_allowed_origins() -> list[str] | _SocketOriginCheck:
     )
 
 
+# Above any count a compile reaches, so no automatic full collection starts.
+_DEFERRED_FULL_COLLECTION_THRESHOLD = 1 << 30
+# CPython 3.14.0 to 3.14.4 collect the old generation incrementally: they ignore
+# threshold2 and pace the old generation's increments by threshold1.
+_INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
+# The thresholds are process-wide and compiles can overlap in threads, so only
+# the first block to enter defers and only the last to leave restores.
+_deferral_lock = threading.Lock()
+_deferral_depth = 0
+_thresholds_before_deferral = gc.get_threshold()
+
+
+@contextlib.contextmanager
+def _defer_full_collections() -> Iterator[None]:
+    """Hold back the cyclic GC's automatic full collections for the block.
+
+    A compile keeps every page's component tree alive until it returns, so each
+    full collection during it walks a heap that only grows. Young collections
+    still free the short-lived cycles, and the first full collection after the
+    block walks the compiled app once.
+
+    Yields:
+        None.
+    """
+    global _deferral_depth, _thresholds_before_deferral
+
+    with _deferral_lock:
+        if not _deferral_depth:
+            _thresholds_before_deferral = gc.get_threshold()
+            threshold0, threshold1, threshold2 = _thresholds_before_deferral
+            if _INCREMENTAL_GC:
+                gc.set_threshold(
+                    threshold0, _DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
+                )
+            else:
+                gc.set_threshold(
+                    threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD
+                )
+        _deferral_depth += 1
+    try:
+        yield
+    finally:
+        with _deferral_lock:
+            _deferral_depth -= 1
+            if not _deferral_depth:
+                gc.set_threshold(*_thresholds_before_deferral)
+
+
 @dataclasses.dataclass()
 class App(MiddlewareMixin, LifespanMixin):
     """The main Reflex app that encapsulates the backend and frontend.
@@ -927,6 +884,7 @@ class App(MiddlewareMixin, LifespanMixin):
         sio: The Socket.IO AsyncServer instance.
         html_lang: The language to add to the html root tag of every page.
         html_custom_attrs: Attributes to add to the html root tag of every page.
+        scroll_restoration: Whether React Router restores the scroll position of pages revisited through the history and resets it on navigation. Turn it off for a site whose links all load a new document, where the browser restores scroll positions itself.
         enable_state: Whether to enable [state](https://reflex.dev/docs/state/overview/) for the app. If False, the app will not use state.
         admin_dash: Removed. rx.AdminDash raises with a link to the migration guide.
         frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
@@ -971,6 +929,8 @@ class App(MiddlewareMixin, LifespanMixin):
 
     html_custom_attrs: dict[str, str] | None = None
 
+    scroll_restoration: bool = dataclasses.field(default=True, kw_only=True)
+
     # A map from a route to an unevaluated page.
     _unevaluated_pages: dict[str, UnevaluatedPage] = dataclasses.field(
         default_factory=dict
@@ -981,6 +941,8 @@ class App(MiddlewareMixin, LifespanMixin):
 
     # A map from a page route to the component to render. Users should use `add_page`.
     _pages: dict[str, Component] = dataclasses.field(default_factory=dict)
+
+    _cached_component_counts: dict[str, int] | None = dataclasses.field(default=None)
 
     # A mapping of pages which created states as they were being evaluated.
     _stateful_pages: dict[str, None] = dataclasses.field(default_factory=dict)
@@ -1082,7 +1044,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         self._registration_context._set_app(self)
 
-        reload_config()
+        get_config()
 
         if "breakpoints" in self.style:
             set_breakpoints(self.style.pop("breakpoints"))
@@ -1244,12 +1206,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -1281,6 +1247,7 @@ class App(MiddlewareMixin, LifespanMixin):
             middleware=self,
             backend_exception_handler=self.backend_exception_handler,
             event_loop_blocking_threshold=get_config().event_loop_blocking_threshold,
+            browser_call_grace_period=get_config().browser_call_grace_period,
         )
         async with self._event_processor.configure(
             state_manager=state_manager,
@@ -1317,6 +1284,7 @@ class App(MiddlewareMixin, LifespanMixin):
         self._compile(
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
+            serving=True,
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
@@ -1333,9 +1301,7 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
-        for plugin in config.plugins:
+        for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
@@ -1354,7 +1320,9 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Lifespan events go to the outermost app, which may forward them, and to
         # each app a Starlette transformer mounts, as Starlette does not forward them.
-        lifespan_apps: list[ASGIApp] = []
+        # Each app is paired with the innermost Starlette transformer it wraps, whose
+        # lifespan only runs if that app forwards the events.
+        lifespan_apps: list[tuple[ASGIApp, Starlette | None]] = []
         if self.api_transformer is not None:
             api_transformers: Sequence[Starlette | Callable[[ASGIApp], ASGIApp]] = (
                 [self.api_transformer]
@@ -1362,9 +1330,13 @@ class App(MiddlewareMixin, LifespanMixin):
                 else self.api_transformer
             )
 
+            wrapped_transformer: Starlette | None = None
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
-                    if api_transformer.router.lifespan_context in self._lifespan_tasks:
+                    if any(
+                        self._is_lifespan_task_registered(lifespan)
+                        for lifespan in _transformer_lifespans(api_transformer)
+                    ):
                         logger.warning(
                             f"The lifespan of api_transformer {api_transformer!r} is "
                             "also registered with register_lifespan_task, so it runs "
@@ -1372,7 +1344,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             "Remove the register_lifespan_task call."
                         )
                     if asgi_app is not api:
-                        lifespan_apps.append(asgi_app)
+                        lifespan_apps.append((asgi_app, wrapped_transformer))
                     # Mount the api to the starlette app.
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
@@ -1380,16 +1352,19 @@ class App(MiddlewareMixin, LifespanMixin):
                     )
                     api_transformer.mount("", asgi_app)
                     asgi_app = api_transformer
+                    wrapped_transformer = api_transformer
                 else:
                     # Transform the asgi app.
                     asgi_app = api_transformer(asgi_app)
 
             if asgi_app is not api:
-                lifespan_apps.append(asgi_app)
+                lifespan_apps.append((asgi_app, wrapped_transformer))
 
         cors_options = App._cors_options()
         asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
+            asgi_app,
+            manager=self._session_token_manager,
+            trusted_proxy_hops=get_config().trusted_proxy_hops,
         )
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
@@ -1451,45 +1426,23 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
+            trusted_proxy_hops=config.trusted_proxy_hops,
         )
 
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (_upload)."""
-        from reflex_components_core.core.upload import Upload, get_upload_dir
+    @staticmethod
+    def _lifecycle_plugins() -> list[Plugin]:
+        """The plugins the app's lifecycle hooks run, in order.
 
-        if not self._api:
-            return
-        config = get_config()
-        upload_is_used_marker = (
-            prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-        )
-        if Upload.is_used or upload_is_used_marker.exists():
-            # To upload files.
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                upload(self),
-                methods=["POST"],
-            )
-
-            # To access uploaded files.
-            self._api.mount(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                UploadedFilesHeadersMiddleware(StaticFiles(directory=get_upload_dir())),
-                name="uploaded_files",
-            )
-
-            upload_is_used_marker.parent.mkdir(parents=True, exist_ok=True)
-            upload_is_used_marker.touch()
-        if codespaces.is_running_in_codespaces():
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
-                codespaces.auth_codespace,
-                methods=["GET"],
-            )
-        if environment.REFLEX_ADD_ALL_ROUTES_ENDPOINT.get():
-            self.add_all_routes_endpoint()
+        Returns:
+            An implicit ``UploadPlugin`` when the config lists none in
+            ``plugins``, first so the upload route precedes any route a
+            configured plugin adds, then the configured plugins.
+        """
+        plugins = list(get_config().plugins)
+        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
+            plugins.insert(0, upload_plugin)
+        return plugins
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:
@@ -1647,6 +1600,7 @@ class App(MiddlewareMixin, LifespanMixin):
             msg = "Route must be set if component is not a callable."
             raise exceptions.RouteValueError(msg)
 
+        default_404 = route == constants.Page404.SLUG and component is None
         if route == constants.Page404.SLUG:
             if component is None:
                 from reflex_components_core.el.elements import span
@@ -1667,7 +1621,10 @@ class App(MiddlewareMixin, LifespanMixin):
         for load_event in event_sequence(on_load):
             _check_not_undecorated_state_method(load_event, "on_load")
 
-        if isinstance(component, Callable):
+        if default_404:
+            # The framework's page, so no user module to mirror.
+            source_module = None
+        elif isinstance(component, Callable):
             source_module = memo_paths.capture_source_module(component)
         else:
             # The user passed a pre-built Component instance — fall back to
@@ -1788,7 +1745,12 @@ class App(MiddlewareMixin, LifespanMixin):
             Returns:
                 Whether the route belongs to the app rather than a plugin.
             """
-            return format.format_route(route) in app_routes
+            route = format.format_route(route)
+            return (
+                route in app_routes
+                or self._find_route_conflict(app_routes, route, match_only=True)
+                is not None
+            )
 
         def make_add_page(plugin_name: str) -> AddPageProtocol:
             """Create a staged page registrar bound to one plugin.
@@ -1839,7 +1801,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
                 existing_routes = app_routes.keys() | route_owners.keys()
                 if conflict := self._find_route_conflict(existing_routes, route_key):
-                    existing_route, existing_segment, new_segment = conflict
+                    existing_route, reason = conflict
                     existing_owner = (
                         "the app"
                         if existing_route in app_routes
@@ -1849,8 +1811,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         f"Plugin {plugin_name} tried to register route "
                         f"`{route_key}`, but it conflicts with route "
                         f"`{existing_route}` defined by {existing_owner}; "
-                        "dynamic segment names must match "
-                        f"(`{existing_segment}` != `{new_segment}`)."
+                        f"{reason}."
                     )
                     raise exceptions.RouteValueError(msg)
 
@@ -1939,12 +1900,15 @@ class App(MiddlewareMixin, LifespanMixin):
             return None
 
         n_states_before = len(all_base_state_classes)
-        component = compiler.compile_unevaluated_page(
-            route,
-            self._unevaluated_pages[route],
-            self.style,
-            self.theme,
-        )
+        # The same names the compiling process drew for this page (a
+        # ``ClientStateVar`` created inside the page function is used by both).
+        with seeded_unique_variable_names(route):
+            component = compiler.compile_unevaluated_page(
+                route,
+                self._unevaluated_pages[route],
+                self.style,
+                self.theme,
+            )
 
         # Indicate that evaluating this page creates one or more state classes.
         if len(all_base_state_classes) > n_states_before:
@@ -1953,7 +1917,6 @@ class App(MiddlewareMixin, LifespanMixin):
         self._evaluated_pages.add(route)
 
         # Add the page.
-        self._check_routes_conflict(route)
         if save_page:
             self._pages[route] = component
         return component
@@ -2004,43 +1967,42 @@ class App(MiddlewareMixin, LifespanMixin):
             four_oh_four_load_events,
         )
 
-    def _check_routes_conflict(self, new_route: str):
-        """Verify if there is any conflict between the new route and any existing route.
-
-        Based on conflicts that React Router would throw if not intercepted.
-
-        Args:
-            new_route: the route being newly added.
+    def _check_routes_conflict(self) -> None:
+        """Check app routes once before evaluating pages.
 
         Raises:
-            RouteValueError: exception showing which conflict exist with the route to be added
+            RouteValueError: Two routes collide or disagree on a dynamic name.
         """
-        from reflex_base.utils.exceptions import RouteValueError
-
-        conflict = self._find_route_conflict(self._pages, new_route)
-        if conflict is not None:
-            route, existing_segment, new_segment = conflict
-            msg = (
-                "You cannot use different slug names for the same dynamic path "
-                f"in  {route} and {new_route} "
-                f"('{existing_segment}' != '{new_segment}')"
-            )
-            raise RouteValueError(msg)
+        # Only routes sharing the literal prefix before the first argument
+        # (or internal segment marker) can conflict. Static routes group by
+        # their entire path, so unrelated pages never need pairwise checks.
+        groups: dict[str, list[str]] = {}
+        for route in self._unevaluated_pages:
+            prefix = route.partition("[")[0].partition("__")[0].lower()
+            candidates = groups.setdefault(prefix, [])
+            if conflict := self._find_route_conflict(candidates, route):
+                existing, reason = conflict
+                msg = f"Route `{route}` conflicts with route `{existing}`; {reason}."
+                raise exceptions.RouteValueError(msg)
+            candidates.append(route)
 
     @staticmethod
     def _find_route_conflict(
-        existing_routes: Collection[str], new_route: str
-    ) -> tuple[str, str, str] | None:
-        """Find an existing route with incompatible dynamic segment names.
+        existing_routes: Collection[str], new_route: str, *, match_only: bool = False
+    ) -> tuple[str, str] | None:
+        """Find a duplicate path or incompatible dynamic segment names.
 
         Args:
             existing_routes: Routes already occupying the router tree.
             new_route: The route being added.
+            match_only: For plugin probes, require a full path match, not just
+                a conflicting dynamic segment in a shared prefix.
 
         Returns:
-            The conflicting route and differing segment names, or ``None``.
+            The conflicting route and reason, or ``None``.
         """
-        if "[" not in new_route:
+        # Only the exact index route serves the root.
+        if not existing_routes or new_route == constants.PageNames.INDEX_ROUTE:
             return None
 
         segments = (
@@ -2048,52 +2010,49 @@ class App(MiddlewareMixin, LifespanMixin):
             constants.RouteRegex.DOUBLE_SEGMENT,
             constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
         )
-        replaced_new_route = replace_brackets_with_keywords(new_route)
+        new_parts = replace_brackets_with_keywords(new_route).split("/")
         for route in existing_routes:
-            replaced_route = replace_brackets_with_keywords(route)
+            if route == constants.PageNames.INDEX_ROUTE:
+                continue
+            parts = replace_brackets_with_keywords(route).split("/")
             for rw, nrw, r, nr in zip(
-                replaced_route.split("/"),
-                replaced_new_route.split("/"),
-                route.split("/"),
-                new_route.split("/"),
-                strict=False,
+                parts, new_parts, route.split("/"), new_route.split("/"), strict=False
             ):
-                if r == nr:
+                if r == nr or (match_only and rw == nrw):
                     continue
-                if rw in segments and nrw in segments:
-                    # Two dynamic segments with different names cannot share
-                    # the same position in the route tree.
-                    return route, r, nr
-                # A static segment differing from the other route's segment
-                # (static or dynamic) splits into its own subtree, so the rest
-                # of the route cannot conflict. e.g. /posts/[id]/info/[slug1]
-                # and /posts/[id]/info1/[slug1] is always going to be valid
-                # since info1 will break away into its own tree; likewise
-                # /posts/all is a legal static sibling of /posts/[id].
-                break
+                if rw in segments or nrw in segments:
+                    if not match_only and rw in segments and nrw in segments:
+                        reason = f"dynamic segment names must match (`{r}` != `{nr}`)"
+                        return route, reason
+                    # A static sibling of a dynamic segment starts its own subtree.
+                    break
+                if rw.lower() != nrw.lower():
+                    break
+            else:
+                if len(parts) == len(new_parts):
+                    return route, "routes are matched case-insensitively"
         return None
 
     def _get_frontend_packages(
         self,
-        imports: Mapping[str, Collection[ImportVar]],
+        imports: Mapping[str, Collection[ImportVar]] | set[str],
     ) -> None:
         """Gets the frontend packages to be installed and filters out the unnecessary ones.
 
         Args:
-            imports: A dictionary containing the imports used in the current page.
-
-        Example:
-            >>> _get_frontend_packages({"react": "16.14.0", "react-dom": "16.14.0"})
+            imports: Live import metadata or the cached set of installable libraries.
         """
+        libraries = (
+            imports if isinstance(imports, set) else installable_libraries(imports)
+        )
         dependencies = constants.PackageJson.DEPENDENCIES
         dev_dependencies = constants.PackageJson.DEV_DEPENDENCIES
         page_imports = {
             package_name
-            for import_name, tags in imports.items()
+            for import_name in libraries
             if (package_name := self._get_frontend_package_name(import_name))
             and package_name not in dependencies
             and package_name not in dev_dependencies
-            and any(tag.install for tag in tags)
         }
         pinned = {i.rpartition("@")[0] for i in page_imports if "@" in i}
         page_imports = {i for i in page_imports if i not in pinned}
@@ -2195,24 +2154,23 @@ class App(MiddlewareMixin, LifespanMixin):
         return None
 
     def _should_compile(self) -> bool:
-        """Check if the app should be compiled.
+        """Check explicit compile settings before deciding daemon ownership.
 
         Returns:
-            Whether the app should be compiled.
+            Whether this invocation may compile the frontend.
         """
         # Check the environment variable.
         if environment.REFLEX_SKIP_COMPILE.get():
             return False
 
-        nocompile = prerequisites.get_web_dir() / constants.NOCOMPILE_FILE
+        # The nocompile marker is the backend's: its first worker consumes it
+        # and stands down. The compile daemon and its children never read it.
+        if not environment.REFLEX_COMPILE_DAEMON.get():
+            nocompile = prerequisites.get_web_dir() / constants.NOCOMPILE_FILE
+            if nocompile.exists():
+                nocompile.unlink(missing_ok=True)
+                return False
 
-        # Check the nocompile file.
-        if nocompile.exists():
-            # Delete the nocompile file
-            nocompile.unlink(missing_ok=True)
-            return False
-
-        # By default, compile the app.
         return True
 
     def _setup_sticky_badge(self):
@@ -2276,6 +2234,7 @@ class App(MiddlewareMixin, LifespanMixin):
         use_rich: bool = True,
         trigger: CompileTrigger | None = None,
         compile_initial_state: bool = True,
+        serving: bool = False,
     ):
         """Compile the app and output it to the pages folder.
 
@@ -2287,6 +2246,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 on the ``compile`` telemetry event.
             compile_initial_state: Whether a skipped compile still serializes
                 the initial state.
+            serving: Whether this process serves the app after compiling.
 
         Raises:
             ReflexRuntimeError: When any page uses state, but no rx.State subclass is defined.
@@ -2294,8 +2254,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
-        with otel.compile_span(trigger, dry_run), _collect_declarations():
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
+        with (
+            _defer_full_collections(),
+            otel.compile_span(trigger, dry_run),
+            _collect_declarations(),
+        ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
                 if ctx is None:
@@ -2305,6 +2270,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         dry_run=dry_run,
                         use_rich=use_rich,
                         compile_initial_state=compile_initial_state,
+                        serving=serving,
                     )
                     return
 
@@ -2317,6 +2283,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             dry_run=dry_run,
                             use_rich=use_rich,
                             compile_initial_state=compile_initial_state,
+                            serving=serving,
                         )
                     except Exception as exc:
                         ctx.set_exception(exc)
@@ -2344,6 +2311,13 @@ class App(MiddlewareMixin, LifespanMixin):
         stateful_pages_marker = (
             prerequisites.get_backend_dir() / constants.Dirs.STATEFUL_PAGES
         )
+        content = json.dumps(list(self._stateful_pages))
+        # Skip an identical rewrite so file watchers see no spurious change.
+        if (
+            stateful_pages_marker.exists()
+            and stateful_pages_marker.read_text(encoding="utf-8") == content
+        ):
+            return
         stateful_pages_marker.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(
             dir=stateful_pages_marker.parent,
@@ -2353,8 +2327,7 @@ class App(MiddlewareMixin, LifespanMixin):
         os.close(fd)
         tmp_marker = Path(tmp_path)
         try:
-            with tmp_marker.open("w", encoding="utf-8") as f:
-                json.dump(list(self._stateful_pages), f)
+            tmp_marker.write_text(content, encoding="utf-8")
             tmp_marker.chmod(0o644)
             for attempt in range(100):
                 try:
@@ -2369,21 +2342,6 @@ class App(MiddlewareMixin, LifespanMixin):
         except BaseException:
             tmp_marker.unlink(missing_ok=True)
             raise
-
-    def add_all_routes_endpoint(self):
-        """Add an endpoint to the app that returns all the routes."""
-        if not self._api:
-            return
-
-        def all_routes(_request: Request) -> Response:
-            return JSONResponse(list(self._unevaluated_pages.keys()))
-
-        config = get_config()
-        self._api.add_route(
-            config.prepend_backend_path(str(constants.Endpoint.ALL_ROUTES)),
-            all_routes,
-            methods=["GET"],
-        )
 
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
@@ -2426,7 +2384,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.
@@ -2455,25 +2416,23 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
-                forked_context = None
+                # Without an event processor there is no context to fork, so
+                # check the session here, as a fork would.
+                _authorize_server_access(
+                    None if session_token is dataclasses.MISSING else session_token,
+                    token.ident,
+                )
+                modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                modify_state = forked_context.modify_state
             # Get exclusive access to the state.
-            async with self.state_manager.modify_state_with_links(
+            async with modify_state(
                 token, previous_dirty_vars=previous_dirty_vars, **context
             ) as state:
                 # No other event handler can modify the state while in this context.
-                if forked_context is None:
-                    yield state
-                else:
-                    # An awaited handler runs inline on the locked tree. A plain
-                    # try/finally: this is also the shared-state fan-out path.
-                    forked_context.set_locked_root(state._get_root_state())
-                    try:
-                        yield state
-                    finally:
-                        await forked_context.release_lock()
+                yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
                 if delta:
@@ -2734,6 +2693,9 @@ class EventNamespace(AsyncNamespace):
     _CLIENT_ERROR_WINDOW_SECONDS = 60.0
     _MAX_CLIENT_ERRORS_PER_WINDOW = 20
 
+    # Longest request id accepted on an event; the frontend's are far shorter.
+    _MAX_REQUEST_ID_LENGTH = 64
+
     def __init__(self, namespace: str, app: App):
         """Initialize the event namespace.
 
@@ -2754,6 +2716,9 @@ class EventNamespace(AsyncNamespace):
         # connect time instead of for every event on the connection.
         self._static_router_data: dict[str, dict[str, Any]] = {}
 
+        # The page load each SID connected from, dropped as soon as the socket
+        # disconnects: a script a backend task awaits stops with its page.
+        self._sid_pages: dict[str, PageId] = {}
         self._sessions: dict[str, _SocketSession] = {}
 
         # Start time and count of the current process-wide client_error window.
@@ -2795,16 +2760,27 @@ class EventNamespace(AsyncNamespace):
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
             auth: The payload of the socket.io CONNECT packet. The frontend
-                puts its hydrate event here so it is processed without waiting
-                for the connect acknowledgement round trip.
+                puts its client token and hydrate event here, so the token
+                stays out of the socket URL and the event is processed without
+                waiting for the connect acknowledgement round trip.
         """
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
+        token = backend_url = ""
+        page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
             frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
+            if isinstance(
+                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
+            ):
+                token = client_token
+            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
+            backend_url = format.reported_backend_url(
+                auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
+            )
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2830,12 +2806,10 @@ class EventNamespace(AsyncNamespace):
                 },
                 to=sid,
             )
-        query_params = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
-        token_list = query_params.get("token", [])
-        token = token_list[0] if token_list else ""
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
-            if not token:
+            # A token in the namespace of shared states would open one.
+            if not token or token.startswith(SHARED_TOKEN_PREFIX):
                 token = str(uuid.uuid4())
                 await self.emit("new_token", token, to=sid)
         else:
@@ -2853,9 +2827,17 @@ class EventNamespace(AsyncNamespace):
         try:
             if token:
                 # The boot event records the new sid and token under its state lock.
-                await self.link_token_to_sid(
+                new_token = await self.link_token_to_sid(
                     sid, token, update_state=boot_event is None
                 )
+                if (processor := self.app._event_processor) is not None:
+                    # A tab that reloaded or left the page stopped its scripts;
+                    # one given a new token takes them along.
+                    processor._browser_calls.connecting(
+                        ClientToken(token),
+                        page,
+                        None if new_token is None else ClientToken(new_token),
+                    )
             else:
                 logger.warning(f"No token provided in connection for session {sid}")
             if issued_session is not None:
@@ -2875,20 +2857,53 @@ class EventNamespace(AsyncNamespace):
             if otel.enabled:
                 otel.record_connection(1)
 
-            # Headers, client IP, and session id cannot change for the lifetime of
-            # the connection; compute them once instead of on every event.
-            self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            # Headers, client IP, session id and backend url cannot change for the
+            # lifetime of the connection; compute them once instead of on every
+            # event.
+            self._static_router_data[sid] = self._build_static_router_data(
+                sid, environ, backend_url
+            )
+            self._sid_pages[sid] = page
 
             if boot_event is not None:
                 await self.on_event(sid, boot_event)
         except Exception:
-            # A refused connect never reaches on_disconnect, so drop the token
-            # link and connection data made above before the error refuses it.
-            self._static_router_data.pop(sid, None)
-            self._sessions.pop(sid, None)
-            if (linked_token := self.sid_to_token.get(sid)) is not None:
-                await self._token_manager.disconnect_token(linked_token, sid)
+            await self._drop_refused_connect(sid)
             raise
+        self._resume_browser_calls(sid)
+
+    def _resume_browser_calls(self, sid: str) -> None:
+        """End the grace period of the browser calls of a socket's token, its connect accepted.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        if (processor := self.app._event_processor) is not None and (
+            token := self.sid_to_token.get(sid)
+        ) is not None:
+            processor._browser_calls.connected(ClientToken(token))
+
+    async def _drop_refused_connect(self, sid: str) -> None:
+        """Undo the token link and connection data on_connect made for a refused connect.
+
+        A refused connect never reaches on_disconnect, so this runs before the
+        error refuses it.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
+        self._sessions.pop(sid, None)
+        if (token := self.sid_to_token.get(sid)) is None:
+            return
+        if (processor := self.app._event_processor) is not None:
+            # The tab's browser calls, some maybe started by the boot event,
+            # wait for it as after a disconnect.
+            processor._browser_calls.disconnect(
+                ClientToken(token), processor.browser_call_grace_period
+            )
+        await self._token_manager.disconnect_token(token, sid)
 
     async def on_session_refresh(self, sid: str) -> None:
         """Renew credentials for the session already authenticated by this socket.
@@ -2916,12 +2931,16 @@ class EventNamespace(AsyncNamespace):
         socket_session.refresh_at = renewed.issued_at + manager.refresh_interval
         await self.emit("session_token", manager.encode(renewed, exchange=True), to=sid)
 
-    def _build_static_router_data(self, sid: str, environ: dict) -> dict[str, Any]:
+    def _build_static_router_data(
+        self, sid: str, environ: dict, backend_url: str = ""
+    ) -> dict[str, Any]:
         """Build the connection-scoped router_data entries for a socket.
 
         Args:
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
+            backend_url: The validated backend url the browser reported at
+                connect, or "" for none.
 
         Returns:
             The router_data entries that are constant for the connection.
@@ -2955,6 +2974,7 @@ class EventNamespace(AsyncNamespace):
             constants.RouteVar.SESSION_ID: sid,
             constants.RouteVar.HEADERS: headers,
             constants.RouteVar.CLIENT_IP: client_ip,
+            constants.RouteVar.BACKEND_URL: backend_url,
         }
 
     def on_disconnect(self, sid: str) -> asyncio.Task | None:
@@ -2970,6 +2990,7 @@ class EventNamespace(AsyncNamespace):
             otel.record_connection(-1)
         self._client_error_counts.pop(sid, None)
         self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
         self._sessions.pop(sid, None)
         # Get token before cleaning up
         disconnect_token = self.sid_to_token.get(sid)
@@ -2996,6 +3017,20 @@ class EventNamespace(AsyncNamespace):
             )
             return task
         return None
+
+    def _page_of(self, token: ClientToken) -> PageId | None:
+        """Get the page load of a client's tab, while it is connected to this worker.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id the tab connected with, or None when the token has no
+            socket on this worker. A socket loses its page as it disconnects,
+            before the token's link to it is cleaned up.
+        """
+        socket_record = self._token_manager.token_to_socket.get(token)
+        return None if socket_record is None else self._sid_pages.get(socket_record.sid)
 
     async def emit_update(
         self, update: StateUpdate, token: str, suppress_warnings: bool = False
@@ -3084,6 +3119,17 @@ class EventNamespace(AsyncNamespace):
             msg = f"Failed to deserialize event data: {fields}."
             raise exceptions.EventDeserializationError(msg) from ex
 
+        # The id the frontend gave this dispatch, to route the handler's
+        # results back to it. A wire field, not part of the Event: events the
+        # backend creates never carry one.
+        request_id = fields.get("id")
+        if request_id is not None and (
+            not isinstance(request_id, str)
+            or not 0 < len(request_id) <= self._MAX_REQUEST_ID_LENGTH
+        ):
+            msg = f"Event request id must be a non-empty string of at most {self._MAX_REQUEST_ID_LENGTH} characters, got {request_id!r}."
+            raise exceptions.EventDeserializationError(msg)
+
         static_router_data = self._static_router_data.get(sid)
         if static_router_data is None:
             # The connection was not seen by on_connect (e.g. namespace created
@@ -3119,14 +3165,16 @@ class EventNamespace(AsyncNamespace):
         ).removeprefix("/")
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, session_token=session
+                token, event, request_id=request_id, session_token=session
             )
         else:
             with otel.remote_context(fields):
                 future = await self.app.event_processor.enqueue(
-                    token, event, session_token=session
+                    token, event, request_id=request_id, session_token=session
                 )
-        if self._warn_dropped_results:
+        # With a request id the value goes back to the frontend caller. An event
+        # the frontend sends on its own, such as on_load, has none and drops it.
+        if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
             )
@@ -3249,9 +3297,23 @@ class EventNamespace(AsyncNamespace):
         # handlers (e.g. error trackers) receive client errors too.
         self.app.frontend_exception_handler(Exception(report))
 
+    async def on_result(self, sid: str, data: Any = None):
+        """Settle a browser call the backend awaits with the result the browser sent.
+
+        Args:
+            sid: The Socket.IO session id.
+            data: ``{"rid": <request id>, "json": <the result as UTF-8 JSON
+                bytes>}``, or ``{"rid": <request id>, "error": {...}}`` when
+                the script failed.
+        """
+        if not isinstance(data, dict) or not isinstance(rid := data.get(RID_KEY), str):
+            logger.debug(f"Ignoring malformed result payload from SID {sid}.")
+            return
+        self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
+
     async def link_token_to_sid(
         self, sid: str, token: str, *, update_state: bool = True
-    ):
+    ) -> str | None:
         """Link a token to a session id.
 
         Args:
@@ -3261,6 +3323,9 @@ class EventNamespace(AsyncNamespace):
                 now. The connect skips it when the CONNECT packet carries the
                 boot event, which records them as the connection's first event
                 without an extra load and save of the whole state tree.
+
+        Returns:
+            The new token the tab was given when its token is a duplicate, or None.
         """
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
@@ -3292,27 +3357,25 @@ class EventNamespace(AsyncNamespace):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            try:
-                context = EventContext.get().fork(
-                    token=new_token or token, session_token=session
-                )
-            except LookupError:
-                # No request scope, for example a harness that connects directly.
-                context = contextlib.nullcontext()
-            with context:
-                async with self.app.state_manager.modify_state(
-                    BaseStateToken(ident=new_token or token, cls=self.app._state)
-                ) as state:
-                    state.router_data[constants.RouteVar.SESSION_ID] = sid
-                    # Record the identity the state was loaded under; duplicate-token
-                    # handling can hand back a fresh one here.
-                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
-                        new_token or token
-                    )
-                    # Rebuild from router_data to keep the session var in step with it.
-                    if (
-                        router_session := SessionData.from_router_data(
-                            state.router_data
-                        )
-                    ) != state.rx_router_session:
-                        state.rx_router_session = router_session
+            ident = new_token or token
+            state_token = BaseStateToken(ident=ident, cls=self.app._state)
+            with self.app.set_contexts():
+                try:
+                    ctx = EventContext.get().fork(token=ident, session_token=session)
+                except LookupError:
+                    # No request scope and no event processor, for example a
+                    # harness that connects directly: no event holds the state.
+                    modify_state = self.app.state_manager.modify_state(state_token)
+                else:
+                    modify_state = ctx.modify_state(state_token, with_links=False)
+            async with modify_state as state:
+                state.router_data[constants.RouteVar.SESSION_ID] = sid
+                # Record the identity the state was loaded under; duplicate-token
+                # handling can hand back a fresh one here.
+                state.router_data[constants.RouteVar.CLIENT_TOKEN] = ident
+                # Rebuild from router_data to keep the session var in step with it.
+                if (
+                    router_session := SessionData.from_router_data(state.router_data)
+                ) != state.rx_router_session:
+                    state.rx_router_session = router_session
+        return new_token
