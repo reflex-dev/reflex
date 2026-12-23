@@ -1,6 +1,7 @@
 """Custom build hook for Hatch."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -50,9 +51,8 @@ class CustomBuilder(BuildHookInterface):
     def stubs_are_complete(self) -> bool:
         """Report whether every stub this package ships is already present.
 
-        The generator logs and skips a module it cannot import, so a failed run
-        can leave some stubs written and others missing. `pyi_hashes.json` names
-        the full set.
+        A generator run that fails partway can leave some stubs written and
+        others missing. `pyi_hashes.json` names the full set.
 
         Returns:
             Whether every expected stub exists.
@@ -100,6 +100,8 @@ class CustomBuilder(BuildHookInterface):
         subprocess.run(
             [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
             check=True,
+            # Fail the build rather than ship it without a module's stub.
+            env={"PYI_GENERATOR_RAISE_FAILED_IMPORTS": "1", **os.environ},
         )
         self.marker().touch()
 

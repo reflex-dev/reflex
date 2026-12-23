@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -71,5 +72,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
             [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
             cwd=src_dir.parent,
             check=True,
+            # Fail the build rather than ship it without a module's stub.
+            env={"PYI_GENERATOR_RAISE_FAILED_IMPORTS": "1", **os.environ},
         )
         self._marker().touch()

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import shutil
+import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
@@ -20,6 +21,9 @@ REPO_ROOT = Path(__file__).parents[2]
 # The build hook that regenerates the stubs. The sdist ships it so that the
 # wheel can be built from the sdist; the wheel itself has no use for it.
 BUILD_HOOK = "scripts/hatch_build.py"
+
+# The build hook the component packages share.
+STUB_PACKAGE_HOOK = "packages/hatch-reflex-pyi/src/hatch_reflex_pyi/plugin.py"
 
 # Everything the reflex distributions are meant to ship: the package and its
 # generated stubs.
@@ -239,8 +243,8 @@ EXPECTED_STUBS = ["reflex/__init__.pyi", "reflex/experimental/memo.pyi"]
         # A fresh clone has no stubs — they are gitignored — so the editable
         # install that `uv sync` performs is what creates them.
         ("editable", [], True),
-        # The generator logs and skips a module it cannot import, so a failed
-        # run leaves a partial set that must not suppress the next one.
+        # A generator run that fails partway leaves a partial set that must not
+        # suppress the next one.
         ("editable", EXPECTED_STUBS[:1], True),
         ("standard", EXPECTED_STUBS, True),
     ],
@@ -328,6 +332,61 @@ def test_build_hook_ignores_marker_for_incomplete_editable_build(
     hook.initialize("editable", {})
 
     assert runs
+
+
+def stub_package_hook(root: Path, directory: Path):
+    """Load the component packages' build hook and instantiate it against a root.
+
+    Args:
+        root: The project root the hook runs against.
+        directory: The build output directory.
+
+    Returns:
+        The hook instance bound to `root`.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "hatch_reflex_pyi_plugin", REPO_ROOT / STUB_PACKAGE_HOOK
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "fake-pkg"\nversion = "0.0.0"\n'
+    )
+    builder = WheelBuilder(str(root))
+    return module.ReflexPyiBuildHook(
+        str(root), {}, builder.config, builder.metadata, str(directory), "wheel"
+    )
+
+
+@pytest.mark.parametrize("hook_path", [BUILD_HOOK, STUB_PACKAGE_HOOK])
+def test_build_fails_when_a_module_cannot_be_imported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook_path: str
+):
+    """A stub that cannot be generated must not be silently left out of the build."""
+    monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", raising=False)
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    if hook_path == BUILD_HOOK:
+        (tmp_path / "scripts").mkdir()
+        package = tmp_path / "reflex" / "experimental"
+        hook = build_hook(tmp_path, directory)[1]
+        marker = hook.marker()
+    else:
+        package = tmp_path / "src" / "fake_pkg"
+        hook = stub_package_hook(tmp_path, directory)
+        marker = hook._marker()
+    package.mkdir(parents=True)
+    # Two modules, since a single one is never handed to the worker pool.
+    (package / "working.py").write_text("VALUE = 1\n")
+    (package / "broken.py").write_text("import missing_build_dependency\n")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        hook.initialize("standard", {})
+
+    assert not marker.exists()
 
 
 REFLEX_BASE = REPO_ROOT / "packages" / "reflex-base"
