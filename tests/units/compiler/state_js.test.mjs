@@ -257,6 +257,12 @@ async function setup({
     "$/utils/helpers/throttle": { default() {} },
     "$/utils/helpers/upload": { uploadFiles() {} },
     "$/utils/reflex": { reflex: {} },
+    "$/utils/scripts": { default: null },
+    "$/utils/helpers/script_modules": {
+      createScriptModules: () => {
+        throw new Error("No module loaders expected");
+      },
+    },
   };
   const module = new vm.SourceTextModule(source, {
     context,

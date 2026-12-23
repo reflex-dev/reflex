@@ -795,13 +795,18 @@ def run_uvicorn_backend(host: str, port: int, loglevel: LogLevel):
         log_level=loglevel.value,
         reload=True,
         reload_dirs=list(map(str, get_reload_paths())),
-        # uvicorn's reload filter defaults to *.py only, so markdown/data edits
-        # would never trigger a reload; include the content suffixes too.
-        reload_includes=(
-            ["*.py", "*.md", "*.mdx"]
-            if environment.REFLEX_COMPILE_CACHE.get()
-            else ["*.py"]
-        ),
+        # uvicorn's reload filter defaults to *.py only: include the content
+        # suffixes the compile cache reads, and the files the compile reads for
+        # the exports and npm imports of the app's JavaScript modules, as
+        # Granian reloads for.
+        reload_includes=[
+            *(
+                ["*.py", "*.md", "*.mdx"]
+                if environment.REFLEX_COMPILE_CACHE.get()
+                else ["*.py"]
+            ),
+            *["*.js", "*.jsx", "*.mjs", "*.ts", "*.tsx", "*.mts", "*.css"],
+        ],
         reload_delay=0.1,
     )
 

@@ -96,6 +96,12 @@ export async function createQueueRuntime(
       uploadFiles: uploadFiles ?? unused,
     },
     "$/utils/reflex": { reflex: {} },
+    "$/utils/scripts": { default: null },
+    "$/utils/helpers/script_modules": {
+      createScriptModules: () => {
+        throw new Error("No module loaders expected");
+      },
+    },
     ...dependencyOverrides,
   };
   // Let Node parse the unchanged module; only expose private state to tests.

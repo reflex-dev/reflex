@@ -14,6 +14,8 @@ import { app, eventLoop } from "$/utils/context-registry";
 // This module's own exports, passed to server-provided scripts by runScript.
 import * as stateExports from "$/utils/state";
 import { reflex } from "$/utils/reflex";
+import { createScriptModules } from "$/utils/helpers/script_modules";
+import scriptModules from "$/utils/scripts";
 import {
   CLIENT_STATE_REF,
   getClientState,
@@ -821,6 +823,21 @@ const runScript = (code, addEvents, socket, navigate, params) => {
   );
 };
 
+// A null registry lets the bundler remove the loader from apps without modules.
+const scripts = scriptModules && createScriptModules(scriptModules);
+
+/**
+ * Report an error thrown by code an event ran, as an uncaught error would be.
+ * @param {string} name The event's name, logged with the error.
+ * @param {any} error The error.
+ */
+const reportEventError = (name, error) => {
+  console.log(name, error);
+  if (window?.onerror) {
+    window.onerror(error.message, null, null, null, error);
+  }
+};
+
 /**
  * Invoke an event's result callback, if it declared one.
  *
@@ -1341,10 +1358,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
         params,
       );
     } catch (e) {
-      console.log("_client_state_get", e);
-      if (window?.onerror) {
-        window.onerror(e.message, null, null, null, e);
-      }
+      reportEventError("_client_state_get", e);
     }
     return;
   }
@@ -1366,10 +1380,26 @@ export const applyEvent = async (event, socket, navigate, params) => {
         params,
       );
     } catch (e) {
-      console.log(event.name, e);
-      if (window?.onerror) {
-        window.onerror(e.message, null, null, null, e);
+      reportEventError(event.name, e);
+    }
+    return;
+  }
+
+  if (event.name === "_call_js") {
+    // processEvent applies a module call once its module has settled, but a
+    // caller of this exported function may not. A settled module's function
+    // runs before anything is awaited, so the next event sees what it did.
+    const load = scripts?.pendingModuleLoad(event);
+    if (load) await load;
+    try {
+      if (!scripts) {
+        throw new TypeError(
+          "Import JavaScript modules before the app compiles.",
+        );
       }
+      scripts.callModuleFunction(event.payload);
+    } catch (e) {
+      reportEventError("_call_js", e);
     }
     return;
   }
@@ -1569,9 +1599,18 @@ export const processEvent = async (socket, navigate, params) => {
     return;
   }
 
-  // Only proceed if we're not already processing an event.
+  // Stop when nothing is queued. A drain that is already running does not stop
+  // this one: each applies the events it takes off the queue.
   if (event_queue.length === 0) {
     return;
+  }
+
+  // A module call stays at the head of the queue while its module loads, so
+  // no event after it starts before its function has run.
+  const moduleLoad = scripts?.pendingModuleLoad(event_queue[0]);
+  if (moduleLoad !== undefined) {
+    await moduleLoad;
+    return processEvent(socket, navigate, params);
   }
 
   // Apply the next event in the queue.
@@ -2337,6 +2376,23 @@ export const applyEventActions = (
 };
 
 /**
+ * Get the key that debounce and throttle track events by.
+ *
+ * Every module call is a `_call_js` event, so its key also names the module
+ * and the function: calls of different functions keep separate timers.
+ * @param {{name: string, payload?: any}[]} events The events.
+ * @returns {string} The key.
+ */
+export const eventActionKey = (events) =>
+  events
+    .map(({ name, payload }) =>
+      name === "_call_js"
+        ? `${name}:${payload.module}:${payload.function}`
+        : name,
+    )
+    .join("+++");
+
+/**
  * Package client-side storage values as payload to send to the
  * backend with the hydrate event
  * @param client_storage The client storage object from context.js
@@ -2610,7 +2666,7 @@ export const useEventLoop = (
       },
       event_actions,
       args,
-      _events.map((e) => e.name).join("+++"),
+      eventActionKey(_events),
       () => !!socket.current?.connected,
     );
   }, []);

@@ -161,6 +161,37 @@ describe("_call_script", () => {
   });
 });
 
+test("event code that throws is logged, and reported to window.onerror", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const onerror = vi.fn();
+  const error = new Error("The callback failed.");
+  const fail = () => {
+    throw error;
+  };
+  const callFunction = { name: "_call_function", payload: { function: fail } };
+  window.onerror = onerror;
+  await applyEvent(callFunction, null, null, null);
+  await applyEvent(
+    { name: "_client_state_get", payload: { var_name: "x", callback: fail } },
+    null,
+    null,
+    null,
+  );
+  window.onerror = null;
+  await applyEvent(callFunction, null, null, null);
+  const logged = [...log.mock.calls];
+  log.mockRestore();
+  expect(logged).toEqual([
+    ["_call_function", error],
+    ["_client_state_get", error],
+    ["_call_function", error],
+  ]);
+  expect(onerror.mock.calls).toEqual([
+    ["The callback failed.", null, null, null, error],
+    ["The callback failed.", null, null, null, error],
+  ]);
+});
+
 describe("awaited script results", () => {
   const awaited = (event, socket = connectedSocket()) => ({
     socket,
@@ -525,4 +556,27 @@ describe("awaited script results", () => {
     ]);
     expect(socket.emit).not.toHaveBeenCalled();
   });
+});
+
+test("a late module call explains why the app has no loaders", async () => {
+  const previous = window.onerror;
+  const report = vi.fn();
+  window.onerror = report;
+  try {
+    await applyEvent(
+      {
+        name: "_call_js",
+        payload: { module: "app.party", function: "start", args: [] },
+      },
+      null,
+      null,
+      null,
+    );
+    const message = "Import JavaScript modules before the app compiles.";
+    expect(report.mock.calls).toEqual([
+      [message, null, null, null, new TypeError(message)],
+    ]);
+  } finally {
+    window.onerror = previous;
+  }
 });

@@ -22,7 +22,8 @@ class JsState(rx.State):
 
 def test_rx_js_is_reflex_base_js():
     """rx.js exposes exactly the public functions of reflex_base.js."""
-    assert js.__all__ == ["ref"]
+    assert js.__all__ == ["module", "ref"]
+    assert rx.js.module is js.module
     assert rx.js.ref is js.ref
 
 

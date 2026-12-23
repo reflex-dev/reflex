@@ -664,6 +664,7 @@ def _frontend_packages_cache_payload(
     development_dependencies: set[str],
     frozen_lockfile: bool,
     install_package_managers: Sequence[str],
+    prune: bool,
 ) -> str:
     """Cache fingerprint for frontend package installs.
 
@@ -672,13 +673,14 @@ def _frontend_packages_cache_payload(
         development_dependencies: Development packages requested by plugins and config.
         frozen_lockfile: Whether bun should enforce the existing lockfile.
         install_package_managers: The package manager paths in priority order.
+        prune: Whether packages no longer requested are removed.
 
     Returns:
         Stable fingerprint string for the cached procedure.
     """
     payload = (
         f"{sorted(packages)!r},{sorted(development_dependencies)!r},"
-        f"{frozen_lockfile!r},{list(install_package_managers)!r},"
+        f"{frozen_lockfile!r},{list(install_package_managers)!r},{prune!r},"
         f"{sorted(constants.PackageJson.DEPENDENCIES.items())!r},"
         f"{sorted(constants.PackageJson.DEV_DEPENDENCIES.items())!r},"
         f"{sorted(constants.PackageJson.OVERRIDES.items())!r}"
@@ -698,6 +700,7 @@ def _install_frontend_packages(
     development_dependencies: set[str],
     frozen_lockfile: bool,
     install_package_managers: Sequence[str],
+    prune: bool,
 ):
     """Install on a cache miss and track local outputs when root locks are read-only.
 
@@ -706,6 +709,7 @@ def _install_frontend_packages(
         development_dependencies: Requested development packages.
         frozen_lockfile: Whether to enforce the recovered lockfile.
         install_package_managers: Package managers in priority order.
+        prune: Whether packages that nothing requests any more are removed.
 
     Returns:
         Generated lockfile digests when the root files are read-only.
@@ -718,7 +722,11 @@ def _install_frontend_packages(
         # lookup would discard the previous install's intentionally different output.
         frontend_skeleton.sync_root_lockfiles_to_web()
     _run_frontend_install(
-        packages, development_dependencies, frozen_lockfile, install_package_managers
+        packages,
+        development_dependencies,
+        frozen_lockfile,
+        install_package_managers,
+        prune,
     )
     if not persist:
         _drop_lockfile_of_other_package_manager(install_package_managers[0])
@@ -731,6 +739,7 @@ def _run_frontend_install(
     development_dependencies: set[str],
     frozen_lockfile: bool,
     install_package_managers: Sequence[str],
+    prune: bool,
 ):
     """Installs the base and custom frontend packages.
 
@@ -758,6 +767,7 @@ def _run_frontend_install(
         frozen_lockfile: Whether bun should enforce the existing lockfile.
         install_package_managers: The package manager paths in priority
             order (primary plus fallbacks).
+        prune: Whether packages that nothing requests any more are removed.
 
     Example:
         >>> install_frontend_packages({"react", "react-dom"}, get_config())
@@ -807,7 +817,7 @@ def _run_frontend_install(
     # the wrong section. bun and npm both update the existing entry
     # in-place on a re-add and won't move it across sections, so misplaced
     # entries must be removed first to land in the correct one.
-    stale_packages = existing_names - needed_names
+    stale_packages = existing_names - needed_names if prune else set()
     misplaced_in_dev = (wanted_dep_names & existing_dev_deps) - existing_deps
     misplaced_in_deps = (wanted_dev_dep_names & existing_deps) - existing_dev_deps
     to_remove = stale_packages | misplaced_in_dev | misplaced_in_deps
@@ -894,8 +904,16 @@ def _run_frontend_install(
         )
 
 
-def install_frontend_packages(packages: set[str], config: Config):
-    """Install frontend packages while respecting the canonical root bun.lock."""
+def install_frontend_packages(packages: set[str], config: Config, prune: bool = True):
+    """Install frontend packages while respecting the canonical root bun.lock.
+
+    Args:
+        packages: The packages the app imports, and those in ``frontend_packages``.
+        config: The app's config.
+        prune: Whether packages that nothing requests any more are removed. An
+            install that knows only some of the packages, as one before the
+            app's JavaScript modules are read, keeps the rest and their pins.
+    """
     install_package_managers = tuple(
         get_nodejs_compatible_package_managers(raise_on_none=True)
     )
@@ -925,6 +943,7 @@ def install_frontend_packages(packages: set[str], config: Config):
         development_dependencies,
         config.frozen_lockfile,
         install_package_managers,
+        prune,
     )
     # Repair even on cache hits. Restoring a root manifest on a miss also
     # supplies the current framework commands.
