@@ -49,6 +49,25 @@ class ScanStatus(enum.Enum):
     GETTING_IMPORT = enum.auto()
 
 
+# Instructions that only support the call or the instruction that follows them.
+_IGNORED_OPS = frozenset({"CACHE", "EXTENDED_ARG", "PRECALL", "PUSH_NULL"})
+
+# Instructions between `get_state` being awaited and its result being used, and
+# those that `handle_getting_state_post_await` follows the result through.
+_POST_AWAIT_OPS = frozenset({
+    "END_SEND",
+    "JUMP_BACKWARD_NO_INTERRUPT",
+    "LOAD_ATTR",
+    "LOAD_COMMON_CONSTANT",
+    "LOAD_CONST",
+    "LOAD_METHOD",
+    "RESUME",
+    "SEND",
+    "STORE_FAST",
+    "YIELD_VALUE",
+})
+
+
 class UntrackedLocalVarError(VarValueError):
     """Raised when a local variable is referenced, but it is not tracked in the current scope."""
 
@@ -109,12 +128,19 @@ class DependencyTracker:
     # the meaning of: those that resolved to nothing, a property or a method.
     rebindable: set[str] = dataclasses.field(default_factory=set)
 
+    # States used as a value (passed to a call, stored, compared) instead of for
+    # an attribute, so that any of their vars may have been read out of sight.
+    escaped: set[type[BaseState]] = dataclasses.field(default_factory=set)
+
     scan_status: ScanStatus = dataclasses.field(default=ScanStatus.SCANNING)
     top_of_stack: str | None = dataclasses.field(default=None)
 
     tracked_locals: dict[str, type[BaseState] | ModuleType] = dataclasses.field(
         default_factory=dict
     )
+
+    # Tracked locals that hold what was imported, not an instance of that state.
+    imported_locals: set[str] = dataclasses.field(default_factory=set)
 
     _getting_state_class: type[BaseState] | ModuleType | None = dataclasses.field(
         default=None
@@ -149,6 +175,39 @@ class DependencyTracker:
         for state_name, dep_name in tracker.dependencies.items():
             self.dependencies.setdefault(state_name, set()).update(dep_name)
         self.rebindable.update(tracker.rebindable)
+        self.escaped.update(tracker.escaped)
+
+    def _mark_escaped(self, local_name: str | None) -> None:
+        """Record that a state was used as a value.
+
+        Args:
+            local_name: The local holding it. Ignored if it holds something else.
+        """
+        if local_name in self.tracked_locals and local_name not in self.imported_locals:
+            self.escaped.add(assert_base_state(self.tracked_locals[local_name]))
+
+    def _check_escape(self, instructions: list[dis.Instruction]) -> None:
+        """Stop following the state on top of the stack if it is used as a value.
+
+        Args:
+            instructions: Up to four instructions, ending with the one that uses it.
+        """
+        opname = instructions[-1].opname
+        if self.scan_status == ScanStatus.GETTING_STATE_POST_AWAIT:
+            if opname in _POST_AWAIT_OPS:
+                return
+        elif opname in ("COPY", "LOAD_ATTR", "LOAD_METHOD") or (
+            # `cast(SomeType, self)` leaves the same state on the stack.
+            opname == "CALL"
+            and instructions[-1].argval == 2
+            and instructions[0].opname == "LOAD_GLOBAL"
+            and self._get_globals().get(instructions[0].argval) is cast
+        ):
+            return
+        if opname not in ("STORE_ATTR", "DELETE_ATTR"):
+            self._mark_escaped(self.top_of_stack)
+        self.top_of_stack = None
+        self.scan_status = ScanStatus.SCANNING
 
     def get_tracked_local(self, local_name: str) -> type[BaseState] | ModuleType:
         """Get the value of a local name tracked in the current function scope.
@@ -335,6 +394,7 @@ class DependencyTracker:
             self.tracked_locals[instruction.argval] = self.tracked_locals.pop(
                 self.top_of_stack
             )
+            self.imported_locals.discard(instruction.argval)
             self.top_of_stack = None
             self.scan_status = ScanStatus.SCANNING
         elif instruction.opname in ("LOAD_ATTR", "LOAD_METHOD"):
@@ -422,7 +482,23 @@ class DependencyTracker:
         Recursively called when the function makes a method call on "self" or
         define comprehensions or nested functions that may reference "self".
         """
-        for instruction in dis.get_instructions(self.func):
+        bytecode = dis.Bytecode(self.func)
+        # Closures are built by loading the cells of these names, not their values.
+        cells = {*bytecode.codeobj.co_cellvars, *bytecode.codeobj.co_freevars}
+        instructions = [i for i in bytecode if i.opname not in _IGNORED_OPS]
+        for index, instruction in enumerate(instructions):
+            if self.scan_status in (
+                ScanStatus.GETTING_ATTR,
+                ScanStatus.GETTING_STATE_POST_AWAIT,
+            ):
+                self._check_escape(instructions[max(index - 3, 0) : index + 1])
+            if (
+                instruction.opname
+                in ("LOAD_FAST_LOAD_FAST", "LOAD_FAST_BORROW_LOAD_FAST_BORROW")
+                and instruction.argval[0] not in cells
+            ):
+                # The value under the top of the stack can't be used for an attribute.
+                self._mark_escaped(instruction.argval[0])
             if self.scan_status == ScanStatus.GETTING_STATE:
                 self.handle_getting_state(instruction)
             elif self.scan_status == ScanStatus.GETTING_STATE_POST_AWAIT:
@@ -439,6 +515,10 @@ class DependencyTracker:
                     "LOAD_FAST_AND_CLEAR",
                 )
                 and instruction.argval in self.tracked_locals
+                and (
+                    instruction.opname == "LOAD_DEREF"
+                    or instruction.argval not in cells
+                )
             ):
                 # bytecode loaded the class instance to the top of stack, next load instruction
                 # is referencing an attribute on self
@@ -452,6 +532,7 @@ class DependencyTracker:
                     "STORE_FAST_LOAD_FAST",
                 )
                 and instruction.argval[-1] in self.tracked_locals
+                and instruction.argval[-1] not in cells
             ):
                 # Double LOAD_FAST family instructions load multiple values onto the stack,
                 # the last value in the argval list is the top of the stack.
@@ -463,6 +544,9 @@ class DependencyTracker:
             ):
                 self.load_attr_or_method(instruction)
                 self.top_of_stack = None
+            elif instruction.opname == "LOAD_GLOBAL" and instruction.argval == "super":
+                # `super()` only loads the state it reads from on python 3.12+.
+                self.escaped.add(self.state_cls)
             elif instruction.opname == "LOAD_CONST" and isinstance(
                 instruction.argval, CodeType
             ):
@@ -473,6 +557,7 @@ class DependencyTracker:
                         func=instruction.argval,
                         state_cls=self.state_cls,
                         tracked_locals=self.tracked_locals,
+                        imported_locals=self.imported_locals,
                     )
                 )
             elif instruction.opname == "IMPORT_NAME":
@@ -483,6 +568,7 @@ class DependencyTracker:
                 importlib.import_module(instruction.argval)
                 top_module_name = instruction.argval.split(".")[0]
                 self.tracked_locals[instruction.argval] = sys.modules[top_module_name]
+                self.imported_locals.add(instruction.argval)
                 self.top_of_stack = instruction.argval
             elif instruction.opname == "IMPORT_FROM":
                 if not self._last_import_name:
@@ -503,6 +589,7 @@ class DependencyTracker:
                     importlib.import_module(self._last_import_name),
                     instruction.argval,
                 )
+                self.imported_locals.add(instruction.argval)
                 # If we see a STORE_FAST, we can assign the top of stack to an aliased name.
                 self.top_of_stack = instruction.argval
             elif (
@@ -513,4 +600,5 @@ class DependencyTracker:
                 self.tracked_locals[instruction.argval] = self.tracked_locals.pop(
                     self.top_of_stack
                 )
+                self.imported_locals.add(instruction.argval)
                 self.top_of_stack = None

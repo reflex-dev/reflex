@@ -138,6 +138,27 @@ the default `cache=True`) that only depends on `counter_a`, so it only gets reco
 when `counter_a` changes. Similarly `last_counter_b_update` only depends on `counter_b`,
 and thus is updated only when `counter_b` changes.
 
+### How Dependencies Are Found
+
+Reflex finds the vars that a cached var depends on by looking at which attributes
+its getter reads from `self`, including in the methods and properties it uses. When
+the getter uses the state in a way that hides what is read, such as `super()`,
+`getattr(self, name)` or passing `self` to a function, the var is recomputed
+whenever anything in that state changes.
+
+If that is too often for an expensive getter, name the dependencies yourself and
+turn off the detection with `auto_deps=False`:
+
+```python
+class ReportState(rx.State):
+    rows: list[int] = []
+    title: str = ""
+
+    @rx.var(deps=["rows"], auto_deps=False)
+    def summary(self) -> str:
+        return build_summary(self)
+```
+
 ## Initial Values
 
 When the app is compiled, Reflex runs the getter of every computed var to get the

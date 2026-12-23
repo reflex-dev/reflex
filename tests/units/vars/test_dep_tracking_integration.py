@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any, cast
+
+import pytest
+from reflex_base.constants.state import FIELD_MARKER
+
 import reflex as rx
-from reflex.state import State
+from reflex.state import BaseState, State
 
 
 class IntegrationTestState(State):
@@ -316,3 +322,307 @@ def test_deps_override_delegating_to_super_does_not_recurse():
     assert StateWithDelegatingDeps._var_dependencies["values"] == {
         (StateWithDelegatingDeps.get_full_name(), "doubled")
     }
+
+
+def _read_total(state: Any) -> int:
+    """Read a state from outside its class, where the tracker does not look.
+
+    Args:
+        state: The state to read.
+
+    Returns:
+        A value computed from the state.
+    """
+    return state.base * 2
+
+
+def _first_of_two(state: Any, factor: int) -> int:
+    """Read a state passed ahead of another argument.
+
+    Args:
+        state: The state to read.
+        factor: What to multiply the value by.
+
+    Returns:
+        A value computed from the state.
+    """
+    return state.base * factor
+
+
+def via_super(self: Any) -> int:
+    return super(type(self), self).base * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def via_nested_function(self: Any) -> int:
+    def doubled(st: Any) -> int:
+        return st.base * 2
+
+    return doubled(self)
+
+
+def via_module_function(self: Any) -> int:
+    return _read_total(self)
+
+
+def via_first_argument(self: Any) -> int:
+    factor = 2
+    return _first_of_two(self, factor)
+
+
+def via_keyword(self: Any) -> int:
+    return _read_total(state=self)
+
+
+def via_getattr(self: Any) -> int:
+    name = "base"
+    return getattr(self, name) * 2
+
+
+def via_container(self: Any) -> int:
+    return sum(st.base for st in [self, self])
+
+
+def via_alias(self: Any) -> int:
+    st = self
+    return st.base * 2
+
+
+def via_lambda(self: Any) -> int:
+    return (lambda: _read_total(self))()
+
+
+def via_method(self: Any) -> int:
+    return self.passes_itself()
+
+
+def via_other_computed_var(self: Any) -> int:
+    name = "doubled"
+    return getattr(self, name)
+
+
+@pytest.mark.parametrize(
+    "getter",
+    [
+        via_super,
+        via_nested_function,
+        via_module_function,
+        via_first_argument,
+        via_keyword,
+        via_getattr,
+        via_container,
+        via_alias,
+        via_lambda,
+        via_method,
+        via_other_computed_var,
+    ],
+)
+@pytest.mark.parametrize("field", ["shown", "_hidden", "inherited"])
+def test_state_read_out_of_sight_invalidates(
+    getter: Callable[[Any], int], field: str, forked_registration_context
+):
+    """A cached var is recomputed and sent when a read of its state can't be followed.
+
+    Args:
+        getter: Reads ``base`` in a way the tracker cannot follow.
+        field: The state field behind ``base``.
+        forked_registration_context: Isolates the states defined here.
+    """
+
+    class Grandparent(BaseState):
+        inherited: int = 1
+
+    class Parent(Grandparent):
+        shown: int = 1
+        _hidden: int = 1
+
+        @property
+        def base(self) -> int:
+            return getattr(self, field)
+
+        def passes_itself(self) -> int:
+            return _read_total(self)
+
+    class Child(Parent):
+        @rx.var
+        def doubled(self) -> int:
+            return self.base * 2
+
+        total = rx.var(getter)
+
+    root = Grandparent(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    child = cast(Child, root.get_substate(Child.get_full_name().split(".")))
+    assert child.total == 2
+    root._clean()
+
+    setattr(child, field, 5)
+    assert child.total == 10
+    delta = root.get_delta()
+    assert delta[Child.get_full_name()] == {
+        f"doubled{FIELD_MARKER}": 10,
+        f"total{FIELD_MARKER}": 10,
+    }
+
+
+def test_zero_argument_super_invalidates(forked_registration_context):
+    """``super()`` compiles without loading ``self`` on 3.11, and to its own opcode later."""
+
+    class Parent(BaseState):
+        base: int = 1
+
+        def doubled(self) -> int:
+            return self.base * 2
+
+    class Child(Parent):
+        def doubled(self) -> int:
+            return 0
+
+        @rx.var
+        def total(self) -> int:
+            return super().doubled()
+
+    root = Parent(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    child = cast(Child, root.get_substate(Child.get_full_name().split(".")))
+    assert child.total == 2
+    child.base = 5
+    assert child.total == 10
+
+
+async def test_other_state_read_out_of_sight_invalidates(forked_registration_context):
+    """A state fetched with ``get_state`` is depended on as a whole once it is passed on."""
+
+    class Root(BaseState):
+        pass
+
+    class Other(Root):
+        base: int = 1
+
+    class Reader(Root):
+        @rx.var
+        async def stored(self) -> int:
+            other = await self.get_state(Other)
+            return _read_total(other)
+
+        @rx.var
+        async def inline(self) -> int:
+            return _read_total(await self.get_state(Other))
+
+        @rx.var
+        async def captured(self) -> int:
+            other = await self.get_state(Other)
+            return (lambda: _read_total(other))()
+
+    root = Root(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    reader = cast(Reader, root.get_substate(Reader.get_full_name().split(".")))
+    other = cast(Other, root.get_substate(Other.get_full_name().split(".")))
+    names = ("stored", "inline", "captured")
+    assert [await getattr(reader, name) for name in names] == [2, 2, 2]
+    other.base = 5
+    assert [await getattr(reader, name) for name in names] == [10, 10, 10]
+
+
+def test_var_added_after_state_read_out_of_sight(forked_registration_context):
+    """A var added to the state later is depended on too."""
+
+    class Root(BaseState):
+        base: int = 1
+
+        @rx.var
+        def total(self) -> int:
+            return sum(getattr(self, name, 0) for name in ("base", "late"))
+
+    Root.add_var("late", int, 1)
+    root = Root(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    assert root.total == 2
+    root.late = 5  # pyright: ignore [reportAttributeAccessIssue]
+    assert root.total == 6
+
+
+def test_vars_reading_whole_state_do_not_retrigger(forked_registration_context):
+    """Vars that depend on each other are each computed once per change."""
+    computed: list[str] = []
+
+    class Root(BaseState):
+        base: int = 1
+
+        @rx.var
+        def first(self) -> int:
+            computed.append("first")
+            return _read_total(self)
+
+        @rx.var
+        def second(self) -> int:
+            computed.append("second")
+            return _read_total(self)
+
+    root = Root(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    root.get_delta()
+    root._clean()
+    computed.clear()
+    root.base = 5
+    assert root.get_delta() == {
+        Root.get_full_name(): {
+            f"base{FIELD_MARKER}": 5,
+            f"first{FIELD_MARKER}": 10,
+            f"second{FIELD_MARKER}": 10,
+        }
+    }
+    assert sorted(computed) == ["first", "second"]
+    root._clean()
+    assert root.get_delta() == {}
+
+
+class UnregisteredMixin(State, mixin=True):
+    """A state class that is never part of the state tree."""
+
+
+def test_locally_imported_class_is_not_read(forked_registration_context):
+    """Using a state class itself, rather than an instance, adds no dependencies."""
+
+    class Root(BaseState):
+        base: int = 1
+
+        @rx.var
+        def direct(self) -> int:
+            from tests.units.vars.test_dep_tracking_integration import UnregisteredMixin
+
+            return self.base * (2 if issubclass(int, UnregisteredMixin) else 1)
+
+        @rx.var
+        def aliased(self) -> int:
+            from tests.units.vars.test_dep_tracking_integration import (
+                UnregisteredMixin as Mixin,
+            )
+
+            return self.base * (lambda: 2 if issubclass(int, Mixin) else 1)()
+
+    own = {Root.get_full_name(): {"base"}}
+    assert [var._deps(objclass=Root) for var in Root.computed_vars.values()] == [
+        own,
+        own,
+    ]
+
+
+def test_super_computed_var_of_the_same_name(forked_registration_context):
+    """An override that extends its parent's computed var follows the parent's inputs."""
+
+    class Parent(BaseState):
+        base: int = 1
+
+        @rx.var
+        def total(self) -> int:
+            return self.base * 2
+
+    class Child(Parent):
+        bonus: int = 0
+
+        @rx.var
+        def total(self) -> int:
+            return super().total + self.bonus
+
+    root = Parent(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    child = cast(Child, root.get_substate(Child.get_full_name().split(".")))
+    assert child.total == 2
+    child.base = 5
+    assert child.total == 10
+    child.bonus = 1
+    assert child.total == 11
