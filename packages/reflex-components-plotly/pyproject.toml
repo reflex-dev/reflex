@@ -22,6 +22,9 @@ dependencies = [
     "reflex-components-core >= 0.10.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
