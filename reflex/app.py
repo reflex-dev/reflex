@@ -113,8 +113,9 @@ from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
 from reflex.route import (
+    _DynamicSegment,
+    _route_segments,
     get_route_args,
-    replace_brackets_with_keywords,
     verify_route_validity,
 )
 from reflex.session_middleware import (
@@ -1973,12 +1974,11 @@ class App(MiddlewareMixin, LifespanMixin):
         Raises:
             RouteValueError: Two routes collide or disagree on a dynamic name.
         """
-        # Only routes sharing the literal prefix before the first argument
-        # (or internal segment marker) can conflict. Static routes group by
-        # their entire path, so unrelated pages never need pairwise checks.
+        # Only routes sharing the literal prefix before the first argument can
+        # conflict. Static routes group by their entire path.
         groups: dict[str, list[str]] = {}
         for route in self._unevaluated_pages:
-            prefix = route.partition("[")[0].partition("__")[0].lower()
+            prefix = route.partition("[")[0].lower()
             candidates = groups.setdefault(prefix, [])
             if conflict := self._find_route_conflict(candidates, route):
                 existing, reason = conflict
@@ -2005,29 +2005,27 @@ class App(MiddlewareMixin, LifespanMixin):
         if not existing_routes or new_route == constants.PageNames.INDEX_ROUTE:
             return None
 
-        segments = (
-            constants.RouteRegex.SINGLE_SEGMENT,
-            constants.RouteRegex.DOUBLE_SEGMENT,
-            constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
-        )
-        new_parts = replace_brackets_with_keywords(new_route).split("/")
+        new_parts = _route_segments(new_route)
         for route in existing_routes:
             if route == constants.PageNames.INDEX_ROUTE:
                 continue
-            parts = replace_brackets_with_keywords(route).split("/")
+            parts = _route_segments(route)
             for rw, nrw, r, nr in zip(
                 parts, new_parts, route.split("/"), new_route.split("/"), strict=False
             ):
                 if r == nr or (match_only and rw == nrw):
                     continue
-                if rw in segments or nrw in segments:
-                    if not match_only and rw in segments and nrw in segments:
-                        reason = f"dynamic segment names must match (`{r}` != `{nr}`)"
-                        return route, reason
-                    # A static sibling of a dynamic segment starts its own subtree.
-                    break
-                if rw.lower() != nrw.lower():
-                    break
+                if isinstance(rw, str) and isinstance(nrw, str):
+                    if rw.lower() == nrw.lower():
+                        continue
+                elif (
+                    not match_only
+                    and isinstance(rw, _DynamicSegment)
+                    and isinstance(nrw, _DynamicSegment)
+                ):
+                    reason = f"dynamic segment names must match (`{r}` != `{nr}`)"
+                    return route, reason
+                break
             else:
                 if len(parts) == len(new_parts):
                     return route, "routes are matched case-insensitively"

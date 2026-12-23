@@ -537,8 +537,8 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
         ),
         (
             "posts/__SINGLE_SEGMENT__",
-            "posts/[id]",
-            "dynamic segment names must match (`__SINGLE_SEGMENT__` != `[id]`)",
+            "posts/__single_segment__",
+            "routes are matched case-insensitively",
         ),
     ],
 )

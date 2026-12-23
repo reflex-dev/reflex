@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable
+from enum import Enum
 
 from reflex_base import constants
 
@@ -96,93 +97,73 @@ def get_route_args(route: str) -> dict[str, str]:
     return args
 
 
-def replace_brackets_with_keywords(input_string: str) -> str:
-    """Replace brackets and everything inside it in a string with a keyword.
+class _DynamicSegment(Enum):
+    """Regex fragments for dynamic route segments."""
 
-    Example:
-        >>> replace_brackets_with_keywords("/posts")
-        '/posts'
-        >>> replace_brackets_with_keywords("/posts/[slug]")
-        '/posts/__SINGLE_SEGMENT__'
-        >>> replace_brackets_with_keywords("/posts/[slug]/comments")
-        '/posts/__SINGLE_SEGMENT__/comments'
-        >>> replace_brackets_with_keywords("/posts/[[slug]]")
-        '/posts/__DOUBLE_SEGMENT__'
-        >>> replace_brackets_with_keywords("/posts/[[...splat]]")
-        '/posts/__DOUBLE_CATCHALL_SEGMENT__'
+    REQUIRED = r"/[^/]*"
+    OPTIONAL = r"(/[^/]+)?"
+    # Like React Router's `*`, this matches the parent route and descendants.
+    SPLAT = r"(/.*)?"
+
+
+def _route_segments(route: str) -> tuple[str | _DynamicSegment, ...]:
+    """Represent literal and dynamic segments by distinct types.
 
     Args:
-        input_string: String to replace.
+        route: The original route pattern.
 
     Returns:
-        new string containing keywords.
+        The literal strings and dynamic segment kinds.
     """
-    # Replace [<slug>] with __SINGLE_SEGMENT__
-    return constants.RouteRegex.ARG.sub(
-        constants.RouteRegex.SINGLE_SEGMENT,
-        # Replace [[slug]] with __DOUBLE_SEGMENT__
-        constants.RouteRegex.OPTIONAL_ARG.sub(
-            constants.RouteRegex.DOUBLE_SEGMENT,
-            # Replace [[...splat]] with __DOUBLE_CATCHALL_SEGMENT__
-            input_string.replace(
-                constants.RouteRegex.SPLAT_CATCHALL,
-                constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
-            ),
-        ),
-    )
+    segments: list[str | _DynamicSegment] = []
+    for part in route.split("/"):
+        if part == constants.RouteRegex.SPLAT_CATCHALL:
+            segments.append(_DynamicSegment.SPLAT)
+        elif constants.RouteRegex.OPTIONAL_ARG.fullmatch(part):
+            segments.append(_DynamicSegment.OPTIONAL)
+        elif constants.RouteRegex.ARG.fullmatch(part):
+            segments.append(_DynamicSegment.REQUIRED)
+        else:
+            segments.append(part)
+    return tuple(segments)
 
 
-def route_specificity(keyworded_route: str) -> tuple[int, int, int]:
-    """Get the specificity of a route with keywords.
-
-    The smaller the number, the more specific the route is.
+def _route_specificity(
+    segments: tuple[str | _DynamicSegment, ...],
+) -> tuple[int, int, int]:
+    """Rank routes by the number of dynamic segments.
 
     Args:
-        keyworded_route: The route with keywords.
+        segments: The parsed route segments.
 
     Returns:
-        A tuple containing the counts of double catchall segments,
-        double segments, and single segments in the route.
+        The splat, optional, and required segment counts, in precedence order.
     """
     return (
-        keyworded_route.count(constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT),
-        keyworded_route.count(constants.RouteRegex.DOUBLE_SEGMENT),
-        keyworded_route.count(constants.RouteRegex.SINGLE_SEGMENT),
+        segments.count(_DynamicSegment.SPLAT),
+        segments.count(_DynamicSegment.OPTIONAL),
+        segments.count(_DynamicSegment.REQUIRED),
     )
 
 
-def get_route_regex(keyworded_route: str) -> re.Pattern:
-    """Get the regex pattern for a route with keywords.
+def _get_route_regex(segments: tuple[str | _DynamicSegment, ...]) -> re.Pattern[str]:
+    """Get the regex pattern for a parsed route.
 
     Args:
-        keyworded_route: The route with keywords.
+        segments: The parsed route segments.
 
     Returns:
         A compiled regex pattern for the route.
     """
-    if keyworded_route == "index":
+    if segments == ("index",):
         return re.compile(re.escape("/"))
-    path_parts = keyworded_route.split("/")
-    regex_parts = []
-    for part in path_parts:
-        if part == constants.RouteRegex.SINGLE_SEGMENT:
-            # Match a single segment (/slug)
-            regex_parts.append(r"/[^/]*")
-        elif part == constants.RouteRegex.DOUBLE_SEGMENT:
-            # Match a single optional segment (/slug or nothing)
-            regex_parts.append(r"(/[^/]+)?")
-        elif part == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:
-            # The frontend compiles this to React Router's `*`, which matches the
-            # route and its descendants only, so the segment separator is required.
-            regex_parts.append("(/.*)?")
-        else:
-            regex_parts.append(re.escape("/" + part))
-    # Join the regex parts and compile the regex
-    regex_pattern = "".join(regex_parts)
-    regex_pattern = f"^{regex_pattern}/?$"
+    regex_pattern = "".join(
+        part.value if isinstance(part, _DynamicSegment) else re.escape("/" + part)
+        for part in segments
+    )
     # React Router matches route paths case-insensitively by default, folding
     # ASCII letters only (its regex has no "u" flag).
-    return re.compile(regex_pattern, re.IGNORECASE | re.ASCII)
+    return re.compile(f"^{regex_pattern}/?$", re.IGNORECASE | re.ASCII)
 
 
 def get_router(routes: list[str]) -> Callable[[str], str | None]:
@@ -195,16 +176,10 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         A function that takes a path and returns the first matching route,
         or None if no match is found.
     """
-    keyworded_routes = {
-        replace_brackets_with_keywords(route): route for route in routes
-    }
-    sorted_routes_by_specificity = sorted(
-        keyworded_routes.items(),
-        key=lambda item: route_specificity(item[0]),
-    )
+    parsed_routes = {_route_segments(route): route for route in routes}
     regexed_routes = [
-        (get_route_regex(keyworded_route), original_route)
-        for keyworded_route, original_route in sorted_routes_by_specificity
+        (_get_route_regex(segments), parsed_routes[segments])
+        for segments in sorted(parsed_routes, key=_route_specificity)
     ]
 
     @functools.lru_cache(maxsize=4096)
