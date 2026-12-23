@@ -94,6 +94,7 @@ rx.flex(
                     alt="Reflex logo",
                     width="100%",
                     height="100%",
+                    object_fit="cover",
                 ),
                 ratio=ratio,
             ),

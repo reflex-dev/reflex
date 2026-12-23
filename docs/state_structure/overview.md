@@ -151,7 +151,7 @@ class SettingsState(rx.State):
 def set_salutation_popover():
     return rx.popover.root(
         rx.popover.trigger(
-            rx.icon_button(rx.icon("settings")),
+            rx.icon_button(rx.icon("settings"), aria_label="Settings"),
         ),
         rx.popover.content(
             rx.input(

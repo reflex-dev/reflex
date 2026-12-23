@@ -107,11 +107,11 @@ The Reflex skill pack includes three core skills.
 
 ````md guide-tabs Included Reflex skills
 
-### Docs
+## Docs
 
 The `reflex-docs` skill gives the assistant a Reflex-specific reference map and a summary of the framework's core concepts.
 
-#### Use this skill when the assistant is:
+### Use this skill when the assistant is:
 
 - Building full-stack Python web apps with Reflex.
 - Writing files that import `reflex` or use the `rx` namespace.
@@ -119,7 +119,7 @@ The `reflex-docs` skill gives the assistant a Reflex-specific reference map and 
 - Managing state, vars, computed vars, or event handlers.
 - Working with routing, styling, database models, assets, authentication, client storage, API routes, custom components, or wrapped React components.
 
-#### It points the assistant to docs for:
+### It points the assistant to docs for:
 
 - Core app structure: getting started, components, state and vars, events, pages, and routing.
 - UI and styling: styling, assets, the component library, and recipes.
@@ -128,7 +128,7 @@ The `reflex-docs` skill gives the assistant a Reflex-specific reference map and 
 
 It also reminds the assistant to prefer current Reflex documentation over pre-trained knowledge when there is a conflict.
 
-### Large Apps
+## Large Apps
 
 When using the docs skill for a large or multi-page app, give the assistant these pages before it creates new State inheritance or reorganizes modules:
 
@@ -139,7 +139,7 @@ When using the docs skill for a large or multi-page app, give the assistant thes
 This sequence gives the assistant the architecture decision guide first, followed by the module-layout and State API details needed to apply it.
 
 
-### Setup
+## Setup
 
 The `setup-python-env` skill guides the assistant through setting up a Python environment for a Reflex app.
 
@@ -150,7 +150,7 @@ The `setup-python-env` skill guides the assistant through setting up a Python en
 - There is no `.venv` directory.
 - Reflex imports fail because dependencies are missing.
 
-#### Preferred setup
+### Preferred setup
 
 ```bash
 uv venv .venv
@@ -172,7 +172,7 @@ reflex init
 The skill checks for an existing `.venv`, verifies Python 3.11 or newer, and installs Reflex only when needed.
 
 
-### Process
+## Process
 
 The `reflex-process-management` skill teaches the assistant how to compile, run, reload, and debug Reflex apps.
 

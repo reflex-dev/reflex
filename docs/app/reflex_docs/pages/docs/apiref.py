@@ -63,7 +63,7 @@ env_var_prefixes = {rx.Config: "REFLEX_"}
 from .env_vars import env_vars_doc
 
 
-def _public_name(cls: type) -> str:
+def public_class_name(cls: type) -> str:
     """Return the name users reach a class by, such as ``rx.State``.
 
     Search matches the identifier users type, so API reference titles lead
@@ -82,26 +82,38 @@ def _public_name(cls: type) -> str:
 
 
 def _class_reference(
-    module: str, name: str, env_var_prefix: str | None
-) -> tuple[list[tuple[int, str]], rx.Component]:
+    module: str, name: str, env_var_prefix: str | None, public_name: str
+) -> tuple[tuple[list[tuple[int, str]], str], rx.Component]:
     """Resolve a documented class during evaluation so the compiler tracks its module.
 
     Args:
         module: The defining module's import name.
         name: The top-level class name.
         env_var_prefix: Prefix for the class's environment variable overrides.
+        public_name: The name users reach the class by.
 
     Returns:
-        The reference table of contents and rendered documentation.
+        The table of contents with the class's documentation, and the page body.
     """
     cls = getattr(importlib.import_module(module), name)
-    return generate_class_reference(cls, env_var_prefix=env_var_prefix)
+    toc, body = generate_class_reference(
+        cls, env_var_prefix=env_var_prefix, public_name=public_name
+    )
+    # Every class has an exported Markdown file, so its page can be copied.
+    return (toc, inspect.getdoc(cls) or cls.__name__), body
 
 
 pages = []
 for cls in modules:
     title = cls.__name__
-    docs = partial(_class_reference, cls.__module__, title, env_var_prefixes.get(cls))
+    public_name = public_class_name(cls)
+    docs = partial(
+        _class_reference,
+        cls.__module__,
+        title,
+        env_var_prefixes.get(cls),
+        public_name,
+    )
     page_data = docpage(
         f"/api-reference/{title.lower()}/",
         title,
@@ -110,7 +122,7 @@ for cls in modules:
     # Keep the short sidebar/nav label (e.g. "App"), but emit a descriptive HTML
     # <title> that leads with the public name (e.g. "rx.State") for search.
     page_data.title = title
-    page_data.seo_title = f"{_public_name(cls)} API Reference · Reflex Docs"
+    page_data.seo_title = f"{public_name} API Reference · Reflex Docs"
     pages.append(page_data)
 
 pages.append(env_vars_doc)

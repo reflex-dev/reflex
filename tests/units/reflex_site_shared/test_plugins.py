@@ -1,10 +1,40 @@
 """Tests for shared site compiler plugins."""
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+from reflex_site_shared import plugins
 from reflex_site_shared.docs import DocsSiteConfig
-from reflex_site_shared.plugins import DocsMarkdownPlugin, SharedSiteStylesPlugin
+from reflex_site_shared.plugins import (
+    DocsMarkdownPlugin,
+    PaintFirstPlugin,
+    RadixBreakpointsPlugin,
+    SharedSiteStylesPlugin,
+)
+
+_needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="Requires Node")
+
+
+def _run_node(code: str, *args: str) -> str:
+    """Run an ES module snippet.
+
+    Args:
+        code: The module source.
+        args: Command line arguments of the snippet.
+
+    Returns:
+        What the snippet printed.
+    """
+    return subprocess.run(
+        ["node", "--input-type=module", "-e", code, *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
 def test_shared_site_styles_plugin_includes_fontsource_css_by_default():
@@ -136,3 +166,191 @@ def test_docs_code_uses_github_syntax_themes():
     theme = assets[Path("styles/reflex-site-shared/tailwind-theme.css")]
     assert ".counter-code-block .token.keyword" not in theme
     assert "filter: grayscale(1)" not in theme
+
+
+def test_unused_modules_leave_the_tailwind_scan():
+    """Name each unused module by its path from the root stylesheet."""
+    plugin = SharedSiteStylesPlugin(
+        include_fonts=False, unused_modules=("site.views.header", "site.old")
+    )
+
+    assert plugin.get_stylesheet_paths() == (
+        "./reflex-site-shared/custom-colors.css",
+        "./reflex-site-shared/tailwind-theme.css",
+        "./reflex-site-shared/unused-sources.css",
+    )
+    assert dict(plugin.get_static_assets())[
+        Path("styles/reflex-site-shared/unused-sources.css")
+    ] == (
+        '@source not "../app_components/site/views/header.jsx";\n'
+        '@source not "../app_components/site/old.jsx";\n'
+    )
+
+
+_PRELOAD = '<link rel="{}" href="/assets/a.js"/>'
+_ENTRY = 'import "/assets/manifest-1.js";\nimport("/assets/entry.client-1.js");'
+
+
+def test_paint_first_holds_the_modules_of_each_page(tmp_path: Path):
+    """Hold the preloads and the entry, and leave a page without them alone."""
+    code = "&lt;link rel=&quot;modulepreload&quot;"
+    tail = f"<p>{code}</p><script>window.a = 1</script>"
+    (tmp_path / "guide").mkdir()
+    (tmp_path / "guide" / "index.html").write_text(
+        f'{_PRELOAD.format("modulepreload")}<script type="module" async="">'
+        f"{_ENTRY}</script>{tail}",
+        encoding="utf-8",
+    )
+    plain = _PRELOAD.format("modulepreload") + tail
+    (tmp_path / "plain.html").write_text(plain, encoding="utf-8")
+
+    PaintFirstPlugin().post_build(static_dir=tmp_path)
+
+    assert (tmp_path / "guide" / "index.html").read_text(encoding="utf-8") == (
+        f'{_PRELOAD.format("x-modulepreload")}<script type="x-module" async="">'
+        f"{_ENTRY}</script>{plugins._START_AFTER_PAINT}{tail}"
+    )
+    assert (tmp_path / "plain.html").read_text(encoding="utf-8") == plain
+
+
+@_needs_node
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("", [["x-modulepreload", 0], ["modulepreload", 1], ["modulepreload", 1]]),
+        (
+            "document.visibilityState = 'hidden';",
+            [["modulepreload", 1], ["modulepreload", 1], ["modulepreload", 1]],
+        ),
+        (
+            "PerformanceObserver.supportedEntryTypes = [];",
+            [["modulepreload", 1], ["modulepreload", 1], ["modulepreload", 1]],
+        ),
+        (
+            "paints = false;",
+            [["x-modulepreload", 0], ["x-modulepreload", 0], ["modulepreload", 1]],
+        ),
+    ],
+)
+def test_paint_first_starts_the_modules_once(setup: str, expected: list):
+    """Start at the first paint, or right away or by the timer without one."""
+    script = plugins._START_AFTER_PAINT.removeprefix("<script>").removesuffix(
+        "</script>"
+    )
+    output = _run_node(
+        """
+const link = { rel: "x-modulepreload" };
+const started = [];
+let paints = true, removed = 0, report, timer;
+const held = { textContent: "entry", replaceWith: (entry) => started.push(entry) };
+const document = {
+  visibilityState: "visible",
+  currentScript: { remove: () => removed++ },
+  querySelectorAll: () => [link],
+  querySelector: () => held,
+  createElement: () => ({}),
+};
+class PerformanceObserver {
+  static supportedEntryTypes = ["paint"];
+  constructor(callback) { report = callback; }
+  observe() {}
+  disconnect() {}
+}
+const window = { PerformanceObserver };
+const setTimeout = (callback) => { timer = callback; };
+"""
+        + setup
+        + "\neval(process.argv[1]);\n"
+        + """
+const states = [[link.rel, started.length]];
+const list = { getEntriesByName: () => (paints ? [{}] : []) };
+report?.(list, { disconnect() {} });
+states.push([link.rel, started.length]);
+timer?.();
+states.push([link.rel, started.length]);
+console.log(JSON.stringify([states, removed, started[0]]));
+""",
+        script,
+    )
+
+    assert json.loads(output) == [
+        expected,
+        1,
+        {"type": "module", "async": True, "textContent": "entry"},
+    ]
+
+
+def test_radix_breakpoints_plugin_runs_after_tailwind():
+    """Add the pruning once, and refuse a configuration without Tailwind."""
+    tasks = []
+    plugin = RadixBreakpointsPlugin()
+    plugin.pre_compile(add_modify_task=lambda *task: tasks.append(task))
+    [(path, modify)] = tasks
+    config = 'export default {\n  plugins: {\n  "@tailwindcss/postcss": {},\n  },\n};'
+    pruned = (
+        'export default {\n  plugins: {\n  "@tailwindcss/postcss": {},\n'
+        '  "./prune-radix-breakpoints.js": {},\n  },\n};'
+    )
+
+    assert path == "postcss.config.js"
+    assert modify(config) == pruned
+    assert modify(pruned) == pruned
+    with pytest.raises(
+        ValueError, match=r"^List RadixBreakpointsPlugin after the Tailwind plugin$"
+    ):
+        modify("export default { plugins: {} };")
+    [(asset, _source)] = plugin.get_static_assets()
+    assert asset == Path("prune-radix-breakpoints.js")
+
+
+@_needs_node
+def test_radix_breakpoints_keep_what_the_app_uses():
+    """Keep used values, and a whole breakpoint when a value is not a class."""
+    module = plugins._SOURCE_DIR / plugins._PRUNE_BREAKPOINTS
+    output = _run_node(
+        r"""
+const { responsiveValues, pruneBreakpoints } = await import(process.argv[1]);
+const theme = 'import {Grid} from "@radix-ui/themes"; ';
+const values = responsiveValues([
+  theme + 'jsx(Grid,{columns:({ ["initial"] : "1", ["sm"] : "2" }),className:"xs:flex lg:flex"})',
+  theme + "jsx(Grid,{gap:{ md: size, xl: '10px' }})",
+  'const theme = { ["lg"] : "3" }',
+]);
+const rule = (selector, parent) => ({
+  selector,
+  get selectors() { return this.selector.split(", "); },
+  set selectors(items) { this.selector = items.join(", "); },
+  parent,
+  remove() { parent.nodes.splice(parent.nodes.indexOf(this), 1); },
+});
+const root = { type: "root", nodes: [] };
+const media = (...selectors) => {
+  const node = { type: "atrule", parent: root, nodes: [] };
+  node.nodes.push(...selectors.map((item) => rule(item, node)));
+  node.remove = () => root.nodes.splice(root.nodes.indexOf(node), 1);
+  root.nodes.push(node);
+};
+media(".xs\\:rt-r-m-2");
+media(".sm\\:rt-r-m-2", ".sm\\:rt-r-m-3", ".sm\\:-rt-r-m-3, .sm\\:-rt-r-m-2", ".rt-Grid");
+media(".md\\:rt-r-m-9");
+media(".lg\\:rt-r-m-3");
+media(".xl\\:rt-r-w");
+root.walkRules = (visit) =>
+  root.nodes.flatMap((node) => node.nodes).forEach((node) => visit(node));
+pruneBreakpoints(root, values);
+console.log(JSON.stringify([
+  [...values].map(([name, used]) => [name, [...used]]),
+  root.nodes.map((node) => node.nodes.map((item) => item.selector)),
+]));
+""",
+        module.as_uri(),
+    )
+
+    assert json.loads(output) == [
+        [["sm", ["2"]], ["md", [None]], ["xl", ["10px"]]],
+        [
+            [".sm\\:rt-r-m-2", ".sm\\:-rt-r-m-2", ".rt-Grid"],
+            [".md\\:rt-r-m-9"],
+            [".xl\\:rt-r-w"],
+        ],
+    ]

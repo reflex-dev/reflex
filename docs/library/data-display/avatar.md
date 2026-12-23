@@ -139,8 +139,8 @@ The `color_scheme` prop sets a specific color to the fallback text, ignoring the
 ```python demo
 rx.flex(
     rx.avatar(fallback="RX", color_scheme="indigo"),
-    rx.avatar(fallback="RX", color_scheme="cyan"),
-    rx.avatar(fallback="RX", color_scheme="orange"),
+    rx.avatar(fallback="RX", color_scheme="sky"),
+    rx.avatar(fallback="RX", color_scheme="bronze"),
     rx.avatar(fallback="RX", color_scheme="crimson"),
     spacing="2",
 )
@@ -150,7 +150,7 @@ rx.flex(
 def test_avatar_color_schemes(demo):
     avatars = demo.locator(".rt-AvatarRoot")
     expect(avatars).to_have_count(4)
-    for i, color in enumerate(["indigo", "cyan", "orange", "crimson"]):
+    for i, color in enumerate(["indigo", "sky", "bronze", "crimson"]):
         expect(avatars.nth(i)).to_have_attribute("data-accent-color", color)
 ```
 

@@ -372,6 +372,7 @@ def area_stateful():
                 ["basis", "natural", "step"],
                 on_change=AreaState.change_curve_type,
                 default_value="basis",
+                custom_attrs={"aria-label": "Curve type"},
             ),
         ),
         rx.recharts.area_chart(

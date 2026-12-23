@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 0 334 267" width="278" height="222">
+<path d="M178 31V235" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<circle cx="178" cy="31" r="2.1" fill="var(--dl-art-dot)"/>
+<circle cx="178" cy="235" r="2.1" fill="var(--dl-art-dot)"/>
+<path d="M104 172v15l74 39 74-39v-15l-74-39Z" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M104 172l74 39 74-39M178 211v15" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M178 151l40 21-40 21-40-21Z" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<path d="M138 117V172M218 117V172M178 138V193" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<g class="dl-art-block">
+<path d="M178 54l40 21v42l-40 21-40-21v-42Z" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M138 75l40 21 40-21M178 96v42" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

@@ -282,7 +282,7 @@ Compose `Text` with formatting components to add emphasis and structure to conte
 ```python demo
 rx.text(
     "Look, such a helpful ",
-    rx.link("link", href="#"),
+    rx.link("link", href="#", underline="always"),
     ", an ",
     rx.text.em("italic emphasis"),
     " a piece of computer ",
@@ -336,7 +336,7 @@ Composing `text` with a form control like `checkbox`, `radiogroup`, or `switch` 
 rx.box(
     rx.text(
         rx.flex(
-            rx.checkbox(default_checked=True),
+            rx.checkbox(default_checked=True, aria_label="I understand"),
             "I understand that these documents are confidential and cannot be shared with a third party.",
         ),
         as_="label",

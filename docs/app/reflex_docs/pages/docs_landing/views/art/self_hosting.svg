@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 0 334 267" width="278" height="222">
+<path d="M178 31V235" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<circle cx="178" cy="31" r="2.1" fill="var(--dl-art-dot)"/>
+<circle cx="178" cy="235" r="2.1" fill="var(--dl-art-dot)"/>
+<path d="M104 83V170M252 83V170" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<g class="dl-art-rack-low">
+<path d="M104 166v15l74 39 74-39v-15l-74-39Z" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M104 166l74 39 74-39M178 205v15M147 196.15l20 10.5" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="115" cy="179.5" r="1.5" fill="var(--dl-art-line)"/>
+<circle class="dl-art-light" cx="121" cy="182.65" r="1.5" fill="var(--dl-art-soft)"/>
+</g>
+<g class="dl-art-rack">
+<path d="M104 133v15l74 39 74-39v-15l-74-39Z" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M104 133l74 39 74-39M178 172v15M147 163.15l20 10.5" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="115" cy="146.5" r="1.5" fill="var(--dl-art-line)"/>
+<circle class="dl-art-light" cx="121" cy="149.65" r="1.5" fill="var(--dl-art-soft)"/>
+</g>
+<g class="dl-art-rack-top">
+<path d="M104 100v15l74 39 74-39v-15l-74-39Z" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M104 100l74 39 74-39M178 139v15M147 130.15l20 10.5" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="115" cy="113.5" r="1.5" fill="var(--dl-art-line)"/>
+<circle class="dl-art-light" cx="121" cy="116.65" r="1.5" fill="var(--dl-art-soft)"/>
+<path d="M178 71.5l54 28.5-54 28.5-54-28.5Z" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+</g>
+</svg>

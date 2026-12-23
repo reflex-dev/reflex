@@ -91,10 +91,27 @@ def test_toast_action_and_cancel(demo, page):
 
 ```python demo
 rx.hstack(
-    rx.button("Success", on_click=rx.toast.success("Success!"), color_scheme="green"),
-    rx.button("Error", on_click=rx.toast.error("Error!"), color_scheme="red"),
-    rx.button("Warning", on_click=rx.toast.warning("Warning!"), color_scheme="orange"),
-    rx.button("Info", on_click=rx.toast.info("Info!"), color_scheme="blue"),
+    rx.button(
+        "Success",
+        on_click=rx.toast.success("Success!"),
+        color_scheme="green",
+        variant="outline",
+    ),
+    rx.button(
+        "Error",
+        on_click=rx.toast.error("Error!"),
+        color_scheme="red",
+        variant="outline",
+    ),
+    rx.button(
+        "Warning",
+        on_click=rx.toast.warning("Warning!"),
+        color_scheme="orange",
+        variant="outline",
+    ),
+    rx.button(
+        "Info", on_click=rx.toast.info("Info!"), color_scheme="blue", variant="outline"
+    ),
 )
 ```
 

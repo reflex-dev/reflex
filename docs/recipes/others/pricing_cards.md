@@ -50,7 +50,11 @@ def pricing_card_beginner() -> rx.Component:
         ),
         features(),
         rx.button(
-            "Get started", size="3", variant="solid", width="100%", color_scheme="blue"
+            "Get started",
+            size="3",
+            variant="solid",
+            width="100%",
+            color_scheme="indigo",
         ),
         spacing="6",
         border=f"1.5px solid {rx.color('gray', 5)}",
@@ -84,7 +88,7 @@ def test_single_pricing_card(demo):
 ```python demo exec
 def feature_item(feature: str) -> rx.Component:
     return rx.hstack(
-        rx.icon("check", color=rx.color("blue", 9), size=21),
+        rx.icon("check", color=rx.color("indigo", 9), size=21),
         rx.text(feature, size="4", weight="regular"),
     )
 
@@ -150,7 +154,7 @@ def pricing_card_standard() -> rx.Component:
             size="3",
             variant="outline",
             width="100%",
-            color_scheme="blue",
+            color_scheme="indigo",
         ),
         spacing="6",
         border=f"1.5px solid {rx.color('gray', 5)}",
@@ -185,7 +189,7 @@ def pricing_card_popular() -> rx.Component:
                 size="2",
                 radius="full",
                 variant="soft",
-                color_scheme="blue",
+                color_scheme="indigo",
             ),
             align_items="center",
             justify="between",
@@ -201,10 +205,10 @@ def pricing_card_popular() -> rx.Component:
         ),
         popular_features(),
         rx.spacer(),
-        rx.button("Purchase", size="3", width="100%", color_scheme="blue"),
+        rx.button("Purchase", size="3", width="100%", color_scheme="indigo"),
         spacing="6",
-        border=f"1.5px solid {rx.color('blue', 6)}",
-        background=rx.color("blue", 1),
+        border=f"1.5px solid {rx.color('indigo', 6)}",
+        background=rx.color("indigo", 1),
         padding="28px",
         width="100%",
         max_width="400px",

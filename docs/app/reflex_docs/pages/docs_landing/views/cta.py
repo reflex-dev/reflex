@@ -1,60 +1,78 @@
-"""A quiet closing invitation using the editorial theme."""
+"""Closing invitation of the documentation homepage."""
 
 import reflex as rx
-from reflex_site_shared.components.marketing_button import button
-from reflex_site_shared.constants import REFLEX_BUILD_URL
 
-from reflex_docs.pages.docs_landing.views.layout import CONTAINER, FOCUS
+from reflex_docs.pages.docs import getting_started
+from reflex_docs.pages.docs_landing.views.parts import artwork, line_icon
+
+INSTALL_COMMAND = "pip install reflex"
+
+_COPY_COMMAND = rx.vars.FunctionStringVar.create(
+    """async (event) => {
+        const button = event.currentTarget;
+        const status = button.parentElement.querySelector('[role="status"]');
+        clearTimeout(button.resetTimer);
+        let copied = false;
+        try {
+            await navigator.clipboard.writeText(button.dataset.command);
+            copied = true;
+        } catch {}
+        button.dataset.copyState = copied ? 'copied' : 'failed';
+        status.textContent = copied ? 'Copied' : 'Copy failed';
+        button.resetTimer = setTimeout(() => {
+            delete button.dataset.copyState;
+            status.textContent = '';
+        }, 2000);
+    }"""
+)
+
+
+def install_command() -> rx.Component:
+    """Render the install command as a button that copies it.
+
+    Returns:
+        A copy button that works without a server connection.
+    """
+    return rx.el.button(
+        rx.el.span(INSTALL_COMMAND),
+        line_icon("M9 9H20V20H9ZM15 9V4H4V15H9", 16, "dl-copy-icon"),
+        line_icon("M5 12.5L10 17.5L19 7", 16, "dl-copied-icon"),
+        line_icon(
+            "M12 8V13M12 16.5V16.6M12 21A9 9 0 1 0 12 3A9 9 0 0 0 12 21Z",
+            16,
+            "dl-failed-icon",
+        ),
+        type="button",
+        aria_label=f"Copy {INSTALL_COMMAND}",
+        custom_attrs={"data-command": INSTALL_COMMAND, "onClick": _COPY_COMMAND},
+        class_name="dl-action dl-action-primary dl-install",
+    )
 
 
 def docs_cta() -> rx.Component:
-    """Render an open closing invitation with the existing product and demo links.
+    """Render the install command and the way into the introduction.
 
     Returns:
-        The closing call-to-action section of the documentation overview.
+        The closing section.
     """
     return rx.el.section(
+        artwork("systems", "dl-cta-art dl-cta-systems"),
+        artwork("reflex", "dl-cta-art dl-cta-reflex"),
+        rx.el.h2("Build your first app", id="docs-cta-title"),
+        rx.el.p(
+            "Install Reflex, then follow the introduction to build a working counter app in Python.",
+            class_name="dl-lead",
+        ),
         rx.el.div(
-            rx.el.div(
-                rx.el.h2(
-                    "What would you ask about your data?",
-                    id="docs-cta-title",
-                    class_name="max-w-3xl font-heading text-3xl font-normal leading-[1.08] tracking-[-0.04em] text-foreground text-balance sm:text-4xl lg:text-5xl",
-                ),
-                rx.el.p(
-                    "Start a thread with a question your team asks every week. "
-                    "Check the answer against your records. To repeat the check, schedule an agent from an app you can edit.",
-                    class_name="docs-landing-copy max-w-xl text-base font-normal leading-7 text-muted-foreground",
-                ),
-                rx.el.div(
-                    rx.el.elements.a(
-                        button(
-                            "Try for free",
-                            variant="primary",
-                            size="md",
-                            native_button=False,
-                        ),
-                        href=REFLEX_BUILD_URL,
-                        target="_blank",
-                        rel="noopener noreferrer",
-                        class_name=f"docs-action rounded-[8px] {FOCUS}",
-                    ),
-                    rx.el.elements.a(
-                        button(
-                            "Book a Demo",
-                            variant="outline",
-                            size="md",
-                            native_button=False,
-                        ),
-                        href="https://reflex.dev/demo/",
-                        class_name=f"docs-action-secondary docs-action rounded-[8px] {FOCUS}",
-                    ),
-                    class_name="mt-2 flex flex-wrap items-center justify-center gap-2",
-                ),
-                class_name="flex flex-col items-center gap-6 text-center",
+            install_command(),
+            rx.el.a(
+                "Read the introduction",
+                to=getting_started.introduction.path,
+                class_name="dl-action dl-action-secondary",
             ),
-            class_name="border-t border-border-subtle pt-12 sm:pt-16",
+            rx.el.span(role="status", class_name="sr-only"),
+            class_name="dl-actions",
         ),
         aria_labelledby="docs-cta-title",
-        class_name=f"docs-cta {CONTAINER} pb-16 sm:pb-20",
+        class_name="docs-cta dl-section dl-divider",
     )

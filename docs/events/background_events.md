@@ -103,6 +103,7 @@ def background_task_example():
             value=MyTaskState.max_counter,
             on_change=MyTaskState.set_max_counter,
             width="8em",
+            aria_label="Maximum count",
         ),
         rx.button(
             rx.cond(~MyTaskState.running, "Start", "Stop"),

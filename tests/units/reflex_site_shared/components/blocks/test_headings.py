@@ -8,8 +8,9 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from PIL import Image
 from reflex_base import constants
-from reflex_site_shared.components.blocks.headings import HeadingLink
+from reflex_site_shared.components.blocks.headings import HeadingLink, doc_image
 
 import reflex as rx
 from reflex.istate.data import ReflexURL, _serialize_reflex_url
@@ -101,3 +102,26 @@ def test_permalink_replaces_the_current_fragment(location, permalink):
     """A heading's permalink keeps only its own fragment, whatever the URL holds."""
     href = _destination(HeadingLink.create("Cached Vars", "h2"))
     assert _evaluate(href, location) == permalink
+
+
+def test_doc_image_reserves_space_for_local_files(tmp_path, monkeypatch):
+    """A local image carries its intrinsic size, and a remote one is left alone."""
+    (tmp_path / "assets").mkdir()
+    Image.new("RGB", (40, 30)).save(tmp_path / "assets" / "shot.png")
+    monkeypatch.chdir(tmp_path)
+
+    def props(src: str) -> list[str]:
+        return doc_image(src).render()["props"]
+
+    shared = [
+        'alt:"Documentation image"',
+        'className:"rounded-lg border border-border-subtle mb-2"',
+    ]
+    assert props("/shot.png") == [
+        *shared,
+        "height:30",
+        'src:"/shot.png"',
+        "width:40",
+    ]
+    remote = "https://example.com/shot.png"
+    assert props(remote) == [*shared, f'src:"{remote}"']

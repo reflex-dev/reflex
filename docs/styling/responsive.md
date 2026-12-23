@@ -2,7 +2,6 @@
 import reflex as rx
 
 cell_style = {
-    "font_family": "Instrument Sans",
     "font_style": "normal",
     "font_weight": "500",
     "font_size": "14px",
@@ -21,7 +20,13 @@ You can pass a list of values to any style property to specify its value on diff
 ```python demo
 rx.text(
     "Hello World",
-    color=["orange", "red", "purple", "blue", "green"],
+    color=[
+        "var(--orange-11)",
+        "var(--red-11)",
+        "var(--purple-11)",
+        "var(--blue-11)",
+        "var(--green-11)",
+    ],
 )
 ```
 
@@ -29,16 +34,21 @@ rx.text(
 @pytest.mark.parametrize(
     ("width", "color"),
     [
-        (400, "rgb(255, 165, 0)"),
-        (500, "rgb(255, 0, 0)"),
-        (800, "rgb(128, 0, 128)"),
-        (1000, "rgb(0, 0, 255)"),
-        (1300, "rgb(0, 128, 0)"),
+        (400, "orange"),
+        (500, "red"),
+        (800, "purple"),
+        (1000, "blue"),
+        (1300, "green"),
     ],
 )
 def test_list_breakpoint_colors(demo, page, width, color):
     page.set_viewport_size({"width": width, "height": 800})
-    expect(demo.get_by_text("Hello World")).to_have_css("color", color)
+    text = demo.get_by_text("Hello World")
+    expected = text.evaluate(
+        "(el, name) => { const p = el.parentElement.appendChild(document.createElement('i')); p.style.color = `var(--${name}-11)`; const c = getComputedStyle(p).color; p.remove(); return c; }",
+        color,
+    )
+    expect(text).to_have_css("color", expected)
 ```
 
 The text will change color based on your screen size. If you are on desktop, try changing the size of your browser window to see the color change.
@@ -51,9 +61,9 @@ Responsive values can also be specified using `rx.breakpoints`. Each size maps t
 rx.text(
     "Hello World",
     color=rx.breakpoints(
-        initial="orange",
-        sm="purple",
-        lg="green",
+        initial="var(--orange-11)",
+        sm="var(--purple-11)",
+        lg="var(--green-11)",
     ),
 )
 ```
@@ -62,14 +72,19 @@ rx.text(
 @pytest.mark.parametrize(
     ("width", "color"),
     [
-        (400, "rgb(255, 165, 0)"),
-        (800, "rgb(128, 0, 128)"),
-        (1300, "rgb(0, 128, 0)"),
+        (400, "orange"),
+        (800, "purple"),
+        (1300, "green"),
     ],
 )
 def test_named_breakpoint_colors(demo, page, width, color):
     page.set_viewport_size({"width": width, "height": 800})
-    expect(demo.get_by_text("Hello World")).to_have_css("color", color)
+    text = demo.get_by_text("Hello World")
+    expected = text.evaluate(
+        "(el, name) => { const p = el.parentElement.appendChild(document.createElement('i')); p.style.color = `var(--${name}-11)`; const c = getComputedStyle(p).color; p.remove(); return c; }",
+        color,
+    )
+    expect(text).to_have_css("color", expected)
 ```
 
 Custom breakpoints in CSS units can be mapped to values per component using a dictionary instead of named parameters.
@@ -78,9 +93,9 @@ Custom breakpoints in CSS units can be mapped to values per component using a di
 rx.text(
     "Hello World",
     color=rx.breakpoints({
-        "0px": "orange",
-        "48em": "purple",
-        "80em": "green",
+        "0px": "var(--orange-11)",
+        "48em": "var(--purple-11)",
+        "80em": "var(--green-11)",
     }),
 )
 ```
@@ -275,27 +290,27 @@ You can specify the breakpoints to use for the responsive components by using th
 rx.vstack(
     rx.text(
         "Hello World",
-        color="green",
+        color="var(--green-11)",
         display=["none", "none", "none", "none", "flex"],
     ),
     rx.text(
         "Hello World",
-        color="blue",
+        color="var(--blue-11)",
         display=["none", "none", "none", "flex", "flex"],
     ),
     rx.text(
         "Hello World",
-        color="red",
+        color="var(--red-11)",
         display=["none", "none", "flex", "flex", "flex"],
     ),
     rx.text(
         "Hello World",
-        color="orange",
+        color="var(--orange-11)",
         display=["none", "flex", "flex", "flex", "flex"],
     ),
     rx.text(
         "Hello World",
-        color="yellow",
+        color="var(--yellow-11)",
         display=["flex", "flex", "flex", "flex", "flex"],
     ),
 )
@@ -316,13 +331,10 @@ def test_display_per_breakpoint(demo, page, width, colors):
     page.set_viewport_size({"width": width, "height": 800})
     visible = demo.get_by_text("Hello World").filter(visible=True)
     expect(visible).to_have_count(len(colors))
-    rgb = {
-        "green": "rgb(0, 128, 0)",
-        "blue": "rgb(0, 0, 255)",
-        "red": "rgb(255, 0, 0)",
-        "orange": "rgb(255, 165, 0)",
-        "yellow": "rgb(255, 255, 0)",
-    }
     for i, color in enumerate(colors):
-        expect(visible.nth(i)).to_have_css("color", rgb[color])
+        expected = visible.nth(i).evaluate(
+            "(el, name) => { const p = el.parentElement.appendChild(document.createElement('i')); p.style.color = `var(--${name}-11)`; const c = getComputedStyle(p).color; p.remove(); return c; }",
+            color,
+        )
+        expect(visible.nth(i)).to_have_css("color", expected)
 ```

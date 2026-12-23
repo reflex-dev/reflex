@@ -146,6 +146,7 @@ def tree_grid_conditional():
             rx.switch(
                 checked=TreeDisplayState.combine_hosts,
                 on_change=TreeDisplayState.set_combine_hosts,
+                aria_label="Combine hosts",
             ),
             rx.text("Combine both hosts into one tree"),
             align="center",

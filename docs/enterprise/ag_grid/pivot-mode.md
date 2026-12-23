@@ -104,12 +104,14 @@ def sandbox_page():
                 on_click=PivotState.toggle_pivot,
                 name="pivot",
                 checked=PivotState.pivot,
+                aria_label="Pivot mode",
             ),
             rx.text("Toggle Row Grouping"),
             rx.switch(
                 on_click=PivotState.toggle_row_grouping,
                 name="row_grouping",
                 checked=PivotState.row_grouping,
+                aria_label="Row grouping",
             ),
         ),
         rxe.ag_grid(

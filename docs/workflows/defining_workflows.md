@@ -48,7 +48,7 @@ class Expense(Base, Workflow):
         self.status = "submitted"
 ```
 
-Any primary key works, including composite keys. Add a unique constraint on whatever identifies the work, such as `request_id` above: [`start`](/docs/workflows/runs/) never inserts a row that conflicts with an existing one, so the constraint is what stops a retried request from starting a second run.
+Any primary key works, including composite keys. Add a unique constraint on whatever identifies the work, such as `request_id` above: [the `start` method](/docs/workflows/runs/) never inserts a row that conflicts with an existing one, so the constraint is what stops a retried request from starting a second run.
 
 Every workflow needs its own table. Two workflow classes with the same `__tablename__` raise a `ValueError`.
 

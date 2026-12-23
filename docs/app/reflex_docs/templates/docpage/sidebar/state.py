@@ -20,9 +20,6 @@ class SideBarBase:
     # The children items.
     children: list[SideBarItem] = field(default_factory=list)
 
-    # Whether the item is a category. Occurs if a single item is at the top level of the sidebar for aesthetics.
-    outer: bool = False
-
     # Whether to skip the item in the prev/next footer chain. Set on links into
     # another sidebar section so the target page keeps its own section's flow.
     exclude_from_prev_next: bool = False

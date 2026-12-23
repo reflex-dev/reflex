@@ -17,14 +17,17 @@ def dark_mode_toggle() -> rx.Component:
         rx.segmented_control.item(
             rx.icon(tag="monitor", size=20),
             value="system",
+            aria_label="System",
         ),
         rx.segmented_control.item(
             rx.icon(tag="sun", size=20),
             value="light",
+            aria_label="Light",
         ),
         rx.segmented_control.item(
             rx.icon(tag="moon", size=20),
             value="dark",
+            aria_label="Dark",
         ),
         on_change=set_color_mode,
         variant="classic",

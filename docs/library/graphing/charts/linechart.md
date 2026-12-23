@@ -288,11 +288,13 @@ def line_dynamic():
                 ["monotone", "linear", "step", "stepBefore", "stepAfter"],
                 value=LineChartState.pv_type,
                 on_change=LineChartState.set_pv_type,
+                custom_attrs={"aria-label": "PV curve type"},
             ),
             rx.select(
                 ["monotone", "linear", "step", "stepBefore", "stepAfter"],
                 value=LineChartState.uv_type,
                 on_change=LineChartState.set_uv_type,
+                custom_attrs={"aria-label": "UV curve type"},
             ),
         ),
         width="100%",

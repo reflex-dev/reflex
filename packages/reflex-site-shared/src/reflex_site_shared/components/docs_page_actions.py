@@ -10,6 +10,18 @@ import reflex_components_internal as ui
 import reflex as rx
 from reflex.event import EventType
 
+_ICON_PATHS = {
+    "copy": "M9 9H20V20H9ZM15 9V4H4V15H9",
+    "check": "M5 12.5L10 17.5L19.5 7",
+    "alert": "M12 8V13M12 16.5V16.6M12 21A9 9 0 1 0 12 3A9 9 0 0 0 12 21Z",
+    "chevron": "M6 9L12 15L18 9",
+    "build": "M11 4L13 11L20 13L13 15L11 22L9 15L2 13L9 11ZM19 2V7M16.5 4.5H21.5",
+    "file": "M6 3H14L19 8V21H6ZM14 3V8H19M9 13H16M9 17H14",
+    "chatgpt": "M4 4H20V17H13L8 21V17H4ZM10 8L8 10.5L10 13M14 8L16 10.5L14 13",
+    "claude": "M4 4H20V17H13L8 21V17H4ZM8.5 10.5H15.5",
+    "external": "M7 17L17 7M8 7H17V16",
+}
+
 
 def _prefill_url(base_url: str, markdown_url: str, action: str) -> str:
     """Build a destination URL with a prompt about one Markdown page.
@@ -26,11 +38,86 @@ def _prefill_url(base_url: str, markdown_url: str, action: str) -> str:
     return f"{base_url}{quote(prompt)}"
 
 
+def _icon(name: str, size: int, class_name: str = "") -> rx.Component:
+    """Draw one page-action icon in the current text color.
+
+    Args:
+        name: Key of the icon's path in ``_ICON_PATHS``.
+        size: Width and height in pixels.
+        class_name: Additional classes for the icon.
+
+    Returns:
+        A decorative line icon.
+    """
+    return rx.el.svg(
+        rx.el.path(d=_ICON_PATHS[name]),
+        width=size,
+        height=size,
+        view_box="0 0 24 24",
+        fill="none",
+        stroke="currentColor",
+        stroke_width="1.6",
+        stroke_linecap="round",
+        stroke_linejoin="round",
+        aria_hidden=True,
+        class_name=ui.cn("shrink-0", class_name),
+    )
+
+
+def copy_state_icon(size: int) -> rx.Component:
+    """Show the copy, check, or alert icon matching the copy result.
+
+    The states follow the ``data-copy-state`` attribute that the copy script
+    sets on the enclosing ``group/copy`` button.
+
+    Args:
+        size: Width and height in pixels.
+
+    Returns:
+        The three icons, of which one is visible at a time.
+    """
+    return rx.fragment(
+        _icon("copy", size, "group-data-[copy-state]/copy:hidden"),
+        _icon(
+            "check",
+            size,
+            "docs-copy-check hidden text-success-11 group-data-[copy-state=copied]/copy:block",
+        ),
+        _icon(
+            "alert",
+            size,
+            "docs-copy-alert hidden text-destructive-11 group-data-[copy-state=failed]/copy:block",
+        ),
+    )
+
+
+def _copy_text(idle: str, copied: str, failed: str) -> rx.Component:
+    """Show the text matching the copy result.
+
+    Args:
+        idle: Text before copying.
+        copied: Text after a successful copy.
+        failed: Text after a failed copy.
+
+    Returns:
+        The three texts, of which one is visible at a time.
+    """
+    return rx.fragment(
+        rx.el.span(idle, class_name="group-data-[copy-state]/copy:hidden"),
+        rx.el.span(
+            copied, class_name="hidden group-data-[copy-state=copied]/copy:inline"
+        ),
+        rx.el.span(
+            failed, class_name="hidden group-data-[copy-state=failed]/copy:inline"
+        ),
+    )
+
+
 def _menu_item(
     icon: rx.Component,
-    title: str,
-    description: str,
-    on_click: EventType[()] | None = None,
+    title: str | rx.Component,
+    description: str | rx.Component,
+    copy_action: EventType[()] | None = None,
     href: str | None = None,
 ) -> rx.Component:
     """Render one action-menu row.
@@ -39,7 +126,7 @@ def _menu_item(
         icon: Icon displayed beside the action text.
         title: Visible action title.
         description: Supporting action description.
-        on_click: Optional click event for button actions.
+        copy_action: Click event of the copy row; link rows omit it.
         href: Optional external destination for link actions.
 
     Returns:
@@ -55,11 +142,7 @@ def _menu_item(
                 rx.el.span(
                     title, class_name="text-sm font-medium leading-5 text-foreground"
                 ),
-                ui.icon(
-                    "ArrowUpRight01Icon",
-                    size=12,
-                    class_name="shrink-0 text-subtle-foreground",
-                )
+                _icon("external", 13, "text-subtle-foreground")
                 if href
                 else rx.fragment(),
                 class_name="flex items-center justify-between gap-3",
@@ -87,8 +170,9 @@ def _menu_item(
     return rx.el.button(
         row,
         type="button",
-        on_click=on_click,
-        class_name=action_class,
+        on_click=copy_action,
+        custom_attrs={"data-copy-target": ""},
+        class_name=ui.cn("group/copy", action_class),
     )
 
 
@@ -102,7 +186,7 @@ def _reflex_build_menu_item(markdown_url: str) -> rx.Component:
         The external Reflex Build action row.
     """
     return _menu_item(
-        icon=ui.icon("AiMagicIcon", size=16),
+        icon=_icon("build", 17),
         title="Build this with AI",
         description="Open in Reflex Build",
         href=_prefill_url(
@@ -135,35 +219,22 @@ def _copy_action(copy_url: str | None):
 ((function() {{
   const cleanPath = window.location.pathname.replace(/\\/$/, '');
   const mdUrl = {copy_url_expression};
-  const animate = () => {{
-    document.querySelectorAll('[data-copy-icon]').forEach((icon) => {{
-      if (icon.dataset.animating === '1') return;
-      icon.dataset.animating = '1';
-      const original = icon.innerHTML;
-      const check = '<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"16\\" height=\\"16\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><polyline points=\\"20 6 9 17 4 12\\"></polyline></svg>';
-      icon.style.transition = 'transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 140ms ease-out, color 140ms ease-out';
-      icon.style.transform = 'scale(0.2)';
-      icon.style.opacity = '0';
-      setTimeout(() => {{
-        icon.innerHTML = check;
-        icon.style.color = 'var(--c-grass-11)';
-        icon.style.transform = 'scale(1)';
-        icon.style.opacity = '1';
-      }}, 140);
-      setTimeout(() => {{
-        icon.style.transform = 'scale(0.2)';
-        icon.style.opacity = '0';
-      }}, 1500);
-      setTimeout(() => {{
-        icon.innerHTML = original;
-        icon.style.color = '';
-        icon.style.transform = 'scale(1)';
-        icon.style.opacity = '1';
-        icon.dataset.animating = '0';
-      }}, 1640);
-    }});
+  const show = (state, message) => {{
+    const targets = document.querySelectorAll('[data-copy-target]');
+    const status = document.querySelector('[data-copy-status]');
+    clearTimeout(window.__docsCopyTimer);
+    targets.forEach((target) => {{ target.dataset.copyState = state; }});
+    if (status) status.textContent = message;
+    window.__docsCopyTimer = setTimeout(() => {{
+      targets.forEach((target) => {{ delete target.dataset.copyState; }});
+      if (status) status.textContent = '';
+    }}, 2000);
   }};
-  animate();
+  const succeed = () => show('copied', 'Page copied');
+  const fail = (error) => {{
+    console.error('Copy page failed:', error);
+    show('failed', 'The page could not be copied. Try again.');
+  }};
   if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {{
     const blobPromise = fetch(mdUrl).then((response) => {{
       if (!response.ok) throw new Error(response.status);
@@ -175,7 +246,7 @@ def _copy_action(copy_url: str | None):
     }});
     navigator.clipboard
       .write([new ClipboardItem({{ 'text/plain': blobPromise }})])
-      .catch((error) => console.error('Copy page failed:', error));
+      .then(succeed, fail);
     return;
   }}
   fetch(mdUrl)
@@ -197,10 +268,11 @@ def _copy_action(copy_url: str | None):
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
       textarea.select();
-      try {{ document.execCommand('copy'); }} catch (error) {{ console.error(error); }}
+      const copied = document.execCommand('copy');
       document.body.removeChild(textarea);
+      if (!copied) throw new Error('copy-rejected');
     }})
-    .catch((error) => console.error('Copy page failed:', error));
+    .then(succeed, fail);
 }})())
         """
     )
@@ -228,32 +300,36 @@ def docs_page_actions(
     copy_action = _copy_action(copy_url)
     return rx.el.div(
         rx.el.button(
+            copy_state_icon(15),
             rx.el.span(
-                ui.icon("Copy01Icon", size=16),
-                custom_attrs={"data-copy-icon": "main"},
-                class_name="inline-flex items-center justify-center transition-transform",
+                _copy_text("Copy page", "Copied", "Try again"),
+                class_name="docs-page-actions-label hidden",
             ),
             type="button",
             aria_label="Copy page as Markdown",
             on_click=copy_action,
+            custom_attrs={"data-copy-target": ""},
             class_name=(
-                "flex items-center justify-center px-2.5 h-8 "
+                "group/copy flex items-center justify-center px-2.5 h-8 "
                 "border border-border border-r-0 rounded-l-md text-muted-foreground "
                 "hover:text-foreground hover:bg-accent active:scale-[0.96] "
-                "transition-all cursor-pointer"
+                "transition-[color,background-color,scale] cursor-pointer"
             ),
+        ),
+        rx.el.span(
+            role="status", custom_attrs={"data-copy-status": ""}, class_name="sr-only"
         ),
         ui.popover.root(
             ui.popover.trigger(
                 render_=rx.el.button(
-                    ui.icon("ArrowDown01Icon", size=14),
+                    _icon("chevron", 14),
                     type="button",
                     aria_label="Copy page options",
                     class_name=(
                         "flex items-center justify-center px-1.5 h-8 "
                         "border border-border rounded-r-md text-muted-foreground "
                         "hover:text-foreground hover:bg-accent active:scale-[0.96] "
-                        "transition-all cursor-pointer"
+                        "transition-[color,background-color,scale] cursor-pointer"
                     ),
                 )
             ),
@@ -264,20 +340,24 @@ def docs_page_actions(
                             _reflex_build_menu_item(markdown_url),
                             rx.el.div(class_name="mx-2.5 my-1 h-px bg-border-subtle"),
                             _menu_item(
-                                icon=ui.icon("Copy01Icon", size=16),
-                                title="Copy page",
-                                description="Copy page as Markdown for LLMs",
-                                on_click=copy_action,
+                                icon=copy_state_icon(17),
+                                title=_copy_text("Copy page", "Copied", "Try again"),
+                                description=_copy_text(
+                                    "Copy page as Markdown for LLMs",
+                                    "Ready to paste into your assistant",
+                                    "The page could not be copied",
+                                ),
+                                copy_action=copy_action,
                             ),
                             _menu_item(
-                                icon=ui.icon("DocumentValidationIcon", size=16),
+                                icon=_icon("file", 17),
                                 title=llms_label,
                                 description="View all docs as Markdown for LLMs",
                                 href=llms_full_txt_url,
                             ),
                             rx.el.div(class_name="mx-2.5 my-1 h-px bg-border-subtle"),
                             _menu_item(
-                                icon=ui.icon("MessageProgrammingIcon", size=16),
+                                icon=_icon("chatgpt", 17),
                                 title="Open in ChatGPT",
                                 description="Ask ChatGPT about this page",
                                 href=_prefill_url(
@@ -287,7 +367,7 @@ def docs_page_actions(
                                 ),
                             ),
                             _menu_item(
-                                icon=ui.icon("AiChat02Icon", size=16),
+                                icon=_icon("claude", 17),
                                 title="Open in Claude",
                                 description="Ask Claude about this page",
                                 href=_prefill_url(

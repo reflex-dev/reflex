@@ -4,7 +4,6 @@
 import reflex as rx
 
 cell_style = {
-    "font_family": "Instrument Sans",
     "font_style": "normal",
     "font_weight": "500",
     "font_size": "14px",

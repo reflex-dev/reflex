@@ -52,7 +52,7 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
     generated = (root / "ai.md").read_text()
     assert "# Build with AI" in generated
     assert "Recommended workflow." in generated
-    assert "https://reflex.dev/docs/ai/guide/" in generated
+    assert "[Read the guide](https://reflex.dev/docs/ai/guide.md)" in generated
     assert "Global navigation" not in generated and "Copyright" not in generated
     assert "python eval" not in generated and "from example" not in generated
     assert (root / "ai/guide.md").read_text() == authored
@@ -61,7 +61,7 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
         line
         for line in (root / "llms.txt").read_text().splitlines()
         if line.startswith("- [Build with AI]")
-    ] == ["- [Build with AI](https://reflex.dev/docs/ai.md): Apps & data."]
+    ] == ["- [Build with AI](https://reflex.dev/docs/ai.md): Apps & data"]
     combined = (root / "llms-full.txt").read_text()
     assert (
         "Recommended workflow." in combined
@@ -121,3 +121,42 @@ def test_starting_points_export_without_global_navigation():
         "# Docs\n\n## Find your next step\n\n"
         "[Connect your data Upload sample orders.](https://reflex.dev/docs/platform/connect-data/)\n",
     )
+
+
+def test_adjacent_labels_and_links_are_spaced_like_the_page():
+    """Labels that CSS separates stay apart, and punctuation follows a link."""
+    from agent_files._rendered import rendered_content
+
+    assert rendered_content(
+        "<main><h1>Projects</h1><p><span>Late orders?</span><span>Thread</span></p>"
+        '<p>See <a href="/docs/a/">A</a>, then <a href="/docs/b/">B</a>.</p>'
+        "<p><code><span>rx</span><span>box</span></code></p></main>",
+        "https://reflex.dev/docs/projects/",
+    ) == (
+        "Projects",
+        "# Projects\n\nLate orders? Thread\n\n"
+        "See [A](https://reflex.dev/docs/a/), then [B](https://reflex.dev/docs/b/).\n\n"
+        "`rxbox`\n",
+    )
+
+
+def test_site_widgets_show_their_output():
+    """A section that calls into the docs app exports what the page displays."""
+    from agent_files._rendered import fill_site_widgets
+
+    intro = "# Integrations\n\nPick **one**.\n\n"
+    faq = "## FAQ\n\nYes, **always**.\n"
+    source = (
+        f"{intro}## Browse\n\n**Example setup**\n\n```python\nimport reflex as rx\n"
+        "from reflex_docs.gallery import (\n    gallery,\n)\n```\n\n"
+        f"**Preview code**\n\n```python\nrx.box(gallery())\n```\n\n{faq}"
+    )
+    html = (
+        "<main><h1>Integrations</h1><p>Pick one.</p><h2>Browse</h2>"
+        "<h3>Box</h3><p>Share files.</p><h2>FAQ</h2><p>Yes, always.</p></main>"
+    )
+    url = "https://reflex.dev/docs/integrations/"
+    assert fill_site_widgets(source, html, url) == (
+        f"{intro}## Browse\n\n### Box\n\nShare files.\n\n{faq}"
+    )
+    assert fill_site_widgets(intro + faq, html, url) == intro + faq

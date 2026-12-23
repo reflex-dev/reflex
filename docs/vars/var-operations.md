@@ -53,6 +53,7 @@ def var_operations_example():
             coins,
             value=VarSelectState.selected,
             on_change=VarSelectState.set_selected,
+            custom_attrs={"aria-label": "Coin"},
         ),
     )
 ```
@@ -103,6 +104,7 @@ def var_equals_example():
             fruits,
             value=EqualsState.selected,
             on_change=EqualsState.set_selected,
+            custom_attrs={"aria-label": "Fruit"},
         ),
         rx.cond(
             EqualsState.selected == EqualsState.favorite,
@@ -159,7 +161,7 @@ def var_operation_example():
         rx.hstack(
             rx.text(
                 "Negated:",
-                rx.badge(-OperState.number, variant="soft", color_scheme="green"),
+                rx.badge(-OperState.number, variant="soft", color_scheme="grass"),
             ),
             rx.text(
                 "Absolute:",
@@ -737,7 +739,7 @@ class GetItemState1(rx.State):
 
 
 def get_item_error_1():
-    return rx.progress(value=GetItemState1.list_1[0])
+    return rx.progress(value=GetItemState1.list_1[0], aria_label="First item")
 ```
 
 ```python test
@@ -768,7 +770,7 @@ class ProjectsState(rx.State):
 
 
 def get_badge(technology: str) -> rx.Component:
-    return rx.badge(technology, variant="soft", color_scheme="green")
+    return rx.badge(technology, variant="soft", color_scheme="grass")
 
 
 def project_item(project: dict):
@@ -804,7 +806,7 @@ class ProjectsState(rx.State):
 
 def projects_example() -> rx.Component:
     def get_badge(technology: str) -> rx.Component:
-        return rx.badge(technology, variant="soft", color_scheme="green")
+        return rx.badge(technology, variant="soft", color_scheme="grass")
 
     def project_item(project: dict) -> rx.Component:
 

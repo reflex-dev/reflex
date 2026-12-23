@@ -1,169 +1,140 @@
+"""Framework guides of the documentation homepage."""
+
 import reflex as rx
-import reflex_components_internal as ui
-from reflex_site_shared.components.marketing_button import button
 
-from reflex_docs.pages.docs import database, getting_started, state
-from reflex_docs.pages.docs.library import library
-from reflex_docs.pages.docs_landing.views.layout import FOCUS, SECTION, section_heading
-from reflex_docs.pages.library_previews import core_components_dict
-
-
-def docs_item(icon: str, title: str, description: str, href: str) -> rx.Component:
-    return rx.el.a(
-        rx.el.div(
-            ui.icon(
-                icon,
-                class_name="size-5 shrink-0 text-foreground",
-                stroke_width=1.5,
-                aria_hidden=True,
-            ),
-            rx.el.h3(
-                title,
-                class_name="font-heading text-xl font-normal leading-7 tracking-[-0.025em] text-foreground",
-            ),
-            ui.icon(
-                "ArrowRight01Icon",
-                class_name="ml-auto size-4 shrink-0 text-muted-foreground",
-                aria_hidden=True,
-            ),
-            class_name="flex flex-wrap items-center gap-x-3 gap-y-2",
-        ),
-        rx.el.p(
-            description,
-            class_name="text-sm font-normal leading-6 text-muted-foreground",
-        ),
-        to=href,
-        class_name=f"group flex min-w-0 flex-col gap-3 rounded-[20px] border border-border-subtle p-6 text-left transition-colors hover:bg-muted motion-reduce:transition-none {FOCUS}",
-    )
+from reflex_docs.pages.docs import (
+    database,
+    enterprise,
+    getting_started,
+    state,
+    styling,
+    workflows,
+)
+from reflex_docs.pages.docs_landing.views.mocks import (
+    examples_mock,
+    project_mock,
+    state_mock,
+    style_mock,
+)
+from reflex_docs.pages.docs_landing.views.parts import (
+    arrow_text,
+    cover_link,
+    line_icon,
+    section,
+    text_link,
+)
 
 
-def links_section() -> rx.Component:
-    return rx.el.div(
-        docs_item(
-            "SourceCodeSquareIcon",
-            "What You Can Build",
-            "Start with working Python examples for linked charts, AI chat, model interfaces, and internal tools.",
-            getting_started.what_you_can_build.path,
-        ),
-        docs_item(
-            "CodeIcon",
-            "Installation",
-            "Install Reflex, create a project, and run it on your computer.",
-            getting_started.installation.path,
-        ),
-        docs_item(
-            "SourceCodeSquareIcon",
-            "State and events",
-            "Handle a click, update Python state, and see the page respond.",
-            state.overview.path,
-        ),
-        docs_item(
-            "DatabaseIcon",
-            "Database",
-            "Define a model and read and write records from your app.",
-            database.overview.path,
-        ),
-        class_name="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2",
-    )
-
-
-def component_link(name: str, href: str) -> rx.Component:
-    """Render a padded category link with matching hover and keyboard focus.
+def guide_card(
+    title: str, description: str, href: str, preview: rx.Component, class_name: str = ""
+) -> rx.Component:
+    """Render a Framework guide with a decorative preview of its subject.
 
     Args:
-        name: Category label.
-        href: Category path relative to the component library.
+        title: Guide name.
+        description: What the reader does in the guide.
+        href: Documentation route.
+        preview: Decorative preview.
+        class_name: Additional classes.
 
     Returns:
-        A single navigable row with an inset label and arrow.
+        A card that is a single navigation target.
     """
-    return rx.el.a(
-        rx.el.span(name),
-        ui.icon(
-            "ArrowRight01Icon", class_name="ml-auto size-4 shrink-0", aria_hidden=True
+    return rx.el.div(
+        rx.el.div(
+            rx.el.h3(cover_link(title, href, arrow_text())),
+            rx.el.p(description),
+            class_name="dl-guide-copy",
         ),
-        to=f"/library/{href.strip('/')}/",
-        class_name="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-normal leading-6 text-foreground transition-colors hover:bg-background motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        preview,
+        class_name=f"dl-guide dl-cover {class_name}".strip(),
     )
 
 
-def components_section() -> rx.Component:
-    return rx.el.div(
-        rx.el.div(
-            rx.el.div(
-                ui.icon(
-                    "MenuSquareIcon",
-                    class_name="size-5",
-                    stroke_width=1.5,
-                    aria_hidden=True,
-                ),
-                rx.el.h3(
-                    "Component Library",
-                    class_name="font-heading text-2xl font-normal tracking-[-0.025em] text-foreground",
-                ),
-                class_name="flex items-center gap-3",
-            ),
-            rx.el.p(
-                "Explore examples, props, and events for each component.",
-                class_name="max-w-sm text-sm font-normal leading-6 text-muted-foreground",
-            ),
-            rx.el.a(
-                button(
-                    "Browse All Components",
-                    variant="ghost",
-                    native_button=False,
-                    class_name="!border-0 !bg-background !font-normal !text-foreground !shadow-none hover:!bg-accent-hover",
-                ),
-                to=library.path,
-                class_name=f"mt-3 w-fit rounded-full {FOCUS}",
-            ),
-            class_name="flex flex-col items-start gap-3",
-        ),
-        rx.el.div(
-            rx.el.div(
-                component_link(
-                    "Data Display", core_components_dict["data-display"]["path"]
-                ),
-                component_link(
-                    "Disclosure", core_components_dict["disclosure"]["path"]
-                ),
-                component_link(
-                    "Dynamic Rendering",
-                    core_components_dict["dynamic_rendering"]["path"],
-                ),
-                component_link("Forms", core_components_dict["forms"]["path"]),
-                component_link("Layout", core_components_dict["layout"]["path"]),
-                component_link("Media", core_components_dict["media"]["path"]),
-                class_name="flex min-w-0 flex-col gap-1",
-            ),
-            rx.el.div(
-                component_link("Other", core_components_dict["other"]["path"]),
-                component_link("Overlays", core_components_dict["overlays"]["path"]),
-                component_link(
-                    "Tables and Data Grids",
-                    core_components_dict["tables_and_data_grids"]["path"],
-                ),
-                component_link(
-                    "Typography", core_components_dict["typography"]["path"]
-                ),
-                class_name="flex min-w-0 flex-col gap-1",
-            ),
-            class_name="grid grid-cols-1 gap-1 border-t border-border pt-5 sm:grid-cols-2 sm:gap-x-4",
-        ),
-        class_name="flex min-w-0 flex-col gap-7 rounded-[20px] bg-muted p-6 sm:p-8",
+def _more_link(icon: str, name: str, href: str) -> rx.Component:
+    """Render a compact link to another Framework guide.
+
+    Args:
+        icon: SVG path data.
+        name: Guide name.
+        href: Documentation route.
+
+    Returns:
+        A list item with a single navigation target.
+    """
+    return rx.el.li(
+        rx.el.a(line_icon(icon), name, arrow_text(), to=href, class_name="dl-more-link")
     )
 
 
 def framework() -> rx.Component:
-    return rx.el.section(
-        section_heading(
-            "Framework",
-            "Build a full-stack web app in Python. Start with a working example or run your first app locally.",
+    """Render the Framework introduction, guide cards, and further guides.
+
+    Returns:
+        The Framework section.
+    """
+    return section(
+        rx.el.div(
+            rx.el.h2("Framework"),
+            rx.el.div(
+                rx.el.p(
+                    "Build a full-stack web app in Python. Start with a working example or run your first app locally.",
+                    class_name="dl-lead",
+                ),
+                text_link("Read the introduction", getting_started.introduction.path),
+                class_name="dl-split-copy",
+            ),
+            class_name="dl-text dl-split",
         ),
         rx.el.div(
-            links_section(),
-            components_section(),
-            class_name="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1fr]",
+            guide_card(
+                "What You Can Build",
+                "Charts, AI chat, and internal tools in Python.",
+                getting_started.what_you_can_build.path,
+                examples_mock(),
+            ),
+            guide_card(
+                "Installation",
+                "Install Reflex, create a project, and run it on your computer.",
+                getting_started.installation.path,
+                project_mock(),
+            ),
+            guide_card(
+                "State and events",
+                "Handle a click, update Python state, and see the page respond.",
+                state.overview.path,
+                state_mock(),
+                "dl-guide-grain",
+            ),
+            guide_card(
+                "Make it your own",
+                "Set a theme, restyle any component, or add your own CSS.",
+                styling.overview.path,
+                style_mock(),
+            ),
+            rx.el.ul(
+                _more_link(
+                    "M20 6C20 7.7 16.4 9 12 9S4 7.7 4 6S7.6 3 12 3S20 4.3 20 6ZM4 6V18C4 19.7 7.6 21 12 21S20 19.7 20 18V6M4 12C4 13.7 7.6 15 12 15S20 13.7 20 12",
+                    "Database",
+                    database.overview.path,
+                ),
+                _more_link(
+                    "M5 10.5H19V20.5H5ZM8 10.5V7.5A4 4 0 0 1 16 7.5V10.5M12 14.5V16.5",
+                    "Authentication",
+                    enterprise.auth.overview.path,
+                ),
+                _more_link(
+                    "M3.5 4H9.5V10H3.5ZM14.5 14H20.5V20H14.5ZM9.5 7H17.5V14M6.5 10V17H14.5",
+                    "Workflows",
+                    workflows.overview.path,
+                ),
+                _more_link(
+                    "M12 6.5C10 5 7 4.5 3.5 4.8V18.5C7 18.2 10 18.7 12 20.2C14 18.7 17 18.2 20.5 18.5V4.8C17 4.5 14 5 12 6.5ZM12 6.5V20.2",
+                    "Tutorials",
+                    getting_started.dashboard_tutorial.path,
+                ),
+                class_name="dl-more-links",
+            ),
+            class_name="dl-media dl-guides",
         ),
-        class_name=SECTION,
     )

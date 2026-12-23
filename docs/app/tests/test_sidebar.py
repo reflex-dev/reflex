@@ -102,12 +102,7 @@ def test_single_page_group_is_a_direct_link(active):
     )
     rendered = str(component)
     link = component.children[0]
-    assert link.class_name == (
-        "flex min-h-8 w-auto ml-[1.5rem] items-center rounded-lg py-1 pl-4 "
-        "text-foreground hover:!text-foreground transition-colors "
-        "[&[aria-current=page]]:bg-accent focus-visible:outline-2 "
-        "focus-visible:outline-offset-2 focus-visible:outline-ring"
-    )
+    assert link.class_name == "docs-nav-row"
     assert 'jsx("details"' not in rendered
     assert 'jsx("summary"' not in rendered
     assert rendered.count('"Webhooks"') == 1
@@ -161,28 +156,25 @@ def test_single_page_group_label_uses_foreground(title, active):
         rx.Var.create([]),
         rx.Var.create("/enterprise/ag-chart/" if active else "/enterprise/testing/"),
     )
-    label = component.children[0].children[0].children[0]
+    link = component.children[0]
+    label = link.children[0]
     assert label.tag == "p"
-    classes = str(label.class_name).strip('"').split()
-    assert "text-foreground" in classes
-    assert "docs-sidebar-group-label" in classes
+    assert link.class_name == "docs-nav-row"
+    assert label.class_name == "docs-sidebar-group-label"
+    css = (Path(__file__).parents[1] / "assets/docs-theme.css").read_text()
+    assert "color: var(--foreground);" in _css_rule(css, ".docs-nav .docs-nav-row")
+    assert _css_rule(css, ".docs-nav :is(h3, p)").splitlines()[0] == "color: inherit;"
 
 
-@pytest.mark.parametrize(
-    ("stylesheet", "selector"),
-    [
-        ("docs-theme.css", ".docs-sidebar"),
-        ("docs-header-theme.css", ".docs-sidebar-drawer"),
-    ],
-)
-def test_inactive_sidebar_styles_use_foreground(stylesheet, selector):
-    """Desktop and mobile theme overrides must keep inactive links readable."""
-    css = (Path(__file__).parents[1] / "assets" / stylesheet).read_text()
-    rule = css.split(
-        f"{selector} a:where(:not([aria-current='page'], [aria-current='true'])) p {{",
-        1,
-    )[1].split("}", 1)[0]
-    assert "color: var(--foreground)" in rule
+def test_inactive_sidebar_links_are_quieter_than_the_current_page():
+    """Page links use the readable secondary color until they are current."""
+    css = (Path(__file__).parents[1] / "assets/docs-theme.css").read_text()
+    assert "color: var(--secondary-text);" in _css_rule(
+        css, ".docs-nav :is(a, summary)"
+    )
+    assert _css_rule(css, ".docs-nav a[aria-current]:not([aria-current='false'])") == (
+        "color: var(--foreground); font-weight: 500;"
+    )
 
 
 def test_api_reference_groups_related_symbols():
@@ -487,22 +479,17 @@ def _css_rule(css: str, selectors: str) -> str:
     return rules[selectors]
 
 
-@pytest.mark.parametrize(
-    ("stylesheet", "selector"),
-    [
-        ("docs-theme.css", ".docs-sidebar"),
-        ("docs-header-theme.css", ".docs-sidebar-drawer"),
-    ],
-)
-def test_group_labels_outweigh_page_links(stylesheet, selector):
-    """Collapsible and direct-link group labels are heavier than page links."""
-    css = (Path(__file__).parents[1] / "assets" / stylesheet).read_text()
-    assert _css_rule(css, f"{selector} p,\n{selector} h3,\n{selector} summary") == (
-        "font-weight: 400;"
-    )
-    assert _css_rule(
-        css, f"{selector} summary p,\n{selector} .docs-sidebar-group-label"
-    ) == ("font-weight: 500;")
+def test_group_labels_outweigh_page_links():
+    """Collapsible and direct-link group labels are darker than page links."""
+    css = (Path(__file__).parents[1] / "assets/docs-theme.css").read_text()
+    assert _css_rule(css, ".docs-nav .docs-nav-row").splitlines() == [
+        "justify-content: space-between;",
+        "  gap: 8px;",
+        "  padding: 0;",
+        "  background: none;",
+        "  color: var(--foreground);",
+        "  cursor: pointer;",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -555,17 +542,8 @@ def test_section_heading_is_current_only_on_a_landing_page_without_a_leaf(
     )
     heading = section.children[0]
     assert str(heading.custom_attrs["aria-current"]) == aria_current
-    assert heading.class_name == (
-        "relative mb-2 flex h-8 w-full items-center justify-start rounded-lg "
-        "pl-[2.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 "
-        "focus-visible:outline-ring [&[aria-current=page]]:bg-accent "
-        "[&[aria-current=page]]:pl-[3.5rem] [&[aria-current=page]]:before:absolute "
-        "[&[aria-current=page]]:before:-bottom-1 [&[aria-current=page]]:before:-top-1 "
-        "[&[aria-current=page]]:before:left-[2.5rem] [&[aria-current=page]]:before:w-px "
-        "[&[aria-current=page]]:before:bg-primary-hover "
-        "[&[aria-current=page]_h2]:text-foreground"
-    )
-    assert str(heading.children[0].children[0].children[0].contents) == f'"{title}"'
+    assert heading.class_name == "docs-nav-caption"
+    assert str(heading.children[0].children[0].contents) == f'"{title}"'
 
 
 def test_section_rows_leave_out_the_landing_page_entry():

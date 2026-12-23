@@ -1,12 +1,56 @@
 """Translate docs-only presentation syntax into portable Markdown."""
 
 import re
+from collections.abc import Callable
+from urllib.parse import urljoin, urlsplit
 
 # Match a whole block so a literal directive inside a code example stays intact.
 _FENCE = re.compile(
     r"^(?P<ticks>`{3,})(?P<info>[^`\n]*)\n(?P<body>.*?)^(?P=ticks)[ \t]*$",
     re.MULTILINE | re.DOTALL,
 )
+
+_CODE_OR_LINK = re.compile(
+    # A fence, including one indented in a list or left open at the end.
+    r"^[ \t>]*(?P<ticks>`{3,}|~{3,})[^\n]*\n(?:.*?^[ \t>]*(?P=ticks)[`~]*[ \t]*$|.*\Z)"
+    # An inline code span within one paragraph.
+    r"|(?<!`)(?P<span>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=span)(?!`)"
+    # The destination of an inline link or image, or of a link definition.
+    r"|(?P<open>\]\([ \t]*<?|^[ ]{0,3}\[[^\]\n]+\]:[ \t]+)(?P<url>[^\s)>]+)",
+    re.MULTILINE | re.DOTALL,
+)
+_PUBLIC_ORIGIN = "https://reflex.dev"
+
+
+def absolute_links(source: str, base_url: str, docs_url: Callable[[str], str]) -> str:
+    """Make every link outside a code sample absolute.
+
+    Args:
+        source: The markdown content.
+        base_url: The absolute URL that other relative links resolve against.
+        docs_url: Return the URL for a path below the docs mount.
+
+    Returns:
+        The markdown with absolute links.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        url = match["url"]
+        if url is None or url.startswith("#"):
+            return match[0]
+        path = url.removeprefix(_PUBLIC_ORIGIN)
+        if path == "/docs" or path.startswith("/docs/"):
+            parts = urlsplit(path)
+            if parts.query:
+                url = urljoin(base_url, url)
+            else:
+                url = docs_url(parts.path.removeprefix("/docs"))
+                url += f"#{parts.fragment}" if parts.fragment else ""
+        elif not urlsplit(url).scheme:
+            url = urljoin(base_url, url)
+        return f"{match['open']}{url}"
+
+    return _CODE_OR_LINK.sub(replace, source)
 
 
 def _publication_info(info: str) -> str:
@@ -54,7 +98,7 @@ def _block(match: re.Match[str]) -> str:
         else:
             label = detail or ("note" if kind == "alert" else kind)
             content = f"**{label.capitalize()}** — {content.removeprefix('# ')}"
-    elif kind in {"guide-tabs", "guide-code-group"}:
+    elif kind in {"guide-tabs", "guide-code-group", "guide-code"}:
         content = f"**{detail}**\n\n{content}"
     elif kind == "guide-callout":
         content = f"**{detail.capitalize()}**\n\n{content}"
@@ -65,10 +109,33 @@ def _block(match: re.Match[str]) -> str:
     return _FENCE.sub(_block, content)
 
 
+def without_live_previews(source: str) -> str:
+    """Drop the source of running demos, which the page itself does not show.
+
+    Args:
+        source: The docs page source.
+
+    Returns:
+        The source with only the code samples that a reader of the page sees.
+    """
+    return _FENCE.sub(
+        lambda m: (
+            ""
+            if _publication_info(m["info"]).startswith(("python eval", "python exec"))
+            else m[0]
+        ),
+        source,
+    )
+
+
 def readable_markdown(source: str) -> str:
     """Put the topic before setup code and omit site-only template metadata."""
     source = re.sub(
         r"\A---\n.*?\n---[ \t]*\n", "", source, count=1, flags=re.DOTALL
+    ).strip()
+    # Structured-data markers for the FAQ schema.
+    source = re.sub(
+        r"^<!-- faqs-\w+ -->\n+", "", f"{source}\n", flags=re.MULTILINE
     ).strip()
     # Keep release requirements next to their topic in standalone snippets.
     source = re.sub(r"\A(_New in [^\n]+_)\n+([#] [^\n]+)", r"\2\n\n\1", source)

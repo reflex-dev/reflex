@@ -201,7 +201,9 @@ def footer_newsletter() -> rx.Component:
                             placeholder="Your email address", type="email", size="3"
                         ),
                         rx.icon_button(
-                            rx.icon("arrow-right", padding="0.15em"), size="3"
+                            rx.icon("arrow-right", padding="0.15em"),
+                            size="3",
+                            aria_label="Subscribe",
                         ),
                         spacing="1",
                         justify="center",

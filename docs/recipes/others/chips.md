@@ -193,6 +193,7 @@ def action_button(
         variant="soft",
         size="2",
         on_click=on_click,
+        aria_label=label or "Pick random skills",
         color_scheme=color_scheme,
         cursor="pointer",
     )
@@ -202,7 +203,7 @@ def selected_item_chip(item: str) -> rx.Component:
     return rx.badge(
         item,
         rx.icon("circle-x", size=18),
-        color_scheme="green",
+        color_scheme="grass",
         **chip_props,
         on_click=BasicChipsState.remove_selected(item),
     )
@@ -239,10 +240,10 @@ def items_selector() -> rx.Component:
             ),
             rx.hstack(
                 action_button(
-                    "plus", "Add All", BasicChipsState.add_all_selected, "green"
+                    "plus", "Add All", BasicChipsState.add_all_selected, "grass"
                 ),
                 action_button(
-                    "trash", "Clear All", BasicChipsState.clear_selected, "tomato"
+                    "trash", "Clear All", BasicChipsState.clear_selected, "red"
                 ),
                 action_button("shuffle", "", BasicChipsState.random_selected, "gray"),
                 spacing="2",

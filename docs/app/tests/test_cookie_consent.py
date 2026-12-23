@@ -66,3 +66,56 @@ def test_deferred_tracker_cannot_drop_script_attributes(props: dict) -> None:
     source = rx.el.script(src="https://example.com/script.js", **props)
     with pytest.raises(ValueError, match=r"^Unsupported external tracker attributes$"):
         consent_head(source)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Requires Node")
+@pytest.mark.parametrize(
+    ("mode", "ready_state", "expected"),
+    [
+        ("all", "loading", [0, "https://example.com/script.js"]),
+        ("all", "complete", ["https://example.com/script.js"] * 2),
+        ("essential", "complete", [0, 0]),
+    ],
+)
+def test_external_tracker_waits_for_the_page(
+    mode: str, ready_state: str, expected: list
+) -> None:
+    """Download after the page has loaded, unless consent was withdrawn by then."""
+    import reflex as rx
+
+    from reflex_docs.cookie_consent import consent_head
+
+    tracker = consent_head(rx.el.script(src="https://example.com/script.js"))[1]
+    output = subprocess.run(
+        [
+            "node",
+            "-e",
+            """
+const [code, mode, readyState] = process.argv.slice(1);
+let onLoad;
+const added = [];
+const window = {
+  __reflexCookieConsent: { mode, whenAccepted: (callback) => callback() },
+  addEventListener: (name, callback) => { onLoad = callback; },
+};
+const document = {
+  readyState,
+  createElement: () => ({ setAttribute() {} }),
+  head: { appendChild: (script) => added.push(script) },
+};
+const setTimeout = (callback) => callback();
+eval(code);
+const states = [added[0]?.src ?? 0];
+onLoad?.();
+states.push(added[0]?.src ?? 0);
+console.log(JSON.stringify(states));
+""",
+            tracker.children[0].contents._var_value,
+            mode,
+            ready_state,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert json.loads(output) == expected

@@ -8,6 +8,8 @@ distribution instead (it only appears once the published wheel ships a
 ``CHANGELOG.md``).
 """
 
+import re
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
@@ -24,6 +26,30 @@ UNPUBLISHED_CHANGELOGS = frozenset({
     "reflex-docgen",
     "reflex-release",
 })
+
+# A release note that ends in a code sample gets its issue link appended to the
+# closing fence, which then no longer closes the sample.
+_LINK_AFTER_FENCE = re.compile(r"^([ \t]*)(`{3,})[ \t]+(\(\[#.*)$", re.MULTILINE)
+
+
+# Agents truncate a document past 50,000 characters. This leaves room for each
+# page's title, notices and complete links.
+MAX_RELEASES_CHARS = 45_000
+
+
+@dataclass(frozen=True)
+class ReleaseGroup:
+    """Consecutive releases of a changelog that share a page.
+
+    Attributes:
+        title: The page's title.
+        span: The versions on the page, such as ``v0.9.0 to v0.8.2``.
+        releases: The Markdown of the releases.
+    """
+
+    title: str
+    span: str
+    releases: str
 
 
 def discover_repo_changelogs(repo_root: Path) -> dict[str, Path]:
@@ -111,7 +137,7 @@ def normalize_changelog(source: str, title: str) -> str:
     ``# Changelog`` followed by prose explaining how the file is maintained.
     Drop everything up to and including the towncrier marker when present,
     then replace any existing H1 with *title* so every changelog page renders
-    consistently.
+    consistently. Issue links move off the closing fence of a code sample.
 
     Args:
         source: The raw changelog markdown.
@@ -126,5 +152,51 @@ def normalize_changelog(source: str, title: str) -> str:
     lines = source.lstrip().splitlines()
     if lines and lines[0].startswith("# "):
         del lines[0]
-    body = "\n".join(lines).strip("\n")
+    body = _LINK_AFTER_FENCE.sub(r"\1\2\n\n\1\3", "\n".join(lines).strip("\n"))
     return f"# {title}\n\n{body}\n" if body else f"# {title}\n"
+
+
+def older_releases_name(package: str, index: int) -> str:
+    """Return the name of a page that continues a changelog.
+
+    Args:
+        package: The package name.
+        index: The page's position, counting the changelog page itself as 0.
+
+    Returns:
+        The last part of the page's route.
+    """
+    name = "older" if package == "reflex" else f"{package}-older"
+    return name if index == 1 else f"{name}-{index}"
+
+
+def split_changelog(source: str, limit: int = MAX_RELEASES_CHARS) -> list[ReleaseGroup]:
+    """Split a changelog into pages short enough to read in one request.
+
+    Args:
+        source: The normalized changelog, starting with its title.
+        limit: The most characters on a page. A longer release has its own.
+
+    Returns:
+        The groups of releases, newest first, or nothing without any release.
+    """
+    heading, *releases = re.split(r"^(?=## )", source, flags=re.MULTILINE)
+    title = heading.strip().removeprefix("# ")
+    pages: list[list[str]] = []
+    size = 0
+    for release in releases:
+        if not pages or size + len(release) > limit:
+            pages.append([])
+            size = 0
+        pages[-1].append(release)
+        size += len(release)
+    groups = []
+    for index, page in enumerate(pages):
+        newest, oldest = (
+            release.split()[1].strip("[]") for release in (page[0], page[-1])
+        )
+        span = newest if newest == oldest else f"{newest} to {oldest}"
+        groups.append(
+            ReleaseGroup(f"{title}: {span}" if index else title, span, "".join(page))
+        )
+    return groups

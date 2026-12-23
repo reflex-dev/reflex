@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" width="240" height="180">
+<path d="M106.1 43.3L223.9 105.3L133.9 152.7L16.1 90.7Z" fill="none" stroke="var(--dl-art-dot)" stroke-linecap="round" stroke-dasharray="0.6 3"/>
+<path d="M77.6 51.1L119.1 73L119.1 93L77.6 71.1Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M152 55.7L119.1 73L119.1 93L152 75.7Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M110.5 33.8L152 55.7L119.1 73L77.6 51.1Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M108.7 45.6L129.5 56.6M100.1 50.2L113.9 57.5" fill="none" stroke="var(--dl-block-detail)" stroke-linecap="round"/>
+<path d="M129.5 78.5L171.1 100.3L171.1 120.3L129.5 98.5Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M204 83L171.1 100.3L171.1 120.3L204 103Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M162.4 61.1L204 83L171.1 100.3L129.5 78.5Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M160.7 73L181.5 83.9M152 77.5L165.9 84.8" fill="none" stroke="var(--dl-block-detail)" stroke-linecap="round"/>
+<path d="M36 73L77.6 94.9L77.6 114.9L36 93Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M110.5 77.5L77.6 94.9L77.6 114.9L110.5 97.5Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M68.9 55.7L110.5 77.5L77.6 94.9L36 73Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M67.2 67.5L88 78.5M58.5 72.1L72.4 79.4" fill="none" stroke="var(--dl-block-detail)" stroke-linecap="round"/>
+<path d="M88 100.3L129.5 122.2L129.5 142.2L88 120.3Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M162.4 104.9L129.5 122.2L129.5 142.2L162.4 124.9Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M120.9 83L162.4 104.9L129.5 122.2L88 100.3Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M119.1 94.9L139.9 105.8M110.5 99.4L124.3 106.7" fill="none" stroke="var(--dl-block-detail)" stroke-linecap="round"/>
+</svg>

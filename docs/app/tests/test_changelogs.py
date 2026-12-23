@@ -6,11 +6,14 @@ from reflex_docs.changelogs import (
     ENTERPRISE_PACKAGE,
     TOWNCRIER_MARKER,
     UNPUBLISHED_CHANGELOGS,
+    ReleaseGroup,
     changelog_page_title,
     discover_changelogs,
     discover_repo_changelogs,
     find_distribution_changelog,
     normalize_changelog,
+    older_releases_name,
+    split_changelog,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -220,3 +223,54 @@ def test_normalize_changelog_marker_only_preamble():
         normalize_changelog(source, "reflex-base Changelog")
         == "# reflex-base Changelog\n"
     )
+
+
+def test_normalize_changelog_closes_code_sample_before_issue_link():
+    """An issue link appended to a closing fence must not leave it open."""
+    source = (
+        "## v0.9.4 (2026-08-14)\n\n- A change:\n\n  ```python\n  go()\n"
+        "  ``` ([#239](https://example.com/239))\n- Another.\n"
+    )
+
+    assert normalize_changelog(source, "reflex-enterprise Changelog") == (
+        "# reflex-enterprise Changelog\n\n## v0.9.4 (2026-08-14)\n\n- A change:\n\n"
+        "  ```python\n  go()\n  ```\n\n  ([#239](https://example.com/239))\n"
+        "- Another.\n"
+    )
+
+
+def test_split_changelog_groups_whole_releases():
+    """Pages hold as many whole releases as fit, and older pages say which."""
+    v3, v2, v1 = (f"## [v{version}] (2026-01-01)\n\n- A.\n\n" for version in (3, 2, 1))
+    source = f"# Reflex Changelog\n\n{v3}{v2}{v1}"
+
+    assert split_changelog(source, len(v2 + v1)) == [
+        ReleaseGroup("Reflex Changelog", "v3 to v2", v3 + v2),
+        ReleaseGroup("Reflex Changelog: v1", "v1", v1),
+    ]
+    assert split_changelog(source) == [
+        ReleaseGroup("Reflex Changelog", "v3 to v1", v3 + v2 + v1)
+    ]
+    assert split_changelog("# Reflex Changelog\n") == []
+
+
+def test_older_releases_name():
+    """Continuation pages sit beside the package changelogs."""
+    assert [
+        older_releases_name(package, index)
+        for package in ("reflex", "reflex-base")
+        for index in (1, 2)
+    ] == ["older", "older-2", "reflex-base-older", "reflex-base-older-2"]
+
+
+def test_older_releases_have_their_own_pages():
+    """Every group of a long changelog has a page, titled by its versions."""
+    from reflex_docs.pages.docs import _docs_dir, doc_routes
+
+    titles = {route.path: route.title for route in doc_routes}
+    for package, path in discover_changelogs(_docs_dir.parent).items():
+        title = changelog_page_title(package)
+        _, *older = split_changelog(normalize_changelog(path.read_text(), title))
+        for index, group in enumerate(older, 1):
+            route = f"/changelog/{older_releases_name(package, index)}/"
+            assert titles[route] == f"{group.title} · Changelog · Reflex Docs"

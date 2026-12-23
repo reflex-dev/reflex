@@ -120,7 +120,7 @@ This example has a different color scheme and the `cancel` and `action` buttons 
 ```python demo
 rx.alert_dialog.root(
     rx.alert_dialog.trigger(
-        rx.button("Revoke access", color_scheme="red"),
+        rx.button("Revoke access", color_scheme="red", variant="outline"),
     ),
     rx.alert_dialog.content(
         rx.alert_dialog.title("Revoke access"),
@@ -158,7 +158,7 @@ Use the `inset` component to align content flush with the sides of the dialog.
 ```python demo
 rx.alert_dialog.root(
     rx.alert_dialog.trigger(
-        rx.button("Delete Users", color_scheme="red"),
+        rx.button("Delete Users", color_scheme="red", variant="outline"),
     ),
     rx.alert_dialog.content(
         rx.alert_dialog.title("Delete Users"),
@@ -245,7 +245,7 @@ def alert_dialog():
         rx.heading(f"Alert Dialog open: {AlertDialogState.opened}", as_="h2"),
         rx.alert_dialog.root(
             rx.alert_dialog.trigger(
-                rx.button("Revoke access", color_scheme="red"),
+                rx.button("Revoke access", color_scheme="red", variant="outline"),
             ),
             rx.alert_dialog.content(
                 rx.alert_dialog.title("Revoke access"),

@@ -6,82 +6,41 @@ import reflex as rx
 
 # Event Triggers
 
-Components can modify the state based on user events such as clicking a button or entering text in a field.
-These events are triggered by event triggers.
-
-Event triggers are component specific and are listed in the documentation for each component.
-
-## Component Lifecycle Events
-
-Reflex components have lifecycle events like `on_mount` and `on_unmount` that allow you to execute code at specific points in a component's existence. These events are crucial for initializing data, cleaning up resources, and creating dynamic user interfaces.
-
-### When Lifecycle Events Are Activated
-
-- **on_mount**: This event is triggered immediately after a component is rendered and attached to the DOM. It fires:
-  - When a page containing the component is first loaded
-  - When a component is conditionally rendered (appears after being hidden)
-  - When navigating to a page containing the component using internal navigation
-  - It does NOT fire when the page is refreshed or when following external links
-
-- **on_unmount**: This event is triggered just before a component is removed from the DOM. It fires:
-  - When navigating away from a page containing the component using internal navigation
-  - When a component is conditionally removed from the DOM (e.g., via a condition that hides it)
-  - It does NOT fire when refreshing the page, closing the browser tab, or following external links
-
-## Page Load Events
-
-In addition to component lifecycle events, Reflex also provides page-level events like `on_load` that are triggered when a page loads. The `on_load` event is useful for:
-
-- Fetching data when a page first loads
-- Checking authentication status
-- Initializing page-specific state
-- Setting default values for cookies or browser storage
-
-You can specify an event handler to run when the page loads using the `on_load` parameter in the `@rx.page` decorator or `app.add_page()` method:
-
-```python
-class State(rx.State):
-    data: dict = dict()
-
-    @rx.event
-    def get_data(self):
-        # Fetch data when the page loads
-        self.data = fetch_data()
-
-
-@rx.page(on_load=State.get_data)
-def index():
-    return rx.text("Data loaded on page load")
-```
-
-This is particularly useful for authentication checks:
-
-```python
-class State(rx.State):
-    authenticated: bool = False
-
-    @rx.event
-    def check_auth(self):
-        # Check if user is authenticated
-        self.authenticated = check_auth()
-        if not self.authenticated:
-            return rx.redirect("/login")
-
-
-@rx.page(on_load=State.check_auth)
-def protected_page():
-    return rx.text("Protected content")
-```
-
-For more details on page load events, see the [page load events documentation](/docs/events/page-load-events/).
+Components can modify the state based on user events, such as clicking a button or entering text in a field. Each component's page lists the triggers it supports.
 
 ## Event Reference
 
----
+### on_click
 
-## on_focus
+When the user clicks on an element.
 
-The on_focus event handler is called when the element (or some element inside of it) receives focus. For example, it's called when the user clicks on a text input.
+```python demo exec
+class ClickState(rx.State):
+    text: str = "Change Me!"
+
+    @rx.event
+    def change_text(self):
+        if self.text == "Change Me!":
+            self.text = "Changed!"
+        else:
+            self.text = "Change Me!"
+
+
+def click_example():
+    return rx.button(ClickState.text, size="3", on_click=ClickState.change_text)
+```
+
+```python test
+def test_on_click_toggles_text(demo):
+    demo.get_by_role("button", name="Change Me!").click()
+    expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
+    demo.get_by_role("button", name="Changed!").click()
+    expect(demo.get_by_role("button", name="Change Me!")).to_be_visible()
+```
+
+### on_focus
+
+When the element or an element inside it receives focus.
 
 ```python demo exec
 class FocusState(rx.State):
@@ -107,9 +66,9 @@ def test_on_focus_changes_value(demo):
     expect(field).to_have_value("Changed!")
 ```
 
-## on_blur
+### on_blur
 
-The on_blur event handler is called when focus has left the element (or left some element inside of it). For example, it's called when the user clicks outside of a focused text input.
+When focus has left the element or an element inside it.
 
 ```python demo exec
 class BlurState(rx.State):
@@ -136,9 +95,9 @@ def test_on_blur_changes_value(demo):
     expect(field).to_have_value("Changed!")
 ```
 
-## on_change
+### on_change
 
-The on_change event handler is called when the value of an element has changed. For example, it's called when the user types into a text input each keystroke triggers the on change.
+When the value of an element has changed.
 
 ```python demo exec
 class ChangeState(rx.State):
@@ -163,37 +122,9 @@ def test_on_change_toggles_switch(demo):
     expect(switch).not_to_be_checked()
 ```
 
-## on_click
+### on_context_menu
 
-The on_click event handler is called when the user clicks on an element. For example, it's called when the user clicks on a button.
-
-```python demo exec
-class ClickState(rx.State):
-    text: str = "Change Me!"
-
-    @rx.event
-    def change_text(self):
-        if self.text == "Change Me!":
-            self.text = "Changed!"
-        else:
-            self.text = "Change Me!"
-
-
-def click_example():
-    return rx.button(ClickState.text, on_click=ClickState.change_text)
-```
-
-```python test
-def test_on_click_toggles_text(demo):
-    demo.get_by_role("button", name="Change Me!").click()
-    expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
-    demo.get_by_role("button", name="Changed!").click()
-    expect(demo.get_by_role("button", name="Change Me!")).to_be_visible()
-```
-
-## on_context_menu
-
-The on_context_menu event handler is called when the user right-clicks on an element. For example, it's called when the user right-clicks on a button.
+When the user right-clicks on an element.
 
 ```python demo exec
 class ContextState(rx.State):
@@ -218,9 +149,9 @@ def test_on_context_menu_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_double_click
+### on_double_click
 
-The on_double_click event handler is called when the user double-clicks on an element. For example, it's called when the user double-clicks on a button.
+When the user double-clicks on an element.
 
 ```python demo exec
 class DoubleClickState(rx.State):
@@ -247,9 +178,82 @@ def test_on_double_click_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mount
+### on_key_down
 
-The on_mount event handler is called after the component is rendered on the page. It is similar to a page on_load event, although it does not necessarily fire when navigating between pages. This event is particularly useful for initializing data, making API calls, or setting up component-specific state when a component first appears.
+When the user presses a key while the element has focus. The handler receives the name of the key (e.g. `"Enter"`, `"Escape"`, `"a"`, `"ArrowUp"`) and a dictionary describing the active modifier keys (`alt_key`, `ctrl_key`, `meta_key`, `shift_key`).
+
+A handler may accept only the key name if it does not need the modifier info.
+
+```python demo exec
+class KeyDownState(rx.State):
+    message: str = ""
+
+    @rx.event
+    def handle_key_down(self, key: str):
+        if key == "Enter":
+            self.message = "You pressed Enter!"
+        else:
+            self.message = f"Last key pressed: {key}"
+
+
+def key_down_example():
+    return rx.vstack(
+        rx.text(KeyDownState.message),
+        rx.input(
+            placeholder="Focus me and press a key...",
+            on_key_down=KeyDownState.handle_key_down,
+        ),
+    )
+```
+
+```python test
+def test_on_key_down_reports_key(demo):
+    field = demo.get_by_placeholder("Focus me and press a key...")
+    field.press("a")
+    expect(demo.get_by_text("Last key pressed: a")).to_be_visible()
+    field.press("Enter")
+    expect(demo.get_by_text("You pressed Enter!")).to_be_visible()
+```
+
+### on_scroll
+
+When the user scrolls the page.
+
+```python demo exec
+class ScrollState(rx.State):
+    text: str = "Change Me!"
+
+    @rx.event
+    def change_text(self):
+        if self.text == "Change Me!":
+            self.text = "Changed!"
+        else:
+            self.text = "Change Me!"
+
+
+def scroll_example():
+    return rx.vstack(
+        rx.text("Scroll to make the text below change."),
+        rx.text(ScrollState.text),
+        rx.text("Scroll to make the text above change."),
+        on_scroll=ScrollState.change_text,
+        overflow="auto",
+        height="3em",
+        width="100%",
+    )
+```
+
+```python test
+def test_on_scroll_toggles_text(demo):
+    expect(demo.get_by_text("Change Me!", exact=True)).to_be_visible()
+    box = demo.get_by_text("Scroll to make the text below change.").locator("..")
+    box.evaluate("el => { el.scrollTop = 10 }")
+    expect(demo.get_by_text("Changed!", exact=True)).to_be_attached()
+```
+
+### on_mount
+
+After the component is rendered on the page. It is similar to a page on_load event, although it does not necessarily fire when navigating between pages. This event is particularly useful for initializing data, making API calls, or setting up component-specific state when a component first appears.
 
 ```python demo exec
 class MountState(rx.State):
@@ -296,9 +300,9 @@ def test_on_mount_records_event(demo):
     expect(events.first).to_be_visible()
 ```
 
-## on_unmount
+### on_unmount
 
-The on_unmount event handler is called after removing the component from the page. However, on_unmount will only be called for internal navigation, not when following external links or refreshing the page. This event is useful for cleaning up resources, saving state, or performing cleanup operations before a component is removed from the DOM.
+After removing the component from the page. However, on_unmount will only be called for internal navigation, not when following external links or refreshing the page. This event is useful for cleaning up resources, saving state, or performing cleanup operations before a component is removed from the DOM.
 
 ```python demo exec
 class UnmountState(rx.State):
@@ -339,6 +343,8 @@ def test_on_unmount_cleans_up(demo, page):
     expect(page).not_to_have_url(url)
     page.go_back()
     expect(page).to_have_url(url)
+    # The row is closed again after coming back; its link opens it.
+    page.goto(f"{url}#on_unmount")
     events = demo.get_by_text(
         re.compile(r"^on_unmount @ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d")
     )
@@ -346,9 +352,9 @@ def test_on_unmount_cleans_up(demo, page):
     expect(events.first).to_be_visible()
 ```
 
-## on_mouse_up
+### on_mouse_up
 
-The on_mouse_up event handler is called when the user releases a mouse button on an element. For example, it's called when the user releases the left mouse button on a button.
+When the user releases a mouse button on an element.
 
 ```python demo exec
 class MouseUpState(rx.State):
@@ -373,9 +379,9 @@ def test_on_mouse_up_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_down
+### on_mouse_down
 
-The on_mouse_down event handler is called when the user presses a mouse button on an element. For example, it's called when the user presses the left mouse button on a button.
+When the user presses a mouse button on an element.
 
 ```python demo exec
 class MouseDownState(rx.State):
@@ -400,9 +406,9 @@ def test_on_mouse_down_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_enter
+### on_mouse_enter
 
-The on_mouse_enter event handler is called when the user's mouse enters an element. For example, it's called when the user's mouse enters a button.
+When the user's mouse enters an element.
 
 ```python demo exec
 class MouseEnterState(rx.State):
@@ -427,9 +433,9 @@ def test_on_mouse_enter_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_leave
+### on_mouse_leave
 
-The on_mouse_leave event handler is called when the user's mouse leaves an element. For example, it's called when the user's mouse leaves a button.
+When the user's mouse leaves an element.
 
 ```python demo exec
 class MouseLeaveState(rx.State):
@@ -455,9 +461,9 @@ def test_on_mouse_leave_toggles_text(demo, page):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_move
+### on_mouse_move
 
-The on_mouse_move event handler is called when the user moves the mouse over an element. For example, it's called when the user moves the mouse over a button.
+When the user moves the mouse over an element.
 
 ```python demo exec
 class MouseMoveState(rx.State):
@@ -482,9 +488,9 @@ def test_on_mouse_move_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_out
+### on_mouse_out
 
-The on_mouse_out event handler is called when the user's mouse leaves an element. For example, it's called when the user's mouse leaves a button.
+When the user's mouse leaves an element.
 
 ```python demo exec
 class MouseOutState(rx.State):
@@ -510,9 +516,9 @@ def test_on_mouse_out_toggles_text(demo, page):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_mouse_over
+### on_mouse_over
 
-The on_mouse_over event handler is called when the user's mouse enters an element. For example, it's called when the user's mouse enters a button.
+When the user's mouse enters an element.
 
 ```python demo exec
 class MouseOverState(rx.State):
@@ -537,86 +543,38 @@ def test_on_mouse_over_toggles_text(demo):
     expect(demo.get_by_role("button", name="Changed!")).to_be_visible()
 ```
 
-## on_scroll
+### on_key_up
 
-The on_scroll event handler is called when the user scrolls the page. For example, it's called when the user scrolls the page down.
+When the user releases a key. It receives the same arguments as `on_key_down`.
 
-```python demo exec
-class ScrollState(rx.State):
-    text: str = "Change Me!"
+## Component Lifecycle Events
 
-    @rx.event
-    def change_text(self):
-        if self.text == "Change Me!":
-            self.text = "Changed!"
-        else:
-            self.text = "Change Me!"
+Run code when a component appears or goes away. Neither event fires when the page is refreshed or when following external links.
 
+- **on_mount**: Immediately after a component is rendered and attached to the DOM.
+- **on_unmount**: Just before a component is removed from the DOM.
 
-def scroll_example():
-    return rx.vstack(
-        rx.text("Scroll to make the text below change."),
-        rx.text(ScrollState.text),
-        rx.text("Scroll to make the text above change."),
-        on_scroll=ScrollState.change_text,
-        overflow="auto",
-        height="3em",
-        width="100%",
-    )
-```
+## Page Load Events
 
-```python test
-def test_on_scroll_toggles_text(demo):
-    expect(demo.get_by_text("Change Me!", exact=True)).to_be_visible()
-    box = demo.get_by_text("Scroll to make the text below change.").locator("..")
-    box.evaluate("el => { el.scrollTop = 10 }")
-    expect(demo.get_by_text("Changed!", exact=True)).to_be_attached()
-```
+Use `on_load` to run an event handler when a page loads, such as fetching data or checking authentication. Set it in `@rx.page` or `app.add_page()`. See [page load events](/docs/events/page-load-events/).
 
-## on_key_down
-
-The on_key_down event handler is called when the user presses a key while the element has focus. The handler receives the name of the key (e.g. `"Enter"`, `"Escape"`, `"a"`, `"ArrowUp"`) and a dictionary describing the active modifier keys (`alt_key`, `ctrl_key`, `meta_key`, `shift_key`).
-
-A handler may accept only the key name if it does not need the modifier info.
-
-```python demo exec
-class KeyDownState(rx.State):
-    message: str = ""
+```python
+class State(rx.State):
+    data: dict = dict()
 
     @rx.event
-    def handle_key_down(self, key: str):
-        if key == "Enter":
-            self.message = "You pressed Enter!"
-        else:
-            self.message = f"Last key pressed: {key}"
+    def get_data(self):
+        self.data = fetch_data()
 
 
-def key_down_example():
-    return rx.vstack(
-        rx.text(KeyDownState.message),
-        rx.input(
-            placeholder="Focus me and press a key...",
-            on_key_down=KeyDownState.handle_key_down,
-        ),
-    )
+@rx.page(on_load=State.get_data)
+def index():
+    return rx.text("Data loaded")
 ```
-
-```python test
-def test_on_key_down_reports_key(demo):
-    field = demo.get_by_placeholder("Focus me and press a key...")
-    field.press("a")
-    expect(demo.get_by_text("Last key pressed: a")).to_be_visible()
-    field.press("Enter")
-    expect(demo.get_by_text("You pressed Enter!")).to_be_visible()
-```
-
-## on_key_up
-
-The on_key_up event handler is called when the user releases a key. It receives the same arguments as `on_key_down`.
 
 ## Global Keyboard Events
 
-`on_key_down` on an element only fires while that element has focus. To listen for keyboard events anywhere on the page — for example, to implement global hotkeys — attach `on_key_down` to the `rx.window_event_listener` component, which listens on the browser window and renders no visible output.
+`on_key_down` on an element only fires while that element has focus. To listen anywhere on the page, attach it to `rx.window_event_listener`, which renders nothing.
 
 ```python
 class HotkeyState(rx.State):
@@ -624,17 +582,13 @@ class HotkeyState(rx.State):
 
     @rx.event
     def on_hotkey_press(self, key: str):
-        if key not in ("w", "a", "s", "d"):
-            return
-        self.last_key_pressed = key
+        if key in ("w", "a", "s", "d"):
+            self.last_key_pressed = key
 
 
 def hotkey_example():
     return rx.vstack(
-        rx.text("Press w, a, s, or d anywhere on the page."),
         rx.text(f"Last hotkey pressed: {HotkeyState.last_key_pressed}"),
-        rx.window_event_listener(
-            on_key_down=HotkeyState.on_hotkey_press,
-        ),
+        rx.window_event_listener(on_key_down=HotkeyState.on_hotkey_press),
     )
 ```

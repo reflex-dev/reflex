@@ -42,7 +42,12 @@ class CallHandlerState(rx.State):
 def call_handler_example():
     return rx.vstack(
         rx.badge(CallHandlerState.count, font_size="1.5em", color_scheme="green"),
-        rx.progress(value=CallHandlerState.progress, max=10, width="100%"),
+        rx.progress(
+            value=CallHandlerState.progress,
+            max=10,
+            width="100%",
+            aria_label="Handler progress",
+        ),
         rx.button("Run", on_click=CallHandlerState.run),
     )
 ```
@@ -161,7 +166,7 @@ class CollatzState(rx.State):
 def collatz_example():
     return rx.vstack(
         rx.badge(CollatzState.count, font_size="1.5em", color_scheme="green"),
-        rx.input(on_blur=CollatzState.start_collatz),
+        rx.input(on_blur=CollatzState.start_collatz, aria_label="Starting number"),
     )
 ```
 

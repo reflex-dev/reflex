@@ -1,10 +1,18 @@
 # pyright: reportArgumentType=false, reportReturnType=false, reportOperatorIssue=false
 """Template for documentation pages."""
 
+from pathlib import Path
 from typing import ClassVar
 
+from PIL import Image
+
 import reflex as rx
+from reflex import constants
+from reflex.config import get_config
 from reflex_site_shared.views.hosting_banner import HostingBannerState
+
+_IMAGE_CLASS = "rounded-lg border border-border-subtle mb-2"
+_SIZED_IMAGES = {".gif", ".jpeg", ".jpg", ".png", ".webp"}
 
 icon_margins = {
     "h1": "10px",
@@ -166,8 +174,7 @@ class HeadingLink(rx.link.__self__):
             rx.icon(
                 tag="link",
                 size=18,
-                class_name="!text-foreground invisible transition-[visibility_0.075s_ease-out] group-hover:visible mt-"
-                + mt,
+                class_name="!text-foreground invisible group-hover:visible mt-" + mt,
             ),
             underline="none",
             href=href,
@@ -289,5 +296,28 @@ def img_comp_xd(src: rx.Var[str]) -> rx.Component:
     return rx.image(
         src=src,
         alt="Documentation image",
-        class_name="rounded-lg border border-border-subtle mb-2",
+        class_name=_IMAGE_CLASS,
+    )
+
+
+def doc_image(src: str) -> rx.Component:
+    """Render a Markdown image, reserving its space when the file is a local asset.
+
+    Args:
+        src: The public image address, which starts with a slash for a local asset.
+
+    Returns:
+        The image, with its intrinsic size when it is known.
+    """
+    asset = src.removeprefix(get_config().prepend_frontend_path("/")).lstrip("/")
+    path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
+    size = {}
+    if src.startswith("/") and path.suffix in _SIZED_IMAGES and path.is_file():
+        with Image.open(path) as image:
+            size = {"width": image.width, "height": image.height}
+    return rx.el.img(
+        src=src,
+        alt="Documentation image",
+        custom_attrs=size,
+        class_name=_IMAGE_CLASS,
     )

@@ -5,12 +5,62 @@ from reflex_components_code.shiki_code_block import code_block as shiki_code_blo
 import reflex as rx
 import reflex_site_shared.styles.fonts as fonts
 from reflex_site_shared import styles
+from reflex_site_shared.components.docs_page_actions import copy_state_icon
 
 EXPAND_THRESHOLD_LINES = 20
 COLLAPSED_MAX_HEIGHT = "400px"
 DOCS_CODE_THEME = rx.color_mode_cond(
     light="github-light-high-contrast", dark="github-dark-high-contrast"
 )
+
+# Copy in the browser, so the result shows without a server connection. Shiki's
+# "[!code ...]" markers style the sample and are not part of the code.
+_COPY_CODE = rx.vars.FunctionStringVar.create(
+    r"""(async (code, event) => {
+        const button = event.currentTarget;
+        const status = button.nextElementSibling;
+        const attempt = button.attempt = Symbol();
+        clearTimeout(button.resetTimer);
+        let copied = true;
+        try {
+            await navigator.clipboard.writeText(code.replace(/[\/#]+ *\[!code.*?\]/g, ''));
+        } catch {
+            copied = false;
+        }
+        // A delayed permission response must not overwrite a newer copy.
+        if (button.attempt !== attempt) return;
+        button.dataset.copyState = copied ? 'copied' : 'failed';
+        status.textContent = copied ? 'Copied' : 'The code could not be copied. Try again.';
+        button.resetTimer = setTimeout(() => {
+            delete button.dataset.copyState;
+            status.textContent = '';
+        }, 2000);
+    })"""
+)
+
+
+def code_copy_button(code: str | rx.Var[str]) -> rx.Component:
+    """Render the copy button of a code sample, which reports its own result.
+
+    The label is drawn by the ``docs-code-copy`` style, which follows the
+    ``data-copy-state`` attribute set while a result is shown.
+
+    Args:
+        code: The code to copy.
+
+    Returns:
+        The button, followed by a status for assistive technology.
+    """
+    return rx.fragment(
+        rx.el.button(
+            copy_state_icon(14),
+            type="button",
+            aria_label="Copy code",
+            custom_attrs={"onClick": _COPY_CODE.partial(code)},
+            class_name="docs-code-copy group/copy absolute top-1 right-1 cursor-pointer",
+        ),
+        rx.el.span(role="status", class_name="sr-only"),
+    )
 
 
 @rx.memo
@@ -27,20 +77,27 @@ def _plain_code_block(code: rx.Var[str], language: rx.Var[str]) -> rx.Component:
             theme=DOCS_CODE_THEME,
             class_name="code-block",
             can_copy=True,
+            copy_button=code_copy_button(code),
         ),
         class_name="relative mb-4",
+        custom_attrs={"data-language": language},
     )
 
 
-def code_block(code: str, language: str):
+def code_block(code: str, language: str, *, fold: bool = True):
     """Code block. Shows an Expand/Collapse toggle when longer than the threshold.
+
+    Args:
+        code: The code to display.
+        language: The syntax highlighting language.
+        fold: Whether a long sample starts collapsed.
 
     Returns:
         The component.
     """
     # During import-graph introspection ``code`` may be a Var, not a Python str.
     # Skip the line-count check in that case and render the plain block.
-    if not isinstance(code, str):
+    if not fold or not isinstance(code, str):
         return _plain_code_block(code=code, language=language)
     if code.count("\n") + 1 > EXPAND_THRESHOLD_LINES:
         return rx.el.div(
@@ -77,7 +134,7 @@ def code_block(code: str, language: str):
                 class_name="group/details absolute bottom-0 left-0 right-0",
             ),
             class_name=(
-                "relative max-h-[400px] overflow-hidden mt-4 mb-4 rounded-xl "
+                "docs-code-fold relative max-h-[400px] overflow-hidden mt-4 mb-4 rounded-xl "
                 "border border-[var(--border-subtle)] bg-[var(--muted)] "
                 "[&_.code-block]:!border-0 "
                 "has-[details[open]]:max-h-none"
@@ -100,6 +157,7 @@ def code_block_dark(code: rx.Var[str], language: rx.Var[str]) -> rx.Component:
             theme=DOCS_CODE_THEME,
             class_name="code-block",
             can_copy=True,
+            copy_button=code_copy_button(code),
         ),
         class_name="relative mb-4",
     )
@@ -142,6 +200,7 @@ def doccmdoutput(
         shiki_code_block(
             command,
             can_copy=True,
+            copy_button=code_copy_button(command),
             border_radius=styles.DOC_BORDER_RADIUS,
             background="transparent",
             theme=DOCS_CODE_THEME,

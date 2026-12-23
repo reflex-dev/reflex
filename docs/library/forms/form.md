@@ -141,7 +141,7 @@ def form_example():
                 rx.input(placeholder="Last Name", name="last_name"),
                 rx.hstack(
                     rx.checkbox("Checked", name="check"),
-                    rx.switch("Switched", name="switch"),
+                    rx.switch(name="switch", aria_label="Switched"),
                 ),
                 rx.button("Submit", type="submit"),
             ),
@@ -356,7 +356,7 @@ def preferences_form():
         rx.el.input(type="checkbox", name="toppings", value="cheese"),
         rx.el.input(type="checkbox", name="toppings", value="olives"),
         rx.checkbox("Subscribe", name="subscribe"),
-        rx.switch(name="notify"),
+        rx.switch(name="notify", aria_label="Notify me"),
         rx.button("Submit", type="submit"),
         on_submit=PreferencesState.handle_submit,
     )

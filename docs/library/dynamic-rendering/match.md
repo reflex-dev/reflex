@@ -73,7 +73,7 @@ def match_demo():
             rx.text("Unknown cat breed selected."),
         ),
         rx.select.root(
-            rx.select.trigger(),
+            rx.select.trigger(aria_label="Animal breed"),
             rx.select.content(
                 rx.select.group(
                     rx.foreach(
@@ -203,7 +203,7 @@ def multi_match_demo():
             rx.text("Unknown animal breed"),
         ),
         rx.select.root(
-            rx.select.trigger(),
+            rx.select.trigger(aria_label="Color scheme"),
             rx.select.content(
                 rx.select.group(
                     rx.foreach(
@@ -269,7 +269,9 @@ class MatchPropState(rx.State):
 
 def match_prop_demo_():
     return rx.flex(
-        rx.button("decrement", on_click=MatchPropState.decr, background_color="red"),
+        rx.button(
+            "decrement", on_click=MatchPropState.decr, background_color="crimson"
+        ),
         rx.badge(
             MatchPropState.value,
             color_scheme=rx.match(
@@ -327,7 +329,7 @@ class MatchMultiPropState(rx.State):
 def match_multi_prop_demo_():
     return rx.flex(
         rx.button(
-            "decrement", on_click=MatchMultiPropState.decr, background_color="red"
+            "decrement", on_click=MatchMultiPropState.decr, background_color="crimson"
         ),
         rx.badge(
             MatchMultiPropState.value,

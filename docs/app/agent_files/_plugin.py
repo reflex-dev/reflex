@@ -1,29 +1,49 @@
+import inspect
 import re
+import textwrap
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from functools import cache
+from html import unescape
+from itertools import chain
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urljoin
 
+from griffe import Docstring, Parser
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
 from reflex_components_core.el.elements.base import BaseHTML
+from reflex_docgen import FieldDocumentation, MethodDocumentation
 from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
-from agent_files._markdown import readable_markdown
-from reflex_docs.changelogs import changelog_page_title, normalize_changelog
+from agent_files._markdown import (
+    absolute_links,
+    readable_markdown,
+    without_live_previews,
+)
+from reflex_docs.changelogs import (
+    changelog_page_title,
+    normalize_changelog,
+    older_releases_name,
+    split_changelog,
+)
 from reflex_docs.component_reference import (
+    PLAIN_ELEMENTS_NOTE,
+    SHARED_PROPS_NOTE,
     Entry,
     component_reference,
     is_plain_html_element,
+    portable_default,
     prop_entry,
     shared_html_props,
 )
 from reflex_docs.component_reference import display_name as component_display_name
+from reflex_docs.playground import playground_code
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
 MCP_DOC_PATHS = {
@@ -53,6 +73,12 @@ LLMS_TXT_INTRO = """\
 # Reflex Documentation
 
 > Ask questions and build apps and automations with Reflex Platform. Build full-stack web apps in Python with Reflex Framework. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
+
+## Tools for Coding Agents
+
+- [Agent Toolkit]({agent_toolkit_url}): Set up a coding assistant for Reflex development.
+- [Agent Skills]({skills_url}): Install `SKILL.md` guidance for building, running, and debugging Reflex apps.
+- [MCP Server]({mcp_url}): Let an assistant search the Reflex docs through tool calls.
 
 ## Large App Architecture
 
@@ -86,11 +112,34 @@ MARKDOWN_DIRECTIVE = (
 )
 PUBLIC_LLMS_TXT_URL = "https://reflex.dev/docs/llms.txt"
 PUBLIC_SCALING_STATE_URL = "https://reflex.dev/docs/state-structure/scaling-state.md"
-PUBLIC_EVENT_TRIGGERS_URL = "https://reflex.dev/docs/api-reference/event-triggers/"
+PUBLIC_EVENT_TRIGGERS_URL = "https://reflex.dev/docs/api-reference/event-triggers.md"
+
+# Agents commonly truncate a fetched document past this many characters.
+MAX_AGENT_FILE_CHARS = 50_000
+# Leaves some of that for a client that counts bytes or adds its own headers.
+MAX_LLMS_TXT_CHARS = 49_000
+# Room for the directive and title that are added to a page.
+SPLIT_PAGE_OVERHEAD = 2_000
+# Pages whose title says what they cover; the index lists them without a summary.
+SELF_DESCRIBING_PATHS = (
+    "ai/integrations/",
+    "api-reference/",
+    "changelog",
+    "enterprise/ag-grid/",
+    "enterprise/mantine/",
+    "enterprise/react-flow/",
+    "hosting/cli/",
+    "library/",
+    "recipes/",
+)
 
 SCALING_STATE_DOC_PATH = Path("state-structure/scaling-state.md")
 CODE_STRUCTURE_DOC_PATH = Path("advanced-onboarding/code-structure.md")
 STATE_STRUCTURE_DOC_PATH = Path("state-structure/overview.md")
+AGENT_TOOLKIT_DOC_PATH = Path("ai/integrations/agent-toolkit.md")
+SKILLS_DOC_PATH = Path("ai/integrations/skills.md")
+MCP_DOC_PATH = Path("ai/integrations/mcp-overview.md")
+ENVIRONMENT_VARIABLES_DOC_PATH = Path("api-reference/environment-variables.md")
 
 
 @dataclass(frozen=True)
@@ -141,14 +190,26 @@ def _extract_markdown_title(source: str) -> str | None:
     return None
 
 
+def _absolute_url(path: str) -> str:
+    """Return a full URL for a docs path, even in a build without a deploy URL.
+
+    Args:
+        path: The path below the docs mount, starting with ``/``.
+
+    Returns:
+        The absolute URL.
+    """
+    return urljoin(PUBLIC_LLMS_TXT_URL, public_url(path))
+
+
 def _llms_url_for_path(url_path: Path) -> str:
     """Return the public URL for a generated markdown asset."""
-    return public_url(f"/{url_path.as_posix()}")
+    return _absolute_url(f"/{url_path.as_posix()}")
 
 
 def _docs_home_url() -> str:
     """Return the public URL for the docs home."""
-    return public_url("/")
+    return _absolute_url("/")
 
 
 def _strip_first_heading(source: str) -> str:
@@ -292,11 +353,49 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
     ])
 
 
+@cache
+def _markdown_paths() -> frozenset[Path]:
+    """Return every docs path that has a generated Markdown file."""
+    from reflex_docs.pages.docs.apiref import modules as api_modules
+    from reflex_docs.pages.docs.cloud_cliref import modules as cli_modules
+
+    return frozenset({
+        *(entry.url_path for entry in generate_markdown_file_entries()),
+        *LEGACY_MARKDOWN_ALIASES,
+        *(Path(f"api-reference/{m.__name__.lower()}.md") for m in api_modules),
+        *(Path(f"hosting/cli/{name}.md") for name in cli_modules),
+        ENVIRONMENT_VARIABLES_DOC_PATH,
+    })
+
+
+def link_markdown_pages(source: str, paths: Collection[Path] | None = None) -> str:
+    """Point the links of a page at absolute URLs, preferring Markdown versions.
+
+    Args:
+        source: The markdown content.
+        paths: The docs paths that have a Markdown file. Defaults to the ones
+            generated before the site is rendered.
+
+    Returns:
+        The markdown with no root-relative links outside its code samples.
+    """
+    known = _markdown_paths() if paths is None else paths
+
+    def docs_url(path: str) -> str:
+        markdown = Path(f"{path.strip('/') or 'index'}.md")
+        return _absolute_url(
+            f"/{markdown.as_posix() if markdown in known else path.lstrip('/')}"
+        )
+
+    return absolute_links(source, _absolute_url("/"), docs_url)
+
+
 def generate_markdown_files() -> tuple[tuple[Path, str], ...]:
     """Generate markdown asset contents for agent-friendly docs pages."""
     return tuple(
-        (entry.url_path, generate_markdown_file_content(entry))
+        part
         for entry in generate_markdown_file_entries()
+        for part in generate_markdown_file_parts(entry)
     )
 
 
@@ -308,9 +407,65 @@ def _markdown_directive() -> str:
     """
     return MARKDOWN_DIRECTIVE.format(
         llms_txt_url=PUBLIC_LLMS_TXT_URL,
-        docs_home_markdown_url=public_url("/index.md"),
+        docs_home_markdown_url=_absolute_url("/index.md"),
         scaling_state_url=PUBLIC_SCALING_STATE_URL,
     ).strip()
+
+
+def _is_changelog(url_path: Path) -> bool:
+    """Return whether a docs path is a package changelog, not an upgrade guide."""
+    return url_path == Path("changelog.md") or url_path.parent == Path("changelog")
+
+
+def _older_releases_path(url_path: Path, index: int) -> Path:
+    """Return the path of a changelog continuation page.
+
+    Args:
+        url_path: The path of the changelog page.
+        index: The position of the page, where 0 is the changelog page itself.
+
+    Returns:
+        The path the page's Markdown is served from.
+    """
+    package = "reflex" if url_path == Path("changelog.md") else url_path.stem
+    if not index:
+        return url_path
+    return Path("changelog", f"{older_releases_name(package, index)}.md")
+
+
+def _changelog_parts(
+    url_path: Path, source: str, render: Callable[[str], str]
+) -> list[tuple[Path, str]]:
+    """Render a changelog as the same pages that the website splits it into.
+
+    Args:
+        url_path: The path of the changelog page.
+        source: The normalized changelog, starting with its title.
+        render: Turns docs Markdown into standalone Markdown.
+
+    Returns:
+        Each page's path and body, from the newest releases to the oldest.
+    """
+    groups = split_changelog(source)
+    if len(groups) < 2:
+        return [(url_path, render(source))]
+    paths = [_older_releases_path(url_path, index) for index in range(len(groups))]
+    links = [
+        f"[{group.span}]({_llms_url_for_path(path)})"
+        for group, path in zip(groups, paths, strict=True)
+    ]
+    parts = []
+    for index, (group, path) in enumerate(zip(groups, paths, strict=True)):
+        notice = f"> This page covers {group.span}."
+        if older := links[index + 1 :]:
+            notice += f" Older releases continue in {', '.join(older)}."
+        if newer := links[:index]:
+            notice += f" Newer releases are in {', '.join(newer)}."
+        parts.append((
+            path,
+            f"# {group.title}\n\n{notice}\n\n{render(group.releases)}",
+        ))
+    return parts
 
 
 def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
@@ -320,14 +475,28 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         entry: The markdown file metadata and source path.
 
     Returns:
-        The generated markdown content.
+        The generated markdown content of the page itself, without the
+        continuation files of a split changelog.
+    """
+    return generate_markdown_file_parts(entry)[0][1]
+
+
+def generate_markdown_file_parts(
+    entry: MarkdownFileEntry,
+) -> tuple[tuple[Path, str], ...]:
+    """Generate a page's markdown assets with the agent discovery directive.
+
+    Args:
+        entry: The markdown file metadata and source path.
+
+    Returns:
+        The path and content of the page, then of any continuation files.
     """
     from reflex_site_shared.docs.markdown import strip_doc_tests
 
     source = strip_doc_tests(entry.source_path.read_text(encoding="utf-8")).lstrip()
-    if entry.url_path == Path("changelog.md") or entry.url_path.parent == Path(
-        "changelog"
-    ):
+    changelog = _is_changelog(entry.url_path)
+    if changelog:
         package = (
             "reflex" if entry.url_path == Path("changelog.md") else entry.url_path.stem
         )
@@ -336,16 +505,26 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         # Standalone readers need the full URL of the assets mounted by the site.
         source = source.replace(
             RAW_DOC_IMAGES_PREFIX,
-            urljoin(
-                PUBLIC_LLMS_TXT_URL,
-                public_url(f"/{Dirs.EXTERNAL_APP_ASSETS}/integrations_docs/docs/"),
-            ),
+            _absolute_url(f"/{Dirs.EXTERNAL_APP_ASSETS}/integrations_docs/docs/"),
         )
     component_reference = _component_api_reference_markdown(entry.source_path)
-    body = readable_markdown(source)
-    if component_reference:
-        body = f"{body}\n\n{component_reference}"
-    return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
+
+    def render(text: str) -> str:
+        body = readable_markdown(text)
+        if component_reference:
+            body = f"{body}\n\n{component_reference}"
+        return link_markdown_pages(body)
+
+    if changelog:
+        return tuple(
+            (path, f"{_markdown_directive()}\n\n{part.rstrip()}\n")
+            for path, part in _changelog_parts(entry.url_path, source, render)
+        )
+    body = render(source)
+    if len(body) + SPLIT_PAGE_OVERHEAD > MAX_AGENT_FILE_CHARS:
+        # The page shows these demos running, not their source.
+        body = render(without_live_previews(source))
+    return ((entry.url_path, f"{_markdown_directive()}\n\n{body.rstrip()}\n"),)
 
 
 def _component_from_frontmatter_ref(component_ref: str):
@@ -369,19 +548,38 @@ def _component_from_frontmatter_ref(component_ref: str):
     raise ValueError(msg)
 
 
-def _component_refs_from_source(source_path: Path) -> tuple[tuple[type, str], ...]:
-    """Return component classes and display refs from a markdown source file."""
+def _component_refs_from_source(
+    source_path: Path,
+) -> tuple[tuple[tuple[type, str], ...], dict[str, str]]:
+    """Read the documented components from a markdown source file.
+
+    Args:
+        source_path: The docs page source.
+
+    Returns:
+        The component classes with their display refs, and the source of the
+        page's preview factories by class name.
+    """
     from reflex_docgen.markdown import parse_document
 
     source = source_path.read_text(encoding="utf-8")
     doc = parse_document(source)
     if doc.frontmatter is None:
-        return ()
-    component_refs = getattr(doc.frontmatter, "components", ()) or ()
+        return (), {}
+    previews = doc.frontmatter
+    if source_path.name.endswith("-ll.md"):
+        # A low-level page shows the previews that its main page defines.
+        main_path = source_path.with_name(
+            source_path.name.removesuffix("-ll.md") + ".md"
+        )
+        previews = parse_document(main_path.read_text(encoding="utf-8")).frontmatter
     return tuple(
         (_component_from_frontmatter_ref(component_ref), component_ref)
-        for component_ref in component_refs
-    )
+        for component_ref in doc.frontmatter.components
+    ), {
+        preview.name: preview.source
+        for preview in (previews.component_previews if previews else ())
+    }
 
 
 def _reference_props(entries: Sequence[Entry]) -> list[str]:
@@ -402,7 +600,7 @@ def _reference_props(entries: Sequence[Entry]) -> list[str]:
 
 def _component_api_reference_markdown(source_path: Path) -> str:
     """Mirror the component sections and shared attributes in the rendered page."""
-    components = _component_refs_from_source(source_path)
+    components, previews = _component_refs_from_source(source_path)
     if not components:
         return ""
 
@@ -418,6 +616,13 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         lines.extend([f"### {name}", ""])
         if reference.description:
             lines.extend([reference.description.strip(), ""])
+        if sample := playground_code(
+            name,
+            component,
+            reference.own_fields,
+            previews.get(component.__name__, ""),
+        ):
+            lines.extend(["```python", sample, "```", ""])
 
         props = reference.props
         attrs = reference.attributes
@@ -426,7 +631,7 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         lines.append("")
         if attrs:
             lines.extend([
-                "#### Global HTML attributes",
+                f"#### Global HTML attributes ({len(attrs)})",
                 "",
                 *_reference_props(attrs),
                 "",
@@ -443,10 +648,14 @@ def _component_api_reference_markdown(source_path: Path) -> str:
                 ", ".join(f"`{child}`" for child in component._valid_children),
                 "",
             ])
+        triggers = ", ".join(f"`{event}`" for event in reference.default_events)
+        if triggers:
+            triggers += ". "
         lines.extend([
             "#### Event Triggers",
             "",
-            f"Base event triggers: {PUBLIC_EVENT_TRIGGERS_URL}",
+            f"Default event triggers: {triggers}"
+            f"[Read the event triggers reference]({PUBLIC_EVENT_TRIGGERS_URL}).",
             "",
         ])
         if reference.events:
@@ -481,6 +690,10 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         lines.extend([
             "### Shared HTML props",
             "",
+            SHARED_PROPS_NOTE,
+            "",
+            f"#### Shared HTML attributes ({len(shared)})",
+            "",
             *_reference_props([prop_entry(p, BaseHTML) for p in shared]),
             "",
         ])
@@ -488,7 +701,7 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         lines.extend([
             "### Other elements",
             "",
-            "These elements accept the [shared HTML props](#shared-html-props) and the "
+            f"{PLAIN_ELEMENTS_NOTE} [shared HTML props](#shared-html-props) and the "
             f"[default event triggers]({PUBLIC_EVENT_TRIGGERS_URL}).",
             "",
             *_markdown_table(["Element", "Description"], plain),
@@ -536,9 +749,11 @@ def generate_api_reference_markdown_content(
     title: str,
     class_name: str,
     description: str | None,
+    example: str = "",
     class_fields: Sequence[tuple[str, str, str]],
     fields: Sequence[tuple[str, str, str]],
     methods: Sequence[tuple[str, str]],
+    method_details: Sequence[tuple[str, str]] = (),
     env_var_prefix: str | None = None,
 ) -> str:
     """Generate markdown content for a dynamic API reference page.
@@ -547,9 +762,11 @@ def generate_api_reference_markdown_content(
         title: The page title.
         class_name: The documented class name.
         description: The class description.
+        example: Python that shows how to reach the class.
         class_fields: The class field rows as name, type, description.
         fields: The field rows as name, type, description.
         methods: The method rows as signature, description.
+        method_details: The name and Markdown details of the methods.
         env_var_prefix: If set, add a column listing the environment variable
             (prefix + field name in uppercase) that overrides each field.
 
@@ -566,6 +783,8 @@ def generate_api_reference_markdown_content(
     ]
     if description:
         lines.extend([description, ""])
+    if example:
+        lines.extend(["```python", example, "```", ""])
     for heading, field_rows in (
         ("Class Fields", class_fields),
         ("Fields", fields),
@@ -605,8 +824,64 @@ def generate_api_reference_markdown_content(
     )
     if method_table:
         lines.extend(["## Methods", "", *method_table, ""])
+    for name, details in method_details:
+        lines.extend([f"### {name}", "", details, ""])
 
-    return "\n".join(lines).rstrip() + "\n"
+    return link_markdown_pages("\n".join(lines).rstrip() + "\n")
+
+
+def _method_details(cls: type, method: MethodDocumentation) -> str:
+    """Return a method's call, notes, parameters, results and errors as Markdown.
+
+    Args:
+        cls: The class that defines the method.
+        method: The method's documentation.
+
+    Returns:
+        The same details that the page shows below the method's summary.
+    """
+    from reflex_docs.pages.docs.api_reference_layout import (
+        compact_signature,
+        signature_parts,
+    )
+
+    call = compact_signature(method.name, *signature_parts(method.signature))
+    groups = [f"```python\n{call}\n```"]
+    notes = []
+    for section in Docstring(inspect.getdoc(getattr(cls, method.name)) or "").parse(
+        Parser.google, warn_unknown_params=False, warn_missing_types=False
+    ):
+        kind = section.kind.value
+        if kind == "text":
+            notes.append(section.value)
+        if kind not in {"parameters", "returns", "yields", "raises"}:
+            continue
+        rows = []
+        for entry in section.value:
+            name = entry.annotation if kind == "raises" else entry.name
+            label = f"`{name}`: " if kind in {"parameters", "raises"} else ""
+            text = " ".join(entry.description.split())
+            rows.append(f"- {label}{text}")
+        groups.append(f"**{kind.capitalize()}**\n\n" + "\n".join(rows))
+    # The first paragraph is the summary in the table of methods.
+    if note := "\n\n".join(notes).partition("\n\n")[2]:
+        groups.insert(1, note)
+    return "\n\n".join(groups)
+
+
+def _field_signature(field: FieldDocumentation) -> str:
+    """Return a field's type, with its default when that is the same everywhere.
+
+    Args:
+        field: The documented field.
+
+    Returns:
+        The type and default as they would be written in Python.
+    """
+    default = portable_default(field.default)
+    if default in {None, "None"}:
+        return field.type_display
+    return f"{field.type_display} = {default}"
 
 
 def generate_class_api_reference_markdown(
@@ -615,6 +890,7 @@ def generate_class_api_reference_markdown(
     title: str,
     cls: type,
     env_var_prefix: str | None = None,
+    public_name: str = "",
 ) -> tuple[Path, str]:
     """Generate a dynamic class API reference markdown asset.
 
@@ -624,11 +900,14 @@ def generate_class_api_reference_markdown(
         cls: The class to document.
         env_var_prefix: If set, list the environment variable that overrides
             each field (prefix + field name in uppercase).
+        public_name: The name users reach the class by, such as ``rx.State``.
 
     Returns:
         The public path and generated markdown content.
     """
     from reflex_docgen import generate_class_documentation
+
+    from reflex_docs.pages.docs.api_reference_layout import import_example
 
     doc = generate_class_documentation(cls)
     return (
@@ -637,17 +916,26 @@ def generate_class_api_reference_markdown(
             title=title,
             class_name=doc.name,
             description=doc.description,
+            example=""
+            if "```" in (doc.description or "")
+            else import_example(cls, public_name),
             class_fields=tuple(
-                (field.name, field.type_display, field.description or "")
+                (field.name, _field_signature(field), field.description or "")
                 for field in doc.class_fields
             ),
             fields=tuple(
-                (field.name, field.type_display, field.description or "")
+                (field.name, _field_signature(field), field.description or "")
                 for field in doc.fields
             ),
             methods=tuple(
-                (method.name + method.signature, method.description or "")
+                (
+                    method.name + method.signature,
+                    (method.description or "").partition("\n\n")[0],
+                )
                 for method in doc.methods
+            ),
+            method_details=tuple(
+                (method.name, _method_details(cls, method)) for method in doc.methods
             ),
             env_var_prefix=env_var_prefix,
         ),
@@ -660,46 +948,20 @@ def generate_environment_variables_markdown() -> tuple[Path, str]:
     Returns:
         The public path and generated markdown content.
     """
-    import inspect
-
     from reflex_base.environment import EnvironmentVariables
 
-    env_vars = [
-        (name, var)
-        for name, var in inspect.getmembers(EnvironmentVariables)
-        if not name.startswith("_")
-        if hasattr(var, "name")
-        if not getattr(var, "internal", False)
-    ]
-    env_vars.sort(key=lambda item: item[0])
-    source_code = inspect.getsource(EnvironmentVariables)
-    source_lines = source_code.splitlines()
-
-    def env_var_docstring(name: str) -> str:
-        """Return comments documenting an environment variable."""
-        for index, line in enumerate(source_lines):
-            if f"{name}:" not in line or "EnvVar" not in line:
-                continue
-            comments = []
-            comment_index = index - 1
-            while comment_index >= 0 and source_lines[comment_index].strip().startswith(
-                "#"
-            ):
-                comments.insert(0, source_lines[comment_index].strip()[1:].strip())
-                comment_index -= 1
-            return "\n".join(comments)
-        return ""
+    from reflex_docs.pages.docs.env_vars import ENV_VARS_INTRO, EnvVarDocs
 
     table = _markdown_table(
         ["Name", "Type", "Default", "Description"],
         [
             (
-                f"`{var.name}`",
-                f"`{getattr(var.type_, '__name__', str(var.type_))}`",
-                f"`{var.default}`",
-                env_var_docstring(name),
+                f"`{field.name}`",
+                f"`{field.type_display}`",
+                "-" if field.default is None else f"`{field.default}`",
+                field.description or "",
             )
-            for name, var in env_vars
+            for field in EnvVarDocs.get_documented_fields()
         ],
     )
     lines = [
@@ -709,19 +971,15 @@ def generate_environment_variables_markdown() -> tuple[Path, str]:
         "",
         f"`{EnvironmentVariables.__module__}.{EnvironmentVariables.__qualname__}`",
         "",
-        "Reflex provides a number of environment variables that can be used to configure the behavior of your application.",
-        "These environment variables can be set in your shell environment or in a `.env` file.",
-        "",
-        "This page documents the environment variables that are not config parameters. Environment variables that override `rx.Config` parameters (e.g. `REFLEX_FRONTEND_PORT`) are listed in the [config reference](/docs/api-reference/config/).",
+        ENV_VARS_INTRO.strip(),
         "",
         "## Environment Variables",
         "",
         *table,
-        "",
     ]
     return (
-        Path("api-reference/environment-variables.md"),
-        "\n".join(lines).rstrip() + "\n",
+        ENVIRONMENT_VARIABLES_DOC_PATH,
+        link_markdown_pages("\n".join(lines) + "\n"),
     )
 
 
@@ -731,7 +989,11 @@ def generate_dynamic_api_reference_files() -> tuple[tuple[Path, str], ...]:
     Returns:
         The generated dynamic API reference markdown assets.
     """
-    from reflex_docs.pages.docs.apiref import env_var_prefixes, modules
+    from reflex_docs.pages.docs.apiref import (
+        env_var_prefixes,
+        modules,
+        public_class_name,
+    )
 
     files = []
     for module in modules:
@@ -742,6 +1004,7 @@ def generate_dynamic_api_reference_files() -> tuple[tuple[Path, str], ...]:
                 title=_format_title(slug),
                 cls=module,
                 env_var_prefix=env_var_prefixes.get(module),
+                public_name=public_class_name(module),
             )
         )
     files.append(generate_environment_variables_markdown())
@@ -755,7 +1018,9 @@ def generate_cloud_cli_markdown_files() -> tuple[tuple[Path, str], ...]:
     return tuple(
         (
             Path(f"hosting/cli/{name}.md"),
-            f"{_markdown_directive()}\n\n# {name.title()} · Reflex CLI\n\n{source.strip()}\n",
+            link_markdown_pages(
+                f"{_markdown_directive()}\n\n# {name.title()} · Reflex CLI\n\n{unescape(source).strip()}\n"
+            ),
         )
         for name, source in modules.items()
     )
@@ -782,10 +1047,55 @@ def dynamic_api_reference_index_entries(
     )
 
 
+def _index_summary(entry: MarkdownIndexEntry, width: int) -> str:
+    """Return the text after a page's link in the llms.txt index.
+
+    Args:
+        entry: The page.
+        width: The most characters to spend on the summary.
+
+    Returns:
+        The first sentence that describes the page, shortened to fit, or an
+        empty string when the title already says what the page covers.
+    """
+    if entry.url_path.as_posix().startswith(SELF_DESCRIBING_PATHS):
+        return ""
+    sentences = re.split(r"(?<=[.!?]) (?=[A-Z])", entry.description)
+    summary = next((s for s in sentences if not s.startswith("New in ")), "")
+    summary = textwrap.shorten(summary, width, placeholder="…").rstrip(".")
+    return f": {summary}" if summary not in {"", "…"} else ""
+
+
 def generate_llms_txt(
     markdown_files: Sequence[MarkdownIndexEntry],
 ) -> tuple[Path, str]:
-    """Generate an llms.txt index grouped by docs section."""
+    """Generate an llms.txt index grouped by docs section.
+
+    Args:
+        markdown_files: The pages to list.
+
+    Returns:
+        The llms.txt path and content, with page summaries shortened as far as
+        needed for an agent to read the whole index in one request.
+    """
+    content = ""
+    for width in range(160, -1, -5):
+        content = _llms_txt_content(markdown_files, width)
+        if len(content) < MAX_LLMS_TXT_CHARS:
+            break
+    return (Path("llms.txt"), content)
+
+
+def _llms_txt_content(markdown_files: Sequence[MarkdownIndexEntry], width: int) -> str:
+    """Return the llms.txt index with summaries of a given length.
+
+    Args:
+        markdown_files: The pages to list.
+        width: The most characters to spend on each summary.
+
+    Returns:
+        The index content.
+    """
     sections: OrderedDict[str, list[MarkdownIndexEntry]] = OrderedDict()
     for markdown_file in markdown_files:
         sections.setdefault(markdown_file.section, []).append(markdown_file)
@@ -796,6 +1106,9 @@ def generate_llms_txt(
             scaling_state_url=_llms_url_for_path(SCALING_STATE_DOC_PATH),
             code_structure_url=_llms_url_for_path(CODE_STRUCTURE_DOC_PATH),
             state_structure_url=_llms_url_for_path(STATE_STRUCTURE_DOC_PATH),
+            agent_toolkit_url=_llms_url_for_path(AGENT_TOOLKIT_DOC_PATH),
+            skills_url=_llms_url_for_path(SKILLS_DOC_PATH),
+            mcp_url=_llms_url_for_path(MCP_DOC_PATH),
         ).strip(),
         "",
     ]
@@ -804,12 +1117,12 @@ def generate_llms_txt(
         lines.extend([f"### {section}", ""])
         lines.extend(
             f"- [{entry.title}]({_llms_url_for_path(entry.url_path)})"
-            + (f": {entry.description}" if entry.description else "")
+            + _index_summary(entry, width)
             for entry in entries
         )
         lines.append("")
 
-    return (Path("llms.txt"), "\n".join(lines).rstrip() + "\n")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def generate_llms_full_txt(
@@ -835,25 +1148,21 @@ def generate_llms_full_txt(
         ).strip(),
         "",
     ]
-    for entry in markdown_files:
-        source = _strip_first_heading(
-            _strip_markdown_directive(generate_markdown_file_content(entry))
-        )
+    static = (
+        (path, entry.title, content)
+        for entry in markdown_files
+        for path, content in generate_markdown_file_parts(entry)
+    )
+    dynamic = (
+        (entry.url_path, entry.title, content)
+        for entry, content in dynamic_markdown_files
+    )
+    for path, title, content in chain(static, dynamic):
         lines.extend([
-            f"# {entry.title}",
-            f"Source: {_llms_url_for_path(entry.url_path)}",
+            f"# {title}",
+            f"Source: {_llms_url_for_path(path)}",
             "",
-            source,
-            "",
-        ])
-
-    for entry, content in dynamic_markdown_files:
-        source = _strip_first_heading(_strip_markdown_directive(content))
-        lines.extend([
-            f"# {entry.title}",
-            f"Source: {_llms_url_for_path(entry.url_path)}",
-            "",
-            source,
+            _strip_first_heading(_strip_markdown_directive(content)),
             "",
         ])
 
@@ -898,8 +1207,9 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
         dynamic_api_reference_files
     )
     markdown_files = tuple(
-        (entry.url_path, generate_markdown_file_content(entry))
+        part
         for entry in markdown_file_entries
+        for part in generate_markdown_file_parts(entry)
     )
     markdown_files_by_path = dict(markdown_files)
     legacy_markdown_files = tuple(

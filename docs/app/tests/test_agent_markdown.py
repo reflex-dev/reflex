@@ -120,3 +120,12 @@ def test_notest_preserves_render_helper_page():
         "```python exec\nimport demo\n```\n\n```python eval notest\ndemo.page()\n```"
     )
     assert readable_markdown(source) == source
+
+
+def test_faq_schema_markers_are_not_published():
+    """The comments that delimit structured data mean nothing in Markdown."""
+    source = (
+        "# Page\n\n<!-- faqs-start -->\n<!-- faqs-visible -->\n\n## FAQ\n\nYes.\n\n"
+        "<!-- faqs-end -->\n"
+    )
+    assert readable_markdown(source) == "# Page\n\n## FAQ\n\nYes."

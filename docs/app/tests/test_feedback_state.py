@@ -1,13 +1,18 @@
-"""Coverage for posting integration requests to Slack."""
+"""Coverage for posting integration requests and page feedback to Slack."""
 
 import asyncio
 from typing import cast
 
 import pytest
 import reflex as rx
+from reflex.istate.data import ReflexURL, RouterData
 
 from reflex_docs.templates.docpage import feedback_state
-from reflex_docs.templates.docpage.feedback_state import FeedbackState
+from reflex_docs.templates.docpage.feedback_state import (
+    FeedbackState,
+    PageFeedbackState,
+    page_feedback,
+)
 
 
 def _mock_slack(monkeypatch, delivered: bool) -> list[tuple[str, str]]:
@@ -30,6 +35,7 @@ def _mock_slack(monkeypatch, delivered: bool) -> list[tuple[str, str]]:
     monkeypatch.setattr(
         feedback_state, "SLACK_INTEGRATION_REQUEST_CHANNEL", "integration-requests"
     )
+    monkeypatch.setattr(feedback_state, "SLACK_DOCS_FEEDBACK_CHANNEL", "docs-feedback")
     return posts
 
 
@@ -88,3 +94,92 @@ def test_integration_request_rejects_invalid_length(
 
     assert posts == []
     assert "Between 10 and 2000 characters" in str(toast)
+
+
+def _page_state() -> PageFeedbackState:
+    """Create the page feedback state for a reader on one guide.
+
+    Returns:
+        The state.
+    """
+    root = rx.State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    state = cast(PageFeedbackState, root.get_substate([PageFeedbackState.get_name()]))
+    state.router = RouterData(url=ReflexURL("https://reflex.dev/docs/guide/"))
+    return state
+
+
+@pytest.mark.parametrize(
+    ("delivered", "step", "toasted"), [(True, "thanks", False), (False, "ask", True)]
+)
+def test_yes_is_sent_with_one_click(
+    monkeypatch, delivered: bool, step: str, toasted: bool
+) -> None:
+    """Thank the reader for a yes, and ask again if it could not be sent."""
+    posts = _mock_slack(monkeypatch, delivered)
+    state = _page_state()
+
+    event = PageFeedbackState.answer.fn(state, True, "/docs/guide/")
+    assert event is not None
+    assert event.handler.fn is PageFeedbackState.post_answer.fn
+    assert (state.page, state.step) == ("/docs/guide/", "thanks")
+
+    toast = asyncio.run(PageFeedbackState.post_answer.fn(state))
+    assert posts == [
+        ("Page: https://reflex.dev/docs/guide/\nScore: 👍", "docs-feedback")
+    ]
+    assert state.step == step
+    assert (toast is not None) == toasted
+
+
+@pytest.mark.parametrize(("delivered", "step"), [(True, "sent"), (False, "failed")])
+def test_no_opens_a_form_that_reports_its_result(
+    monkeypatch, delivered: bool, step: str
+) -> None:
+    """Post the escaped reason and comment, then show whether they were sent."""
+    posts = _mock_slack(monkeypatch, delivered)
+    state = _page_state()
+
+    assert PageFeedbackState.answer.fn(state, False, "/docs/guide/") is None
+    assert state.step == "form"
+    PageFeedbackState.submit.fn(
+        state, {"reason": "Out of date", "comment": " Old <!here> example "}
+    )
+    assert state.step == "sending"
+    assert PageFeedbackState.submit.fn(state, {"reason": "Out of date"}) is None
+
+    asyncio.run(PageFeedbackState.post_answer.fn(state))
+    assert posts == [
+        (
+            "Page: https://reflex.dev/docs/guide/\n"
+            "Score: 👎\n"
+            "Reason: Out of date\n"
+            "Feedback: Old &lt;!here&gt; example",
+            "docs-feedback",
+        )
+    ]
+    assert state.step == step
+
+
+@pytest.mark.parametrize("form_data", [{}, {"comment": "  "}, {"comment": "x" * 501}])
+def test_page_feedback_needs_a_reason_or_a_short_comment(form_data: dict) -> None:
+    """Warn about an empty or oversized form and keep it open."""
+    state = _page_state()
+    state.step = "form"
+
+    toast = PageFeedbackState.submit.fn(state, form_data)
+
+    assert "pick a reason or write a comment" in str(toast)
+    assert state.step == "form"
+    assert state._pending_message == ""
+
+
+def test_page_feedback_offers_named_native_controls() -> None:
+    """Keep the reasons, comment, and answers usable without styling."""
+    rendered = str(page_feedback(rx.el.a("Report an issue")))
+
+    assert rendered.count('type:"radio"') == 4
+    assert '"aria-label":"Tell us more (optional)"' in rendered
+    assert '"aria-expanded"' in rendered
+    assert 'role:"status"' in rendered
+    assert 'role:"alert"' in rendered
+    assert "Report an issue" in rendered

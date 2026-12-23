@@ -120,7 +120,7 @@ and several others. See the [MDN reference](https://developer.mozilla.org/en-US/
 rx.vstack(
     rx.input(placeholder="Username", type="text"),
     rx.input(placeholder="Password", type="password"),
-    rx.input(type="date"),
+    rx.input(type="date", aria_label="Date"),
 )
 ```
 
@@ -201,7 +201,7 @@ Set the value of the specified reference element, without needing to link it up 
 
 ```python demo
 rx.hstack(
-    rx.input(id="input1"),
+    rx.input(id="input1", aria_label="Text to erase"),
     rx.button("Erase", on_click=rx.set_value("input1", "")),
 )
 ```

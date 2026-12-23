@@ -1,0 +1,1 @@
+Add `PaintFirstPlugin`, which holds a prerendered page's JavaScript until its first paint, `RadixBreakpointsPlugin`, which ships only the responsive Radix Themes classes that the app uses, and `SharedSiteStylesPlugin(unused_modules=...)`, which keeps modules a site never renders out of its Tailwind classes.

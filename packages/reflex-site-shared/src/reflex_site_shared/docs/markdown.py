@@ -54,12 +54,12 @@ from reflex_site_shared.components.blocks.demo import (
     docgraphing,
 )
 from reflex_site_shared.components.blocks.headings import (
+    doc_image,
     h1_comp_xd,
     h2_comp_xd,
     h3_comp_xd,
     h4_comp_xd,
     heading_comp,
-    img_comp_xd,
 )
 from reflex_site_shared.components.blocks.typography import (
     DOCS_BODY_CLASS,
@@ -192,7 +192,7 @@ def _render_spans(
                 else:
                     out.extend(_render_spans(children, links))
             case ImageSpan(src=src):
-                out.append(img_comp_xd(src=src))
+                out.append(doc_image(src))
             case LineBreakSpan(soft=soft):
                 out.append("\n" if soft else rx.el.br())
     return out
@@ -430,6 +430,40 @@ def strip_doc_tests(source: str) -> str:
     return _FENCED_BLOCK_RE.sub(replace, source)
 
 
+def _demo_section_end(blocks: tuple[Block, ...], start: int) -> int:
+    """Find the end of the blocks to render together from a position.
+
+    A heading, up to two paragraphs and the demo they introduce form a section,
+    so a site can place the demo's tabs beside the heading.
+
+    Args:
+        blocks: The document's blocks.
+        start: The position to start from.
+
+    Returns:
+        The position after the demo, or after the first block when it does not
+        open such a section.
+    """
+    heading = blocks[start]
+    if not isinstance(heading, HeadingBlock) or heading.level == 1:
+        return start + 1
+    paragraphs = 0
+    for position in range(start + 1, len(blocks)):
+        match blocks[position]:
+            case TextBlock() if paragraphs < 2:
+                paragraphs += 1
+            case CodeBlock(language="python", flags=flags) if "demo" in flags:
+                # A box has no tabs, and an anchored demo keeps its own frame.
+                if "box" in flags or any(flag.startswith("id=") for flag in flags):
+                    break
+                return position + 1
+            case CodeBlock(language="python", flags=("exec",)):
+                pass
+            case _:
+                break
+    return start + 1
+
+
 class ReflexDocTransformer(DocumentTransformer[rx.Component]):
     """Transforms a reflex_docgen Document into Reflex components.
 
@@ -460,11 +494,16 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
             for index, demo in enumerate(iter_doc_demos(document.blocks))
         }
 
+        blocks = document.blocks
         children: list[rx.Component] = []
-        for block in document.blocks:
-            comp = self.transform_block(block)
-            if comp is not None:
-                children.append(comp)
+        start = 0
+        while start < len(blocks):
+            end = _demo_section_end(blocks, start)
+            rendered = [self.transform_block(block) for block in blocks[start:end]]
+            if end - start > 1:
+                rendered = [rx.el.section(*rendered, class_name="docs-demo-section")]
+            children.extend(rendered)
+            start = end
 
         return rx.fragment(*children)
 
@@ -581,7 +620,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                             self._render_children(tuple(answer)),
                             class_name="px-5 pb-4 " + _LAST_CHILD_FLUSH,
                         ),
-                        class_name="group my-4 rounded-xl border border-border bg-background",
+                        class_name="docs-faq group my-4 rounded-xl border border-border bg-background",
                     )
                 )
 
@@ -613,22 +652,35 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
         )
 
     def transform_list_item(self, item: ListItem) -> rx.Component:
-        children: list[rx.Component] = []
-        for child_block in item.children:
-            match child_block:
-                case TextBlock(children=spans):
-                    children.append(self._list_item_from_spans(spans))
-                case _:
-                    children.append(self.transform_block(child_block))
-        if len(children) == 1:
-            return children[0]
-        return rx.fragment(*children)
+        """Render one list item, keeping nested lists and code inside it.
+
+        Args:
+            item: The parsed item and its blocks.
+
+        Returns:
+            A single list item, the only child a list element may have.
+        """
+        match item.children:
+            case (TextBlock(children=spans),):
+                return self._list_item_from_spans(spans)
+            case (TextBlock(children=spans), *blocks):
+                text = _render_spans(spans)
+            case blocks:
+                text = []
+        return rx.list_item(
+            *text,
+            rx.el.div(
+                *(self.transform_block(block) for block in blocks),
+                class_name="docs-list-block mt-4",
+            ),
+            class_name=DOCS_BODY_CLASS,
+        )
 
     def quote(self, block: QuoteBlock) -> rx.Component:
         children = [self.transform_block(b) for b in block.children]
         return rx.box(
             *children,
-            class_name="border-l-[3px] border-border-subtle pl-6 mt-2 mb-6",
+            class_name="docs-quote border-l-[3px] border-border-subtle pl-6 mt-2 mb-6",
         )
 
     def table(self, block: TableBlock) -> rx.Component:
@@ -692,7 +744,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
         return _render_link(span.children, span.target)
 
     def image(self, span: ImageSpan) -> rx.Component:
-        return img_comp_xd(src=span.src)
+        return doc_image(span.src)
 
     def line_break(self, span: LineBreakSpan) -> rx.Component:
         return rx.fragment()
@@ -947,7 +999,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                 self._render_children(children[1:]),
                 class_name="border-l-2 border-border pl-4 [&_p]:!text-sm [&_p]:!leading-6 [&_p]:!mb-0 text-muted-foreground",
             ),
-            class_name="mb-8 pb-7 border-b border-border",
+            class_name="docs-tutorial-intro mb-8 pb-7 border-b border-border",
         )
 
     def _render_faq(self, block: DirectiveBlock) -> rx.Component:
@@ -975,7 +1027,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                 self._render_children(children[1:]),
                 class_name="px-5 pb-4 " + _LAST_CHILD_FLUSH,
             ),
-            class_name="group my-4 rounded-xl border border-border bg-background",
+            class_name="docs-faq group my-4 rounded-xl border border-border bg-background",
         )
 
     def _render_video(self, block: DirectiveBlock) -> rx.Component:
@@ -1046,7 +1098,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                 rx.text(role, class_name="text-subtle-foreground font-base"),
                 class_name="flex flex-col gap-0.5",
             ),
-            class_name="flex flex-col gap-4 border-l-[3px] border-border-subtle pl-6 mt-2 mb-6",
+            class_name="docs-quote flex flex-col gap-4 border-l-[3px] border-border-subtle pl-6 mt-2 mb-6",
         )
 
     def _render_tabs(self, block: DirectiveBlock) -> rx.Component:
@@ -1067,7 +1119,9 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                 rx.tabs.content(
                     self._render_children(body_blocks),
                     value=value,
-                    class_name="pt-6",
+                    # Radix leaves inactive panels empty unless they are mounted.
+                    force_mount=True,
+                    class_name="pt-6 data-[state=inactive]:hidden",
                 ),
             )
 

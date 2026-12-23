@@ -4,11 +4,11 @@ components:
 meta_description: "Build dropdown select menus in Python with Reflex. rx.select creates dropdowns from a list, with state binding and form integration."
 
 HighLevelSelect: |
-  lambda **props: rx.select(["apple", "grape", "pear"], default_value="pear", **props)
+  lambda **props: rx.select(["apple", "grape", "pear"], default_value="pear", custom_attrs={"aria-label": "Fruit"}, **props)
 
 SelectRoot: |
   lambda **props: rx.select.root(
-      rx.select.trigger(),
+      rx.select.trigger(aria_label="Fruit"),
       rx.select.content(
           rx.select.group(
               rx.select.item("apple", value="apple"),
@@ -22,7 +22,7 @@ SelectRoot: |
 
 SelectTrigger: |
   lambda **props: rx.select.root(
-      rx.select.trigger(**props),
+      rx.select.trigger(aria_label="Fruit", **props),
       rx.select.content(
           rx.select.group(
               rx.select.item("apple", value="apple"),
@@ -35,7 +35,7 @@ SelectTrigger: |
 
 SelectContent: |
   lambda **props: rx.select.root(
-      rx.select.trigger(),
+      rx.select.trigger(aria_label="Fruit"),
       rx.select.content(
           rx.select.group(
               rx.select.item("apple", value="apple"),
@@ -49,7 +49,7 @@ SelectContent: |
 
 SelectItem: |
   lambda **props: rx.select.root(
-      rx.select.trigger(),
+      rx.select.trigger(aria_label="Fruit"),
       rx.select.content(
           rx.select.group(
               rx.select.item("apple", value="apple", **props),
@@ -92,7 +92,7 @@ Consider alternatives when:
 At its simplest, pass a list of string options. The component renders a dropdown button that opens a menu of choices.
 
 ```python demo
-rx.select(["apple", "grape", "pear"])
+rx.select(["apple", "grape", "pear"], custom_attrs={"aria-label": "Fruit"})
 ```
 
 ```python test
@@ -125,6 +125,7 @@ def select_with_state():
             ["apple", "grape", "pear"],
             value=SelectState.selected_fruit,
             on_change=SelectState.update_fruit,
+            custom_attrs={"aria-label": "Fruit"},
         ),
         rx.text("You selected:"),
         rx.badge(SelectState.selected_fruit),
@@ -153,6 +154,7 @@ If you just need the select to start with a specific option chosen, without trac
 rx.select(
     ["apple", "grape", "pear"],
     default_value="grape",
+    custom_attrs={"aria-label": "Fruit"},
 )
 ```
 
@@ -169,6 +171,7 @@ When you want the select to start empty, prompting the user to make a choice, om
 rx.select(
     ["apple", "grape", "pear"],
     placeholder="Choose a fruit…",
+    custom_attrs={"aria-label": "Fruit"},
 )
 ```
 
@@ -212,6 +215,7 @@ def select_dynamic():
             SelectStateDynamic.options,
             value=SelectStateDynamic.selected,
             on_change=SelectStateDynamic.set_selected,
+            custom_attrs={"aria-label": "Fruit"},
         ),
         rx.hstack(
             rx.button("Pick Random", on_click=SelectStateDynamic.randomize),
@@ -251,6 +255,7 @@ rx.select(
     ["apple", "grape", "pear"],
     default_value="apple",
     disabled=True,
+    custom_attrs={"aria-label": "Fruit"},
 )
 ```
 
@@ -290,12 +295,14 @@ def select_form():
                         name="fruit",
                         placeholder="Pick one",
                         required=True,
+                        custom_attrs={"aria-label": "Fruit"},
                     ),
                     rx.text("Quantity"),
                     rx.select(
                         ["1", "2", "3", "4", "5"],
                         name="quantity",
                         default_value="1",
+                        custom_attrs={"aria-label": "Quantity"},
                     ),
                     rx.button("Submit Order", type="submit"),
                     spacing="2",
@@ -369,6 +376,7 @@ def select_dict_example():
             SelectDictState.user_names,
             value=SelectDictState.selected_name,
             on_change=SelectDictState.set_user,
+            custom_attrs={"aria-label": "User"},
         ),
         rx.text("Selected user ID:"),
         rx.badge(SelectDictState.selected_id),
@@ -401,6 +409,7 @@ rx.dialog.root(
                 ["apple", "grape", "pear"],
                 position="popper",
                 default_value="apple",
+                custom_attrs={"aria-label": "Fruit"},
             ),
             rx.dialog.close(rx.button("Close")),
             spacing="3",
@@ -447,6 +456,7 @@ def select_open_change():
             ["apple", "grape", "pear"],
             default_value="apple",
             on_open_change=SelectOpenState.on_toggle,
+            custom_attrs={"aria-label": "Fruit"},
         ),
         rx.text("Open count: ", SelectOpenState.open_count),
         rx.cond(
@@ -502,6 +512,7 @@ def select_filter():
             ["laptops", "phones", "tablets"],
             value=FilterState.category,
             on_change=FilterState.set_category,
+            custom_attrs={"aria-label": "Category"},
         ),
         rx.foreach(
             FilterState.filtered_items,
@@ -559,11 +570,13 @@ def select_cascade():
             CascadeState.region_names,
             value=CascadeState.region,
             on_change=CascadeState.set_region,
+            custom_attrs={"aria-label": "Region"},
         ),
         rx.select(
             CascadeState.countries,
             value=CascadeState.country,
             on_change=CascadeState.set_country,
+            custom_attrs={"aria-label": "Country"},
         ),
         spacing="3",
     )

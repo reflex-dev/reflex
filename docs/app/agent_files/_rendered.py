@@ -25,6 +25,12 @@ VOID_TAGS = {
     "track",
     "wbr",
 }
+_SITE_WIDGETS = re.compile(
+    r"^(?:\*\*Example setup\*\*\n+)?```python\n(?:(?!```).)*?"
+    r"^from reflex_docs\.\S+ import (?P<names>\([^)]*\)|[^\n]*)\n(?:(?!```).)*?```\n+",
+    re.MULTILINE | re.DOTALL,
+)
+_SECTION = re.compile(r"^(?=#{1,6} )", re.MULTILINE)
 SKIP_TAGS = {"script", "style", "nav", "footer", "button", "svg", "form"}
 
 
@@ -102,7 +108,22 @@ def to_markdown(node: Element | str, page_url: str) -> str:
             3, max((len(run) + 1 for run in re.findall(r"`+", code)), default=0)
         )
         return f"\n\n{fence}\n{code}\n{fence}\n\n"
-    content = "".join(to_markdown(child, page_url) for child in node.children)
+    content = ""
+    previous = None
+    for child in node.children:
+        rendered = to_markdown(child, page_url)
+        # Adjacent labels are spaced by CSS, which the text does not carry.
+        if (
+            isinstance(child, Element)
+            and isinstance(previous, Element)
+            and child.tag == previous.tag == "span"
+            and node.tag != "code"
+            and (content[-1:].isalnum() or content.endswith(("?", "!", ".")))
+            and rendered[:1].isalnum()
+        ):
+            content += " "
+        content += rendered
+        previous = child
     if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
         return f"\n\n{'#' * int(node.tag[1])} {content.strip()}\n\n"
     if node.tag == "a" and (href := node.attrs.get("href")):
@@ -163,8 +184,42 @@ def rendered_content(html: str, page_url: str) -> tuple[str, str]:
     roots = document.find_all("article") or document.find_all("main")
     if not roots or not (headings := roots[0].find_all("h1")):
         raise ValueError(f"Missing main content or heading: {page_url}")
-    content = to_markdown(roots[0], page_url)
+    # A link ends in a space, in case the next element touches it.
+    content = re.sub(
+        r"(\]\([^)\s]+\)) +(?=[\s.,;:)|]|$)", r"\1", to_markdown(roots[0], page_url)
+    )
     return headings[0].text().strip(), re.sub(r"\n{3,}", "\n\n", content).strip() + "\n"
+
+
+def fill_site_widgets(source: str, html: str, page_url: str) -> str:
+    """Replace the code of a docs-app widget with what the widget displays.
+
+    Args:
+        source: The page's generated Markdown.
+        html: The prerendered page.
+        page_url: The public URL of the page.
+
+    Returns:
+        The Markdown with each section that calls a widget taken from the page.
+    """
+    setup = _SITE_WIDGETS.search(source)
+    if not setup:
+        return source
+    names = re.findall(r"\w+", setup["names"])
+    rendered = rendered_content(html, page_url)[1]
+    sections = _SECTION.split(source[: setup.start()] + source[setup.end() :])
+    for index, section in enumerate(sections):
+        if not any(f"{name}(" in section for name in names):
+            continue
+        heading = section.partition("\n")[0]
+        level = len(heading) - len(heading.lstrip("#"))
+        _, found, rest = rendered.partition(f"\n{heading}\n")
+        if not found:
+            msg = f"Missing the section that shows a site widget: {heading}"
+            raise ValueError(msg)
+        body = re.split(rf"^#{{1,{level}}} ", rest, maxsplit=1, flags=re.MULTILINE)[0]
+        sections[index] = f"{heading}\n\n{body.strip()}\n\n"
+    return "".join(sections)
 
 
 def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
@@ -178,6 +233,7 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
         _strip_markdown_directive,
         generate_llms_full_txt,
         generate_llms_txt,
+        link_markdown_pages,
         markdown_path_for_trailing_slash_url,
     )
 
@@ -185,15 +241,19 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
     sitemap = static_dir / "sitemap.xml"
     if not sitemap.exists():
         sitemap = base / "sitemap.xml"
-    entries = []
+    pages = {}
     for loc in ElementTree.parse(sitemap).iter():
-        if not loc.tag.endswith("loc") or not loc.text:
-            continue
-        url = loc.text
-        relative = urlsplit(url).path.removeprefix(frontend_path).strip("/")
-        page = base / relative / "index.html"
-        html = page.read_text()
-        path = Path(relative + ".md") if relative else Path("index.md")
+        if loc.tag.endswith("loc") and loc.text:
+            relative = urlsplit(loc.text).path.removeprefix(frontend_path).strip("/")
+            pages[Path(f"{relative or 'index'}.md")] = (relative, loc.text)
+    # Includes pages that have Markdown but stay out of the sitemap.
+    markdown_paths = pages.keys() | {
+        file.relative_to(base) for file in base.rglob("*.md") if file.name != ".md"
+    }
+    entries = []
+    full_entries = []
+    for path, (relative, url) in pages.items():
+        html = (base / relative / "index.html").read_text()
         target = base / path
         existing = target.read_text() if target.exists() else ""
         # Eval-only source files expose a rendering function, not their answer.
@@ -230,6 +290,12 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
                 body = _strip_markdown_directive(existing)
                 existing = f"{_markdown_directive()}\n\n# {title}\n\n{body}\n"
                 target.write_text(existing)
+        linked = link_markdown_pages(
+            fill_site_widgets(existing, html, url), markdown_paths
+        )
+        if linked != existing:
+            existing = linked
+            target.write_text(existing)
         twin = base / markdown_path_for_trailing_slash_url(path)
         twin.parent.mkdir(parents=True, exist_ok=True)
         twin.write_text(existing)
@@ -247,9 +313,10 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
         entry = MarkdownIndexEntry(
             path, title, _section_for_path(path), " ".join((description or "").split())
         )
-        entries.append((entry, existing))
+        entries.append(entry)
+        full_entries.append((entry, existing))
     for name, content in (
-        generate_llms_txt([entry for entry, _ in entries]),
-        generate_llms_full_txt((), entries),
+        generate_llms_txt(entries),
+        generate_llms_full_txt((), full_entries),
     ):
         (base / name).write_text(content)

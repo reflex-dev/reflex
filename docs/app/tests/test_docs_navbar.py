@@ -174,7 +174,7 @@ def _current_tabs(menu) -> list[str]:
         ("overview", ["Overview"]),
         ("platform", ["Platform"]),
         ("framework", ["Framework"]),
-        ("xy", ["XY"]),
+        ("xy", ["XY Charts"]),
         ("", []),
     ],
 )
@@ -267,6 +267,7 @@ def test_logo_has_accessible_name_and_keyboard_focus(navbar):
     ):
         assert label in str(link)
         assert "focus-visible:outline-ring" in str(link.class_name)
+    assert [child.tag for child in navbar.logo().children[1].children] == ["svg"]
 
 
 def test_navigation_switches_to_mobile_before_links_overflow(navbar):
@@ -274,12 +275,15 @@ def test_navigation_switches_to_mobile_before_links_overflow(navbar):
     menu = navbar.navigation_menu()
     sections, actions = menu.children[:2]
     assert "hidden xl:flex" in str(sections.class_name)
-    assert "xl:flex hidden" in str(actions.children[0].class_name)
+    for desktop_action in actions.children[1:-1]:
+        assert "xl:flex hidden" in str(desktop_action.class_name)
     assert "xl:hidden flex" in str(actions.children[-1].class_name)
 
 
 def test_mobile_menu_preserves_primary_docs_destinations(navbar):
-    """Mobile readers can reach every top-level docs section."""
+    """Mobile readers can reach every docs section and both header actions."""
+    from reflex_site_shared.constants import GITHUB_URL
+
     from reflex_docs.components.docpage.navbar.buttons.sidebar import (
         navbar_sidebar_button,
     )
@@ -289,6 +293,7 @@ def test_mobile_menu_preserves_primary_docs_destinations(navbar):
         ("anchor", "/docs/platform/"),
         ("anchor", "/docs/getting-started/introduction/"),
         ("anchor", "/docs/xy/"),
+        ("anchor", GITHUB_URL),
         ("anchor", "https://reflex.dev/demo/"),
     ]
 
@@ -299,7 +304,7 @@ def test_mobile_menu_preserves_primary_docs_destinations(navbar):
         ("overview", ["Overview"]),
         ("platform", ["Platform"]),
         ("framework", ["Framework"]),
-        ("xy", ["XY"]),
+        ("xy", ["XY Charts"]),
         ("", []),
     ],
 )
@@ -309,10 +314,10 @@ def test_mobile_menu_marks_only_the_current_tab(navbar, tab, expected):
         navbar_sidebar_button,
     )
 
-    panel = navbar_sidebar_button(tab).children[1]
+    tabs = navbar_sidebar_button(tab).children[1].children[0]
     assert [
         str(link.children[0].contents).strip('"')
-        for link in panel.children
+        for link in tabs.children
         if str(link.custom_attrs["aria-current"]) == '(true ? "page" : null)'
     ] == expected
 
@@ -331,11 +336,8 @@ def test_docs_announcement_preserves_link_and_dismissal():
         if "data-announcement" in getattr(component, "custom_attrs", {})
     )
     link, dismiss = region.children
-    copy = link.children[0].children[0]
-    assert len(copy.children) == 2
-    assert all("Announcing our $14M Series A" in str(line) for line in copy.children)
-    assert copy.children[1].custom_attrs["aria-hidden"] is True
-    assert "docs-announcement-glass" not in str(region)
+    assert str(link).count("docs-announcement-message") == 1
+    assert "Announcing our $14M Series A" in str(link.children[1])
     assert "Latest announcement" in str(region.custom_attrs["aria-label"])
     assert str(link.target) == '"_blank"'
     assert "noopener noreferrer" in str(link.rel)
@@ -371,20 +373,26 @@ def test_docs_sidebar_drawer_has_a_title_and_keyboard_close(navbar):
     )
 
 
-def test_editorial_footer_product_links_skip_the_retired_pricing_page():
+def test_homepage_footer_skips_the_retired_pricing_page():
     """The footer lists real product destinations; /pricing/ redirects to /demo/."""
-    from reflex_docs.views.editorial_footer import _FOOTER_LINKS
+    import reflex_docs.pages  # noqa: F401
+    from reflex_docs.pages.docs_landing.views.footer import _COLUMNS
 
-    assert dict(_FOOTER_LINKS)["Product"] == (
-        ("Platform", "/docs/platform/"),
-        ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
-        ("Enterprise", "/docs/enterprise/overview/"),
+    assert dict(_COLUMNS)["Platform"] == (
+        ("Overview", "/platform/"),
+        ("AI Builder", "/ai-builder/"),
+        ("Integrations", "/integrations/"),
         ("App Management", "/hosting/"),
+        ("Workflows", "/workflows/"),
+        ("Enterprise", "/enterprise/"),
     )
+    assert [
+        href for _, links in _COLUMNS for _, href in links if "pricing" in href
+    ] == []
 
 
-def test_mobile_menu_marks_only_off_docs_links_as_external(navbar):
-    """Only a link that leaves the docs carries the external-link arrow.
+def test_mobile_menu_section_links_carry_no_external_arrow(navbar):
+    """Section links are plain labels, with nothing marking them as external.
 
     Regression test: every mobile menu link showed the arrow, so in-docs
     sections looked like they opened another site.
@@ -393,20 +401,43 @@ def test_mobile_menu_marks_only_off_docs_links_as_external(navbar):
         navbar_sidebar_button,
     )
 
-    panel = navbar_sidebar_button().children[1]
+    tabs = navbar_sidebar_button().children[1].children[0]
     assert [
-        (
-            str(link.children[0].contents).strip('"'),
-            [child.tag for child in link.children[1:]],
-        )
-        for link in panel.children
-    ] == [
-        ("Overview", []),
-        ("Platform", []),
-        ("Framework", []),
-        ("XY", []),
-        ("Book a Demo", ["HugeiconsIcon"]),
-    ]
+        [
+            str(getattr(child, "contents", child.tag)).strip('"')
+            for child in link.children
+        ]
+        for link in tabs.children
+    ] == [["Overview"], ["Platform"], ["Framework"], ["XY Charts"]]
+
+
+def test_mobile_menu_mounts_page_navigation_only_while_open(navbar):
+    """The section's pages wait for the menu, so served HTML has one sidebar."""
+    menu = navbar.navbar_sidebar_button("framework", rx.el.nav("Section pages"))
+    slot = menu.children[1].children[1].children[0].children[0]
+    assert type(slot).__name__ == "Cond"
+    assert "docsMenu" in str(slot.cond)
+    assert "Section pages" in str(slot.children[0])
+    assert "Section pages" not in str(slot.children[1])
+
+
+def test_theme_controls_offer_every_mode_by_name():
+    """The header menu and the phone row both set light, dark and system."""
+    from reflex_docs.components.docpage.navbar.buttons.theme import (
+        theme_menu,
+        theme_row,
+    )
+
+    menu = list(_walk_components(theme_menu()))
+    items = [node for node in menu if node.tag == "Menu.RadioItem"]
+    trigger = next(node for node in menu if node.tag == "Menu.Trigger")
+    assert trigger.custom_attrs["aria-label"] == "Color theme"
+    buttons = [node for node in _walk_components(theme_row()) if node.tag == "button"]
+    for options in (items, buttons):
+        assert len(options) == 3
+        for option, mode in zip(options, ("light", "dark", "system"), strict=True):
+            assert f'setColorMode("{mode}")' in str(option.event_triggers["on_click"])
+    assert all("aria-pressed" in button.custom_attrs for button in buttons)
 
 
 NODE = shutil.which("node")
@@ -505,3 +536,38 @@ process.stdout.write(JSON.stringify(result));
         [NODE, "-e", script], capture_output=True, text=True, check=True
     )
     assert json.loads(actual.stdout) == [[1, 2, "location"], [0, 0]] * 3
+
+
+def test_navbar_items_keep_their_list_semantics(navbar):
+    """The navbar holds links and buttons in lists, not the items of a menu."""
+    menu = navbar.navigation_menu()
+    lists = [
+        node for node in _walk_components(menu) if node.tag == "NavigationMenu.List"
+    ]
+    items = [item for node in lists for item in node.children]
+    assert [node.tag for node in items] == ["NavigationMenu.Item"] * 8
+    assert [
+        (getattr(node, "role", None), node.custom_attrs.get("role"))
+        for node in [*lists, *items]
+    ] == [(None, None)] * 10
+
+
+def test_wordmarks_declare_their_intrinsic_size(navbar):
+    """The header and homepage footer logos reserve their ratio before they load."""
+    from reflex_docs.pages.docs_landing.views.footer import landing_footer
+
+    wordmarks = [
+        (str(node.src), node.custom_attrs)
+        for root in (navbar.logo(), landing_footer())
+        for node in _walk_components(root)
+        if type(node).__name__ == "Img"
+    ]
+    size = {"width": 81, "height": 16}
+    assert (
+        wordmarks
+        == [
+            ('"https://web.reflex-assets.dev/logos/light/reflex.svg"', size),
+            ('"https://web.reflex-assets.dev/logos/dark/reflex.svg"', size),
+        ]
+        * 2
+    )

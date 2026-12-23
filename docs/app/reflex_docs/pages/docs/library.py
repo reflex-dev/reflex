@@ -1,112 +1,102 @@
 import reflex as rx
-from reflex.utils.format import to_snake_case
 
-from reflex_docs.docgen_pipeline import render_markdown
-from reflex_docs.templates.docpage import docpage, h1_comp, h2_comp, text_comp_2
+from reflex_docs.pages.library_previews import (
+    browse_guide,
+    browse_page,
+    component_card,
+    component_gallery,
+    heading_id,
+)
+from reflex_docs.templates.docpage import docpage, h2_comp
 from reflex_docs.utils.library import get_display_name
 
-HTML_COMPONENT_ORDER = {
-    "html": 0,
-    "text": 1,
-    "layout": 2,
-    "forms": 3,
-    "media": 4,
-    "tables": 5,
-    "svg": 6,
-}
+# Categories listed after the rest, which keep their alphabetical order.
+LAST_CATEGORIES = ("Html", "Other")
+
+# Common components pictured on phones, where the categories are plain lists.
+FEATURED_COMPONENTS = (
+    ("Forms", "button"),
+    ("Forms", "input"),
+    ("Forms", "select"),
+    ("Tables-And-Data-Grids", "data_table"),
+    ("Overlay", "dialog"),
+    ("graphing/Charts", "linechart"),
+)
 
 
-def get_components_for_category(category: str, components: list) -> list:
-    if to_snake_case(category) != "html":
-        return components
+def featured_components() -> rx.Component:
+    """Picture a few common components above the phone lists.
+
+    Returns:
+        A two-column card grid shown only on small screens.
+    """
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.component_lib import (
+        get_component_link,
+    )
+
+    return rx.el.nav(
+        *[
+            component_card(
+                name=name,
+                link=get_component_link(category, [name]),
+                section=category.rpartition("/")[2],
+            )
+            for category, name in FEATURED_COMPONENTS
+        ],
+        aria_label="Common components",
+        class_name="docs-library-featured",
+    )
+
+
+def ordered_categories(components: dict[str, list]) -> list[str]:
+    """Order the categories shown on the index.
+
+    Args:
+        components: Component entries by category.
+
+    Returns:
+        Category keys, ending with LAST_CATEGORIES.
+    """
     return sorted(
         components,
-        key=lambda component: HTML_COMPONENT_ORDER.get(
-            to_snake_case(component[0]), len(HTML_COMPONENT_ORDER)
+        key=lambda name: (
+            LAST_CATEGORIES.index(name) + 1 if name in LAST_CATEGORIES else 0
         ),
     )
 
 
-def component_grid():
-    from reflex_docs.pages.docs import component_list, graphing_components
-    from reflex_docs.templates.docpage.sidebar.sidebar_items import get_component_link
+def category_sections(components: dict[str, list], heading, prefix: str = "") -> list:
+    """List each category's components under a heading linking to its overview.
 
-    def generate_gallery(
-        components,
-        prefix: str = "",
-    ):
-        sidebar = [
-            rx.el.section(
+    Args:
+        components: Component entries by category.
+        heading: Heading element for the category names.
+        prefix: Route segment between the library and the category.
+
+    Returns:
+        One section per category.
+    """
+    return [
+        rx.el.section(
+            heading(
                 rx.el.a(
-                    rx.el.h2(
-                        get_display_name(category),
-                        class_name="m-0 font-heading text-lg font-normal leading-6 tracking-[-0.02em]",
-                    ),
-                    rx.icon(
-                        "chevron-right",
-                        aria_hidden=True,
-                        class_name="size-3.5 shrink-0 text-muted-foreground",
-                    ),
-                    href=f"/library/{prefix.strip('/') + '/' if prefix.strip('/') else ''}{category.lower()}/",
-                    class_name="group flex min-h-10 w-fit items-center gap-2 self-start text-foreground no-underline transition-colors hover:text-muted-foreground motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                    get_display_name(category),
+                    rx.icon("arrow-right", size=16, aria_hidden=True),
+                    href=f"/library/{prefix}{category.lower()}/",
                 ),
-                rx.el.ul(
-                    *[
-                        rx.el.li(
-                            rx.el.a(
-                                get_display_name(c[0]),
-                                href=get_component_link(
-                                    category=category,
-                                    clist=c,
-                                    prefix=prefix,
-                                ),
-                                class_name="inline-flex min-h-10 items-center text-sm font-normal leading-6 text-muted-foreground no-underline transition-colors hover:text-foreground motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                            ),
-                        )
-                        for c in get_components_for_category(
-                            category, components[category]
-                        )
-                    ],
-                    class_name="m-0 grid w-full min-w-0 max-w-[48rem] list-none grid-cols-1 gap-x-4 gap-y-1 p-0 sm:grid-cols-2 xl:grid-cols-3",
-                ),
-                class_name="grid min-w-0 grid-cols-1 gap-3 border-b border-border-subtle py-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-6",
-            )
-            for category in components
-        ]
-
-        return sidebar
-
-    core = generate_gallery(
-        components=component_list,
-    )
-    # add `graphing/` prefix when generating graphing components to assume the url `/library/graphing/<category>/<component>`.
-    graphs = generate_gallery(
-        components=graphing_components,
-        prefix="/graphing/",
-    )
-    return rx.box(
-        rx.box(
-            *core,
-            class_name="border-t border-border",
-        ),
-        rx.box(
-            h2_comp(
-                text="Graphing Components",
+                id=heading_id(get_display_name(category)),
+                class_name="docs-browse-group-title",
             ),
-            text_comp_2(
-                text="Discover our range of components for building interactive charts and data visualizations. Create clear, informative, and visually engaging representations of your data with ease.",
-            ),
-            rx.box(
-                *graphs,
-                class_name="mt-6 border-t border-border",
-            ),
-            class_name="flex flex-col",
-        ),
-        class_name="w-full flex flex-col gap-16",
-    )
+            component_gallery(category, components[category], prefix),
+            class_name="docs-library-group",
+        )
+        for category in ordered_categories(components)
+    ]
 
 
-LIBRARY_FAQ = """## How Reflex components compare
+LIBRARY_GUIDE = """Reflex provides 100+ UI components that work entirely in Python, with no HTML, CSS, or JavaScript required. Build forms, tables, data grids, charts, and complete web interfaces using familiar Python syntax. Each component is fully documented with examples and integrates directly with your Python state.
+
+## How Reflex components compare
 
 Like Streamlit widgets, Reflex components are written in Python, but Reflex gives you full control over layout and styling. Instead of rerunning the whole script on each interaction as Streamlit does, Reflex runs event handlers that update state, and only the parts of the UI that depend on that state re-render. NiceGUI and Gradio also build web UIs in Python. Reflex's library covers forms, layouts, overlays, data tables, a spreadsheet-style data editor, and charts, with enterprise AG Grid and AG Charts components for data-heavy apps.
 
@@ -140,29 +130,51 @@ No. All core components are included when you install Reflex. For enterprise com
 
 @docpage(
     set_path="/library/",
-    right_sidebar=True,
     pseudo_right_bar=True,
     page_title="Python UI Component Library · Reflex Docs",
+    show_breadcrumb=False,
 )
 def library():
-    return rx.box(
-        h1_comp(
-            text="Component Library",
+    """The component library index.
+
+    Returns:
+        The page's headings and body.
+    """
+    from reflex_docs.pages.docs import component_list, graphing_components
+
+    guide_toc, guide = browse_guide(LIBRARY_GUIDE)
+
+    return browse_page(
+        "Component library",
+        "Build forms, tables, charts and complete interfaces in Python.",
+        featured_components(),
+        *category_sections(component_list, rx.el.h2),
+        rx.el.div(
+            h2_comp(text="Graphing Components"),
+            rx.el.p(
+                "Discover our range of components for building interactive charts and data visualizations. Create clear, informative, and visually engaging representations of your data with ease.",
+                class_name="docs-browse-lead",
+            ),
+            class_name="docs-library-part",
         ),
-        text_comp_2(
-            text="Reflex provides 100+ UI components that work entirely in Python — no HTML, CSS, or JavaScript required. Build forms, tables, data grids, charts, and complete web interfaces using familiar Python syntax. Each component is fully documented with examples and integrates directly with your Python state.",
-        ),
-        component_grid(),
-        rx.el.div(render_markdown(LIBRARY_FAQ), class_name="mt-8"),
+        *category_sections(graphing_components, rx.el.h3, "graphing/"),
+        guide,
         rx.el.p(
             "Connect your components to data and events with the ",
-            rx.el.a(
-                "state guides",
-                href="/library/state/",
-                class_name="docs-text-link underline underline-offset-4",
-            ),
+            rx.el.a("state guides", href="/library/state/"),
             ".",
-            class_name="mt-8 text-sm leading-6 text-muted-foreground",
+            class_name="docs-prose",
         ),
-        class_name="docs-library-index flex min-w-0 flex-col h-full mb-12",
+        toc=[
+            *(
+                (2, get_display_name(name))
+                for name in ordered_categories(component_list)
+            ),
+            (2, "Graphing Components"),
+            *(
+                (3, get_display_name(name))
+                for name in ordered_categories(graphing_components)
+            ),
+            *guide_toc,
+        ],
     )

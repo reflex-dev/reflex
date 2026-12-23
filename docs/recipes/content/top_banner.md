@@ -64,6 +64,7 @@ class TopBannerBasic(rx.ComponentState):
             # Remove this in production
             rx.icon_button(
                 rx.icon("eye"),
+                aria_label="Show or hide the banner",
                 cursor="pointer",
                 on_click=cls.toggle,
             ),
@@ -142,6 +143,7 @@ class TopBannerSignup(rx.ComponentState):
             # Remove this in production
             rx.icon_button(
                 rx.icon("eye"),
+                aria_label="Show or hide the banner",
                 cursor="pointer",
                 on_click=cls.toggle,
             ),
@@ -213,6 +215,7 @@ class TopBannerGradient(rx.ComponentState):
             # Remove this in production
             rx.icon_button(
                 rx.icon("eye"),
+                aria_label="Show or hide the banner",
                 cursor="pointer",
                 on_click=cls.toggle,
             ),
@@ -260,6 +263,7 @@ class TopBannerNewsletter(rx.ComponentState):
                                 "arrow-right",
                                 padding="0.15em",
                             ),
+                            aria_label="Subscribe",
                             cursor="pointer",
                             radius="large",
                             size="2",
@@ -296,6 +300,7 @@ class TopBannerNewsletter(rx.ComponentState):
             # Remove this in production
             rx.icon_button(
                 rx.icon("eye"),
+                aria_label="Show or hide the banner",
                 cursor="pointer",
                 on_click=cls.toggle,
             ),

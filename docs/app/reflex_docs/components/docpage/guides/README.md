@@ -1,7 +1,7 @@
 # Guide components
 
 Start with [First Thread](../../../../../platform/first_thread.md) for a complete example.
-Write headings, numbered steps, links and tables in ordinary Markdown. Platform and Framework guides style numbered steps automatically. In the onboarding guides marked with `.docs-onboarding`, start each step with a bold title.
+Write headings, numbered steps, links and tables in ordinary Markdown. In the onboarding guides marked with `.docs-onboarding`, a numbered list whose items start with a bold or linked title becomes a row of circled steps. Every other numbered list keeps plain numerals. Article sections are separated by a rule above each second-level heading.
 
 ## Markdown blocks
 
@@ -32,7 +32,11 @@ Create a dashboard with a supplier filter.
 | `md guide-frame [width]` | A screenshot to check | A PNG image (filename stem containing only letters, digits, underscores or hyphens) under `/docs/platform-guides/` with alt text and a plain caption in a separate paragraph. Supply a maximum width in pixels for small dialogs. |
 | `md guide-card <icon>` | A next step | A Markdown link to a docs page and a plain description in a separate paragraph. Use a Lucide icon name. |
 | `md guide-cards <icons>` | A responsive grid of destinations | One space-separated icon per link and description pair, in order. See the Platform overview. |
+| `md guide-links` | The next steps after an article | One Markdown link and one plain description in a separate paragraph per row. |
+| `md guide-timeline` | What happens, in order | One numbered list, drawn with small marks in place of numerals. |
+| `md guide-meta` | A detail under the title, such as the reading time | One short paragraph. |
 | `md guide-download` | A sample file | One Markdown link to a file in `/docs/platform-guides/`. |
+| `md guide-code <file name>` | A whole file | One fenced code block, shown in full under the file name. |
 | `md guide-code-group <label>` | Equivalent examples in different languages | One fenced code block per language. Use a unique label for the group. |
 
 Keep tab and accordion titles unique on the page. Links such as
