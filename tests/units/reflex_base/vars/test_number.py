@@ -45,8 +45,9 @@ def test_group_negative_var_parenthesizes_the_value():
     Member access binds tighter than unary minus in JavaScript, so
     ``-(x).toLocaleString(...)`` negates the resulting string and renders
     ``NaN``, and a bare int literal (``1234.toLocaleString()``) is a
-    SyntaxError. The value is parenthesized before ``.toLocaleString``,
-    in the precision form (``:.2f``) as well as the grouping form.
+    SyntaxError. The grouping form parenthesizes the value before
+    ``.toLocaleString``; the precision form (``:.2f``) passes it to
+    ``pyRound`` as an argument, which needs no parentheses.
     """
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{-x:,}")) == (
@@ -71,8 +72,9 @@ def test_group_optional_chain_var_stays_undefined():
     that evaluates to ``undefined``. Parenthesizing the value for the
     negative/literal fix would end that chain, so ``.toLocaleString``
     would throw on ``undefined``; the call itself is optional-chained
-    so the whole expression stays ``undefined``, in the precision form
-    (``:.2f``) as well as the grouping form.
+    so the whole expression stays ``undefined``. The precision form
+    (``:.2f``) gets the same result because ``pyRound`` returns ``undefined``
+    for a missing value.
     """
     balance = Var(_js_expr='rows?.[0]?.["balance"]').to(float)
     assert str(Var.create(f"{balance:,}")) == (
