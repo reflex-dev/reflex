@@ -291,6 +291,13 @@ def _frontend_dev_command() -> list[str]:
     ]
 
 
+# Session signing keys, which only the backend may read.
+_BACKEND_SECRET_ENV_VARS = (
+    environment.REFLEX_SECRET_KEY.name,
+    environment.REFLEX_GENERATED_SECRET_KEY.name,
+)
+
+
 def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Build the environment for the frontend toolchain processes.
 
@@ -299,13 +306,19 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     memory it touches during pre-bundling from staying resident for the life of
     the dev server or build. A value already present in ``environ`` wins.
 
+    The backend's session secret keys are left out, so no frontend output can
+    depend on them.
+
     Args:
         environ: The base environment.
 
     Returns:
         A copy of the environment for the vite/react-router processes.
     """
-    return {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    env = {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    for name in _BACKEND_SECRET_ENV_VARS:
+        env.pop(name, None)
+    return env
 
 
 # run_process_and_launch_url is assumed to be used
