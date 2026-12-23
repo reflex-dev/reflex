@@ -11,9 +11,11 @@ A Reflex project should have at least one of these files at the project root, ne
 
 The [reflex-dev/agent-skills](https://github.com/reflex-dev/agent-skills) repository ships an `AGENTS.md` template that points assistants at the [Reflex Agent Skills](/docs/ai/integrations/skills/) for environment setup, documentation lookup, and process management. Use it as the starting point, then add anything specific to your codebase.
 
-```md alert info
-# `AGENTS.md` references skills by name, so it works once the [Reflex Agent Skills](/docs/ai/integrations/skills/) are installed in the assistant.
-```
+````md guide-callout tip
+### Install the skills referenced by the template
+
+The template refers to [Reflex Agent Skills](/docs/ai/integrations/skills/) by name. Install them in the coding assistant that will read the file.
+````
 
 ## Installation
 
@@ -25,7 +27,13 @@ reflex init
 
 The Reflex-provided content sits between `reflex managed` begin/end markers. Anything you add outside the markers is preserved when init refreshes the managed section, so it is safe to re-run. If a pre-existing `AGENTS.md` has no markers, the managed section is added at the top and your content is kept below it. For Claude Code users, init also creates a `CLAUDE.md` importing `AGENTS.md` (or updates an existing one that doesn't reference it).
 
-To add the template to an existing project, download it into the project root, next to `rxconfig.py`:
+````md guide-callout warning
+### Protect existing project instructions
+
+The download below replaces `AGENTS.md`. If the file already exists, save a copy first or run `reflex init` to refresh only the managed section.
+````
+
+Run the download in the project root, next to `rxconfig.py`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/reflex-dev/agent-skills/main/AGENTS.md -o AGENTS.md
@@ -35,7 +43,7 @@ Or copy it manually from a local clone of the [reflex-dev/agent-skills](https://
 
 ## Sharing With Claude Code
 
-Claude Code reads `CLAUDE.md`, not `AGENTS.md`. To avoid duplicating content, create a `CLAUDE.md` that [imports](https://code.claude.com/docs/en/memory#import-additional-files) `AGENTS.md` using the `@` syntax:
+To share the same instructions with Claude Code, create a `CLAUDE.md` that [imports](https://code.claude.com/docs/en/memory#import-additional-files) `AGENTS.md` using the `@` syntax:
 
 ```md
 @AGENTS.md
@@ -65,9 +73,12 @@ The template covers Reflex-wide setup. Below it, add anything else the assistant
 - Internal conventions and code style.
 - Required lint, type-check, or test commands.
 - Folder layout and where new code should go.
+- State ownership, page or feature boundaries, and permitted cross-State dependencies.
 - Hosting or deployment notes.
 
 Keep entries short and imperative — assistants follow concise, direct instructions more reliably than long paragraphs.
+
+For large or multi-page apps, direct the assistant to read [Scaling State](/docs/state-structure/scaling-state/), [Project Structure (Advanced)](/docs/advanced-onboarding/code-structure/), and [State Structure](/docs/state-structure/overview/) before it introduces State inheritance or reorganizes modules.
 
 ## Keeping Files Updated
 
@@ -89,8 +100,8 @@ cp AGENTS.md /path/to/your/reflex-project/AGENTS.md
 
 ## Combining With Skills and MCP
 
-`AGENTS.md` and `CLAUDE.md` anchor the assistant in your project. Pair them with the other onboarding tools for deeper Reflex knowledge:
+`AGENTS.md` and `CLAUDE.md` anchor the assistant in your project. Pair them with the Agent Toolkit resources for deeper Reflex knowledge:
 
-- [Reflex Agent Skills](/docs/ai/integrations/skills/) provide reusable workflows that the file references by name.
+- [Reflex Agent Skills](/docs/ai/integrations/skills/) provide reusable instructions that the file references by name.
 - [Reflex MCP](/docs/ai/integrations/mcp-overview/) provides structured documentation lookup at runtime.
-- The [llms.txt index](/llms.txt) gives a broad map of the documentation in one file.
+- The [llms.txt index](https://reflex.dev/docs/llms.txt) gives a broad map of the documentation in one file.

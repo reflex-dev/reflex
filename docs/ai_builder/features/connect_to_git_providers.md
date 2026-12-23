@@ -1,40 +1,47 @@
 ---
 tags: DevTools
-description: Connect Reflex Build to GitLab, Bitbucket, or any Git remote using a repository URL and fine-grained access token.
+description: Connect a project repository from GitHub, GitLab, Bitbucket, Azure DevOps, or another Git server.
 ---
 
-# Connecting to Git Providers
+# Project Repositories
 
-Besides the [GitHub integration](/docs/ai/features/connect-to-github/), Reflex Build can sync to any Git remote, including GitLab, Bitbucket, a self-hosted server, or an existing GitHub repository. You connect it with a repository URL and a fine-grained access token, then push and pull the same way you would with GitHub.
+Connect a Git repository at the project level so Reflex can clone the code before the agent starts working. The Repositories page supports GitHub, GitLab, Bitbucket, Azure DevOps, self-hosted Git servers, and other HTTPS Git remotes.
 
-## What You Need
+To start a thread from an existing repository, you need its HTTPS URL and a personal access token. To connect an existing app’s main version to a remote branch or use the editor’s GitHub integration, see [Connecting to GitHub](/docs/ai/features/connect-to-github/).
 
-To connect, provide:
+## Before You Connect
 
-- **Remote URL**: the HTTPS clone URL of the repository (for example `https://gitlab.com/your-org/your-app.git`).
-- **Branch**: the branch to sync with. Point at an existing branch, or name a new branch for an empty repository.
-- **Fine-grained access token**: a token from your provider with permission to read and write the repository. It authenticates pushes and pulls.
+````md guide-frame 960
+![Repositories shows how to create a GitHub token and where to connect a repository.](/docs/platform-guides/repos.png)
 
-Unlike the GitHub integration, which each user authorizes with their own account, the token is saved as one of the app's secrets (`GIT_PAT_TOKEN`). Anyone working on the app pushes and pulls with that stored token, so use a token whose repository access is appropriate to share with the app's collaborators.
+Check the destination project before connecting a repository.
+````
 
-## How It Works
+Create a credential supported by your Git provider and grant it only the repository access required by this connection. The Repositories page provides provider-specific instructions. For example, use a fine-grained GitHub token limited to the selected repository with **Contents: Read and write**.
 
-The connection tracks two separate repositories: the internal history Reflex Build keeps for your app, and your external remote. Pushing copies your app's current files to the remote as a commit; pulling copies the remote's latest files back into the editor. The two histories stay independent, so a sync copies the files across, not the individual commits.
+Use the repository's HTTPS clone URL:
 
-## Connecting
+```text
+https://gitlab.com/example/team-app.git
+```
 
-1. Open the Git connection dialog in the editor and choose the generic Git option.
-2. Enter the remote URL, the branch, and your fine-grained access token.
-3. Choose whether to pull the remote's files into the editor immediately after connecting.
+## Connect the Repository
 
-After connecting, the **Push** and **Pull** actions work the same as with GitHub.
+1. Open the project switcher at the top of the sidebar, choose **Developer tools**, then select **Repositories**.
+2. Select the provider tab and follow its token instructions. If a repository is already connected, open **How to** to see the provider tabs.
+3. Select **Connect repository**.
+4. Enter the repository URL and personal access token.
+5. Submit the form and check for **Repository connected**.
 
-## Connecting to an Existing Repository
+Open **Threads**, select **+** beside the prompt, then choose **Connect to Git**. Pick the configured repository and branch. Reflex clones that branch before the agent starts, so the first prompt can work from the existing files.
 
-To bring in an existing repository, enter its remote URL and a token with access to it, then pull its files into the editor. Reflex Build syncs against that branch from then on.
+To remove a connection, open the repository’s menu and select **Disconnect**. Review the affected apps before confirming. Disconnecting removes the saved credentials for everyone in the project and leaves the remote repository intact.
 
-If the repository is empty, name a new branch instead of an existing one, and Reflex Build initializes it on the first push.
+## Security
 
-## Requirements
+- Prefer a dedicated, least-privilege credential over a broad account token.
+- Restrict the token to the required repository and permissions.
+- Rotate or revoke the token when access changes.
+- Do not paste the token into a prompt or commit it to the repository.
 
-Git integration is available on plans that include the Git connection feature. If your plan does not include it, connecting will prompt you to upgrade.
+Repository connections are controlled by project permissions. If **Connect repository** is unavailable, ask a project admin to check your role and plan.

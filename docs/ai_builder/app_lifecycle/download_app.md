@@ -1,34 +1,30 @@
 # Download App
 
-You can download your Reflex Build project if you want to work on it locally or self-host it outside the AI Builder.
+Download a ZIP of the source for local development or self-hosting. Choose the thread's version if you need pending edits or the version on main if you need the team's last saved changes.
 
-**Tip:** The recommended workflow is to use the GitHub integration, which keeps your code version-controlled and in sync. Downloading is useful if GitHub integration isn’t available or you just want a one-time export.
+## Download the version saved to main
 
+Open the app under **Apps**. In the **main** row, select **Download source code**. The ZIP contains the latest version saved to main, which can be newer than the published app. If the app has no saved version yet, download the thread's version instead.
 
-```python exec
-import reflex as rx
+## Download the thread's working version
 
+1. **Open the working version**
+   In the thread workspace, open **+** → **App settings** for the app.
+2. **Choose the source export**
+   Under **Copies & exports**, choose **Download source code**.
+3. **Download and extract the ZIP**
+   Enter an app name, choose **Download ZIP**, and extract the archive.
 
-def render_image():
-    return rx.el.div(
-        rx.image(
-            src="https://web.reflex-assets.dev/ai_builder/app_lifecycle/download_light.avif",
-            alt="Downloading an app in Reflex AI Builder",
-            class_name="rounded-md h-auto",
-            border=f"0.81px solid {rx.color('slate', 5)}",
-        ),
-        class_name="w-full flex flex-col rounded-md",
-    )
-```
+````md guide-frame 512
+![Download source code lets you name the app before selecting Download ZIP.](/docs/platform-guides/editor-download.png)
 
-```python eval
-rx.el.div(render_image())
-```
+Use a name you’ll recognize when you extract the ZIP.
+````
 
-## How to Download
+## Work locally
 
-1. In the AI Builder workspace, click on the arrow down icon next to the deploy button and click on the **Download** button. You can also do this in the Settings tab.
-2. A `.zip` file will be generated containing your entire Reflex app, including:
-   - Source code (`.py` files, components, state, etc.)
-   - `requirements.txt` with dependencies
-   - Config files (`rxconfig.py`, `.env`, etc.)
+After extracting the ZIP, locate `rxconfig.py` and `pyproject.toml`. If you downloaded a draft, open a file you changed and confirm that the edit is present before continuing locally.
+
+Secrets, integration credentials, and other protected project values are not a portable part of the source export. Configure them separately in the destination environment and never commit them to source control.
+
+For ongoing source control, [connect this app to GitHub](/docs/ai/features/connect-to-github/) to push and pull its code. To start a thread from an existing GitHub, GitLab, Bitbucket, Azure DevOps, or other Git repository, connect a [Project Repository](/docs/ai/features/connect-to-git-providers/).

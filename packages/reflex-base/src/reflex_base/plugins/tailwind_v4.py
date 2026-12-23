@@ -16,7 +16,9 @@ from reflex_base.plugins.shared_tailwind import (
 class Constants(SimpleNamespace):
     """Tailwind constants."""
 
-    # The Tailwindcss version
+    # The Tailwindcss version. Held at 4.3.0: 4.3.1+ reworked source-file
+    # scanning (tailwindlabs/tailwindcss#20214, #20217, #20203) and walks the
+    # git-ignored `.web` tree, which collapses the docs prod build at scale.
     VERSION = "tailwindcss@4.3.0"
     # The Tailwind config.
     CONFIG = "tailwind.config.js"
@@ -81,11 +83,16 @@ def _index_of_element_that_has(haystack: list[str], needle: str) -> int | None:
     )
 
 
-def add_tailwind_to_postcss_config(postcss_file_content: str) -> str:
+def add_tailwind_to_postcss_config(
+    postcss_file_content: str, *, optimize: bool = True
+) -> str:
     """Add tailwind to the postcss config.
 
     Args:
         postcss_file_content: The content of the postcss config file.
+        optimize: Whether to leave `@tailwindcss/postcss`'s Lightning CSS
+            optimization pass enabled (default True). Set False when esbuild
+            minifies the CSS so Lightning CSS does not round numbers first.
 
     Returns:
         The modified postcss config file content.
@@ -104,8 +111,14 @@ def add_tailwind_to_postcss_config(postcss_file_content: str) -> str:
         )
         return postcss_file_content
 
-    plugins_to_remove = ['"postcss-import"', "tailwindcss", "autoprefixer"]
+    plugins_to_remove = [
+        '"postcss-import"',
+        '"@tailwindcss/postcss"',
+        "tailwindcss",
+        "autoprefixer",
+    ]
     plugins_to_add = ['"@tailwindcss/postcss"']
+    plugin_options = "{}" if optimize else "{ optimize: false }"
 
     for plugin in plugins_to_remove:
         plugin_index = _index_of_element_that_has(postcss_file_lines, plugin)
@@ -115,7 +128,7 @@ def add_tailwind_to_postcss_config(postcss_file_content: str) -> str:
     for plugin in plugins_to_add[::-1]:
         if not _index_of_element_that_has(postcss_file_lines, plugin):
             postcss_file_lines.insert(
-                line_with_postcss_plugins + 1, f"  {plugin}: {{}},"
+                line_with_postcss_plugins + 1, f"  {plugin}: {plugin_options},"
             )
 
     return "\n".join(postcss_file_lines)
@@ -181,11 +194,20 @@ class TailwindV4Plugin(TailwindPlugin):
         Args:
             context: The context for the plugin.
         """
+        from reflex_base.config import get_config
+
         context["add_save_task"](compile_config, self.get_unversioned_config())
         include_radix_themes = context["radix_themes_plugin"].enabled
+        optimize_postcss = get_config().frontend_css_minifier != "esbuild"
 
         context["add_save_task"](compile_root_style, include_radix_themes)
-        context["add_modify_task"](Dirs.POSTCSS_JS, add_tailwind_to_postcss_config)
+        context["add_modify_task"](
+            Dirs.POSTCSS_JS,
+            lambda content: add_tailwind_to_postcss_config(
+                content,
+                optimize=optimize_postcss,
+            ),
+        )
         context["add_modify_task"](
             str(Path(Dirs.STYLES) / (PageNames.STYLESHEET_ROOT + Ext.CSS)),
             lambda content: add_tailwind_to_css_file(

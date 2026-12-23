@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.constants.colors import Color
+from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.vars.base import Var
 
 from reflex_components_core.el.elements.inline import ReferrerPolicy
@@ -48,6 +49,7 @@ class Area(VoidBaseHTML):
 
 
 CrossOrigin = Literal["anonymous", "use-credentials", ""]
+FetchPriority = Literal["auto", "high", "low"]
 
 
 class Audio(BaseHTML):
@@ -90,6 +92,10 @@ class Img(VoidBaseHTML):
     )
 
     decoding: Var[ImageDecoding] = field(doc="How the image should be decoded")
+
+    fetch_priority: Var[FetchPriority] = field(
+        doc="Priority of fetching the image relative to other images"
+    )
 
     loading: Var[ImageLoading] = field(
         doc="Specifies the loading behavior of the image"
@@ -256,6 +262,10 @@ class Source(VoidBaseHTML):
 
     tag = "source"
 
+    height: Var[int] = field(
+        doc="Intrinsic height of the image in pixels, for a source of a picture element"
+    )
+
     media: Var[str] = field(
         doc="Media query indicating what device the linked resource is optimized for"
     )
@@ -272,11 +282,21 @@ class Source(VoidBaseHTML):
 
     type: Var[str] = field(doc="Media type of the source")
 
+    width: Var[int] = field(
+        doc="Intrinsic width of the image in pixels, for a source of a picture element"
+    )
+
 
 class Svg(BaseHTML):
-    """Display the svg element."""
+    """Display the svg element.
+
+    The svg root and its descendants render as a single memoized component,
+    so ``defs`` and the elements that reference them by id share one render
+    scope and hook vars such as ``rx.vars.use_id()`` resolve to one value.
+    """
 
     tag = "svg"
+    _memoization_mode = MemoizationMode(recursive=False)
     width: Var[str | int] = field(doc="The width of the svg.")
     height: Var[str | int] = field(doc="The height of the svg.")
     xmlns: Var[str] = field(doc="The XML namespace declaration.")
@@ -321,13 +341,9 @@ class Line(BaseHTML):
 
     tag = "line"
     x1: Var[str | int] = field(doc="The x-axis coordinate of the line starting point.")
-    x2: Var[str | int] = field(
-        doc="The x-axis coordinate of the the line ending point."
-    )
+    x2: Var[str | int] = field(doc="The x-axis coordinate of the line ending point.")
     y1: Var[str | int] = field(doc="The y-axis coordinate of the line starting point.")
-    y2: Var[str | int] = field(
-        doc="The y-axis coordinate of the the line ending point."
-    )
+    y2: Var[str | int] = field(doc="The y-axis coordinate of the line ending point.")
     path_length: Var[int] = field(doc="The total path length, in user units.")
 
 

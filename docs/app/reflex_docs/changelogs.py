@@ -13,6 +13,18 @@ from pathlib import Path
 
 ENTERPRISE_PACKAGE = "reflex-enterprise"
 
+# Towncrier writes each new release section directly after this marker, so
+# everything above it is hand-written preamble that should not be published.
+TOWNCRIER_MARKER = "<!-- towncrier release notes start -->"
+
+# Packages published for building and releasing Reflex itself rather than for
+# use in apps. Their changelogs are not published on the docs site.
+UNPUBLISHED_CHANGELOGS = frozenset({
+    "hatch-reflex-pyi",
+    "reflex-docgen",
+    "reflex-release",
+})
+
 
 def discover_repo_changelogs(repo_root: Path) -> dict[str, Path]:
     """Find the changelogs maintained in this repo.
@@ -22,14 +34,16 @@ def discover_repo_changelogs(repo_root: Path) -> dict[str, Path]:
 
     Returns:
         A mapping of package name to its CHANGELOG.md path — ``reflex`` for
-        the repo-root changelog plus one entry per subpackage that ships one.
+        the repo-root changelog plus one entry per subpackage that ships one,
+        except those in ``UNPUBLISHED_CHANGELOGS``.
     """
     changelogs: dict[str, Path] = {}
     root_changelog = repo_root / "CHANGELOG.md"
     if root_changelog.is_file():
         changelogs["reflex"] = root_changelog
     for pkg_changelog in (repo_root / "packages").glob("*/CHANGELOG.md"):
-        changelogs[pkg_changelog.parent.name] = pkg_changelog
+        if pkg_changelog.parent.name not in UNPUBLISHED_CHANGELOGS:
+            changelogs[pkg_changelog.parent.name] = pkg_changelog
     return changelogs
 
 
@@ -94,8 +108,10 @@ def normalize_changelog(source: str, title: str) -> str:
 
     Towncrier-generated changelogs have no top-level heading, while
     Keep-a-Changelog files (e.g. reflex-enterprise) start with a generic
-    ``# Changelog``. Replace any existing H1 with *title* so every changelog
-    page renders consistently.
+    ``# Changelog`` followed by prose explaining how the file is maintained.
+    Drop everything up to and including the towncrier marker when present,
+    then replace any existing H1 with *title* so every changelog page renders
+    consistently.
 
     Args:
         source: The raw changelog markdown.
@@ -104,8 +120,11 @@ def normalize_changelog(source: str, title: str) -> str:
     Returns:
         The normalized markdown.
     """
+    _, marker, releases = source.partition(TOWNCRIER_MARKER)
+    if marker:
+        source = releases
     lines = source.lstrip().splitlines()
     if lines and lines[0].startswith("# "):
         del lines[0]
     body = "\n".join(lines).strip("\n")
-    return f"# {title}\n\n{body}\n"
+    return f"# {title}\n\n{body}\n" if body else f"# {title}\n"

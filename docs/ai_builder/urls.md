@@ -1,31 +1,39 @@
+---
+tags: Platform
+description: Use a public URL as visual reference material or extract specific public content for a Reflex app.
+---
+
 # URLs
 
-When you **paste a URL directly into the AI Builder chat**, the AI will automatically decide how to handle it depending on your prompt.
+Paste a public URL into a thread when the agent needs a page as a visual reference or a source of content. State which result you want instead of sending the URL by itself.
 
-You can use URLs to **copy a page’s design** or **extract its content**, without needing to set up any integration.
+## Use a page as a visual reference
 
-## How It Works
+Replace the URL with the public page you want to reference. Describe which details to reuse and which to keep.
 
-* If you say something like **“copy the design”** or **“use this layout”**, the AI will:
+```text prompt
+Use https://example.com/pricing as a layout reference for the pricing page. Match its
+section order and card hierarchy, but keep our current colors and copy.
+```
 
-  * Take a **screenshot** of the page.
-  * Use it as a **visual reference** to recreate the UI in your app.
-  * Allow you to **customize** the generated design afterward.
+The agent captures the public page and uses it as context. Review the result for copied trademarks, content, or assets before publishing.
 
-* 🪄 If you say something like **“get the content”**, **“scrape this page”**, or just paste the URL without mentioning design, the AI will:
+## Extract public content
 
-  * **Scrape the content** of the page (text, links, images, metadata).
-  * Return it as structured data that can be used in components, workflows, or AI actions.
+Replace the example URL with a product listing. Specify which fields to extract and how to present them.
 
-## Example Prompts
+```text prompt
+Extract the product names, prices, and detail-page links from https://example.com/products.
+Return a table and flag any item without a price.
+```
 
-* “Copy the design of this page.”
-* “Scrape the content from this blog post.”
-* “Get all the product details from this URL.”
-* (Paste the URL alone) → AI will assume content scraping by default.
+````md guide-callout note
+### Pages that require sign-in
 
-## Notes
+The agent can only reach public pages. Your signed-in browser session stays private. For a private page, attach an approved screenshot or file and confirm that you have permission to reuse its contents.
+````
 
-* **Public pages only:** The AI can only process URLs that are publicly accessible.
-* **Editable:** Both the generated design and scraped content can be modified after processing.
+## Related
 
+- [Images and Attachments](/docs/ai/features/image-as-prompt/) — provide a screenshot when the page cannot be accessed directly.
+- [Files](/docs/ai/files/) — attach approved source material directly to the prompt.

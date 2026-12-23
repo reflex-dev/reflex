@@ -14,7 +14,7 @@ from reflex_base.components.component import (
 )
 from reflex_base.components.memoize_helpers import get_memoized_event_triggers
 from reflex_base.components.state_context import get_event_app_wraps
-from reflex_base.constants import Dirs
+from reflex_base.constants import Dirs, Endpoint
 from reflex_base.constants.compiler import Imports
 from reflex_base.environment import environment
 from reflex_base.event import (
@@ -31,12 +31,12 @@ from reflex_base.event import (
 )
 from reflex_base.style import Style
 from reflex_base.utils import format
-from reflex_base.utils.imports import ImportVar
+from reflex_base.utils.exceptions import ConfigError
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var, get_unique_variable_name
 from reflex_base.vars.function import FunctionVar
 from reflex_base.vars.object import ObjectVar
-from reflex_base.vars.sequence import ArrayVar, LiteralStringVar
+from reflex_base.vars.sequence import ArrayVar, BackendEndpointVar, LiteralStringVar
 from reflex_components_sonner.toast import toast
 
 from reflex_components_core.base.fragment import Fragment
@@ -149,6 +149,28 @@ def cancel_upload(upload_id: str) -> EventSpec:
     return run_script(f"{controller}?.abort()")
 
 
+def _require_upload_endpoint(api: str) -> None:
+    """Mark the app as using uploads, unless ``UploadPlugin`` is disabled.
+
+    Args:
+        api: The upload API the app calls, as the error names it.
+
+    Raises:
+        ConfigError: If ``UploadPlugin`` is in ``disable_plugins``.
+    """
+    # Inline: the plugin module imports this one for the Upload component.
+    from reflex_components_core.plugin import _upload_plugin_disabled
+
+    if _upload_plugin_disabled():
+        msg = (
+            f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
+            f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "
+            "disable_plugins."
+        )
+        raise ConfigError(msg)
+    Upload.is_used = True
+
+
 def get_upload_dir() -> Path:
     """Get the directory where uploaded files are stored.
 
@@ -162,15 +184,7 @@ def get_upload_dir() -> Path:
     return uploaded_files_dir
 
 
-uploaded_files_url_prefix = Var(
-    _js_expr="getBackendURL(env.UPLOAD)",
-    _var_data=VarData(
-        imports={
-            f"$/{Dirs.STATE_PATH}": "getBackendURL",
-            "$/env.json": ImportVar(tag="env", is_default=True),
-        }
-    ),
-).to(str)
+uploaded_files_url_prefix = BackendEndpointVar.create(Endpoint.UPLOAD)
 
 
 def get_upload_url(file_path: str | Var[str]) -> Var[str]:
@@ -182,7 +196,7 @@ def get_upload_url(file_path: str | Var[str]) -> Var[str]:
     Returns:
         The URL of the uploaded file to be rendered from the frontend (as a str-encoded Var).
     """
-    Upload.is_used = True
+    _require_upload_endpoint("rx.get_upload_url")
 
     return Var.create(f"{uploaded_files_url_prefix}/{file_path}")
 
@@ -210,13 +224,13 @@ def _default_drop_rejected(rejected_files: ArrayVar[list[dict[str, Any]]]) -> Ev
         rf = rf.to(ObjectVar, dict[str, dict[str, Any]])
         file = rf["file"].to(ObjectVar, dict[str, Any])
         errors = rf["errors"].to(ArrayVar, list[dict[str, Any]])
-        return f"{file['path']}: {errors.foreach(lambda kv: kv['message']).join(', ')}"  # noqa: FURB118
+        return f"{file['path']}: {errors.map(lambda kv: kv['message']).join(', ')}"  # noqa: FURB118
 
     return toast.error(
         title="Files not Accepted",
         description=rejected_files
         .to(ArrayVar)
-        .foreach(_format_rejected_file_record)
+        .map(_format_rejected_file_record)
         .join("\n\n"),
         close_button=True,
         style={"white_space": "pre-line"},
@@ -244,7 +258,11 @@ class GhostUpload(Fragment):
 class Upload(MemoizationLeaf):
     """A file upload component."""
 
-    library = "react-dropzone@15.0.0"
+    # Held at 17.0.0: 18.x removes the bundled MIME fallback table; 19.x partially
+    # accepts batches over max_files instead of rejecting them. Preserve rx.upload
+    # behavior until these changes have a compatibility path. The outdated check
+    # cannot see this pin (the docs app does not install react-dropzone).
+    library = "react-dropzone@17.0.0"
 
     tag = ""
 
@@ -301,7 +319,8 @@ class Upload(MemoizationLeaf):
         Returns:
             The upload component.
         """
-        # Mark the Upload component as used in the app.
+        _require_upload_endpoint("rx.upload")
+        # A subclass reads its own flag, so set it too.
         cls.is_used = True
 
         props.setdefault("multiple", True)
@@ -476,9 +495,6 @@ class StyledUpload(Upload):
         props.setdefault("border", "1px dashed var(--accent-12)")
         props.setdefault("padding", "5em")
         props.setdefault("textAlign", "center")
-
-        # Mark the Upload component as used in the app.
-        Upload.is_used = True
 
         return super().create(
             *children,

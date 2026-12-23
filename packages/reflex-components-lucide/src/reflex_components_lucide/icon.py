@@ -1,18 +1,43 @@
 """Lucide Icon component."""
 
+import dataclasses
+import logging
+
 from reflex_base.components.component import Component, field
-from reflex_base.utils import console, format
+from reflex_base.utils import format
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, var_operation, var_operation_return
 from reflex_base.vars.sequence import LiteralStringVar, StringVar
 
-LUCIDE_LIBRARY = "lucide-react@1.14.0"
+logger = logging.getLogger(__name__)
+
+LUCIDE_LIBRARY = "lucide-react@1.26.0"
 
 
 class LucideIconComponent(Component):
     """Lucide Icon Component."""
 
     library = LUCIDE_LIBRARY
+
+
+@var_operation
+def dynamic_icon_name_operation(tag: StringVar):
+    """Convert an icon tag to the name Lucide's DynamicIcon expects.
+
+    Underscores become hyphens, and the hyphen that snake_case puts inside
+    digit-x-digit names (``grid_2x_2`` -> ``grid-2x-2``) is dropped so the
+    name matches Lucide's own ``grid-2x2``.
+
+    Args:
+        tag: The snake_case or kebab-case icon tag.
+
+    Returns:
+        The kebab-case Lucide icon name.
+    """
+    return var_operation_return(
+        js_expression=f'{tag!s}.replaceAll("_", "-").replace(/(\\d)x-(\\d)/g, "$1x$2")',
+        var_type=str,
+    )
 
 
 class Icon(LucideIconComponent):
@@ -69,7 +94,9 @@ class Icon(LucideIconComponent):
             if not isinstance(tag_stringified, StringVar):
                 msg = f"Icon name must be a string, got {tag_var._var_type}"
                 raise TypeError(msg)
-            return DynamicIcon.create(name=tag_stringified.replace("_", "-"), **props)
+            return DynamicIcon.create(
+                name=dynamic_icon_name_operation(tag_stringified), **props
+            )
 
         if tag not in LUCIDE_ICON_LIST:
             icons_sorted = sorted(
@@ -79,7 +106,7 @@ class Icon(LucideIconComponent):
                 ),
                 reverse=True,
             )
-            console.warn(
+            logger.warning(
                 f"Invalid icon tag: {tag}. Please use one of the following: {', '.join(icons_sorted[0:10])}, ..."
                 "\nSee full list at https://reflex.dev/docs/library/data-display/icon/#icons-list. Using 'circle_help' icon instead."
             )
@@ -91,7 +118,8 @@ class Icon(LucideIconComponent):
         props["_import_path"] = f"/dist/esm/icons/{file_name}.mjs"
         return super().create(**props)
 
-    def _get_imports(self):
+    @property
+    def import_var(self) -> ImportVar:
         """Emit a deep per-icon import instead of a lucide-react barrel import.
 
         Importing a static icon by name from the ``lucide-react`` barrel pulls
@@ -101,20 +129,11 @@ class Icon(LucideIconComponent):
         module avoids this and is lucide's recommended form.
 
         Returns:
-            The imports needed by the component.
+            The deep default import for the icon.
         """
-        imports_ = super()._get_imports()
-        if self.library and self._import_path:
-            imports_.pop(self.library, None)
-            imports_[LUCIDE_LIBRARY] = [
-                ImportVar(
-                    self.tag,
-                    is_default=True,
-                    alias=self.alias,
-                    package_path=self._import_path,
-                )
-            ]
-        return imports_
+        return dataclasses.replace(
+            super().import_var, is_default=True, package_path=self._import_path
+        )
 
 
 class DynamicIcon(LucideIconComponent):
@@ -125,14 +144,16 @@ class DynamicIcon(LucideIconComponent):
     name: Var[str]
     size: Var[int]
 
-    def _get_imports(self):
-        imports_ = super()._get_imports()
-        if self.library:
-            imports_.pop(self.library)
-        imports_[LUCIDE_LIBRARY] = [
-            ImportVar("DynamicIcon", package_path="/dynamic.mjs")
-        ]
-        return imports_
+    @property
+    def import_var(self) -> ImportVar:
+        """Import the dynamic icon from Lucide's dynamic module.
+
+        Returns:
+            The named dynamic module import.
+        """
+        return dataclasses.replace(
+            super().import_var, is_default=False, package_path="/dynamic.mjs"
+        )
 
 
 LUCIDE_ICON_LIST = [
@@ -141,6 +162,7 @@ LUCIDE_ICON_LIST = [
     "a_large_small",
     "accessibility",
     "activity",
+    "ad",
     "air_vent",
     "airplay",
     "alarm_clock_check",
@@ -272,6 +294,7 @@ LUCIDE_ICON_LIST = [
     "banana",
     "bandage",
     "banknote_arrow_down",
+    "banknote_check",
     "banknote_x",
     "banknote",
     "bar_chart_2",
@@ -323,6 +346,7 @@ LUCIDE_ICON_LIST = [
     "birdhouse",
     "bitcoin",
     "blend",
+    "blender",
     "blinds",
     "blocks",
     "bluetooth_connected",
@@ -333,6 +357,7 @@ LUCIDE_ICON_LIST = [
     "bolt",
     "bomb",
     "bone",
+    "bone_fracture",
     "book_a",
     "book_alert",
     "book_audio",
@@ -387,6 +412,7 @@ LUCIDE_ICON_LIST = [
     "briefcase_medical",
     "briefcase",
     "bring_to_front",
+    "broccoli",
     "brush_cleaning",
     "brush",
     "bubbles",
@@ -523,6 +549,7 @@ LUCIDE_ICON_LIST = [
     "circle_dot",
     "circle_ellipsis",
     "circle_equal",
+    "circle_euro",
     "circle_fading_arrow_up",
     "circle_fading_plus",
     "circle_gauge",
@@ -576,6 +603,8 @@ LUCIDE_ICON_LIST = [
     "clock_9",
     "clock_alert",
     "clock_arrow_down",
+    "clock_arrow_left",
+    "clock_arrow_right",
     "clock_arrow_up",
     "clock_check",
     "clock_fading",
@@ -657,8 +686,14 @@ LUCIDE_ICON_LIST = [
     "currency",
     "cylinder",
     "dam",
+    "database_arrow_down",
+    "database_arrow_up",
     "database_backup",
+    "database_check",
+    "database_minus",
+    "database_plus",
     "database_search",
+    "database_x",
     "database_zap",
     "database",
     "decimals_arrow_left",
@@ -725,6 +760,7 @@ LUCIDE_ICON_LIST = [
     "expand",
     "external_link",
     "eye_closed",
+    "eye_dashed",
     "eye_off",
     "eye",
     "factory",
@@ -905,6 +941,7 @@ LUCIDE_ICON_LIST = [
     "git_pull_request",
     "glass_water",
     "glasses",
+    "globe_check",
     "globe_lock",
     "globe_off",
     "globe_x",
@@ -1073,6 +1110,8 @@ LUCIDE_ICON_LIST = [
     "list_ordered",
     "list_plus",
     "list_restart",
+    "list_sort_ascending",
+    "list_sort_descending",
     "list_start",
     "list_todo",
     "list_tree",
@@ -1286,7 +1325,9 @@ LUCIDE_ICON_LIST = [
     "panels_left_bottom",
     "panels_right_bottom",
     "panels_top_left",
+    "paper_bag",
     "paperclip",
+    "parasol",
     "parentheses",
     "parking_meter",
     "party_popper",
@@ -1301,9 +1342,11 @@ LUCIDE_ICON_LIST = [
     "pencil_off",
     "pencil_ruler",
     "pencil",
+    "pencil_sparkles",
     "pentagon",
     "percent",
     "person_standing",
+    "phi",
     "philippine_peso",
     "phone_call",
     "phone_forwarded",
@@ -1332,6 +1375,7 @@ LUCIDE_ICON_LIST = [
     "plane_takeoff",
     "plane",
     "play",
+    "play_off",
     "plug_2",
     "plug_zap_2",
     "plug_zap",
@@ -1339,6 +1383,7 @@ LUCIDE_ICON_LIST = [
     "plus",
     "pocket_knife",
     "podcast",
+    "podium",
     "pointer_off",
     "pointer",
     "popcorn",
@@ -1432,12 +1477,16 @@ LUCIDE_ICON_LIST = [
     "satellite",
     "saudi_riyal",
     "save_all",
+    "save_check",
     "save_off",
     "save",
+    "save_pen",
+    "save_plus",
     "scale_3d",
     "scale",
     "scaling",
     "scan_barcode",
+    "scan_box",
     "scan_eye",
     "scan_face",
     "scan_heart",
@@ -1471,6 +1520,7 @@ LUCIDE_ICON_LIST = [
     "server_crash",
     "server_off",
     "server",
+    "server_plus",
     "settings_2",
     "settings",
     "shapes",
@@ -1485,6 +1535,7 @@ LUCIDE_ICON_LIST = [
     "shield_cog",
     "shield_ellipsis",
     "shield_half",
+    "shield_keyhole",
     "shield_minus",
     "shield_off",
     "shield_plus",
@@ -1625,20 +1676,31 @@ LUCIDE_ICON_LIST = [
     "squircle",
     "squirrel",
     "stamp",
+    "star_check",
     "star_half",
+    "star_minus",
     "star_off",
     "star",
+    "star_plus",
+    "star_x",
     "step_back",
     "step_forward",
     "stethoscope",
     "sticker",
     "sticky_note",
+    "sticky_note_check",
+    "sticky_note_minus",
+    "sticky_note_off",
+    "sticky_note_plus",
+    "sticky_note_x",
+    "sticky_notes",
     "stone",
     "store",
     "stretch_horizontal",
     "stretch_vertical",
     "strikethrough",
     "subscript",
+    "summary",
     "sun_dim",
     "sun_medium",
     "sun_moon",
@@ -1665,6 +1727,8 @@ LUCIDE_ICON_LIST = [
     "tablet",
     "tablets",
     "tag",
+    "tag_plus",
+    "tag_x",
     "tags",
     "tally_1",
     "tally_2",
@@ -1771,6 +1835,7 @@ LUCIDE_ICON_LIST = [
     "user_minus",
     "user_pen",
     "user_plus",
+    "user_round_arrow_left",
     "user_round_check",
     "user_round_cog",
     "user_round_key",
@@ -1828,6 +1893,7 @@ LUCIDE_ICON_LIST = [
     "waves",
     "waypoints",
     "webcam",
+    "webcam_off",
     "webhook_off",
     "webhook",
     "weight_tilde",
@@ -1851,6 +1917,7 @@ LUCIDE_ICON_LIST = [
     "worm",
     "wrap_text",
     "wrench",
+    "wrench_off",
     "x_line_top",
     "x",
     "zap_off",

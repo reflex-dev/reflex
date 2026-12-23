@@ -2,99 +2,72 @@
 
 from __future__ import annotations
 
-import reflex as rx
-import reflex_components_internal as ui
+import functools
+from collections.abc import Sequence
 
-from .sidebar_items.ai import (
-    ai_builder_integrations,
-    ai_builder_overview_items,
-    ai_onboarding_items,
-    mcp_items,
-    skills_items,
+import reflex as rx
+from reflex_site_shared.components.docs_shell import (
+    docs_sidebar_category as sidebar_category,
 )
+from reflex_site_shared.components.docs_shell import (
+    docs_sidebar_group,
+    docs_sidebar_section,
+)
+from reflex_site_shared.components.docs_shell import docs_sidebar_leaf as sidebar_leaf
+
+from reflex_docs import sections
+
 from .sidebar_items.component_lib import component_lib, graphing_libs, html_lib
 from .sidebar_items.enterprise import (
     enterprise_component_items,
     enterprise_items,
     enterprise_usage_items,
 )
-from .sidebar_items.learn import backend, frontend, hosting, learn
+from .sidebar_items.learn import backend, frontend, learn, workflows
+from .sidebar_items.platform import platform_items
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
-from .state import SideBarBase, SideBarItem
+from .state import SideBarBase, SideBarItem, SideBarSection
 
-SIDEBAR_ICON_MAP = {
-    "Getting Started": "rocket",
-    "Tutorials": "graduation-cap",
-    "Advanced Onboarding": "newspaper",
-    "Components": "layers",
-    "Pages": "sticky-note",
-    "Styling": "palette",
-    "Assets": "folder-open-dot",
-    "Wrapping React": "atom",
-    "Vars": "variable",
-    "Events": "arrow-left-right",
-    "State Structure": "boxes",
-    "API Routes": "route",
-    "Client Storage": "package-open",
-    "Database": "database",
-    "Authentication": "lock-keyhole",
-    "Utility Methods": "cog",
-    "Deploy Quick Start": "earth",
-    "CLI Reference": "square-terminal",
-    "App": "blocks",
-    "Project": "server",
-    "Self Hosting": "server",
-    "Custom Components": "blocks",
-    "Usage": "chart-column",
-    "Testing": "beaker",
-}
-
-Scrollable_SideBar = """
-function scrollToActiveSidebarLink() {
-  const sidebarContainer = document.getElementById('sidebar-container');
-  if (!sidebarContainer) return;
-
-  const currentPath = window.location.pathname.replace(/\\/+$|\\/$/g, "") + "/";
-  const baseComponentPath = currentPath.replace(/\\/low\\/$/, "/");
-  const baseComponentPathWithoutDocs = baseComponentPath.replace(/^\\/docs\\//, "/");
-
-  const activeLink = sidebarContainer.querySelector(`a[href="${currentPath}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${currentPath.slice(0, -1)}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPath}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPath.slice(0, -1)}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPathWithoutDocs}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPathWithoutDocs.slice(0, -1)}"]`);
-
-  if (activeLink) {
-    // Get the scrollable parent within the sidebar
-    const scrollableParent = activeLink.closest('[class*="overflow-y-scroll"]') || sidebarContainer;
-    const linkRect = activeLink.getBoundingClientRect();
-    const containerRect = scrollableParent.getBoundingClientRect();
-
-    // Calculate the scroll position to center the link
-    const scrollTop = scrollableParent.scrollTop + (linkRect.top - containerRect.top) - (containerRect.height / 2) + (linkRect.height / 2);
-
-    scrollableParent.scrollTo({
-      top: scrollTop,
-      behavior: 'instant'
-    });
-  }
-}
-
-setTimeout(scrollToActiveSidebarLink, 100);
-
-window.addEventListener("popstate", () => {
-  setTimeout(scrollToActiveSidebarLink, 100);
-});
-
-document.addEventListener('click', (e) => {
-  const link = e.target.closest('#sidebar-container a[href]');
-  if (link && !link.getAttribute('href')?.startsWith('http')) {
-    setTimeout(scrollToActiveSidebarLink, 200);
-  }
-});
-"""
+# Each rail owns its scroll position. Observe route selection on the mounted
+# rail so opening the drawer cannot target the hidden desktop copy.
+_REVEAL_CURRENT_PAGE = rx.vars.FunctionStringVar.create(
+    """(rail) => {
+        if (!rail) return;
+        let lastPage;
+        let frame;
+        const reveal = () => {
+            const link = rail.querySelector('a[aria-current="page"]');
+            const scroller = rail.firstElementChild;
+            if (!link || !scroller || !scroller.clientHeight || !link.getClientRects().length) {
+                lastPage = undefined;
+                return;
+            }
+            if (lastPage === link.href) return;
+            lastPage = link.href;
+            const bounds = scroller.getBoundingClientRect();
+            const row = link.getBoundingClientRect();
+            if (row.top < bounds.top) scroller.scrollTop += row.top - bounds.top;
+            else if (row.bottom > bounds.bottom) scroller.scrollTop += row.bottom - bounds.bottom;
+        };
+        const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(reveal);
+        };
+        const selection = new MutationObserver(schedule);
+        selection.observe(rail, {
+            subtree: true, childList: true, attributeFilter: ['aria-current', 'href']
+        });
+        const visibility = new ResizeObserver(schedule);
+        visibility.observe(rail);
+        schedule();
+        return () => {
+            cancelAnimationFrame(frame);
+            selection.disconnect();
+            visibility.disconnect();
+        };
+    }"""
+)
 
 
 def sidebar_link(*children, **props):
@@ -106,62 +79,7 @@ def sidebar_link(*children, **props):
     )
 
 
-def sidebar_leaf_guide(is_active: rx.vars.BooleanVar) -> rx.Component:
-    """Render the active sidebar leaf guide segment."""
-    return rx.cond(
-        is_active,
-        rx.el.div(
-            class_name="absolute left-0 -top-1 -bottom-1 w-px bg-primary-10 pointer-events-none",
-        ),
-        rx.fragment(),
-    )
-
-
-@rx._x.memo
-def sidebar_leaf(
-    item_names: rx.vars.StringVar[str],
-    item_link: rx.vars.StringVar[str],
-    is_active: rx.vars.BooleanVar,
-    guide_margin_class: rx.vars.StringVar[str],
-) -> rx.Component:
-    """Get the leaf node of the sidebar."""
-    return rx.el.li(
-        sidebar_link(
-            rx.cond(
-                is_active,
-                rx.el.div(
-                    class_name="absolute left-0 top-1/2 -translate-y-1/2 w-full h-8 rounded-lg bg-secondary-3 z-[-1]",
-                ),
-                rx.fragment(),
-            ),
-            rx.flex(
-                sidebar_leaf_guide(is_active),
-                rx.text(
-                    item_names,
-                    class_name=rx.cond(
-                        is_active,
-                        "m-0 text-sm text-primary-10 font-[525] transition-color pl-4",
-                        "m-0 text-sm text-secondary-11 hover:text-secondary-12 transition-color w-full font-[525]",
-                    ),
-                ),
-                class_name=rx.cond(
-                    is_active,
-                    f"relative {guide_margin_class} max-w-[14rem] h-8 flex items-center",
-                    "relative pl-4 h-8 flex items-center",
-                ),
-            ),
-            href=item_link,
-            class_name=rx.cond(
-                is_active,
-                "block w-full relative",
-                f"block w-full {guide_margin_class}",
-            ),
-        ),
-        class_name="m-0 p-0 !overflow-visible w-full relative list-none",
-    )
-
-
-@rx._x.memo
+@rx.memo
 def sidebar_leaf_outer(
     item_names: rx.vars.StringVar[str],
     item_link: rx.vars.StringVar[str],
@@ -178,8 +96,8 @@ def sidebar_leaf_outer(
                     width="100%",
                     class_name=rx.cond(
                         is_active,
-                        "m-0 transition-color text-primary-10",
-                        "m-0 transition-color text-secondary-11 hover:text-secondary-12",
+                        "m-0 transition-color text-primary-hover",
+                        "m-0 transition-color text-muted-foreground hover:text-foreground",
                     ),
                 ),
             ),
@@ -195,7 +113,7 @@ def sidebar_item_comp(
     item: SideBarItem,
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
-    guide_margin_class: str = "ml-[3rem]",
+    guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
     """Render an item in the sidebar, recursing into its children."""
     if not item.children:
@@ -208,67 +126,42 @@ def sidebar_item_comp(
             )
         else:
             return sidebar_leaf(
-                item_names=item.names,
-                item_link=item.link,
-                is_active=(url == item.link),
+                title=item.names,
+                href=item.link,
+                active=(url == item.link),
                 guide_margin_class=guide_margin_class,
             )
 
+    if len(item.children) == 1 and not item.children[0].children:
+        child = item.children[0]
+        return rx.el.li(
+            sidebar_link(
+                rx.el.p(
+                    item.names,
+                    class_name="docs-sidebar-group-label m-0 text-sm font-[475] text-foreground",
+                ),
+                href=child.link,
+                aria_current=rx.cond(url == child.link, "page", "false"),
+                class_name="flex min-h-8 w-auto ml-[1.5rem] items-center rounded-lg py-1 pl-4 text-foreground hover:!text-foreground transition-colors [&[aria-current=page]]:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            ),
+            class_name="m-0 p-0 w-full list-none",
+        )
+
     is_open = (index.length() > 0) & (index[0] == item_index)
     nested_index = rx.cond(is_open, index[1:], []).to(list[int])
-    child_guide_left_class = (
-        "left-[3rem]" if has_sidebar_icon(item.names) else "left-[2.5rem]"
-    )
-    child_guide_margin_class = (
-        "ml-[3rem]" if has_sidebar_icon(item.names) else "ml-[2.5rem]"
-    )
-    return rx.el.li(
-        rx.el.details(
-            rx.el.summary(
-                sidebar_icon(item.names),
-                rx.text(
-                    item.names,
-                    class_name="m-0 text-sm font-[525]",
-                ),
-                rx.box(class_name="flex-grow"),
-                ui.icon(
-                    "ArrowDown01Icon",
-                    class_name="size-4 group-open/details:rotate-180 transition-transform",
-                ),
-                class_name="!px-0 m-0 flex items-center justify-start !ml-[2.5rem] !bg-transparent !hover:bg-transparent !py-1 !pr-0 w-[calc(100%-2.5rem)] !text-secondary-11 hover:!text-secondary-12 transition-color group xl:max-w-[14rem] cursor-pointer list-none [&::-webkit-details-marker]:hidden [&::marker]:hidden",
-            ),
-            rx.el.ul(
-                rx.el.li(
-                    class_name=f"m-0 p-0 absolute {child_guide_left_class} top-0 bottom-0 w-px bg-secondary-4 z-[-1] pointer-events-none !rounded-none list-none",
-                ),
-                *[
-                    sidebar_item_comp(
-                        item_index=child_index,
-                        item=child,
-                        index=nested_index,
-                        url=url,
-                        guide_margin_class=child_guide_margin_class,
-                    )
-                    for child_index, child in enumerate(item.children)
-                ],
-                class_name="!my-1 p-0 flex flex-col items-start gap-1 list-none !bg-transparent !rounded-none !shadow-none relative",
-            ),
-            open=is_open,
-            class_name="group/details m-0 p-0 w-full !bg-transparent border-none",
+    return docs_sidebar_group(
+        item.names,
+        *(
+            sidebar_item_comp(
+                item_index=child_index,
+                item=child,
+                index=nested_index,
+                url=url,
+                guide_margin_class="ml-[2.5rem]",
+            )
+            for child_index, child in enumerate(item.children)
         ),
-        class_name="m-0 p-0 border-none w-full !bg-transparent list-none",
-    )
-
-
-def has_sidebar_icon(name):
-    return name in SIDEBAR_ICON_MAP
-
-
-def sidebar_icon(name):
-    return (
-        rx.icon(tag=SIDEBAR_ICON_MAP.get(name), size=16, class_name="mr-4")
-        if has_sidebar_icon(name)
-        else rx.fragment()
+        open_=is_open,
     )
 
 
@@ -284,7 +177,7 @@ def calculate_index(sidebar_items, url: str) -> list[int]:
     url = url.rstrip("/") + "/"
     sub = 0
     for i, item in enumerate(sidebar_items):
-        if not item.children:
+        if isinstance(item, SideBarSection):
             sub += 1
         if item.link == url:
             return [i - sub]
@@ -297,45 +190,73 @@ def calculate_index(sidebar_items, url: str) -> list[int]:
 
 def append_to_items(items, flat_items):
     for item in items:
-        if not item.children:
+        if not item.children and not item.exclude_from_prev_next:
             flat_items.append(item)
         append_to_items(item.children, flat_items)
 
 
-flat_items = []
+framework_pages = []
 append_to_items(
     learn
     + frontend
     + backend
-    + hosting
+    + workflows
     + component_lib
     + graphing_libs
     + html_lib
     + recipes
-    + ai_builder_overview_items
-    + ai_builder_integrations
-    + ai_onboarding_items
-    + mcp_items
-    + skills_items
     + api_reference
     + changelog_items
     + enterprise_items,
-    flat_items,
+    framework_pages,
 )
+platform_pages = []
+append_to_items(platform_items, platform_pages)
+flat_items = framework_pages + platform_pages
 
 
 def get_prev_next(url):
     """Get the previous and next links in the sidebar."""
     url = url.strip("/")
-    for i, item in enumerate(flat_items):
+    pages = (
+        platform_pages
+        if sections.docs_section(url) == sections.PLATFORM
+        else framework_pages
+    )
+    for i, item in enumerate(pages):
         if item.link.strip("/") == url:
-            prev_link = flat_items[i - 1] if i > 0 else None
-            next_link = flat_items[i + 1] if i < len(flat_items) - 1 else None
+            prev_link = pages[i - 1] if i > 0 else None
+            next_link = pages[i + 1] if i < len(pages) - 1 else None
             return prev_link, next_link
     return None, None
 
 
-def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
+@functools.cache
+def _labels_by_route() -> dict[str, str]:
+    """Map each sidebar link, without slashes, to its first sidebar label.
+
+    Returns:
+        The label of each linked page.
+    """
+    labels: dict[str, str] = {}
+    for item in flat_items:
+        labels.setdefault(item.link.strip("/"), item.names)
+    return labels
+
+
+def sidebar_label(url: str) -> str | None:
+    """Get the sidebar label of a docs page.
+
+    Args:
+        url: The page's app-relative route.
+
+    Returns:
+        The label the sidebar shows for the page, or None if it has no entry.
+    """
+    return _labels_by_route().get(url.strip("/"))
+
+
+def filter_out_non_sidebar_items(items: Sequence[SideBarBase]) -> list[SideBarItem]:
     """Filter out non-sidebar items making sure only SideBarItems are present.
 
     Args:
@@ -347,89 +268,49 @@ def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
     return [item for item in items if isinstance(item, SideBarItem)]
 
 
-def sidebar_category(
-    name: str,
-    url: str,
-    icon: str,
-    active: rx.Var[bool] | bool,
-) -> rx.Component:
-    """Render a top-level sidebar category entry."""
-    return rx.el.li(
-        rx.link(
-            rx.cond(
-                active,
-                rx.el.div(
-                    class_name="absolute left-0 top-1/2 -translate-y-1/2 w-full h-8 rounded-lg bg-secondary-3 z-[-1]",
-                ),
-                rx.fragment(),
-            ),
-            rx.box(
-                rx.icon(
-                    tag=icon,
-                    size=16,
-                ),
-                rx.el.h3(
-                    name,
-                    class_name="m-0 w-full font-[525]",
-                ),
-                class_name=ui.cn(
-                    "cursor-pointer flex flex-row justify-start items-center gap-2.5 ml-[3rem] text-sm text-secondary-11 hover:text-secondary-12 h-8",
-                    rx.cond(active, "text-primary-10 hover:text-primary-10", ""),
-                ),
-            ),
-            href=url,
-            underline="none",
-            class_name="block w-full relative no-underline",
-            custom_attrs={"aria-label": f"Navigate to {name}"},
-        ),
-        class_name="m-0 p-0 w-full relative list-none",
-    )
-
-
 def create_sidebar_section(
     section_title: str,
     section_url: str,
-    items: list[SideBarItem],
+    items: Sequence[SideBarBase],
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
+    guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
-    """Render a titled section of the sidebar."""
-    return rx.el.li(
-        rx.link(
-            rx.el.h2(
-                section_title,
-                class_name="m-0 font-mono text-secondary-12 hover:text-primary-10 dark:hover:text-primary-9 uppercase text-[0.8125rem] leading-6 font-medium",
-            ),
-            underline="none",
-            href=section_url,
-            class_name="h-8 mb-2 flex items-center justify-start ml-[2.5rem]",
+    """Render a titled section of the sidebar.
+
+    A SideBarSection among the items stands for the section's landing page: it
+    gets no row of its own, so the heading is marked as the current page there.
+
+    Args:
+        section_title: The section heading.
+        section_url: The section's landing route.
+        items: The section's items.
+        index: The path of open groups leading to the current page.
+        url: The normalized route of the current page.
+        connected_line: Whether to draw the shared vertical guide.
+        guide_margin_class: Indentation aligned with the section guide.
+
+    Returns:
+        The sidebar section.
+    """
+    landing = next((item for item in items if isinstance(item, SideBarSection)), None)
+    items = filter_out_non_sidebar_items(items)
+    return docs_sidebar_section(
+        section_title,
+        section_url,
+        *(
+            sidebar_item_comp(
+                item_index=item_index,
+                item=item,
+                index=index,
+                url=url,
+                guide_margin_class=guide_margin_class,
+            )
+            for item_index, item in enumerate(items)
         ),
-        rx.el.ul(
-            *(
-                [
-                    rx.el.li(
-                        class_name="m-0 p-0 absolute left-[3rem] top-0 bottom-0 w-px bg-secondary-4 z-[-1] pointer-events-none !rounded-none list-none",
-                    )
-                ]
-                if connected_line
-                else []
-            ),
-            *[
-                sidebar_item_comp(
-                    item_index=item_index,
-                    item=item,
-                    index=index,
-                    url=url,
-                )
-                for item_index, item in enumerate(items)
-            ],
-            class_name=ui.cn(
-                "m-0 ml-0 p-0 pl-0 w-full !bg-transparent !shadow-none rounded-[0px] flex flex-col list-none",
-                "gap-0 relative" if connected_line else "gap-1",
-            ),
-        ),
-        class_name="m-0 p-0 flex flex-col items-start ml-0 w-full list-none",
+        connected_line=connected_line,
+        active=url == landing.link if landing is not None else False,
     )
 
 
@@ -450,14 +331,78 @@ def normalize_url(url: str | None) -> str:
     return path.rstrip("/") + "/"
 
 
-@rx._x.memo
+def _first_link(item: SideBarItem) -> str:
+    """Return the first guide's route for a category or section heading."""
+    while item.children:
+        item = item.children[0]
+    return item.link
+
+
+def platform_breadcrumbs(url: str) -> list[tuple[str, str | None]]:
+    """Use sidebar labels for Platform pages that retain their old URLs.
+
+    Args:
+        url: Normalized app-relative path.
+
+    Returns:
+        Category, optional section and current page, or an empty list if unlisted.
+    """
+    index = calculate_index(platform_items, url)
+    if not index:
+        return []
+    category_idx, section_idx, group_idx, page_idx = index
+    category = platform_items[category_idx]
+    section = category.children[section_idx]
+    page = section.children[group_idx].children[page_idx]
+    landing = _first_link(category)
+    if url == landing:
+        return [(category.names, landing)]
+    items: list[tuple[str, str | None]] = [(category.names, landing)]
+    if _first_link(section) != landing:
+        items.append((section.names, None))
+    items.append((page.names, url))
+    return items
+
+
+def _platform_sections(
+    category: SideBarItem,
+    index: rx.vars.ArrayVar[list[int]],
+    url: rx.vars.StringVar[str],
+) -> rx.Component:
+    """Render the selected Platform category using Framework's section layout.
+
+    Args:
+        category: The category with its sections and collapsible groups.
+        index: Selected section, group and page within the category.
+        url: Normalized route of the current page.
+
+    Returns:
+        The sidebar sections for the category.
+    """
+    return rx.el.ul(
+        *(
+            create_sidebar_section(
+                section.names,
+                _first_link(section),
+                section.children,
+                rx.cond(index[0] == i, index[1:], []).to(list[int]),
+                url,
+            )
+            for i, section in enumerate(category.children)
+        ),
+        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
+    )
+
+
+@rx.memo
 def sidebar_comp(
     url: rx.vars.StringVar[str],
+    section: rx.vars.StringVar[str],
     learn_index: rx.vars.ArrayVar[list[int]],
     component_lib_index: rx.vars.ArrayVar[list[int]],
     frontend_index: rx.vars.ArrayVar[list[int]],
     backend_index: rx.vars.ArrayVar[list[int]],
-    hosting_index: rx.vars.ArrayVar[list[int]],
+    workflows_index: rx.vars.ArrayVar[list[int]],
     html_lib_index: rx.vars.ArrayVar[list[int]],
     graphing_libs_index: rx.vars.ArrayVar[list[int]],
     api_reference_index: rx.vars.ArrayVar[list[int]],
@@ -465,128 +410,58 @@ def sidebar_comp(
     recipes_index: rx.vars.ArrayVar[list[int]],
     enterprise_usage_index: rx.vars.ArrayVar[list[int]],
     enterprise_component_index: rx.vars.ArrayVar[list[int]],
-    ai_onboarding_index: rx.vars.ArrayVar[list[int]],
-    mcp_index: rx.vars.ArrayVar[list[int]],
-    skills_index: rx.vars.ArrayVar[list[int]],
-    ai_builder_overview_index: rx.vars.ArrayVar[list[int]],
-    ai_builder_integrations_index: rx.vars.ArrayVar[list[int]],
+    platform_index: rx.vars.ArrayVar[list[int]],
 ) -> rx.Component:
     """Render the docs sidebar.
 
-    The function is decorated with ``rx._x.memo`` so the rendered tree compiles
+    The function is decorated with ``rx.memo`` so the rendered tree compiles
     to a single React component that receives the runtime ``url`` and per-section
     indices as props. ``url`` is expected to be pre-normalized by the caller
-    (see ``sidebar`` below).
+    (see ``sidebar`` below), which also computes the route's ``section`` (see
+    ``reflex_docs.sections``).
     """
-    from reflex_docs.pages.docs import ai_builder as ai_builder_pages
     from reflex_docs.pages.docs import enterprise, getting_started, state, ui
-    from reflex_docs.pages.docs import hosting as hosting_page
-    from reflex_docs.pages.docs.apiref import pages
-    from reflex_docs.pages.docs.custom_components import custom_components
+    from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
-    is_docs_hosting = url.startswith("/hosting/")
-    is_docs_ai_builder = url.startswith("/ai/")
-    is_ai_mcp_or_skills = (
-        url.startswith("/ai/integrations/ai-onboarding/")
-        | url.startswith("/ai/integrations/skills/")
-        | url.startswith("/ai/integrations/agents-md/")
-        | url.startswith("/ai/integrations/mcp")
-    )
+    is_platform = section == sections.PLATFORM
+    is_library = section == sections.COMPONENTS
+    is_api_reference = section == sections.API_REFERENCE
+    is_enterprise = section == sections.ENTERPRISE
+    is_default_docs = section == sections.FRAMEWORK
 
-    is_library = url.contains("library") | url.contains("/mcp-")
-    is_api_reference = url.contains("api-reference") | url.startswith("/changelog/")
-    is_enterprise = url.contains("enterprise")
-    is_default_docs = ~is_library & ~is_api_reference & ~is_enterprise
-
-    hosting_categories = rx.el.ul(
-        sidebar_category(
-            "Cloud",
-            hosting_page.deploy_quick_start.path,
-            "cloud",
-            True,
+    category_index = rx.cond(platform_index.length() > 0, platform_index[0], 0)
+    platform_categories = rx.el.ul(
+        *(
+            sidebar_category(
+                category.names,
+                _first_link(category),
+                icon,
+                category_index == i,
+            )
+            for i, (category, icon) in enumerate(
+                zip(
+                    platform_items,
+                    ("layers", "plug", "building-2"),
+                    strict=True,
+                )
+            )
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
-    hosting_content = rx.el.ul(
-        create_sidebar_section(
-            "Cloud",
-            hosting_page.deploy_quick_start.path,
-            hosting,
-            hosting_index,
-            url,
+    platform_content = rx.match(
+        category_index,
+        *(
+            (i, _platform_sections(category, platform_index[1:], url))
+            for i, category in enumerate(platform_items)
         ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-
-    ai_builder_categories = rx.el.ul(
-        sidebar_category(
-            "AI Builder",
-            ai_builder_pages.overview.best_practices.path,
-            "bot",
-            ~is_ai_mcp_or_skills,
-        ),
-        sidebar_category(
-            "MCP/Skills",
-            ai_builder_pages.integrations.ai_onboarding.path,
-            "plug",
-            is_ai_mcp_or_skills,
-        ),
-        class_name="flex flex-col items-start gap-2 w-full list-none",
-    )
-    ai_mcp_skills_content = rx.el.ul(
-        create_sidebar_section(
-            "Overview",
-            ai_builder_pages.integrations.ai_onboarding.path,
-            ai_onboarding_items,
-            ai_onboarding_index,
-            url,
-        ),
-        create_sidebar_section(
-            "MCP",
-            ai_builder_pages.integrations.mcp_overview.path,
-            mcp_items,
-            mcp_index,
-            url,
-            connected_line=True,
-        ),
-        create_sidebar_section(
-            "Skills",
-            ai_builder_pages.integrations.skills.path,
-            skills_items,
-            skills_index,
-            url,
-            connected_line=True,
-        ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-    ai_builder_overview_content = rx.el.ul(
-        create_sidebar_section(
-            "Overview",
-            ai_builder_pages.overview.best_practices.path,
-            ai_builder_overview_items,
-            ai_builder_overview_index,
-            url,
-        ),
-        create_sidebar_section(
-            "Integrations",
-            ai_builder_pages.integrations.overview.path,
-            ai_builder_integrations,
-            ai_builder_integrations_index,
-            url,
-        ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-    ai_builder_content = rx.cond(
-        is_ai_mcp_or_skills,
-        ai_mcp_skills_content,
-        ai_builder_overview_content,
+        rx.fragment(),
     )
 
     docs_categories = rx.el.ul(
         sidebar_category(
-            "Learn",
+            "Framework",
             getting_started.introduction.path,
             "graduation-cap",
             is_default_docs,
@@ -599,15 +474,15 @@ def sidebar_comp(
         ),
         sidebar_category(
             "API Reference",
-            pages[0].path,
+            api_reference[0].link,
             "book-text",
-            ~is_library & is_api_reference,
+            is_api_reference,
         ),
         sidebar_category(
             "Enterprise",
             enterprise.overview.path,
             "building-2",
-            ~is_library & ~is_api_reference & is_enterprise,
+            is_enterprise,
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
@@ -633,35 +508,16 @@ def sidebar_comp(
             html_lib_index,
             url,
         ),
-        rx.link(  # pyright: ignore [reportCallIssue]
-            rx.box(  # pyright: ignore [reportCallIssue]
-                rx.box(  # pyright: ignore [reportCallIssue]
-                    rx.icon("atom", size=16),  # pyright: ignore [reportCallIssue]
-                    rx.el.h5(
-                        "Custom Components",
-                        class_name="font-smbold text-[0.875rem] text-secondary-12 leading-5 tracking-[-0.01313rem] transition-color",
-                    ),
-                    class_name="flex flex-row items-center gap-3 text-secondary-12",
-                ),
-                rx.text(  # pyright: ignore [reportCallIssue]
-                    "See what components people have made with Reflex!",
-                    class_name="font-small text-secondary-11",
-                ),
-                class_name="flex flex-col gap-2 border-secondary-5 bg-secondary-1 hover:bg-secondary-3 shadow-large px-3.5 py-2 border rounded-xl transition-bg",
-            ),
-            underline="none",
-            href=custom_components.path,
-            class_name="w-fit lg:ml-[2.5rem]",
-        ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
     api_reference_content = rx.el.ul(
         create_sidebar_section(
             "Reference",
-            pages[0].path,
+            api_reference[0].link,
             api_reference,
             api_reference_index,
             url,
+            guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
         create_sidebar_section(
             "Changelog",
@@ -669,7 +525,7 @@ def sidebar_comp(
             changelog_items,
             changelog_index,
             url,
-            connected_line=True,
+            guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
@@ -701,15 +557,22 @@ def sidebar_comp(
         create_sidebar_section(
             "User Interface",
             ui.overview.path,
-            filter_out_non_sidebar_items(frontend),
+            frontend,
             frontend_index,
             url,
         ),
         create_sidebar_section(
             "State",
             state.overview.path,
-            filter_out_non_sidebar_items(backend),
+            backend,
             backend_index,
+            url,
+        ),
+        create_sidebar_section(
+            "Workflows",
+            workflows_pages.overview.path,
+            workflows,
+            workflows_index,
             url,
         ),
         create_sidebar_section(
@@ -735,20 +598,9 @@ def sidebar_comp(
         ),
     )
 
-    categories = rx.cond(
-        is_docs_hosting,
-        hosting_categories,
-        rx.cond(is_docs_ai_builder, ai_builder_categories, docs_categories),
-    )
-    content = rx.cond(
-        is_docs_hosting,
-        hosting_content,
-        rx.cond(is_docs_ai_builder, ai_builder_content, docs_content),
-    )
-
-    return rx.box(  # pyright: ignore [reportCallIssue]
-        categories,
-        content,
+    return rx.box(
+        rx.cond(is_platform, platform_categories, docs_categories),
+        rx.cond(is_platform, platform_content, docs_content),
         style={
             "&::-webkit-scrollbar-thumb": {
                 "background_color": "transparent",
@@ -761,7 +613,7 @@ def sidebar_comp(
     )
 
 
-def sidebar(url=None, width: str = "100%") -> rx.Component:
+def sidebar(url=None, *, mobile: bool = False) -> rx.Component:
     """Render the sidebar.
 
     ``sidebar`` stays as a regular function (rather than a memo) because its
@@ -772,11 +624,12 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
     return rx.box(
         sidebar_comp(
             url=normalized_url,
+            section=sections.docs_section(normalized_url),
             learn_index=calculate_index(learn, normalized_url),
             component_lib_index=calculate_index(component_lib, normalized_url),
             frontend_index=calculate_index(frontend, normalized_url),
             backend_index=calculate_index(backend, normalized_url),
-            hosting_index=calculate_index(hosting, normalized_url),
+            workflows_index=calculate_index(workflows, normalized_url),
             html_lib_index=calculate_index(html_lib, normalized_url),
             graphing_libs_index=calculate_index(graphing_libs, normalized_url),
             api_reference_index=calculate_index(api_reference, normalized_url),
@@ -788,17 +641,11 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
             enterprise_component_index=calculate_index(
                 enterprise_component_items, normalized_url
             ),
-            ai_onboarding_index=calculate_index(ai_onboarding_items, normalized_url),
-            ai_builder_overview_index=calculate_index(
-                ai_builder_overview_items, normalized_url
-            ),
-            ai_builder_integrations_index=calculate_index(
-                ai_builder_integrations, normalized_url
-            ),
-            mcp_index=calculate_index(mcp_items, normalized_url),
-            skills_index=calculate_index(skills_items, normalized_url),
+            platform_index=calculate_index(platform_items, normalized_url),
         ),
-        on_mount=rx.call_script(Scrollable_SideBar),
-        id=rx.Var.create("sidebar-container"),
+        custom_attrs={
+            "id": "mobile-sidebar-container" if mobile else "sidebar-container",
+            "ref": _REVEAL_CURRENT_PAGE,
+        },
         class_name="flex justify-end w-full h-full",
     )

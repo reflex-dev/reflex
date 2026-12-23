@@ -8,7 +8,7 @@ A pricing card shows the price of a product or service. It typically includes a 
 
 ## Basic
 
-```python demo exec toggle
+```python demo exec
 def feature_item(text: str) -> rx.Component:
     return rx.hstack(
         rx.icon("check", color=rx.color("grass", 9)), rx.text(text, size="4")
@@ -63,9 +63,25 @@ def pricing_card_beginner() -> rx.Component:
     )
 ```
 
+```python test
+def test_single_pricing_card(demo):
+    expect(demo.get_by_role("paragraph")).to_have_text([
+        "Beginner",
+        "Ideal choice for personal use & for your next project.",
+        "$39",
+        "/month",
+        "24/7 customer support",
+        "Daily backups",
+        "Advanced analytics",
+        "Customizable templates",
+        "Priority email support",
+    ])
+    expect(demo.get_by_role("button")).to_have_text(["Get started"])
+```
+
 ## Comparison cards
 
-```python demo exec toggle
+```python demo exec
 def feature_item(feature: str) -> rx.Component:
     return rx.hstack(
         rx.icon("check", color=rx.color("blue", 9), size=21),
@@ -206,4 +222,20 @@ def pricing_cards() -> rx.Component:
         width="100%",
         align_items="center",
     )
+```
+
+```python test
+def test_credit_pricing_cards(demo):
+    expect(demo.get_by_text("POPULAR", exact=True)).to_be_visible()
+    expect(demo.get_by_text(re.compile(r"^\d+ Image Credits$"))).to_have_text([
+        "40 Image Credits",
+        "250 Image Credits",
+    ])
+    expect(demo.get_by_text(re.compile(r"^\$\d+\.\d+$"))).to_have_text([
+        "$14.99",
+        "$3.99",
+        "$69.99",
+        "$18.99",
+    ])
+    expect(demo.get_by_role("button", name="Purchase")).to_have_count(2)
 ```

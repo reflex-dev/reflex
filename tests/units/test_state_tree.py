@@ -5,11 +5,11 @@ from collections.abc import AsyncGenerator
 import pytest
 import pytest_asyncio
 from reflex_base.constants.state import FIELD_MARKER
+from reflex_base.state.token import BaseStateToken
 
 import reflex as rx
 from reflex.istate.manager import StateManager
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import BaseState
 
 
@@ -214,7 +214,7 @@ ALWAYS_COMPUTED_DICT_KEYS = [
 ]
 
 
-@pytest_asyncio.fixture(loop_scope="function", scope="function")
+@pytest_asyncio.fixture(loop_scope="function")
 async def state_manager_redis(
     app_module_mock,
 ) -> AsyncGenerator[StateManager, None]:

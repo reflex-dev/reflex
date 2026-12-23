@@ -1,85 +1,42 @@
-# Editor Modes
+# Code and Review
 
-The AI Builder includes a powerful dual-mode editor that lets you view and edit your application code while tracking changes made by the AI. You can seamlessly switch between **Editor Mode** for manual code editing and **Diff Mode** for reviewing AI-generated changes.
+Use **Suggest edits** to point out visual changes in the running app. Use **Files** to inspect or edit the generated source. After a change, return to **Preview** and test the affected behavior.
 
+## Annotate the app with Suggest edits
 
-```python exec
-import reflex as rx
+Use **Suggest edits** to turn comments on the preview into a prompt.
 
+1. At desktop width, let the current generation finish, then open the affected route in **Preview**.
+2. Select **Suggest edits** and wait for the captured page to load.
+3. Draw around the area you want to change and add a concise comment.
+4. Add more annotations on the same route, or switch routes and annotate those pages.
+5. Select **Add to prompt** to stage the annotations. Review the draft in the composer, add any further instructions, and send it.
 
-def render_image():
-    return rx.el.div(
-        rx.image(
-            src="https://web.reflex-assets.dev/ai_builder/features/diff_light.avif",
-            alt="Reflex AI Builder editor diff view",
-            class_name="rounded-md h-auto",
-            border=f"0.81px solid {rx.color('slate', 5)}",
-        ),
-        class_name="w-full flex flex-col rounded-md",
-    )
-```
+For example, draw around the table header and write “Align the salary heading with the numbers below it. Keep the currency formatting.” Once the agent finishes, check the alignment at desktop width and use **Cycle device view** to check the narrower layout.
 
-```python eval
-rx.el.div(render_image())
-```
-## Modes: Editor vs Diff
+You need edit access to send a review. If another session is generating or holds the app's edit lock, wait until it finishes.
 
-### Editor Mode
-The standard code editor where you can:
-- **Write and modify code** directly in the interface
-- **Navigate through files** using the file tree
-- **Make manual changes** to your application
-- **Save your modifications** which persist across sessions
+## Inspect or edit the source in Files
 
-### Diff Mode
-A specialized view that highlights changes from the last AI prompt:
-- **Green highlights** show code additions made by the AI
-- **Red highlights** show code deletions made by the AI
-- **Side-by-side comparison** of what changed
-- **Line-by-line tracking** of modifications
+Open **+** → **Files** to browse or edit the source. To compare the source with the running app, open **Tab options** on **Preview** and choose **Split to the right** or **Split below**. Open **Files** in one pane and keep **Preview** in the other. For runtime output, open **Terminal** and switch to **Debug**.
 
-## Switching Between Modes
+````md guide-frame 416
+![Tab options on Preview lets you split the workspace to the right or below.](/docs/platform-guides/editor-taboptions.png)
 
-### Toggle Controls
-Located in the editor toolbar, you'll find:
-- **Editor** button - Switch to normal editing mode
-- **Diff** button - Switch to change tracking mode
+Split Preview to the right or below to keep the app visible while you work.
+````
 
-### When to Use Each Mode
-- **Use Editor Mode when:**
-  - Making manual code changes
-  - Writing new functionality
-  - Debugging or fixing issues
-  - General code development
+Your plan and app access determine whether the editor is writable. See [Code Workspace](/docs/ai/features/file-tree/) for editing, file operations, diffs, and file locking.
 
-- **Use Diff Mode when:**
-  - Reviewing what the AI changed after a prompt
-  - Understanding modifications before accepting them
-  - Tracking the impact of AI suggestions
-  - Learning from AI-generated code patterns
+## Choose a view
 
-## Understanding Diff Visualizations
+- Use **Suggest edits** for feedback such as spacing, alignment, missing states, or a change to one visible component.
+- Use **Files** when you need to understand the implementation, inspect a diff, or make a small source-level change.
+- Use **Preview** after every meaningful change to test the affected user actions. Check loading, empty, error, and validation states at different screen widths.
 
-### Code Highlighting
-**Additions (Green):**
-- New code lines added by the AI
-- New functions, components, or logic
-- Enhanced features and improvements
+## Related
 
-**Deletions (Red):**
-- Code removed by the AI
-- Replaced or refactored sections
-- Deprecated functionality
-
-### File Tree Indicators
-The file tree shows change statistics for each modified file:
-
-**Change Indicators:**
-- **`+5`** - 5 lines added to this file
-- **`-3`** - 3 lines removed from this file
-- **`+12 -8`** - 12 lines added, 8 lines removed
-- **No indicator** - File unchanged
-
-**Visual Cues:**
-- **Green `+` symbol** indicates files with additions
-- **Red `-` symbol** indicates files with deletions
+- [Generation Controls & Collaboration](/docs/ai/features/generation-controls/) — guide work without overlapping requests.
+- [Planning](/docs/ai/features/planning/) — review the intended work before and during generation.
+- [Testing](/docs/ai/features/automated-testing/) — verify the resulting behavior.
+- [Restore Checkpoint](/docs/ai/features/restore-checkpoint/) — return the app to an earlier generated state.

@@ -1,58 +1,45 @@
 # Bring Your Own Cloud
 
-Bring Your Own Cloud (BYOC) lets you deploy Reflex apps to your own **AWS**, **GCP**, or **Azure** account with the same `reflex cloud deploy` command you already use. Everything runs inside your account: the build runs on your cloud's builders, the image is pushed to your internal registry, and the app runs on your cloud's managed runtime. Reflex never holds standing credentials into your account, and nothing about the app or its data leaves your perimeter.
+You can run a Reflex app on Cloud Run in your own Google Cloud project. Choose who should manage releases, logs, and infrastructure before your first deployment. Both options require the [Enterprise plan](https://reflex.dev/pricing/), and Google bills your project for the resources you use.
 
-```md alert info
-# Enterprise tier only.
+## Deployment targets
 
-BYOC is part of the **Enterprise tier** of Reflex Cloud. Contact [sales@reflex.dev](mailto:sales@reflex.dev) to upgrade.
-```
+| | Connected Google Cloud | Standalone Cloud Run |
+| --- | --- | --- |
+| Best for | Teams that publish from Reflex or the CLI | Teams that operate their own Cloud Run services |
+| Credentials | A deployer account connected to your Reflex organization | The Google Cloud identity signed in to your local `gcloud` CLI |
+| Deploy from | **Apps → Production** or `reflex deploy --provider gcp` | `reflex cloud gcp-standalone --gcp --gcp-project <GCP_PROJECT_ID>` |
+| Manage releases and logs | The app in Reflex | The service in Google Cloud |
+| Frontend | Reflex CDN by default, with an option to serve it from Cloud Run | Cloud Run serves the frontend and backend together |
 
-## Why BYOC
+Google Cloud is the supported target for these commands. For AWS, Azure, or another environment your team operates, see [Self Hosting](/docs/hosting/self-hosting/).
 
-Reflex Cloud takes you from a Python file to a live app in one command, but that app runs on Reflex's infrastructure — a non-starter for teams whose cloud is fixed by security review, procurement, or data-residency policy. If the deployment target isn't approved, the app doesn't ship.
+## Before you deploy
 
-The alternative is to build the deploy yourself on Cloud Run, ECS, or Container Apps: a Dockerfile, a build pipeline, a registry, runtime config, infrastructure-as-code, and ongoing maintenance. That's its own engineering project, and most of it has nothing to do with your app.
+**For a connected project**, ask an organization admin or someone with **Manage cloud provider accounts** to [connect Google Cloud](/docs/ai/organization/cloud-providers/). If a connection already exists, you can use it with permission to deploy your app.
 
-BYOC keeps the Reflex Cloud workflow your team already uses — app lifecycle, autoscaling, environment variables, and the deploy CLI all behave the way they always have. The only thing that changes is where the container ends up running.
+**For a standalone service**, sign in to Reflex and Google Cloud. Install `gcloud`, Docker, and Bash. Check that your Google Cloud project has billing enabled and that your identity can build and deploy the service. See the [standalone prerequisites](/docs/hosting/deploy-to-gcp/#prerequisites).
 
-## Deploy targets
+## Run the deployment
 
-The same `reflex cloud deploy` command works against each cloud with a single flag:
+````md guide-tabs Select how to deploy to Google Cloud
+### Use a connection
+
+From a thread, save your changes to main. In **Apps**, select the app and open **Production**. Choose **Publish**, then select **Google Cloud**. For a local app, run the following command with your **Reflex project ID**.
 
 ```bash
-reflex cloud deploy --aws
-reflex cloud deploy --gcp
-reflex cloud deploy --azure
+reflex deploy --project <REFLEX_PROJECT_ID> --provider gcp
 ```
 
-| Cloud | Flag | Managed runtime |
-| --- | --- | --- |
-| AWS | `--aws` | ECS |
-| GCP | `--gcp` | Cloud Run |
-| Azure | `--azure` | Container Apps |
+The connection determines which Google Cloud project and region receive the app. See [Deploy to a Cloud Provider](/docs/hosting/cloud-providers/) to choose a named connection or switch providers.
 
-## How the deploy command works
+### Use your own Google Cloud credentials
 
-Running `reflex cloud deploy --<cloud>` kicks off a short interactive flow:
+From your app directory, preview the build and deployment using your **Google Cloud project ID**.
 
-1. **Authenticate.** The CLI checks that your cloud's own CLI (`aws`, `gcloud`, or `az`) is installed and that you're logged in, and walks you through `aws configure`, `gcloud auth login`, or `az login` if you're not. From there everything runs under your credentials.
-2. **Configure.** It pulls the latest Reflex Cloud config for your app and prompts you for any flags it needs.
-3. **Review.** Before anything runs, it prints the exact build and deploy commands it's about to execute and asks for approval.
-4. **Deploy.** On approval, it builds the container image with your cloud's native builders, pushes it to your internal artifact registry, and deploys the app to the managed runtime.
+```bash
+reflex cloud gcp-standalone --gcp --gcp-project <GCP_PROJECT_ID> --dry-run
+```
 
-The final output is the URL of the live app, running in your own account. The whole flow takes about three minutes the first time, and under a minute on subsequent deploys.
-
-## What's in scope today
-
-BYOC is generally available on AWS, GCP, and Azure for Reflex Enterprise customers. It supports:
-
-- Reflex apps on Cloud Run, ECS, and Container Apps
-- Authentication through your existing cloud CLI
-- The standard set of Reflex Cloud configuration flags
-
-## Next steps
-
-- For a detailed walkthrough of the GCP target — prerequisites, options, the security model, and troubleshooting — see [Deploy to GCP Cloud Run](/docs/hosting/deploy-to-gcp/).
-- If you're on Reflex Enterprise, update the CLI and run `reflex cloud deploy --<cloud>`.
-- If you're not, see [reflex.dev/pricing](https://reflex.dev/pricing/) for the comparison and a demo link.
+Review the service name, region, and access settings. Standalone services allow unauthenticated requests by default. Follow [Deploy to GCP Cloud Run](/docs/hosting/deploy-to-gcp/) to choose access settings and deploy. The resulting service is managed in Google Cloud and has no deployment record under **Apps** in Reflex.
+````

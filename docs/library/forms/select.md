@@ -1,6 +1,7 @@
 ---
 components:
   - rx.select
+meta_description: "Build dropdown select menus in Python with Reflex. rx.select creates dropdowns from a list, with state binding and form integration."
 
 HighLevelSelect: |
   lambda **props: rx.select(["apple", "grape", "pear"], default_value="pear", **props)
@@ -81,10 +82,10 @@ Use `rx.select` when:
 
 Consider alternatives when:
 
-- You have fewer than five options → use [Radio Group](/docs/library/forms/radio-group) for better visibility
-- Users need to select multiple values → use [Checkbox](/docs/library/forms/checkbox) groups or a multi-select pattern
-- Users should type a value rather than choose one → use [Input](/docs/library/forms/input)
-- You need hierarchical or searchable options → use the [low-level Select API](/docs/library/forms/select/low) with custom content
+- You have fewer than five options → use [Radio Group](/docs/library/forms/radio-group/) for better visibility
+- Users need to select multiple values → use [Checkbox](/docs/library/forms/checkbox/) groups or a multi-select pattern
+- Users should type a value rather than choose one → use [Input](/docs/library/forms/input/)
+- You need hierarchical or searchable options → use the [low-level Select API](/docs/library/forms/select/low/) with custom content
 
 ## Basic Usage
 
@@ -94,11 +95,20 @@ At its simplest, pass a list of string options. The component renders a dropdown
 rx.select(["apple", "grape", "pear"])
 ```
 
+```python test
+def test_select_basic_options(demo, page):
+    trigger = demo.get_by_role("combobox")
+    trigger.click()
+    expect(page.get_by_role("option")).to_have_text(["apple", "grape", "pear"])
+    page.get_by_role("option", name="pear").click()
+    expect(trigger).to_have_text("pear")
+```
+
 The user can click the trigger button to open the dropdown and choose a different option.
 
 ## Tracking the Selected Value
 
-In most real apps, you need to react when the user selects a value, to filter data, update a chart, save to a database, or trigger another event. Bind the select to a [State](/docs/state/overview) var using the `value` prop and an `on_change` event handler.
+In most real apps, you need to react when the user selects a value, to filter data, update a chart, save to a database, or trigger another event. Bind the select to a [State](/docs/state/overview/) var using the `value` prop and an `on_change` event handler.
 
 ```python demo exec
 class SelectState(rx.State):
@@ -123,6 +133,16 @@ def select_with_state():
     )
 ```
 
+```python test
+def test_select_tracks_value_in_state(demo, page):
+    badge = demo.locator(".rt-Badge")
+    expect(badge).to_have_text("apple")
+    demo.get_by_role("combobox").click()
+    page.get_by_role("option", name="grape").click()
+    expect(badge).to_have_text("grape")
+    expect(demo.get_by_role("combobox")).to_have_text("grape")
+```
+
 This is the most common pattern. Because the select is bound to a state var, the value always reflects what's stored there, you can update it from anywhere in your app, and the select will re-render automatically.
 
 ## Setting a Default Value
@@ -136,6 +156,11 @@ rx.select(
 )
 ```
 
+```python test
+def test_select_default_value(demo):
+    expect(demo.get_by_role("combobox")).to_have_text("grape")
+```
+
 ## Placeholder Text
 
 When you want the select to start empty, prompting the user to make a choice, omit `default_value` and provide a `placeholder`.
@@ -145,6 +170,15 @@ rx.select(
     ["apple", "grape", "pear"],
     placeholder="Choose a fruit…",
 )
+```
+
+```python test
+def test_select_placeholder_text(demo, page):
+    trigger = demo.get_by_role("combobox")
+    expect(trigger).to_have_text("Choose a fruit…")
+    trigger.click()
+    page.get_by_role("option", name="apple").click()
+    expect(trigger).to_have_text("apple")
 ```
 
 ## Dynamic Options from State
@@ -188,6 +222,26 @@ def select_dynamic():
     )
 ```
 
+```python test
+def test_select_dynamic_options(demo, page):
+    trigger = demo.get_by_role("combobox")
+    expect(trigger).to_have_text("apple")
+    demo.get_by_role("button", name="Add Option").click()
+    demo.get_by_role("button", name="Add Option").click()
+    trigger.click()
+    expect(page.get_by_role("option")).to_have_text([
+        "apple",
+        "grape",
+        "pear",
+        "banana",
+        "orange",
+    ])
+    page.get_by_role("option", name="banana").click()
+    expect(trigger).to_have_text("banana")
+    demo.get_by_role("button", name="Pick Random").click()
+    expect(trigger).to_have_text(re.compile(r"^(apple|grape|pear|banana|orange)$"))
+```
+
 ## Disabled State
 
 To prevent user interaction, set `disabled=True`. The select renders with a muted appearance and cannot be opened.
@@ -200,11 +254,20 @@ rx.select(
 )
 ```
 
-To disable individual items rather than the whole select, use the [low-level API](/docs/library/forms/select/low) and set `disabled=True` on specific `rx.select.item` components.
+```python test
+def test_select_disabled_state(demo):
+    trigger = demo.get_by_role("combobox")
+    expect(trigger).to_have_text("apple")
+    expect(trigger).to_be_disabled()
+```
+
+To disable individual items rather than the whole select, use the [low-level API](/docs/library/forms/select/low/) and set `disabled=True` on specific `rx.select.item` components.
 
 ## Using Select in a Form
 
-Select components integrate cleanly with Reflex forms. The `name` prop sets the key used when the form is submitted, and `required=True` prevents submission until the user makes a choice.
+Set `name` on `rx.select` to include its value in form data, even inside a named `rx.form.field`. For example, `rx.select(["US", "UK"], id="country", name="shipping")` submits the selected value under `shipping`. The `id` identifies the trigger for a label. With the low-level API, set `name` on `rx.select.root` and `id` on `rx.select.trigger`.
+
+Set `required=True` to prevent submission until the user makes a choice.
 
 ```python demo exec
 class SelectFormState(rx.State):
@@ -254,11 +317,26 @@ def select_form():
     )
 ```
 
-For full details on building forms, validation, and submission handling, see the [Form documentation](/docs/library/forms/form).
+```python test
+def test_select_in_form(demo, page):
+    results = demo.locator(".rt-Badge")
+    submit = demo.get_by_role("button", name="Submit Order")
+    fruit = demo.get_by_role("combobox").first
+    expect(fruit).to_have_text("Pick one")
+    expect(demo.get_by_role("combobox").nth(1)).to_have_text("1")
+    submit.click()
+    expect(results).to_have_text("{}")
+    fruit.click()
+    page.get_by_role("option", name="grape").click()
+    submit.click()
+    expect(results).to_have_text('{"fruit":"grape","quantity":"1"}')
+```
+
+For full details on building forms, validation, and submission handling, see the [Form documentation](/docs/library/forms/form/).
 
 ## Mapping Display Labels to Underlying Values
 
-When your options have separate display labels and underlying values (e.g., a user ID for the value, a name for the label), use a [computed var](/docs/vars/computed-vars) to map between them.
+When your options have separate display labels and underlying values (e.g., a user ID for the value, a name for the label), use a [computed var](/docs/vars/computed-vars/) to map between them.
 
 ```python demo exec
 class SelectDictState(rx.State):
@@ -298,11 +376,20 @@ def select_dict_example():
     )
 ```
 
-For native label/value separation in the dropdown itself, use the [low-level Select API](/docs/library/forms/select/low) and pass `value=` and a display label child to each `rx.select.item`.
+```python test
+def test_select_maps_labels_to_ids(demo, page):
+    badge = demo.locator(".rt-Badge")
+    expect(badge).to_have_text("user_001")
+    demo.get_by_role("combobox").click()
+    page.get_by_role("option", name="Carol Davis").click()
+    expect(badge).to_have_text("user_003")
+```
+
+For native label/value separation in the dropdown itself, use the [low-level Select API](/docs/library/forms/select/low/) and pass `value=` and a display label child to each `rx.select.item`.
 
 ## Using Select Inside a Dialog
 
-When placing a select inside a [Dialog](/docs/library/overlay/dialog) or other portal-based container, set `position="popper"` on the select so the dropdown menu positions itself correctly above the overlay content.
+When placing a select inside a [Dialog](/docs/library/overlay/dialog/) or other portal-based container, set `position="popper"` on the select so the dropdown menu positions itself correctly above the overlay content.
 
 ```python demo
 rx.dialog.root(
@@ -322,11 +409,25 @@ rx.dialog.root(
 )
 ```
 
+```python test
+def test_select_inside_dialog(demo, page):
+    demo.get_by_role("button", name="Open Dialog").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Pick a fruit")
+    trigger = dialog.get_by_role("combobox")
+    expect(trigger).to_have_text("apple")
+    trigger.click()
+    page.get_by_role("option", name="pear").click()
+    expect(trigger).to_have_text("pear")
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_have_count(0)
+```
+
 ## React to Open and Close Events
 
 Beyond `on_change`, the `on_open_change` event fires when the dropdown opens or closes. Use this to trigger analytics, prefetch data, or animate related UI.
 
-The example below uses [rx.cond](/docs/library/dynamic-rendering/cond) to swap between two badges based on whether the dropdown is open.
+The example below uses [rx.cond](/docs/library/dynamic-rendering/cond/) to swap between two badges based on whether the dropdown is open.
 
 ```python demo exec
 class SelectOpenState(rx.State):
@@ -355,6 +456,17 @@ def select_open_change():
         ),
         spacing="3",
     )
+```
+
+```python test
+def test_select_open_change(demo, page):
+    expect(demo.get_by_text("Open count: 0")).to_be_visible()
+    expect(demo.locator(".rt-Badge")).to_have_text("Closed")
+    demo.get_by_role("combobox").click()
+    expect(demo.locator(".rt-Badge")).to_have_text("Open")
+    expect(demo.get_by_text("Open count: 1")).to_be_visible()
+    page.get_by_role("option", name="grape").click()
+    expect(demo.locator(".rt-Badge")).to_have_text("Closed")
 ```
 
 ## Common Patterns
@@ -398,6 +510,15 @@ def select_filter():
         spacing="3",
         width="300px",
     )
+```
+
+```python test
+def test_select_filters_list(demo, page):
+    cards = demo.locator(".rt-Card")
+    expect(cards).to_have_text(["MacBook Pro", "Dell XPS"])
+    demo.get_by_role("combobox").click()
+    page.get_by_role("option", name="tablets").click()
+    expect(cards).to_have_text(["iPad Air", "Galaxy Tab"])
 ```
 
 ### Cascading Selects
@@ -446,6 +567,21 @@ def select_cascade():
         ),
         spacing="3",
     )
+```
+
+```python test
+def test_cascading_selects(demo, page):
+    region = demo.get_by_role("combobox").first
+    country = demo.get_by_role("combobox").nth(1)
+    expect(region).to_have_text("North America")
+    expect(country).to_have_text("USA")
+    region.click()
+    page.get_by_role("option", name="Asia").click()
+    expect(country).to_have_text("Japan")
+    country.click()
+    expect(page.get_by_role("option")).to_have_text(["Japan", "Korea", "Singapore"])
+    page.get_by_role("option", name="Korea").click()
+    expect(country).to_have_text("Korea")
 ```
 
 
@@ -497,15 +633,15 @@ A dropdown (or single-select) lets the user pick one option. A multiselect lets 
 
 ## Related Components
 
-- [Radio Group](/docs/library/forms/radio-group) - inline single-selection for fewer than 5 options
-- [Checkbox](/docs/library/forms/checkbox) - single or multi-selection with visible state
-- [Form](/docs/library/forms/form) - grouping selects with other inputs for submission
-- [Dialog](/docs/library/overlay/dialog) - modal dialogs that can contain selects
-- [Low-level Select API](/docs/library/forms/select/low) - fine-grained control over trigger, content, and items
+- [Radio Group](/docs/library/forms/radio-group/) - inline single-selection for fewer than 5 options
+- [Checkbox](/docs/library/forms/checkbox/) - single or multi-selection with visible state
+- [Form](/docs/library/forms/form/) - grouping selects with other inputs for submission
+- [Dialog](/docs/library/overlay/dialog/) - modal dialogs that can contain selects
+- [Low-level Select API](/docs/library/forms/select/low/) - fine-grained control over trigger, content, and items
 
 ## Related Concepts
 
-- [State Management](/docs/state/overview) - how Reflex components track and update values
-- [Event Handlers](/docs/events/events-overview) - understanding `on_change`, `on_open_change`, and related triggers
-- [Forms and Validation](/docs/library/forms/form) - building complete forms with typed, validated inputs
-- [Computed Vars](/docs/vars/computed-vars) - deriving values from state for dynamic options and lookups
+- [State Management](/docs/state/overview/) - how Reflex components track and update values
+- [Event Handlers](/docs/events/events-overview/) - understanding `on_change`, `on_open_change`, and related triggers
+- [Forms and Validation](/docs/library/forms/form/) - building complete forms with typed, validated inputs
+- [Computed Vars](/docs/vars/computed-vars/) - deriving values from state for dynamic options and lookups

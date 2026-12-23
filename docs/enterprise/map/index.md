@@ -16,8 +16,6 @@ The map components in Reflex Enterprise provide interactive mapping capabilities
 For advanced Leaflet features, refer to the [Leaflet documentation](https://leafletjs.com/reference.html).
 ```
 
-🌍 **[View Live Demo](https://map.reflex.run)** - See the map components in action with interactive examples.
-
 ## Installation & Setup
 
 Map components are included with `reflex-enterprise`. No additional installation is required.
@@ -52,6 +50,13 @@ def basic_map():
         height="400px",
         width="100%",
     )
+```
+
+```python test
+def test_marker_opens_popup(demo):
+    expect(demo.get_by_text("Hello from London!")).to_have_count(0)
+    demo.get_by_role("button", name="Marker").click()
+    expect(demo.get_by_text("Hello from London!")).to_be_visible()
 ```
 
 ## Core Components
@@ -126,6 +131,35 @@ def markers_example():
     )
 ```
 
+```python test
+def test_two_markers_with_popups(demo):
+    markers = demo.get_by_role("button", name="Marker")
+    expect(markers).to_have_count(2)
+    markers.last.click()
+    expect(demo.get_by_text("London Eye")).to_be_visible()
+    markers.first.click()
+    expect(demo.get_by_text("Big Ben")).to_be_visible()
+    expect(demo.get_by_text("Famous clock tower in London")).to_be_visible()
+```
+
+#### Custom Marker Icons
+
+To customize a marker's icon, pass a plain dictionary of [Leaflet icon options](https://leafletjs.com/reference.html#icon) to the marker's `icon` prop. There is no `rxe.map.icon` component or `icon` helper in the types module — the prop takes a dict directly:
+
+```python
+rxe.map.marker(
+    position=rxe.map.latlng(lat=51.505, lng=-0.09),
+    icon={
+        "iconUrl": "https://example.com/custom-marker.png",
+        "iconSize": [25, 41],
+        "iconAnchor": [12, 41],
+        "popupAnchor": [1, -34],
+        "shadowUrl": "https://example.com/marker-shadow.png",
+        "shadowSize": [41, 41],
+    },
+)
+```
+
 ### Vector Layers
 
 Draw shapes and areas on the map:
@@ -178,6 +212,15 @@ def vectors_example():
     )
 ```
 
+```python test
+def test_circle_polygon_and_polyline(demo):
+    shapes = demo.locator("path.leaflet-interactive")
+    expect(shapes).to_have_count(3)
+    expect(shapes.nth(0)).to_have_attribute("stroke", "#ff0000")
+    expect(shapes.nth(1)).to_have_attribute("stroke", "#0000ff")
+    expect(shapes.nth(2)).to_have_attribute("stroke", "#00ff00")
+```
+
 ## Interactive Features
 
 ### Event Handling
@@ -199,7 +242,7 @@ class InteractiveMapState(rx.State):
         self.last_click = f"Clicked at: {lat:.4f}, {lng:.4f}"
 
     def handle_zoom_change(self, event):
-        self.current_zoom = float(event.get("target", {}).get("_zoom", 13.0))
+        self.current_zoom = float(event.get("target", {}).get("zoom", 13.0))
 
 
 def interactive_example():
@@ -222,6 +265,34 @@ def interactive_example():
         spacing="3",
     )
 ```
+
+```python test
+def test_click_reports_coordinates(demo):
+    expect(demo.get_by_text("Last click: No clicks yet")).to_be_visible()
+    demo.locator(".leaflet-container").click()
+    expect(
+        demo.get_by_text(re.compile(r"^Last click: Clicked at: 51\.\d{4}, -0\.\d{4}$"))
+    ).to_be_visible()
+
+
+def test_zoom_in_updates_current_zoom(demo, page, event_count):
+    expect(demo.get_by_text("Current zoom: 13")).to_be_visible()
+    demo.get_by_role("button", name="Zoom in").click()
+    page.clock.run_for(1000)
+    assert event_count("handle_zoom_change") > 0
+    expect(demo.get_by_text("Current zoom: 14")).to_be_visible()
+```
+
+Zoom and move events fire rapidly while the user interacts with the map. Debounce them to avoid flooding the backend with state updates:
+
+```python
+rxe.map(
+    ...,
+    on_zoom=InteractiveMapState.handle_zoom_change.debounce(100),
+)
+```
+
+When storing the zoom level in state, annotate it as `float` (e.g. `zoom: float = 13.0`) — Leaflet reports fractional zoom values.
 
 ### Map Controls
 
@@ -249,6 +320,17 @@ def controls_example():
     )
 ```
 
+```python test
+def test_custom_controls(demo):
+    top_right = demo.locator(".leaflet-top.leaflet-right")
+    expect(top_right.get_by_role("button", name="Zoom in")).to_be_visible()
+    expect(top_right.get_by_role("button", name="Zoom out")).to_be_visible()
+    scale = demo.locator(".leaflet-bottom.leaflet-left .leaflet-control-scale")
+    expect(scale).to_have_text("1 km3000 ft")
+    bottom_right = demo.locator(".leaflet-bottom.leaflet-right")
+    expect(bottom_right.get_by_role("link", name="Leaflet").first).to_be_visible()
+```
+
 ## Helper Functions
 
 ### Coordinate Creation
@@ -273,6 +355,20 @@ To access the Map API, you need to get a reference to your map using its ID:
 
 ```python
 map_api = rxe.map.api("my-map-id")
+```
+
+`rxe.map.api()` is a function that returns an API object — it is not a class. There is no `rxe.map.API` and no importable `MapApi` type to use in annotations. Call it inline wherever you need it (in a component function or inside an event handler); never store the returned object in a state var, which fails with a `TypeError` about un-annotated parameters.
+
+API methods accept **positional arguments only**, with `callback` as the one keyword exception:
+
+```python
+# Correct - positional arguments
+map_api.fly_to(coordinates, 15.0)
+map_api.locate(rxe.map.locate_options(set_view=True))
+map_api.fly_to(coordinates, 15.0, callback=my_callback)
+
+# Wrong - keyword arguments raise TypeError
+map_api.fly_to(coordinates, zoom=15.0)
 ```
 
 ### Interactive Demo
@@ -323,6 +419,15 @@ def map_api_example():
         ),
         spacing="3",
     )
+```
+
+```python test
+def test_api_fly_to(demo):
+    expect(demo.get_by_text("Current location: London")).to_be_visible()
+    demo.get_by_role("button", name="Fly to Paris").click()
+    expect(demo.get_by_text("Current location: Paris")).to_be_visible()
+    demo.get_by_role("button", name="Fly to London").click()
+    expect(demo.get_by_text("Current location: London")).to_be_visible()
 ```
 
 ### Common API Methods
@@ -492,6 +597,24 @@ def advanced_example():
         ),
         spacing="3",
     )
+```
+
+```python test
+def test_constraints_and_location(demo):
+    expect(demo.get_by_text("Constraints: None")).to_be_visible()
+    demo.get_by_role("button", name="Apply Constraints").click()
+    expect(
+        demo.get_by_text(
+            "Constraints: Applied (restricted to London area, zoom 10-16, no scroll wheel)"
+        )
+    ).to_be_visible()
+    demo.get_by_role("button", name="Remove Constraints").click()
+    expect(demo.get_by_text("Constraints: None")).to_be_visible()
+    demo.get_by_role("button", name="Enable Location").click()
+    expect(
+        demo.get_by_text("Status: Location error - permission denied or unavailable")
+    ).to_be_visible()
+    expect(demo.get_by_role("button", name="Disable Location")).to_be_visible()
 ```
 
 ### Callback Handling

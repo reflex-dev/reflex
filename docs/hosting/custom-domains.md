@@ -1,85 +1,53 @@
-```python exec
-import reflex as rx
-```
-
 # Custom Domains
 
+Add a domain you control to a published app. Custom domains are available on the Pro and Enterprise plans. On Google Cloud Run, custom domains are incompatible with [`full_deploy`](/docs/hosting/config-file/#full-deploy). Serve the frontend from the Reflex CDN to use a custom domain.
 
-With the Enterprise tier of Reflex Cloud you can use your own custom domain to host your app. 
+## Add the Domain
 
-## Prerequisites
+1. Open **Apps** in the project and select your app.
+2. In **Production**, select **Add your domain** in the **Domains** row. For an app deployed from the CLI, open **Custom domain**.
+3. Enter the domain, such as `app.example.com` or `example.com`.
+4. Select **Add domain**.
 
-You must purchase a domain from a domain registrar such as GoDaddy, Cloudflare, Namecheap, or AWS. 
+````md guide-frame
+![Custom domain for a CLI deployment, with the domain field, DNS changes and verification steps.](/docs/platform-guides/domains.png)
 
-For this tutorial we will use GoDaddy and the example domain `tomgotsman.us`.
+This example shows the Custom domain screen for a CLI deployment. Enter the exact hostname visitors will use, including any subdomain.
+````
 
+An app serves one custom domain. To reach it from both `example.com` and `www.example.com`, add one of them here and set up a redirect for the other at your DNS provider.
 
-## Steps
+## Change DNS Records
 
-Once you have purchased your domain, you can add it to your Reflex Cloud app by following these steps:
+After the domain is added, Reflex shows the records that domain needs, with a copy button for each name and value. Add them at the DNS provider that manages the domain.
 
-1 - Ensure you have deployed your app to Reflex Cloud.
+| Record | Type | What it does |
+|---|---|---|
+| Routing record | `CNAME` for a subdomain, `A` for a root domain | Sends visitors of the domain to your app. |
+| Certificate record | `CNAME` on `_acme-challenge.<your domain>` | Lets Cloudflare issue and renew the HTTPS certificate. |
+| Ownership record | `TXT` | Proves you own the domain. Only needed to verify before the routing record is live. |
 
-2 - Once your app is deployed click the `Custom Domain` tab and add your custom domain to the input field and press the Add domain button. You should now see a page like below:
+A root domain such as `example.com` cannot hold a `CNAME`, so Reflex shows an `A` record for it. If your DNS provider supports `ALIAS` or CNAME flattening at the root, a `CNAME` to the value shown for subdomains also works.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/custom-domains-DNS-inputs.webp",
-    alt="Custom domain DNS record inputs",
-)
-```
+- Copy the name and value exactly.
+- Some DNS providers automatically append the root domain to the name; avoid entering it twice.
+- If the domain already has an `A` or `CNAME` record for the same name, replace it rather than adding a second one.
+- If the domain's DNS is hosted on Cloudflare, set the routing record to **DNS only** (grey cloud), so it points at Reflex directly rather than through your own proxy.
 
-```python eval
-rx.box(height="20px")
-```
+Use the records shown in the dashboard for your app rather than values from an example or another deployment.
 
-3 - On the domain registrar's website, navigate to the DNS settings for your domain. It should look something like the image below:
+## Verify
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/custom-domains-DNS-before.webp",
-    alt="DNS settings before adding custom domain records",
-)
-```
+The **Verification** step checks your DNS and Cloudflare's status and says what is still missing: each record shows whether it was found, is not there yet, or is set to a different value. Use **Check now** to re-run the check after changing records. DNS changes usually appear within minutes, sometimes up to a few hours.
 
-```python eval
-rx.box(height="20px")
-```
+Common states:
 
-4 - Add all four of the DNS records provided by Reflex Cloud to your domain registrar's DNS settings. If there is already an A name record, delete it and replace it with the one provided by Reflex Cloud. Your DNS settings should look like the image below:
+- **No DNS records found yet**: the records have not been added, or have not propagated yet.
+- **Currently points to ...**: the domain still has a record pointing at other hosting. Replace it with the routing record shown.
+- **Waiting for Cloudflare to confirm ownership**: the records are in place and verification is in progress.
+- **Cloudflare needs the certificate record**: ownership is confirmed but the `_acme-challenge` record is missing, so no HTTPS certificate can be issued.
+- **Cloudflare refused this hostname**: the domain is already attached to another Cloudflare account. Remove it there, then remove and re-add it here.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/custom-domains-DNS-after.webp",
-    alt="DNS settings after adding custom domain records",
-)
-```
+Once the domain is verified, deploy the app again to activate it. The verified domain then appears on the app's **Deployment** page.
 
-```md alert warning
-# It may alert you that this record will resolve on ######.tomgotsman.us.tomgotsman.us.
-If this happens ensure that you select to only have the record resolve on ######.tomgotsman.us.
-```
-
-```md alert warning
-# Your domain provider may not support an Apex CNAME record, in this case just use an A record.
-![Image showing failed CNAME record](/custom-domains-CNAME-fail.png)
-```
-
-```python eval
-rx.box(height="20px")
-```
-
-5 - Once you have added the DNS records, refresh the page on the Reflex Cloud page (it may take a few minutes to a few hours to update successfully). If the records are correct, you should see a success message like the one below:
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/custom-domains-success.webp",
-    alt="Custom domain successfully configured",
-)
-```
-
-```python eval
-rx.box(height="20px")
-```
-
-6 - Now redeploy your app using the `reflex deploy` command and your app should now be live on your custom domain!
+If you are stuck, **Get help** in the Verification step opens a support chat and copies a summary of the check for you to paste in.

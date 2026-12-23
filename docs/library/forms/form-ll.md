@@ -138,11 +138,27 @@ rx.form.root(
 )
 ```
 
-In this example, the `rx.input` has an attribute `type="email"` and the `form.message` has the attribute `match="typeMismatch"`. Those are required for the form to validate the input by its type. The prop `as_child="True"` is required when using other components to construct a Form component. This example has used `rx.input` to construct the Form Control and `button` the Form Submit.
+```python test
+def test_low_level_form_validates_email(demo, page):
+    email = demo.get_by_placeholder("Email Address")
+    message = demo.get_by_text("Please enter a valid email")
+    expect(message).to_have_count(0)
+    email.fill("not-an-email")
+    demo.get_by_role("button", name="Submit").click()
+    expect(message).to_be_visible()
+    email.fill("ada@example.com")
+    page.on("dialog", lambda dialog: dialog.accept())
+    with page.expect_event("dialog") as dialog:
+        demo.get_by_role("button", name="Submit").click()
+    assert dialog.value.message == '{"email":"ada@example.com"}'
+    expect(email).to_have_value("")
+```
+
+In this example, `type="email"` on `rx.input` enables the browser's email format validation, and `match="typeMismatch"` on `form.message` displays the message when that validation fails. The prop `as_child=True` is required when using other components to construct a Form component. This example has used `rx.input` to construct the Form Control and `button` the Form Submit.
 
 ## Form Anatomy
 
-```python eval
+```python eval notest
 rx.code_block(
     """form.root(
     form.field(
@@ -156,13 +172,17 @@ rx.code_block(
 )
 ```
 
-A Form Root (`form.root`) contains all the parts of a form. The Form Field (`form.field`), Form Submit (`form.submit`), etc should all be inside a Form Root. A Form Field can contain a Form Label (`form.label`), a Form Control (`form.control`), and a Form Message (`form.message`). A Form Label is a label element. A Form Control is where the user enters the input or makes selections. By default, the Form Control is a input. Using other form components to construct the Form Control is supported. To do that, set the prop `as_child=True` on the Form Control.
+Place fields and submit buttons inside `rx.form.root`. Give each `rx.form.field` a `name` such as `"email"`. Its label, control, message and validity state inherit that name unless you supply one on the part itself. Reflex raises an error if a part needs a name and the field has none.
+
+Omit `name` to inherit the field name. An empty string on `rx.form.label`, `rx.form.message` or `rx.form.validity_state` blocks inheritance and raises an error. An empty string on `rx.form.control` falls back to the field name.
+
+By default, `rx.form.control` renders an input. You can pass it an `rx.input`, `rx.text_area`, `rx.debounce_input`, `rx.el.input`, `rx.el.textarea` or `rx.el.select` instead. The child receives the control's name and validation messages. A name on the child alone does not supply a name to `rx.form.control`.
 
 ```md alert info
-The current version of Radix Forms does not support composing **Form Control** with other Radix form primitives such as **Checkbox**, **Select**, etc.
+The current version of Radix Forms does not support composing **Form Control** with other Radix form primitives such as **Checkbox**, **Select**, etc. Give those controls a `name` and include them directly under the Form Root or Form Field; they are submitted with the form but not validated.
 ```
 
-The Form Message is a validation message which is automatically wired (functionality and accessibility). When the Form Control determines the input is invalid, the Form Message is shown. The `match` prop is to enable [client side validation](#client-side-validation). To perform [server side validation](#server-side-validation), **both** the `force_match` prop of the Form Control and the `server_invalid` prop of the Form Field are set together.
+The Form Message is a validation message which is automatically wired (functionality and accessibility). The `match` prop selects which [client side validation](#client-side-validation) failure displays the message. To perform [server side validation](#server-side-validation), **both** the `force_match` prop of the Form Message and the `server_invalid` prop of the Form Field are set together.
 
 The Form Submit is by default a button that submits the form. To use another button component as a Form Submit, include that button as a child inside `form.submit` and set the prop `as_child=True`.
 
@@ -170,7 +190,7 @@ The `on_submit` prop of the Form Root accepts an event handler. It is called wit
 
 ## Data Submission
 
-As previously mentioned, the various pieces of data in the form are submitted together as a dictionary. The form control or the input components must have the `name` attribute. This `name` is the key to get the value from the form data dictionary. If no validation is needed, the form type components such as Checkbox, Radio Groups, TextArea can be included directly under the Form Root instead of inside a Form Control.
+As previously mentioned, the various pieces of data in the form are submitted together as a dictionary. The form control or the input components must have the `name` attribute. This `name` is the key to get the value from the form data dictionary. A control rendered by a Form Control takes the `name` of its Form Field when neither the control nor the Form Control sets one. If no validation is needed, form components such as Checkbox, Radio Group or Select can be included directly under the Form Root with a `name` instead of inside a Form Control.
 
 ```python demo exec
 import reflex as rx
@@ -299,7 +319,31 @@ def radix_form_submission_example():
     )
 ```
 
+```python test
+def test_low_level_form_submission(demo):
+    demo.get_by_placeholder("box3 textfield input").fill("hello")
+    demo.get_by_role("combobox").click()
+    demo.page.get_by_role("option", name="Apple").click()
+    demo.get_by_placeholder("Enter for box7 textarea").fill("notes")
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text(re.compile(r"^box\d : "))).to_have_text([
+        "box1 : on",
+        "box2 : 1",
+        "box3 : hello",
+        "box4 : apple",
+        "box5 : on",
+        "box6 : 40",
+        "box7 : notes",
+    ])
+```
+
 ## Validation
+
+### Client Side Validation
+
+Client side validation uses the browser's built-in input constraints, such as `required`, `type`, and `pattern`; see the [Input documentation](/docs/library/forms/input/) for available props.
+
+### Server Side Validation
 
 Server side validation is done through **Computed Vars** on the State. The **Var** should return a boolean flag indicating when input is invalid. Set that **Var** on both the `server_invalid` prop of `form.field` and the `force_match` prop of `form.message`. There is an example how to do that in the [Final Example](#final-example).
 
@@ -446,6 +490,7 @@ def radix_form_example():
             "Username submitted: ",
             rx.text(
                 RadixFormState.username,
+                as_="span",
                 weight="bold",
                 color="var(--accent-11)",
             ),
@@ -454,6 +499,7 @@ def radix_form_example():
             "Email submitted: ",
             rx.text(
                 RadixFormState.email,
+                as_="span",
                 weight="bold",
                 color="var(--accent-11)",
             ),
@@ -461,4 +507,26 @@ def radix_form_example():
         direction="column",
         spacing="4",
     )
+```
+
+```python test
+def test_low_level_form_server_validation(demo):
+    username = demo.get_by_placeholder("Username")
+    submit = demo.get_by_role("button", name="Submit")
+    expect(demo.get_by_text("Username cannot be empty")).to_be_visible()
+    expect(submit).to_be_disabled()
+    username.fill("admin")
+    expect(demo.get_by_text("Username already taken")).to_be_visible()
+    username.fill("ada")
+    expect(demo.get_by_text("Username already taken")).to_have_count(0)
+    demo.get_by_placeholder("Email Address").fill("ada@example.com")
+    expect(submit).to_be_enabled()
+    submit.click()
+    expect(demo.get_by_text("Username submitted:")).to_have_text(
+        "Username submitted: ada"
+    )
+    expect(demo.get_by_text("Email submitted:")).to_have_text(
+        "Email submitted: ada@example.com"
+    )
+    expect(username).to_have_value("")
 ```

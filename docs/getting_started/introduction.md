@@ -1,5 +1,7 @@
 ```python exec
 import reflex as rx
+from reflex_components_code.shiki_code_block import code_block as shiki_code_block
+from reflex_site_shared.components.blocks.code import DOCS_CODE_THEME
 ```
 
 # Introduction
@@ -58,14 +60,17 @@ class IntroTabsState(rx.State):
 def counter_code_section(code: str, tab: str) -> rx.Component:
     active = IntroTabsState.value == tab
     return rx.box(
-        rx.code_block(
+        shiki_code_block(
             code,
+            language="python",
             class_name="code-block counter-code-block",
+            theme=DOCS_CODE_THEME,
+            can_copy=False,
         ),
-        background=rx.cond(active, "var(--c-violet-3)", "transparent"),
+        background=rx.cond(active, "var(--c-slate-4)", "transparent"),
         border_left=rx.cond(
             active,
-            "3px solid var(--c-violet-9)",
+            "3px solid var(--border-strong)",
             "3px solid transparent",
         ),
         padding="0.875rem 1.5rem",
@@ -86,30 +91,41 @@ def tabs():
             class_name="pill-tab-list",
         ),
         rx.tabs.content(
-            rx.markdown(
-                """The frontend is built declaratively with Reflex components, which compile to JS and run in the browser. Use `rx.cond` and `rx.foreach` instead of `if` and `for` for dynamic UIs. Any non-UI logic belongs in `State`.
-                """,
+            rx.el.p(
+                "The frontend is built declaratively with Reflex components, which compile to JS and run in the browser. Use ",
+                rx.code("rx.cond"),
+                " and ",
+                rx.code("rx.foreach"),
+                " instead of ",
+                rx.code("if"),
+                " and ",
+                rx.code("for"),
+                " for dynamic UIs. Any non-UI logic belongs in ",
+                rx.code("State"),
+                ".",
             ),
             value="tab1",
             class_name="pt-4",
         ),
         rx.tabs.content(
-            rx.markdown(
-                """Write your backend in the `State` class. Here you can define functions and variables that can be referenced in the frontend. This code runs directly on the server and is not compiled, so there are no special caveats. Here you can use any Python external library and call any method/function.
-                """,
+            rx.el.p(
+                "Write your backend in the ",
+                rx.code("State"),
+                " class. Here you can define functions and variables that can be referenced in the frontend. This code runs directly on the server and is not compiled, so there are no special caveats. Here you can use any Python external library and call any method/function.",
             ),
             value="tab2",
             class_name="pt-4",
         ),
         rx.tabs.content(
-            rx.markdown(
-                """Each page is a Python function returning a Reflex component. Add as many as you want and link between them — see [Routing](/docs/pages/overview) for details.
-                """,
+            rx.el.p(
+                "Each page is a Python function returning a Reflex component. Add as many as you want and link between them — see ",
+                rx.link("Routing", href="/pages/overview"),
+                " for details.",
             ),
             value="tab3",
             class_name="pt-4",
         ),
-        class_name="text-secondary-12 font-normal",
+        class_name="text-foreground font-normal [&_p]:my-4 [&_.rt-Code]:!text-muted-foreground [&_.rt-Code]:!bg-accent [&_.rt-Code]:!shadow-none",
         default_value="tab1",
         value=IntroTabsState.value,
         on_change=lambda x: IntroTabsState.change_value(x),
@@ -133,10 +149,32 @@ rx.hstack(
 )
 ```
 
+```python test
+def test_counter_counts_up_and_down(demo):
+    count = demo.get_by_role("heading")
+    expect(count).to_have_text("0")
+    demo.get_by_role("button", name="Increment").click()
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text("2")
+    demo.get_by_role("button", name="Decrement").click()
+    expect(count).to_have_text("1")
+```
+
 Here is the full code for this example:
 
 ```python eval
 tabs()
+```
+
+```python test
+def test_tabs_switch_content(demo):
+    expect(demo.get_by_text("The frontend is built declaratively")).to_be_visible()
+    demo.get_by_role("tab", name="Backend").click()
+    expect(demo.get_by_role("tab", name="Backend")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(demo.get_by_text("Write your backend in the")).to_be_visible()
+    expect(demo.get_by_text("The frontend is built declaratively")).to_be_hidden()
 ```
 
 ```python eval
@@ -183,9 +221,20 @@ app.add_page(index)""",
     ),
     class_name=(
         "w-full flex flex-col overflow-hidden rounded-xl border "
-        "border-secondary-4 bg-secondary-2 py-1"
+        "border-border-subtle bg-muted py-1"
     ),
 )
+```
+
+```python test
+def test_code_sections_follow_selected_tab(page, demo):
+    sections = demo.locator(".transition-colors")
+    expect(sections).to_have_count(4)
+    expect(sections.nth(3)).to_have_text("app = rx.App()\napp.add_page(index)")
+    state_section = sections.nth(1)
+    expect(state_section).to_have_css("border-left-color", "rgba(0, 0, 0, 0)")
+    page.get_by_role("tab", name="Backend").click()
+    expect(state_section).not_to_have_css("border-left-color", "rgba(0, 0, 0, 0)")
 ```
 
 ## The Structure of a Reflex App
@@ -207,7 +256,7 @@ class State(rx.State):
     count: int = 0
 ```
 
-State holds the app's mutable data. Variables declared here are called **[vars](/docs/vars/base-vars)**. Our counter has one: `count`, starting at `0`.
+State holds the app's mutable data. Variables declared here are called **[vars](/docs/vars/base-vars/)**. Our counter has one: `count`, starting at `0`.
 
 ### Event Handlers
 
@@ -244,7 +293,7 @@ def index():
     )
 ```
 
-The UI is built from components (`rx.hstack`, `rx.button`, `rx.heading`) that can be nested and styled with CSS or [Tailwind](/docs/styling/tailwind). Reflex ships with [50+ built-in components](/docs/library), and you can [wrap any React component](/docs/wrapping-react/overview).
+The UI is built from components (`rx.hstack`, `rx.button`, `rx.heading`) that can be nested and styled with CSS or [Tailwind](/docs/styling/tailwind/). Reflex ships with [50+ built-in components](/docs/library/), and you can [wrap any React component](/docs/wrapping-react/overview/).
 
 Components reference state vars (`rx.heading(State.count, …)`) and reactively re-render when state changes. Event triggers (`on_click=State.decrement`) wire UI to handlers.
 
@@ -283,5 +332,9 @@ Create the app and register the page at the base route.
 - [Reflex Build](https://build.reflex.dev/) — generate a full app from a prompt.
 - [Reflex Cloud](/docs/hosting/deploy-quick-start/) — one-command deploy.
 ```
+
+### Choose an application example
+
+Explore [what you can build with Reflex](/docs/getting-started/what-you-can-build/) for working dashboard, linked-chart, AI chat, and model-interface examples.
 
 Press `Cmd+K` / `Ctrl+K` to search the docs.

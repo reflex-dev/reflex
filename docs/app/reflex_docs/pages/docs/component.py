@@ -1,9 +1,11 @@
 """Utility functions for the component docs page."""
 
 import hashlib
-import os
+import importlib
 import re
 import textwrap
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
 from typing import Literal, Union, _GenericAlias, get_args, get_origin
@@ -14,60 +16,64 @@ from reflex.components.base.fragment import Fragment
 from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
-from reflex_docgen import (
-    EventHandlerDocumentation,
-    PropDocumentation,
-    generate_documentation,
-)
+from reflex_components_core.el.elements.base import BaseHTML
+from reflex_docgen import PropDocumentation
+from reflex_site_shared.components.docs_api import docs_api_cell, docs_api_table
 
+from reflex_docs.component_reference import (
+    Entry,
+    component_documentation,
+    component_reference,
+    is_plain_html_element,
+    prop_entry,
+    shared_html_props,
+)
+from reflex_docs.component_reference import display_name as component_display_name
+from reflex_docs.components.docpage.component_reference import (
+    event_table,
+    property_table,
+)
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
     render_docgen_document,
     render_inline_markdown,
     render_markdown,
 )
-from reflex_docs.templates.docpage import docpage, h2_comp
+from reflex_docs.pages.docs.metadata import (
+    component_title_name,
+    truncate_meta_description,
+)
+from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
+from reflex_docs.utils.library import prop_value_type
 
 
-def get_code_style(color: str):
-    return {
-        "color": rx.color(color, 11),
-        "border_radius": "0.25rem",
-        "border": f"1px solid {rx.color(color, 5)}",
-        "background": rx.color(color, 3),
-    }
+def get_id(identity: str) -> str:
+    """Derive a stable state variable name from a property-control identity.
 
+    Args:
+        identity: Qualified component, property and control kind.
 
-# Mapping from types to colors.
-TYPE_COLORS = {
-    "int": "red",
-    "float": "orange",
-    "str": "yellow",
-    "bool": "teal",
-    "Component": "purple",
-    "List": "blue",
-    "Dict": "blue",
-    "Tuple": "blue",
-    "None": "gray",
-    "Figure": "green",
-    "Literal": "gray",
-    "Union": "gray",
-}
-
-count = 0
-
-
-def get_id(s):
-    global count
-    count += 1
-    s = str(count)
-    hash_object = hashlib.sha256(s.encode())
-    hex_dig = hash_object.hexdigest()
-    return "a_" + hex_dig[:8]
+    Returns:
+        A valid state variable name independent of page evaluation order.
+    """
+    return "a_" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 class PropDocsState(rx.State):
     """Container for dynamic vars used by the prop docs."""
+
+
+def _ensure_prop_var(name: str, type_: type, default: object) -> None:
+    """Register a property-control variable once, including its setter.
+
+    Args:
+        name: Stable state variable name.
+        type_: Control value type.
+        default: Initial control value.
+    """
+    if name not in PropDocsState.__fields__:
+        PropDocsState.add_var(name, type_, default)
+        PropDocsState._create_setter(name, getattr(PropDocsState, name))
 
 
 EXCLUDED_COMPONENTS = [
@@ -87,26 +93,28 @@ EXCLUDED_COMPONENTS = [
 ]
 
 
+_PILL_BTN_BASE_CLASS = (
+    "docs-api-option inline-flex min-h-10 min-w-10 cursor-pointer items-center "
+    "justify-center rounded-full border border-transparent px-3 text-sm font-normal "
+    "transition-colors motion-reduce:transition-none focus-visible:outline-2 "
+    "focus-visible:outline-offset-2 focus-visible:outline-ring"
+)
 _PILL_BTN_CLASS = (
-    "inline-flex h-7 cursor-pointer items-center justify-center rounded-md "
-    "border border-secondary-5 bg-secondary-1 px-2.5 text-sm font-medium text-secondary-11 "
-    "transition-colors hover:border-secondary-6 hover:bg-secondary-2 hover:text-secondary-12 "
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary-7"
+    f"{_PILL_BTN_BASE_CLASS} bg-muted text-muted-foreground "
+    "hover:bg-accent-hover hover:text-foreground"
 )
 _PILL_BTN_ACTIVE_CLASS = (
-    "inline-flex h-7 cursor-pointer items-center justify-center rounded-md "
-    "border border-secondary-8 bg-secondary-3 px-2.5 text-sm font-medium text-secondary-12 "
-    "shadow-[inset_0_0_0_1px_var(--secondary-6)] transition-colors "
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary-7"
+    f"{_PILL_BTN_BASE_CLASS} bg-primary text-primary-foreground hover:bg-primary-hover"
 )
-_PROPS_TABLE_CELL_CLASS = "min-w-0 px-4 py-3 align-top"
-_PROPS_TABLE_HEADER_CLASS = (
-    "px-4 py-3 text-left text-xs font-semibold text-secondary-11"
-)
-_PROPS_TABLE_COMPACT_CELL_CLASS = (
-    "cell-content max-h-[4.25rem] overflow-hidden "
-    "[mask-image:linear-gradient(to_bottom,black_82%,transparent)] "
-    "[-webkit-mask-image:linear-gradient(to_bottom,black_82%,transparent)]"
+# Display names for components whose class name is a Python keyword.
+
+_DEFAULT_EVENT_TRIGGERS_URL = "https://reflex.dev/docs/api-reference/event-triggers/"
+
+OTHER_ELEMENTS_TITLE = "Other elements"
+
+_API_HEADING_CLASS = (
+    "docs-heading font-heading text-lg font-medium leading-tight "
+    "tracking-[-0.015em] text-foreground"
 )
 
 
@@ -114,6 +122,7 @@ def _pill_button(label: str, active, on_click) -> rx.Component:
     return rx.el.button(
         label,
         type="button",
+        aria_pressed=active,
         on_click=on_click,
         class_name=rx.cond(active, _PILL_BTN_ACTIVE_CLASS, _PILL_BTN_CLASS),
     )
@@ -122,7 +131,7 @@ def _pill_button(label: str, active, on_click) -> rx.Component:
 def _pill_row(values, var, setter) -> rx.Component:
     return rx.el.div(
         *[_pill_button(v, var == v, setter(v)) for v in values],
-        class_name="flex flex-wrap gap-1.5",
+        class_name="flex min-w-0 flex-wrap gap-2",
     )
 
 
@@ -130,7 +139,7 @@ def _bool_pills(var, setter) -> rx.Component:
     return rx.el.div(
         _pill_button("false", ~var, setter(False)),
         _pill_button("true", var, setter(True)),
-        class_name="flex flex-wrap gap-1.5",
+        class_name="flex min-w-0 flex-wrap gap-2",
     )
 
 
@@ -140,10 +149,9 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
-    try:
-        type_ = get_args(prop.type)[0]
-    except Exception:
+    if not safe_issubclass(get_origin(prop.type), rx.Var):
         return rx.fragment()
+    type_ = prop_value_type(component, prop)
 
     try:
         if issubclass(type_, bool) and prop.name not in [
@@ -153,11 +161,12 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
             "default_open",
             "default_checked",
         ]:
-            name = get_id(f"{component.__qualname__}_{prop.name}")
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
             default = prop.name == "loading" and component.__name__ == "Spinner"
-            PropDocsState.add_var(name, bool, default)
+            _ensure_prop_var(name, bool, default)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _bool_pills(var, setter)
@@ -186,20 +195,20 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
                 if str(lit_arg) != ""
             ]
             option = literal_values[0]
-            name = get_id(f"{component.__qualname__}_{prop.name}")
-            PropDocsState.add_var(name, str, option)
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
+            _ensure_prop_var(name, str, option)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _pill_row(literal_values, var, setter)
     # Get the first non-empty option.
     non_empty_args = [a for a in type_.__args__ if str(a) != ""]
     option = non_empty_args[0] if non_empty_args else type_.__args__[0]
-    name = get_id(f"{component.__qualname__}_{prop.name}")
-    PropDocsState.add_var(name, str, option)
+    name = get_id(f"{component.__module__}.{component.__qualname__}.{prop.name}")
+    _ensure_prop_var(name, str, option)
     var = getattr(PropDocsState, name)
-    PropDocsState._create_setter(name, var)
     setter = getattr(PropDocsState, f"set_{name}")
     prop_dict[prop.name] = var
 
@@ -211,10 +220,10 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
                 type="button",
                 class_name=(
                     "inline-flex h-8 w-32 cursor-pointer items-center justify-between "
-                    "rounded-md border border-secondary-5 bg-secondary-1 px-2.5 text-secondary-11 "
-                    "transition-colors hover:border-secondary-6 hover:bg-secondary-2 "
-                    "hover:text-secondary-12 focus-visible:outline-none "
-                    "focus-visible:ring-2 focus-visible:ring-secondary-7"
+                    "rounded-md border border-border bg-background px-2.5 text-muted-foreground "
+                    "transition-colors hover:border-border hover:bg-muted "
+                    "hover:text-foreground focus-visible:outline-none "
+                    "focus-visible:ring-2 focus-visible:ring-border-strong"
                 ),
             ),
             content=rx.box(
@@ -247,20 +256,6 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
     return _pill_row(literal_values, var, setter)
 
 
-def hovercard(trigger: rx.Component, content: rx.Component) -> rx.Component:
-    return rx.hover_card.root(
-        rx.hover_card.trigger(
-            trigger,
-        ),
-        rx.hover_card.content(
-            content,
-            side="top",
-            align="center",
-            class_name="font-small text-secondary-11",
-        ),
-    )
-
-
 def safe_issubclass(cls, class_or_tuple):
     try:
         return issubclass(cls, class_or_tuple)
@@ -268,202 +263,20 @@ def safe_issubclass(cls, class_or_tuple):
         return False
 
 
-def prop_docs(
-    prop: PropDocumentation,
-    component: type[Component],
-) -> tuple[list[rx.Component], bool, str | None, rx.Var | None]:
-    """Generate the docs for a prop."""
-    # Get the type of the prop.
-    type_ = prop.type
-    origin = get_origin(type_)
-    if safe_issubclass(origin, rx.Var):
-        # For vars, get the type of the var.
-        type_ = get_args(type_)[0]
-
-    origin = get_origin(type_)
-    args = get_args(type_)
-
-    literal_values = []  # Literal values of the prop
-    all_types = []  # List for all the prop types
-    max_prop_values = 2
-
-    short_type_name = None
-
-    common_types = {}  # Used to exclude common types from the max_prop_values
-    if origin in (Union, UnionType):
-        non_literal_types = []  # List for all the non-literal types
-
-        for arg in args:
-            all_types.append(arg.__name__)
-            if get_origin(arg) is Literal:
-                literal_values.extend(str(lit_arg) for lit_arg in arg.__args__)
-            elif arg.__name__ != "Breakpoints":  # Don't include Breakpoints
-                non_literal_types.append(arg.__name__)
-
-        if len(literal_values) < 10:
-            literal_str = " | ".join(f'"{value}"' for value in literal_values)
-            type_components = ([literal_str] if literal_str else []) + non_literal_types
-            type_name = (
-                " | ".join(type_components)
-                if len(type_components) == 1
-                else f"Union[{', '.join(type_components)}]"
-            )
-        else:
-            type_name = (
-                "Literal"
-                if not non_literal_types
-                else f"Union[Literal, {', '.join(non_literal_types)}]"
-            )
-
-        short_type_name = "Union"
-
-    elif origin is dict:
-        key_type = args[0].__name__ if args else "Any"
-        value_type = (
-            getattr(args[1], "__name__", str(args[1])) if len(args) > 1 else "Any"
-        )
-        type_name = f"Dict[{key_type}, {value_type}]"
-        short_type_name = "Dict"
-
-    elif origin is Literal:
-        literal_values = list(map(str, args))
-        if len(literal_values) > max_prop_values and prop.name not in common_types:
-            type_name = "Literal"
-        else:
-            type_name = " | ".join([f'"{value}"' for value in literal_values])
-        short_type_name = "Literal"
-
-    else:
-        type_name = type_.__name__
-        short_type_name = type_name
-
-    # Get the color of the prop.
-    color = TYPE_COLORS.get(short_type_name, "gray")
-
-    description = prop.description or ""
-    is_long_row = len(description) > 160 or (
-        literal_values and len(literal_values) > 8 and prop.name not in common_types
-    )
-
-    expanded_name = None
-    expanded = None
-    if is_long_row:
-        expanded_name = get_id(f"{component.__qualname__}_{prop.name}_expanded")
-        PropDocsState.add_var(expanded_name, bool, False)
-        expanded = getattr(PropDocsState, expanded_name)
-        PropDocsState._create_setter(expanded_name, expanded)
-
-    cell_content_class = (
-        rx.cond(expanded, "cell-content", _PROPS_TABLE_COMPACT_CELL_CLASS)
-        if expanded is not None
-        else "cell-content"
-    )
-
-    # Return the docs for the prop.
-    return (
-        [
-            rx.el.td(
-                rx.box(
-                    rx.el.div(
-                        rx.code(
-                            prop.name,
-                            class_name="code-style text-nowrap leading-normal",
-                        ),
-                        rx.icon(
-                            "chevron-down",
-                            size=14,
-                            class_name=rx.cond(
-                                expanded,
-                                "row-expand-icon mt-0.5 shrink-0 rotate-180 text-secondary-9 opacity-100 transition-[opacity,transform]",
-                                "row-expand-icon mt-0.5 shrink-0 text-secondary-9 opacity-0 transition-[opacity,transform] group-hover:opacity-100",
-                            ),
-                        )
-                        if expanded is not None
-                        else rx.fragment(),
-                        class_name="flex items-start gap-1.5",
-                    ),
-                    class_name=cell_content_class,
-                ),
-                class_name=ui.cn(_PROPS_TABLE_CELL_CLASS, "w-[20%]"),
-            ),
-            rx.el.td(
-                rx.box(
-                    rx.box(
-                        rx.box(
-                            *(
-                                [
-                                    rx.code(
-                                        f'"{v}"',
-                                        color_scheme=color,
-                                        variant="soft",
-                                        class_name="code-style leading-normal text-nowrap",
-                                    )
-                                    for v in literal_values
-                                ]
-                                if literal_values and prop.name not in common_types
-                                else [
-                                    rx.code(
-                                        type_name,
-                                        color_scheme=color,
-                                        variant="soft",
-                                        class_name="code-style leading-normal whitespace-normal break-words",
-                                    )
-                                ]
-                            ),
-                            class_name="flex flex-wrap gap-1",
-                        ),
-                        class_name=cell_content_class,
-                    ),
-                    rx.cond(
-                        (origin == Union)
-                        & (
-                            "Breakpoints" in all_types
-                        ),  # Display that the type is Union with Breakpoints
-                        hovercard(
-                            rx.icon(
-                                tag="info",
-                                size=15,
-                                class_name="!text-secondary-9 shrink-0",
-                            ),
-                            rx.text(
-                                f"Union[{', '.join(all_types)}]",
-                                class_name="font-small text-secondary-11",
-                            ),
-                        ),
-                    ),
-                    class_name="flex flex-row items-start gap-2",
-                ),
-                class_name=ui.cn(_PROPS_TABLE_CELL_CLASS, "w-[25%]"),
-            ),
-            rx.el.td(
-                rx.box(
-                    render_inline_markdown(
-                        description,
-                        class_name="font-small text-secondary-11 whitespace-normal leading-snug break-words",
-                    ),
-                    class_name=cell_content_class,
-                ),
-                class_name=ui.cn(_PROPS_TABLE_CELL_CLASS, "w-[55%]"),
-            ),
-        ],
-        is_long_row,
-        expanded_name,
-        expanded,
-    )
-
-
 def generate_props(
     props: tuple[PropDocumentation, ...],
     component: type[Component],
     previews: dict[str, str],
-    display_name: str | None = None,
+    display_name: str,
+    entries: tuple[Entry, ...],
 ) -> rx.Component:
     prop_list = list(props)
-    if len(prop_list) == 0:
+    if not entries:
         return rx.box(
-            rx.heading("Props", as_="h3", class_name="font-large text-secondary-12"),
+            rx.heading("Props", as_="h4", class_name=_API_HEADING_CLASS),
             rx.text(
-                "No component specific props", class_name="text-secondary-11 font-base"
+                "No component-specific props",
+                class_name="text-sm font-normal leading-6 text-muted-foreground",
             ),
             class_name="flex flex-col overflow-x-auto justify-start py-2 w-full",
         )
@@ -524,28 +337,6 @@ def generate_props(
             if not isinstance(control, Fragment):
                 interactive_controls.append((prop, control))
 
-    rows: list[rx.Component] = []
-    for prop in prop_list:
-        if prop.name.startswith("on_"):  # ignore event trigger props
-            continue
-        cells, is_long_row, expanded_name, expanded = prop_docs(prop, component)
-        row_props = {
-            "class_name": ui.cn(
-                "border-b border-secondary-4 last:border-b-0 transition-colors hover:bg-secondary-2",
-                "group cursor-pointer" if is_long_row else "",
-            )
-        }
-        if is_long_row and expanded_name is not None and expanded is not None:
-            row_props["on_click"] = PropDocsState.setvar(expanded_name, ~expanded)
-        rows.append(
-            rx.el.tr(
-                *cells,
-                **row_props,
-            )
-        )
-
-    body = rx.el.tbody(*rows, class_name="bg-secondary-1")
-
     comp: rx.Component
     try:
         if component.__name__ in previews:
@@ -603,10 +394,10 @@ def generate_props(
                 return False
 
         line_class = "font-mono text-sm whitespace-pre"
-        kw_class = "text-primary-11"
+        kw_class = "text-foreground"
         str_class = "text-orange-11"
         bool_class = "text-blue-11"
-        prop_name_class = "text-secondary-12"
+        prop_name_class = "text-foreground"
         token_re = re.compile(
             r'(rx\.[\w.]+)|("[^"]*")|(\b(?:True|False|None)\b)|(\b\d+(?:\.\d+)?\b)|(\w+)|(\s+)|(.)'
         )
@@ -720,18 +511,18 @@ def generate_props(
             rx.el.div(
                 comp,
                 class_name=(
-                    "flex flex-col items-center justify-center p-6 flex-1 "
-                    "bg-secondary-2 border-b lg:border-b-0 lg:border-r "
-                    "border-secondary-4 min-w-0"
+                    "docs-api-preview flex flex-col items-center justify-center p-6 flex-1 "
+                    "bg-muted border-b lg:border-b-0 lg:border-r "
+                    "border-border-subtle min-w-0 overflow-x-auto"
                 ),
             ),
             rx.el.div(
                 *code_children,
-                class_name="flex-1 p-4 bg-secondary-1 min-w-0 overflow-x-auto",
+                class_name="flex-1 p-4 bg-background min-w-0 overflow-x-auto",
             ),
             class_name=(
-                "flex flex-col lg:flex-row w-full rounded-xl border "
-                "border-secondary-4 overflow-hidden"
+                "docs-api-playground flex min-w-0 flex-col lg:flex-row w-full rounded-[20px] border "
+                "border-border-subtle overflow-hidden"
             ),
         )
     else:
@@ -744,20 +535,22 @@ def generate_props(
                 rx.el.div(
                     rx.code(
                         prop.name,
-                        class_name="code-style text-nowrap leading-normal text-secondary-11",
+                        class_name="code-style text-nowrap leading-normal text-muted-foreground",
                     ),
                     control,
+                    role="group",
+                    aria_label=f"{prop.name} options",
                     class_name=(
-                        "grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-4 "
-                        "border-b border-secondary-4 px-4 py-3 transition-colors "
-                        "last:border-b-0 hover:bg-secondary-2"
+                        "grid min-w-0 grid-cols-1 items-start gap-3 "
+                        "border-b border-border-subtle px-5 py-4 last:border-b-0 "
+                        "sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"
                     ),
                 )
                 for prop, control in interactive_controls
             ],
             class_name=(
-                "mb-4 w-full min-w-0 overflow-hidden rounded-xl border "
-                "border-secondary-4 bg-secondary-1 shadow-small"
+                "docs-api-controls mb-4 w-full min-w-0 overflow-hidden rounded-[20px] border "
+                "border-border-subtle bg-background"
             ),
         )
 
@@ -766,110 +559,12 @@ def generate_props(
         controls_panel,
         rx.heading(
             "Props",
-            as_="h3",
-            class_name="font-large text-secondary-12 mt-4 mb-2 text-left self-start",
+            as_="h4",
+            class_name=f"{_API_HEADING_CLASS} mt-4 mb-2 text-left self-start",
         ),
-        rx.box(
-            rx.el.table(
-                rx.el.thead(
-                    rx.el.tr(
-                        rx.el.th(
-                            "Prop",
-                            class_name=ui.cn(_PROPS_TABLE_HEADER_CLASS, "w-[20%]"),
-                        ),
-                        rx.el.th(
-                            "Type",
-                            class_name=ui.cn(_PROPS_TABLE_HEADER_CLASS, "w-[25%]"),
-                        ),
-                        rx.el.th(
-                            "Description",
-                            class_name=ui.cn(_PROPS_TABLE_HEADER_CLASS, "w-[55%]"),
-                        ),
-                    ),
-                    class_name="border-b border-secondary-4 bg-secondary-2",
-                ),
-                body,
-                class_name="w-full table-fixed border-collapse text-left",
-            ),
-            class_name="mb-4 w-full min-w-0 overflow-hidden rounded-xl border border-secondary-4 bg-secondary-1 shadow-small",
-        ),
-    )
-
-
-def generate_event_triggers(
-    handlers: tuple[EventHandlerDocumentation, ...],
-) -> rx.Component:
-    custom_handlers = [h for h in handlers if not h.is_inherited]
-
-    if not custom_handlers:
-        return rx.box(
-            rx.heading(
-                "Event Triggers", as_="h3", class_name="font-large text-secondary-12"
-            ),
-            rx.link(
-                "See the full list of default event triggers",
-                href="https://reflex.dev/docs/api-reference/event-triggers/",
-                class_name="text-primary-11 font-base",
-                is_external=True,
-            ),
-            class_name="py-2 overflow-x-auto justify-start flex flex-col gap-4",
-        )
-    table_header_class_name = (
-        "font-small text-secondary-12 text-normal w-auto justify-start pl-4 font-bold"
-    )
-    return rx.box(
-        rx.heading(
-            "Event Triggers", as_="h3", class_name="font-large text-secondary-12"
-        ),
-        rx.link(
-            "See the full list of default event triggers",
-            href="https://reflex.dev/docs/api-reference/event-triggers/",
-            class_name="text-primary-11 font-base",
-            is_external=True,
-        ),
-        rx.scroll_area(
-            rx.table.root(
-                rx.el.style(
-                    """
-                    .rt-TableRoot:where(.rt-variant-surface) :where(.rt-TableRootTable) :where(.rt-TableHeader) {
-                        --table-row-background-color: "transparent"
-                    }
-                """
-                ),
-                rx.table.header(
-                    rx.table.row(
-                        rx.table.column_header_cell(
-                            "Trigger", class_name=table_header_class_name
-                        ),
-                        rx.table.column_header_cell(
-                            "Description", class_name=table_header_class_name
-                        ),
-                    ),
-                    class_name="bg-secondary-3",
-                ),
-                rx.table.body(
-                    *[
-                        rx.table.row(
-                            rx.table.cell(
-                                rx.code(handler.name, class_name="code-style"),
-                                class_name="justify-start p-4",
-                            ),
-                            rx.table.cell(
-                                handler.description or "",
-                                class_name="justify-start p-4 text-secondary-11 font-small",
-                            ),
-                        )
-                        for handler in custom_handlers
-                    ],
-                    class_name="bg-secondary-2",
-                ),
-                variant="surface",
-                size="1",
-                class_name="w-full border border-secondary-4",
-            ),
-            class_name="w-full justify-start overflow-hidden",
-        ),
-        class_name="pb-6 w-full justify-start flex flex-col gap-6 max-h-[40rem]",
+        property_table(f"{display_name} props", entries),
+        width="100%",
+        align="stretch",
     )
 
 
@@ -882,71 +577,292 @@ def generate_valid_children(comp: type[Component]) -> rx.Component:
         for child in comp._valid_children
     ]
     return rx.box(
-        rx.heading(
-            "Valid Children", as_="h3", class_name="font-large text-secondary-12"
-        ),
+        rx.heading("Valid Children", as_="h4", class_name=_API_HEADING_CLASS),
         rx.box(*valid_children, class_name="flex flex-row gap-2 flex-wrap"),
         class_name="pb-6 w-full items-start flex flex-col gap-4",
     )
 
 
-def component_docs(
-    component_tuple: tuple[type[Component], str], previews: dict[str, str]
-) -> rx.Component:
-    """Generates documentation for a given component."""
-    component = component_tuple[0]
-    doc = generate_documentation(component)
+def html_attributes_disclosure(label: str, props: tuple[Entry, ...]) -> rx.Component:
+    """Collapse a table of HTML attributes behind a disclosure.
 
-    # Map for component display name overrides (e.g., for Python reserved keywords)
-    component_display_name_map = {
-        "rx.el.Del": "rx.el.del",
-    }
+    The rows stay in the prerendered page, so they remain searchable.
 
-    comp_display_name = component_display_name_map.get(
-        component_tuple[1], component_tuple[1]
+    Args:
+        label: The disclosure summary, followed by the number of attributes.
+        props: The attributes to list.
+
+    Returns:
+        The disclosure, or an empty fragment when there are no attributes.
+    """
+    if not props:
+        return rx.fragment()
+    return rx.el.details(
+        rx.el.summary(
+            f"{label} ({len(props)})",
+            class_name=(
+                "cursor-pointer py-2 text-sm font-medium text-foreground "
+                "focus-visible:outline-2 focus-visible:outline-offset-2 "
+                "focus-visible:outline-ring"
+            ),
+        ),
+        property_table(label, props),
+        class_name="docs-html-attributes mb-4 w-full",
     )
 
-    props = generate_props(doc.props, component, previews, comp_display_name)
-    triggers = generate_event_triggers(doc.event_handlers)
+
+def component_docs(
+    component_tuple: tuple[type[Component], str],
+    previews: dict[str, str],
+    shared_props: tuple[PropDocumentation, ...] = (),
+) -> rx.Component:
+    """Generate the API reference for one component.
+
+    Args:
+        component_tuple: The component class and its public name.
+        previews: Preview factories for interactive examples, by class name.
+        shared_props: HTML attributes listed once for the whole page.
+
+    Returns:
+        The component's heading, description, props, children and triggers.
+    """
+    component = component_tuple[0]
+    comp_display_name = component_display_name(component_tuple[1])
+    reference = component_reference(comp_display_name, component, shared_props)
+    props = generate_props(
+        reference.own_fields, component, previews, comp_display_name, reference.props
+    )
+    triggers = event_table(comp_display_name, reference.events)
     children = generate_valid_children(component)
 
     return rx.box(
-        h2_comp(text=comp_display_name),
-        rx.box(
-            render_markdown(textwrap.dedent(doc.description or "")), class_name="pb-2"
-        ),
+        h3_comp(text=comp_display_name),
+        rx.box(render_markdown(reference.description), class_name="pb-2"),
         props,
+        html_attributes_disclosure("Global HTML attributes", reference.attributes),
+        rx.el.p(
+            "Also accepts the ",
+            rx.el.a(
+                "shared HTML props",
+                href="#shared-html-props",
+                class_name="docs-text-link underline underline-offset-4",
+            ),
+            ".",
+            class_name="mb-4 text-sm text-muted-foreground",
+        )
+        if reference.has_shared
+        else rx.fragment(),
         children,
         triggers,
         class_name="pb-8 w-full text-left",
     )
 
 
+def low_level_route(route: str) -> str:
+    """Return the route of a component's low-level docs page.
+
+    Args:
+        route: The route of the component's high-level docs page.
+
+    Returns:
+        The low-level page route.
+    """
+    return route.rstrip("/") + "/low/"
+
+
+def api_reference_toc(
+    names: Sequence[str], has_shared: bool, has_other_elements: bool = False
+) -> list[tuple[int, str]]:
+    """List the on-page TOC entries of a library page's API reference.
+
+    Each component, the shared HTML props section and the other elements table
+    nest under the "API Reference" heading, matching the h2/h3 levels they
+    render with.
+
+    Args:
+        names: The public names of the components documented in full.
+        has_shared: Whether the page lists shared HTML props.
+        has_other_elements: Whether the page lists plain HTML elements in one
+            table.
+
+    Returns:
+        ``(level, text)`` entries, empty when no component is documented.
+    """
+    if not names and not has_other_elements:
+        return []
+    return [
+        (2, "API Reference"),
+        *((3, name) for name in names),
+        *([(3, "Shared HTML props")] if has_shared else []),
+        *([(3, OTHER_ELEMENTS_TITLE)] if has_other_elements else []),
+    ]
+
+
+def other_elements_table(component_list: list) -> rx.Component:
+    """List plain HTML elements in one table instead of a section apiece.
+
+    Each row keeps the anchor the element's own heading used to have.
+
+    Args:
+        component_list: ``(component, name)`` pairs of plain HTML elements.
+
+    Returns:
+        The section, or an empty fragment when there are no elements.
+    """
+    if not component_list:
+        return rx.fragment()
+    rows = []
+    for component, name in component_list:
+        display_name = component_display_name(name)
+        rows.append(
+            rx.el.tr(
+                docs_api_cell(
+                    rx.el.code(
+                        display_name, class_name="code-style text-nowrap leading-normal"
+                    ),
+                    "w-[30%]",
+                ),
+                docs_api_cell(
+                    render_inline_markdown(
+                        component_documentation(component).description or "",
+                        class_name="text-sm font-normal text-muted-foreground whitespace-normal leading-6 break-words",
+                    ),
+                    "w-[70%]",
+                ),
+                id=display_name.lower(),
+                class_name="scroll-mt-32",
+            )
+        )
+    return rx.el.div(
+        h3_comp(text=OTHER_ELEMENTS_TITLE),
+        rx.el.p(
+            "These elements add no props or event triggers of their own. Each "
+            "accepts the ",
+            rx.el.a(
+                "shared HTML props",
+                href="#shared-html-props",
+                class_name="docs-text-link underline underline-offset-4",
+            ),
+            " and the ",
+            rx.el.a(
+                "default event triggers",
+                href=_DEFAULT_EVENT_TRIGGERS_URL,
+                class_name="docs-text-link underline underline-offset-4",
+            ),
+            ".",
+            class_name="mb-4 text-sm leading-6 text-muted-foreground",
+        ),
+        docs_api_table(
+            *rows, headers=("Element", "Description"), widths=("w-[30%]", "w-[70%]")
+        ),
+    )
+
+
+def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
+    """Render the common reference once, retaining it in prerendered HTML.
+
+    Args:
+        props: The HTML props shared by the page's components.
+
+    Returns:
+        The shared props section, or an empty fragment when there are none.
+    """
+    if not props:
+        return rx.fragment()
+    return rx.el.div(
+        h3_comp(text="Shared HTML props"),
+        rx.el.p(
+            "Components linked to this section accept these HTML props. "
+            "Component-specific additions and overrides are listed with each "
+            "component.",
+            class_name="mb-2 text-sm leading-6 text-muted-foreground",
+        ),
+        html_attributes_disclosure(
+            "Shared HTML attributes", tuple(prop_entry(p, BaseHTML) for p in props)
+        ),
+    )
+
+
+def api_reference(
+    component_list: list, previews: dict[str, str]
+) -> tuple[list[tuple[int, str]], list[rx.Component]]:
+    """Build a page's API reference and its table of contents entries.
+
+    HTML elements with nothing of their own to document share one table, so a
+    page of many such elements is not a heading apiece.
+
+    Args:
+        component_list: The ``(component, name)`` pairs the page documents.
+        previews: Interactive previews keyed by component name.
+
+    Returns:
+        The table of contents entries and the section's components, both empty
+        when the page documents no components.
+    """
+    if not component_list:
+        return [], []
+    shared = shared_html_props([component for component, _ in component_list])
+    detailed, plain = [], []
+    for item in component_list:
+        (plain if is_plain_html_element(item[0], shared) else detailed).append(item)
+    toc = api_reference_toc(
+        [component_display_name(name) for _, name in detailed],
+        bool(shared),
+        bool(plain),
+    )
+    return toc, [
+        h2_comp(text="API Reference"),
+        rx.box(
+            *(component_docs(item, previews, shared) for item in detailed),
+            class_name="flex flex-col",
+        ),
+        shared_reference(shared),
+        other_elements_table(plain),
+    ]
+
+
+@dataclass(frozen=True)
+class LibraryComponents:
+    """Keep documented classes out of registration and resolve them per page."""
+
+    path: str
+    names: tuple[str, ...]
+    resolve: Callable[[str], list]
+
+    def load(self) -> list:
+        """Resolve and track the documented components during page evaluation.
+
+        Returns:
+            The component and name pairs documented by this page.
+        """
+        items = self.resolve(self.path)
+        # A previous page may already have populated a lazy rx attribute.
+        # Importing the defining module records it even on a warm lookup.
+        for component, _ in items:
+            importlib.import_module(component.__module__)
+        return items
+
+
 def multi_docs(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     title: str,
-    ll_component_list: list | None = None,
     description: str | None = None,
+    image: str | None = None,
+    ll_components: LibraryComponents | None = None,
     source: str | None = None,
 ):
-    components = [
-        component_docs(component_tuple, previews)
-        for component_tuple in component_list[1:]
-    ]
+    actual_path = components.path
     ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_doc_exists = os.path.exists(ll_actual_path)
-    ll_list = ll_component_list if ll_component_list is not None else component_list
-    ll_components = [
-        component_docs(component_tuple, previews) for component_tuple in ll_list[1:]
-    ]
+    ll_doc_exists = ll_components is not None
+    ll_list = ll_components if ll_components is not None else components
 
-    active_class_name = "font-small bg-secondary-2 p-2 text-secondary-11 rounded-xl shadow-large w-28 cursor-default border border-secondary-4 text-center"
+    active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
 
-    non_active_class_name = "font-small w-28 transition-color hover:text-secondary-12 text-secondary-11 p-2 text-center"
+    non_active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full px-4 py-2 text-center text-sm font-normal text-muted-foreground transition-colors hover:bg-accent-hover hover:text-foreground motion-reduce:transition-none"
+    link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
     def links(current_page, ll_doc_exists, path):
         path = str(path).rstrip("/")
@@ -958,15 +874,18 @@ def multi_docs(
                         rx.link(
                             rx.box(rx.text("High Level"), class_name=active_class_name),
                             underline="none",
+                            aria_current="page",
+                            class_name=link_class_name,
                         ),
                         rx.link(
                             rx.box(
                                 rx.text("Low Level"), class_name=non_active_class_name
                             ),
-                            href=path + "/low",
+                            href=path + "/low/",
                             underline="none",
+                            class_name=link_class_name,
                         ),
-                        class_name="bg-secondary-3 rounded-[1.125rem] p-2 gap-2 flex items-center justify-center",
+                        class_name="flex items-center justify-center gap-1 rounded-full bg-muted p-1",
                     ),
                     class_name="flex mb-2",
                 )
@@ -978,22 +897,34 @@ def multi_docs(
                             rx.box(
                                 rx.text("High Level"), class_name=non_active_class_name
                             ),
-                            href=path,
+                            href=path + "/",
                             underline="none",
+                            class_name=link_class_name,
                         ),
                         rx.link(
                             rx.box(rx.text("Low Level"), class_name=active_class_name),
-                            href=path + "/low",
+                            href=path + "/low/",
                             underline="none",
+                            aria_current="page",
+                            class_name=link_class_name,
                         ),
-                        class_name="bg-secondary-3 rounded-[1.125rem] p-2 gap-2 flex items-center justify-center",
+                        class_name="flex items-center justify-center gap-1 rounded-full bg-muted p-1",
                     ),
                     class_name="flex mb-2",
                 )
         return rx.fragment()
 
-    @docpage(set_path=path, t=title, description=description)
+    @docpage(
+        set_path=path,
+        t=title,
+        description=description,
+        image=image,
+        source_path=actual_path,
+        component_name=component_title_name(components.names),
+    )
     def out():
+        # Build prop docs during page eval so imports stay cheap.
+        api_toc, api_ref_section = api_reference(components.load(), previews)
         toc = get_docgen_toc(actual_path)
         # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
@@ -1001,19 +932,7 @@ def multi_docs(
             if source is not None
             else Path(actual_path).read_text(encoding="utf-8")
         )
-        # Append API Reference headings for the component list
-        if components:
-            toc.append((1, "API Reference"))
-        for component_tuple in component_list[1:]:
-            toc.append((2, component_tuple[1]))
-        api_ref_section = (
-            [
-                h2_comp(text="API Reference"),
-                rx.box(*components, class_name="flex flex-col"),
-            ]
-            if components
-            else []
-        )
+        toc.extend(api_toc)
         body, faq_script = render_docgen_document(
             virtual_filepath=virtual_path, actual_filepath=actual_path
         )
@@ -1026,35 +945,36 @@ def multi_docs(
         )
 
     # Differentiate the low-level page's meta description so search engines
-    # don't see it as a duplicate of the high-level page's description.
-    ll_description = f"{description} (low-level API reference)" if description else None
+    # don't see it as a duplicate of the high-level page's description. Truncate
+    # the base first so the differentiating suffix always survives the cap.
+    ll_suffix = " (low-level API reference)"
+    ll_description = (
+        f"{truncate_meta_description(description, max_len=155 - len(ll_suffix))}{ll_suffix}"
+        if description
+        else None
+    )
 
     @docpage(
-        set_path=path + "low", t=title + " (Low Level)", description=ll_description
+        set_path=low_level_route(path),
+        t=title + " (Low Level)",
+        description=ll_description,
+        image=image,
+        source_path=ll_actual_path,
+        component_name=component_title_name(ll_list.names),
     )
     def ll():
+        ll_api_toc, ll_api_ref_section = api_reference(ll_list.load(), previews)
         ll_virtual = virtual_path.replace(".md", "-ll.md")
         toc = get_docgen_toc(ll_actual_path)
         doc_content = Path(ll_actual_path).read_text(encoding="utf-8")
-        if ll_components:
-            toc.append((1, "API Reference"))
-        for component_tuple in ll_list[1:]:
-            toc.append((2, component_tuple[1]))
-        api_ref_section = (
-            [
-                h2_comp(text="API Reference"),
-                rx.box(*ll_components, class_name="flex flex-col"),
-            ]
-            if ll_components
-            else []
-        )
+        toc.extend(ll_api_toc)
         body, faq_script = render_docgen_document(
             virtual_filepath=ll_virtual, actual_filepath=ll_actual_path
         )
         return (toc, doc_content), rx.box(
             links("ll", ll_doc_exists, path),
             body,
-            *api_ref_section,
+            *ll_api_ref_section,
             *([faq_script] if faq_script is not None else []),
             class_name="flex flex-col w-full",
         )

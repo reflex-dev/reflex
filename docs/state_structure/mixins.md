@@ -4,7 +4,15 @@ import reflex as rx
 
 # State Mixins
 
-State mixins allow you to define shared functionality that can be reused across multiple State classes. This is useful for creating reusable components, shared business logic, or common state patterns.
+State mixins allow you to define reactive functionality that can be reused across multiple State classes. This is useful when several concrete States need the same focused Vars, computed vars, or event handlers.
+
+A mixin reuses declarations; it does not create an independent State scope or one shared State instance. Every concrete
+State that inherits the mixin owns its own resulting Vars. If several States need the same value, give that value one
+State owner and access it with `get_var_value` or `get_state`. If reused logic does not need reactive Vars or event
+handlers, prefer a plain helper or service.
+
+See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior-not-state-instances) for guidance on
+choosing between a mixin, helper, independent State, and inherited child State.
 
 ## What are State Mixins?
 
@@ -44,6 +52,14 @@ def counter_example():
         spacing="4",
         align="center",
     )
+```
+
+```python test
+def test_mixin_counter_increments(demo):
+    expect(demo.get_by_role("heading")).to_have_text("App")
+    expect(demo.get_by_text("Count: 0", exact=True)).to_be_visible()
+    demo.get_by_role("button", name="Increment").click()
+    expect(demo.get_by_text("Count: 1", exact=True)).to_be_visible()
 ```
 
 In this example, `MyState` automatically inherits the `count` variable, `count_display` computed variable, and `increment` event handler from `CounterMixin`.
@@ -99,6 +115,20 @@ def multi_mixin_example():
     )
 ```
 
+```python test
+def test_multiple_mixins_combine(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Multi-Mixin App")
+    expect(demo.get_by_text("No logs yet")).to_be_visible()
+    expect(demo.get_by_text("Last updated: ", exact=True)).to_be_visible()
+    demo.get_by_role("button", name="Increment & Log").click()
+    expect(demo.get_by_text("Count: 1", exact=True)).to_be_visible()
+    expect(demo.get_by_text("Count incremented to 1")).to_be_visible()
+    expect(demo.get_by_text(re.compile(r"^Last updated: "))).to_have_text(
+        re.compile(r"^Last updated: \d\d:\d\d:\d\d$")
+    )
+    expect(demo.get_by_text("No logs yet")).to_be_hidden()
+```
+
 ## Backend Variables in Mixins
 
 Mixins can also include backend variables (prefixed with `_`) that are not sent to the client:
@@ -126,6 +156,13 @@ def database_example():
         spacing="4",
         align="center",
     )
+```
+
+```python test
+def test_backend_mixin_var_stays_on_server(demo):
+    expect(demo.get_by_role("heading")).to_have_text("User Management")
+    demo.get_by_role("button", name="Fetch Users").click()
+    expect(demo.get_by_text("User count: 0", exact=True)).to_be_visible()
 ```
 
 Backend variables are useful for storing sensitive data, database connections, or other server-side state that shouldn't be exposed to the client.
@@ -172,6 +209,17 @@ def formatting_example():
     )
 ```
 
+```python test
+def test_mixin_computed_vars_format_price(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Product: Widget")
+    expect(demo.get_by_text("Price: $0.00")).to_be_visible()
+    expect(demo.get_by_text("Positive: false")).to_be_visible()
+    demo.get_by_placeholder("Enter price").fill("12.5")
+    demo.get_by_placeholder("Enter price").blur()
+    expect(demo.get_by_text("Price: $12.50")).to_be_visible()
+    expect(demo.get_by_text("Positive: true")).to_be_visible()
+```
+
 ## Nested Mixin Inheritance
 
 Mixins can inherit from other mixins to create hierarchical functionality:
@@ -204,7 +252,40 @@ def nested_mixin_example():
     )
 ```
 
+```python test
+def test_nested_mixin_values(demo):
+    expect(demo.locator("p")).to_have_text([
+        "Base: base",
+        "Extended: extended",
+        "Combined: base-extended",
+        "Final: final",
+    ])
+```
+
 This pattern allows you to build complex functionality by composing simpler mixins.
+
+## Using a Parent State's Variables
+
+A mixin that declares a variable without a default uses the variable of that name declared by a parent state of the class it is combined into:
+
+```python
+class ParentState(rx.State):
+    count: int = 5
+
+
+class DoublingMixin(rx.State, mixin=True):
+    count: int
+
+    @rx.event
+    def double(self):
+        self.count *= 2
+
+
+class ChildState(DoublingMixin, ParentState):
+    pass
+```
+
+`ChildState.double` doubles `ParentState.count`, and the declaration types `count` for the mixin's own code. Reflex warns when that type does not match the type the variable is declared with. A variable another mixin of the state declares with a default is used the same way. Several mixins combined into one state may each declare a variable without a default, as long as the state, its parent state or another mixin declares it with a default. When nothing else declares `count`, the mixin's declaration creates the variable, with the type's default (`0` here).
 
 ## Best Practices
 
@@ -216,6 +297,8 @@ This pattern allows you to build complex functionality by composing simpler mixi
 - **Document Dependencies**: If mixins depend on specific variables, document them
 - **Test Mixins**: Create test cases for mixin functionality
 - **Naming Convention**: Use descriptive names ending with "Mixin"
+- **Prefer Plain Python First**: Use a helper or service unless the reused capability must declare Vars or event handlers
+- **Avoid Aggregate States**: Composing many mixins into one concrete State can recreate a monolithic State and hide ownership
 ```
 
 ## Limitations
@@ -224,7 +307,7 @@ This pattern allows you to build complex functionality by composing simpler mixi
 # Important Limitations
 
 - Mixins cannot be instantiated directly - they must be inherited by concrete State classes
-- Variable name conflicts between mixins are resolved by method resolution order (MRO)
+- Two mixins that do not inherit from one another cannot both declare a variable of the same name: creating the state that combines them raises `MixinVarNameConflictError`. The exceptions are a variable the state declares itself, which both mixins then use, and a variable a mixin declares without a default when the state's parent state declares it, or another mixin declares it with a default. Mixins a parent state already combines do not count: a substate's mixins may redeclare their variables, like any inherited variable. Declare a variable the mixins share in a mixin both inherit from
 - Mixins cannot override methods from the base State class
 - The `mixin=True` parameter is required when defining a mixin
 ```
@@ -233,13 +316,18 @@ This pattern allows you to build complex functionality by composing simpler mixi
 
 State mixins are particularly useful for:
 
-- **Form Validation**: Shared validation logic across forms
+- **Form State**: Shared reactive validation and submission status
+- **Pagination**: Common page Vars and navigation handlers
 - **UI State Management**: Common modal, loading, or notification patterns
-- **Logging**: Centralized logging and debugging
-- **API Integration**: Shared HTTP client functionality
-- **Data Formatting**: Consistent data presentation across components
+- **Data Formatting**: Computed vars used consistently by several concrete States
+
+Keep HTTP clients, repositories, logging, and business operations in plain Python services unless they must declare
+reactive Vars or event handlers. A service is independently testable and does not add members to every consuming State.
 
 ```python demo exec
+import asyncio
+
+
 class ValidationMixin(rx.State, mixin=True):
     errors: dict[str, str] = {}
     is_loading: bool = False
@@ -280,7 +368,7 @@ class ContactFormState(ValidationMixin, rx.State):
         self.message = value
 
     @rx.event
-    def submit_form(self):
+    async def submit_form(self):
         self.clear_errors()
         valid_name = self.validate_required("name", self.name)
         valid_email = self.validate_email(self.email)
@@ -288,7 +376,8 @@ class ContactFormState(ValidationMixin, rx.State):
 
         if valid_name and valid_email and valid_message:
             self.is_loading = True
-            yield rx.sleep(1)
+            yield
+            await asyncio.sleep(1)
             self.is_loading = False
             self.name = ""
             self.email = ""
@@ -334,6 +423,22 @@ def validation_example():
         align="center",
         width="300px",
     )
+```
+
+```python test
+def test_validation_mixin_reports_and_clears_errors(demo):
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text("Name is required")).to_be_visible()
+    expect(demo.get_by_text("Invalid email format")).to_be_visible()
+    expect(demo.get_by_text("Message is required")).to_be_visible()
+    demo.get_by_placeholder("Name").fill("Ada")
+    demo.get_by_placeholder("Email").fill("ada@example.com")
+    demo.get_by_placeholder("Message").fill("Hello")
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text("Name is required")).to_be_hidden()
+    expect(demo.get_by_text("Invalid email format")).to_be_hidden()
+    expect(demo.get_by_placeholder("Name")).to_have_value("")
+    expect(demo.get_by_placeholder("Message")).to_have_value("")
 ```
 
 By using state mixins, you can create modular, reusable state logic that keeps your application organized and reduces code duplication.

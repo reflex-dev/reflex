@@ -1,14 +1,12 @@
 # Installation
 
-```python exec
-import reflex as rx
-```
+````md guide-callout note
+### Enterprise access
 
-```md alert warning
-# The Reflex MCP integration is currently only available for enterprise customers. Please [book a demo](https://reflex.dev/pricing/) to discuss access.
-```
+The hosted Reflex MCP server currently requires an Enterprise organization. [Book a demo](https://reflex.dev/pricing/) to discuss access.
+````
 
-To use the Reflex MCP integration, you'll need to configure your AI assistant or coding tool to connect to the Reflex MCP server. No additional Python packages are required on your local machine - the server is hosted and ready to use.
+In Reflex, open the project switcher, choose **Developer tools**, and select **Agent toolkit**. Under **MCP**, choose your coding assistant. Use its setup instructions or the examples below to connect to the hosted Reflex documentation server. For tools that the agent can use in a Reflex thread, [add a project MCP server](/docs/ai/features/data-explorer/#give-the-agent-tools-from-an-mcp-server).
 
 ## Prerequisites
 
@@ -18,10 +16,13 @@ To use the Reflex MCP integration, you'll need to configure your AI assistant or
 
 ## Authentication
 
-The Reflex MCP server uses OAuth 2.1 protocol for secure authentication. You'll need a valid Reflex account, and authentication is handled automatically through your MCP client configuration when you provide your Reflex credentials.
+Start the connection from your MCP client and sign in to your Reflex account in the browser when prompted. Select an organization with access to the documentation server.
 
 ## IDE and Coding Assistant Integration
 
+Choose your client to see its setup steps.
+
+````md guide-accordion
 ### Claude Code
 
 Add the Reflex MCP server to Claude Code by running:
@@ -48,7 +49,7 @@ See the [Codex MCP documentation](https://developers.openai.com/codex/mcp) for m
 
 ### Cursor
 
-[Click here to install the Reflex MCP server in Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=reflex&config=eyJ1cmwiOiJodHRwczovL2J1aWxkLnJlZmxleC5kZXYvbWNwIn0=), or edit (or create) `~/.cursor/mcp.json` for a global config, or `.cursor/mcp.json` in your project root for a project-specific config:
+[Install the Reflex MCP server in Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=reflex&config=eyJ1cmwiOiJodHRwczovL2J1aWxkLnJlZmxleC5kZXYvbWNwIn0=), or edit (or create) `~/.cursor/mcp.json` for a global config, or `.cursor/mcp.json` in your project root for a project-specific config:
 
 ```json
 {
@@ -129,3 +130,6 @@ Edit (or create) `~/.codeium/windsurf/mcp_config.json` and add the Reflex server
 ```
 
 After saving, open Cascade and click the refresh icon in the MCP toolbar to load the new server. See the [Windsurf MCP documentation](https://docs.windsurf.com/windsurf/cascade/mcp) for more details.
+````
+
+After connecting, ask your assistant to list the [documentation tools](/docs/ai/integrations/mcp-overview/#documentation-tools) the server advertises. Check the signed-in organization if you cannot access them.

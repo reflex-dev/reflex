@@ -1,14 +1,11 @@
-```python exec
-import reflex as rx
-```
-
 # Security Scan
 
-The `reflex cloud scan` command runs a Reflex-aware security review over your app source. It uploads your project to Reflex Cloud, checks it for security and logic flaws, and reports findings by severity.
+The `reflex cloud scan` command runs a Reflex-aware security review over your app source. It uploads the selected source directory to Reflex, checks it for security and logic flaws, and reports findings by severity.
 
-```md alert info
-# CLI Command to scan an app
-`reflex cloud scan [OPTIONS] [DIRECTORY]`
+Open **Developer tools** and select **Security scanner** to see the command and a summary of the checks.
+
+```text
+reflex cloud scan [OPTIONS] [DIRECTORY]
 ```
 
 A scan requires authentication. Run `reflex login` first if you are not already logged in.
@@ -28,6 +25,7 @@ reflex cloud scan path/to/app
 ```
 
 The command zips your app source, skipping dependency and build directories (`.web`, `node_modules`, `.venv`, `__pycache__`, and similar), submits it for review, and waits for the results.
+Hidden files and folders, whose names start with `.` (such as `.env`), are skipped too, so they are never uploaded.
 
 ## Reading the Results
 
@@ -48,7 +46,7 @@ Each finding shows the rule that triggered, its category, the file and line, and
 reflex cloud scan --fail-on high
 ```
 
-The default is `low`, so any finding causes a non-zero exit. Pass `--fail-on none` to always exit `0`.
+The default is `low`, so any finding causes a non-zero exit. Use `--fail-on none` to report findings without failing the job for those findings. Authentication or upload errors can still fail the command.
 
 ## JSON Output
 
@@ -62,9 +60,9 @@ reflex cloud scan --json
 
 `--fail-on` sets the exit code, so a scan can block a merge or deploy when issues are found. Pass a token with `--token` and add `--no-interactive` so the command never prompts.
 
-Create a `REFLEX_AUTH_TOKEN` in the tokens tab of the Cloud UI (see the [tokens docs](/docs/hosting/tokens/#tokens)) and store it as a repository secret.
+Open **Organization settings → Tokens** in Reflex and [create a token](/docs/hosting/tokens/#create-a-token). Store it as a GitHub Actions repository secret named `REFLEX_AUTH_TOKEN`.
 
-This GitHub Actions workflow fails the build on any `high` or `critical` finding:
+This GitHub Actions job fails the build on any `high` or `critical` finding.
 
 ```yaml
 name: Security Scan
@@ -90,4 +88,4 @@ jobs:
 
 ## Options
 
-See the [CLI reference](/docs/hosting/cli/scan/) for the full list of options.
+Run `reflex cloud scan --help` for the current options and defaults.

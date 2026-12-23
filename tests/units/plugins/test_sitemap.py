@@ -1,10 +1,13 @@
 """Unit tests for the sitemap plugin."""
 
 import datetime
+import logging
 from unittest.mock import MagicMock, patch
 
+import pytest
 from reflex_base.plugins.sitemap import (
     SitemapLink,
+    configuration_with_loc,
     generate_links_for_sitemap,
     generate_xml,
 )
@@ -13,11 +16,28 @@ import reflex as rx
 from reflex.app import UnevaluatedPage
 
 
+def _sitemap_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    """Return the warnings the sitemap plugin itself emitted.
+
+    Args:
+        caplog: Pytest log capture fixture.
+
+    Returns:
+        The captured warning records logged by the sitemap plugin.
+    """
+    return [
+        record
+        for record in caplog.records
+        if record.name == "reflex_base.plugins.sitemap"
+        and record.levelno >= logging.WARNING
+    ]
+
+
 def test_generate_xml_empty_links():
     """Test generate_xml with an empty list of links."""
     xml_output = generate_xml([])
     expected = """<?xml version='1.0' encoding='utf-8'?>
-<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9" />"""
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" />"""
     assert xml_output == expected
 
 
@@ -26,7 +46,7 @@ def test_generate_xml_single_link_loc_only():
     links: list[SitemapLink] = [{"loc": "https://example.com"}]
     xml_output = generate_xml(links)
     expected = """<?xml version='1.0' encoding='utf-8'?>
-<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://example.com</loc>
   </url>
@@ -53,7 +73,7 @@ def test_generate_xml_multiple_links_all_fields():
     ]
     xml_output = generate_xml(links)
     expected = """<?xml version='1.0' encoding='utf-8'?>
-<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://example.com/page1</loc>
     <changefreq>daily</changefreq>
@@ -71,17 +91,17 @@ def test_generate_xml_multiple_links_all_fields():
 
 
 @patch("reflex_base.config.get_config")
-@patch("reflex_base.utils.console.warn")
 def test_generate_links_for_sitemap_static_routes(
-    mock_warn: MagicMock, mock_get_config: MagicMock
+    mock_get_config: MagicMock, caplog: pytest.LogCaptureFixture
 ):
     """Test generate_links_for_sitemap with static routes.
 
     Args:
-        mock_warn: Mock for the console.warn function.
         mock_get_config: Mock for the get_config function.
+        caplog: Pytest log capture fixture.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -127,21 +147,21 @@ def test_generate_links_for_sitemap_static_routes(
         "priority": 0.7,
         "changefreq": "monthly",
     } in links
-    mock_warn.assert_not_called()
+    assert not _sitemap_warnings(caplog)
 
 
 @patch("reflex_base.config.get_config")
-@patch("reflex_base.utils.console.warn")
 def test_generate_links_for_sitemap_dynamic_routes(
-    mock_warn: MagicMock, mock_get_config: MagicMock
+    mock_get_config: MagicMock, caplog: pytest.LogCaptureFixture
 ):
     """Test generate_links_for_sitemap with dynamic routes.
 
     Args:
-        mock_warn: Mock for the console.warn function.
         mock_get_config: Mock for the get_config function.
+        caplog: Pytest log capture fixture.
     """
-    mock_get_config.return_value.deploy_url = "https://sub.example.org"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://sub.example.org"
     now = datetime.datetime(2023, 6, 13, 12, 0, 0)
 
     def mock_component():
@@ -193,24 +213,28 @@ def test_generate_links_for_sitemap_dynamic_routes(
         "priority": 0.9,
     }
     assert expected_link in links
-    assert mock_warn.call_count == 1
-    mock_warn.assert_any_call(
-        "Dynamic route 'user/[user_id]/profile' does not have a 'loc' in sitemap configuration. Skipping."
+    warnings = _sitemap_warnings(caplog)
+    assert len(warnings) == 1
+    assert (
+        warnings[0].getMessage()
+        == "Dynamic route 'user/[user_id]/profile' does not have a 'loc' in sitemap configuration. Skipping."
     )
 
 
 @patch("reflex_base.config.get_config")
-@patch("reflex_base.utils.console.warn")
 def test_generate_links_for_sitemap_404_route(
-    mock_warn: MagicMock, mock_get_config: MagicMock
+    mock_get_config: MagicMock, caplog: pytest.LogCaptureFixture
 ):
     """Test generate_links_for_sitemap with the 404 route.
 
     Args:
-        mock_warn: Mock for the console.warn function.
         mock_get_config: Mock for the get_config function.
+        caplog: Pytest log capture fixture.
     """
-    mock_get_config.return_value.deploy_url = None  # No deploy URL
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = (
+        "http://localhost:3000"  # deploy_url unset
+    )
 
     def mock_component():
         return rx.text("404")
@@ -239,9 +263,12 @@ def test_generate_links_for_sitemap_404_route(
     ]
     links = generate_links_for_sitemap(pages, trailing_slash="preserve")
     assert len(links) == 1
-    assert {"loc": "/custom-404", "priority": 0.1} in links
-    mock_warn.assert_called_once_with(
-        "Route 404 '404' does not have a 'loc' in sitemap configuration. Skipping."
+    assert {"loc": "http://localhost:3000/custom-404", "priority": 0.1} in links
+    warnings = _sitemap_warnings(caplog)
+    assert len(warnings) == 1
+    assert (
+        warnings[0].getMessage()
+        == "Route 404 '404' does not have a 'loc' in sitemap configuration. Skipping."
     )
 
 
@@ -252,7 +279,10 @@ def test_generate_links_for_sitemap_opt_out(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = None  # No deploy URL
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = (
+        "http://localhost:3000"  # deploy_url unset
+    )
 
     def mock_component():
         return rx.text("Unlisted")
@@ -281,7 +311,7 @@ def test_generate_links_for_sitemap_opt_out(mock_get_config: MagicMock):
     ]
     links = generate_links_for_sitemap(pages, trailing_slash="preserve")
     assert len(links) == 1
-    assert {"loc": "/listed"} in links
+    assert {"loc": "http://localhost:3000/listed"} in links
 
 
 @patch("reflex_base.config.get_config")
@@ -291,7 +321,8 @@ def test_generate_links_for_sitemap_loc_override(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "http://localhost:3000"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "http://localhost:3000"
 
     def mock_component():
         return rx.text("Test")
@@ -331,7 +362,8 @@ def test_generate_links_for_sitemap_priority_clamping(mock_get_config: MagicMock
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -382,10 +414,14 @@ def test_generate_links_for_sitemap_priority_clamping(mock_get_config: MagicMock
 def test_generate_links_for_sitemap_no_deploy_url(mock_get_config: MagicMock):
     """Test generate_links_for_sitemap when deploy_url is not set.
 
+    ``Config.frontend_url`` then falls back to the local frontend origin, so the
+    links are still absolute.
+
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = None
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "http://localhost:3000"
 
     def mock_component():
         return rx.text("Test")
@@ -424,7 +460,11 @@ def test_generate_links_for_sitemap_no_deploy_url(mock_get_config: MagicMock):
     ]
     links = generate_links_for_sitemap(pages, trailing_slash="preserve")
     assert len(links) == 3
-    expected_links = [{"loc": "/home"}, {"loc": "/about"}, {"loc": "/"}]
+    expected_links = [
+        {"loc": "http://localhost:3000/home"},
+        {"loc": "http://localhost:3000/about"},
+        {"loc": "http://localhost:3000/"},
+    ]
     for expected_link in expected_links:
         assert expected_link in links
 
@@ -438,7 +478,8 @@ def test_generate_links_for_sitemap_deploy_url_trailing_slash(
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com/"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com/"
 
     def mock_component():
         return rx.text("Test")
@@ -467,7 +508,8 @@ def test_generate_links_for_sitemap_loc_leading_slash(mock_get_config: MagicMock
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -496,7 +538,8 @@ def test_generate_links_for_sitemap_loc_full_url(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -525,7 +568,8 @@ def test_generate_links_trailing_slash_always(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -576,7 +620,8 @@ def test_generate_links_trailing_slash_never(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -625,12 +670,13 @@ def test_generate_links_trailing_slash_never(mock_get_config: MagicMock):
 def test_generate_links_trailing_slash_never_no_deploy_url_index(
     mock_get_config: MagicMock,
 ):
-    """Test that trailing_slash='never' with no deploy_url preserves '/' for index.
+    """Test that trailing_slash='never' with no deploy_url strips the index slash.
 
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = None
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "http://localhost:3000"
 
     def mock_component():
         return rx.text("Test")
@@ -659,9 +705,16 @@ def test_generate_links_trailing_slash_never_no_deploy_url_index(
     ]
     links = generate_links_for_sitemap(pages, trailing_slash="never")
     assert len(links) == 2
-    # "/" should not become "" — it should be preserved as "/"
-    assert {"loc": "/"} in links
-    assert {"loc": "/about"} in links
+    assert {"loc": "http://localhost:3000"} in links
+    assert {"loc": "http://localhost:3000/about"} in links
+
+
+def test_configuration_with_loc_relative_index_keeps_slash():
+    """Without a base URL, trailing_slash='never' must not turn '/' into ''."""
+    link = configuration_with_loc(
+        config={}, deploy_url=None, loc="/", trailing_slash="never"
+    )
+    assert link == {"loc": "/"}
 
 
 @patch("reflex_base.config.get_config")
@@ -671,7 +724,8 @@ def test_generate_links_trailing_slash_preserve(mock_get_config: MagicMock):
     Args:
         mock_get_config: Mock for the get_config function.
     """
-    mock_get_config.return_value.deploy_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+    mock_get_config.return_value.frontend_url = "https://example.com"
 
     def mock_component():
         return rx.text("Test")
@@ -704,3 +758,17 @@ def test_generate_links_trailing_slash_preserve(mock_get_config: MagicMock):
     assert {"loc": "https://example.com/about"} in links
     # Existing trailing slash preserved on docs
     assert {"loc": "https://example.com/docs/"} in links
+
+
+@patch("reflex_base.config.get_config")
+@pytest.mark.parametrize("frontend_path", ["/docs", "/guide/docs/"])
+def test_default_sitemap_locations_include_frontend_path(
+    mock_get_config, frontend_path
+):
+    """Mounted apps must advertise their public home and article URLs."""
+    mock_get_config.return_value.frontend_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = frontend_path
+    pages = [MagicMock(route=route, context={}) for route in ("index", "intro")]
+    links = generate_links_for_sitemap(pages, trailing_slash="always")
+    base = "https://example.com/" + frontend_path.strip("/")
+    assert links == [{"loc": base + "/"}, {"loc": base + "/intro/"}]

@@ -6,7 +6,7 @@ from typing import TypedDict
 
 # Custom Vars
 
-As mentioned in the [vars page](/docs/vars/base-vars), Reflex vars must be JSON serializable.
+As mentioned in the [vars page](/docs/vars/base-vars/), Reflex vars must be JSON serializable.
 
 This means we can support any Python primitive types, as well as lists, dicts, and tuples. However, you can also create more complex var types using dataclasses (recommended), TypedDict, or Pydantic models.
 
@@ -50,6 +50,18 @@ def text_entry_example():
         rx.button("Transform", on_click=TextEntryState.transform),
         rx.text(TextEntryState.current_entry.upper_text),
     )
+```
+
+```python test
+def test_dataclass_custom_var(demo):
+    field = demo.get_by_placeholder("Text to transform...")
+    expect(field).to_have_value("hello world")
+    demo.get_by_role("button", name="Transform").click()
+    expect(demo.get_by_text("HELLO WORLD", exact=True)).to_be_visible()
+    field.fill("custom vars")
+    field.blur()
+    demo.get_by_role("button", name="Transform").click()
+    expect(demo.get_by_text("CUSTOM VARS", exact=True)).to_be_visible()
 ```
 
 ## Alternative Approaches

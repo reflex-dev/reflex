@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Callable
-from dataclasses import _MISSING_TYPE, MISSING
+from dataclasses import MISSING
 from typing import Any, TypeVar, get_args, get_origin
 
 from typing_extensions import dataclass_transform
@@ -11,6 +12,7 @@ from typing_extensions import dataclass_transform
 from reflex_base.components.field import BaseField, FieldBasedMeta
 from reflex_base.event import EventChain, args_specs_from_fields
 from reflex_base.utils import format
+from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.exceptions import InvalidPropValueError
 from reflex_base.utils.serializers import serializer
 from reflex_base.utils.types import is_union
@@ -75,9 +77,9 @@ class PropsField(BaseField[PROPS_FIELD_TYPE]):
 
     def __init__(
         self,
-        default: PROPS_FIELD_TYPE | _MISSING_TYPE = MISSING,
+        default: PROPS_FIELD_TYPE | MISSING_TYPE = MISSING,
         default_factory: Callable[[], PROPS_FIELD_TYPE] | None = None,
-        annotated_type: type[Any] | _MISSING_TYPE = MISSING,
+        annotated_type: type[Any] | MISSING_TYPE = MISSING,
     ) -> None:
         """Initialize the field.
 
@@ -140,7 +142,7 @@ class PropsField(BaseField[PROPS_FIELD_TYPE]):
 
 
 def props_field(
-    default: PROPS_FIELD_TYPE | _MISSING_TYPE = MISSING,
+    default: PROPS_FIELD_TYPE | MISSING_TYPE = MISSING,
     default_factory: Callable[[], PROPS_FIELD_TYPE] | None = None,
 ) -> PROPS_FIELD_TYPE:
     """Create a field for a props class.
@@ -283,7 +285,7 @@ class PropsBase(metaclass=PropsBaseMeta):
                 )
 
     @classmethod
-    def get_fields(cls) -> dict[str, Any]:
+    def get_fields(cls) -> builtins.dict[str, Any]:
         """Get the fields of the object.
 
         Returns:
@@ -343,9 +345,7 @@ class PropsBase(metaclass=PropsBaseMeta):
                     continue
 
                 # Recursively convert nested structures
-                value = self._convert_to_camel_case(
-                    value, exclude_none, include, exclude
-                )
+                value = self._convert_to_camel_case(value, exclude_none)
 
                 # Convert key to camelCase
                 camel_key = format.to_camel_case(field_name)
@@ -353,44 +353,29 @@ class PropsBase(metaclass=PropsBaseMeta):
 
         return result
 
-    def _convert_to_camel_case(
-        self,
-        value: Any,
-        exclude_none: bool = True,
-        include: set[str] | None = None,
-        exclude: set[str] | None = None,
-    ) -> Any:
+    def _convert_to_camel_case(self, value: Any, exclude_none: bool = True) -> Any:
         """Recursively convert nested dictionaries and lists to camelCase.
 
         Args:
             value: The value to convert.
             exclude_none: Whether to exclude None values.
-            include: Fields to include in the output.
-            exclude: Fields to exclude from the output.
 
         Returns:
             The converted value with camelCase keys.
         """
         if isinstance(value, PropsBase):
             # Convert nested PropsBase objects
-            return value.dict(
-                exclude_none=exclude_none, include=include, exclude=exclude
-            )
+            return value.dict(exclude_none=exclude_none)
         if isinstance(value, dict):
             # Convert dictionary keys to camelCase
             return {
-                format.to_camel_case(k): self._convert_to_camel_case(
-                    v, exclude_none, include, exclude
-                )
+                format.to_camel_case(k): self._convert_to_camel_case(v, exclude_none)
                 for k, v in value.items()
                 if not (exclude_none and v is None)
             }
         if isinstance(value, (list, tuple)):
             # Convert list/tuple items recursively
-            return [
-                self._convert_to_camel_case(item, exclude_none, include, exclude)
-                for item in value
-            ]
+            return [self._convert_to_camel_case(item, exclude_none) for item in value]
         # Return primitive values as-is
         return value
 

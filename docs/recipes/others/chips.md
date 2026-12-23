@@ -8,7 +8,7 @@ Chips are compact elements that represent small pieces of information, such as t
 
 ## Status
 
-```python demo exec toggle
+```python demo exec
 from reflex.components.radix.themes.base import LiteralAccentColor
 
 status_chip_props = {
@@ -38,9 +38,17 @@ def status_chips_group() -> rx.Component:
     )
 ```
 
+```python test
+def test_status_chips(demo):
+    chips = demo.locator(".rt-Badge")
+    expect(chips).to_have_text(["Info", "Success", "Warning", "Error"])
+    for i in range(4):
+        expect(chips.nth(i).locator("svg")).to_have_count(1)
+```
+
 ## Single selection
 
-```python demo exec toggle
+```python demo exec
 chip_props = {
     "radius": "full",
     "variant": "soft",
@@ -107,11 +115,26 @@ def item_selector() -> rx.Component:
     )
 ```
 
+```python test
+def test_single_selection_chips(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Select your reservation time:")
+    chips = demo.locator(".rt-Badge")
+    expect(chips).to_have_text(["2:00", "3:00", "4:00", "5:00"])
+    expect(chips.locator("svg.lucide-check")).to_have_count(0)
+    chips.nth(1).click()
+    expect(chips.nth(1).locator("svg.lucide-check")).to_have_count(1)
+    chips.nth(3).click()
+    expect(chips.nth(3).locator("svg.lucide-check")).to_have_count(1)
+    expect(chips.locator("svg.lucide-check")).to_have_count(1)
+    chips.nth(3).click()
+    expect(chips.locator("svg.lucide-check")).to_have_count(0)
+```
+
 ## Multiple selection
 
 This example demonstrates selecting multiple skills from a list. It includes buttons to add all skills, clear selected skills, and select a random number of skills.
 
-```python demo exec toggle
+```python demo exec
 import random
 from reflex.components.radix.themes.base import LiteralAccentColor
 
@@ -255,4 +278,17 @@ def items_selector() -> rx.Component:
         align_items="start",
         width="100%",
     )
+```
+
+```python test
+def test_multiple_selection_chips(demo):
+    heading = demo.get_by_role("heading")
+    expect(heading).to_have_text("Skills (3)")
+    demo.get_by_role("button", name="Add All").click()
+    expect(heading).to_have_text("Skills (10)")
+    demo.get_by_role("button", name="Clear All").click()
+    expect(heading).to_have_text("Skills (0)")
+    demo.locator(".rt-Badge", has_text="Robotics").click()
+    expect(heading).to_have_text("Skills (1)")
+    expect(demo.locator(".rt-Badge").first).to_have_text("Robotics")
 ```

@@ -14,7 +14,7 @@ import reflex as rx
 Composed charts in Reflex are built on [Recharts](https://recharts.org/), a React charting library, and created in pure Python. A `composed_chart` (also called a combo chart) is a higher-level component chart that is composed of multiple charts, where other charts are the children of the `composed_chart`. The charts are placed on top of each other in the order they are provided in the `composed_chart` function.
 
 ```md alert info
-# To learn more about individual charts, checkout: **[area_chart](/docs/library/graphing/charts/areachart)**, **[line_chart](/docs/library/graphing/charts/linechart)**, or **[bar_chart](/docs/library/graphing/charts/barchart)**.
+# To learn more about individual charts, checkout: **[area_chart](/docs/library/graphing/charts/areachart/)**, **[line_chart](/docs/library/graphing/charts/linechart/)**, or **[bar_chart](/docs/library/graphing/charts/barchart/)**.
 ```
 
 ```python demo graphing
@@ -42,6 +42,22 @@ def composed():
         height=250,
         width="100%",
     )
+```
+
+```python test
+def test_composed_chart_mixes_area_bar_and_line(demo):
+    expect(demo.locator(".recharts-area")).to_have_count(1)
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
+    expect(demo.locator(".recharts-line")).to_have_count(1)
+    expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
+        "Page A",
+        "Page B",
+        "Page C",
+        "Page D",
+        "Page E",
+        "Page F",
+        "Page G",
+    ])
 ```
 
 ## When to Use a Composed Chart
@@ -90,10 +106,29 @@ def composed_dual_axis():
     )
 ```
 
+```python test
+def test_composed_chart_has_dual_y_axes(demo):
+    expect(demo.locator(".recharts-yAxis")).to_have_count(2)
+    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
+    expect(demo.locator(".recharts-legend-item-text")).to_have_text([
+        "orders",
+        "revenue",
+    ])
+    expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun",
+    ])
+```
+
 ## Related Charts
 
 Explore more chart types you can build with Reflex and Recharts in pure Python:
 
-- [Bar Chart](/docs/library/graphing/charts/barchart)
-- [Line Chart](/docs/library/graphing/charts/linechart)
-- [Area Chart](/docs/library/graphing/charts/areachart)
+- [Bar Chart](/docs/library/graphing/charts/barchart/)
+- [Line Chart](/docs/library/graphing/charts/linechart/)
+- [Area Chart](/docs/library/graphing/charts/areachart/)

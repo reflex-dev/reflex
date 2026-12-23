@@ -8,7 +8,7 @@ The sign up form is a common component in web applications. It allows users to c
 
 ## Default
 
-```python demo exec toggle
+```python demo exec
 def signup_default() -> rx.Component:
     return rx.card(
         rx.vstack(
@@ -87,9 +87,23 @@ def signup_default() -> rx.Component:
     )
 ```
 
+```python test
+def test_signup_form(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Create an account")
+    expect(demo.get_by_placeholder("Enter your password")).to_have_attribute(
+        "type", "password"
+    )
+    terms = demo.get_by_role("checkbox", name="Agree to Terms and Conditions")
+    expect(terms).to_be_checked()
+    terms.click()
+    expect(terms).not_to_be_checked()
+    expect(demo.get_by_role("button", name="Register")).to_be_visible()
+    expect(demo.get_by_role("link")).to_have_text(["Sign in"])
+```
+
 ## Icons
 
-```python demo exec toggle
+```python demo exec
 def signup_default_icons() -> rx.Component:
     return rx.card(
         rx.vstack(
@@ -174,9 +188,20 @@ def signup_default_icons() -> rx.Component:
     )
 ```
 
+```python test
+def test_signup_form_with_icons(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Create an account")
+    expect(demo.locator("svg.lucide-user")).to_have_count(1)
+    expect(demo.locator("svg.lucide-lock")).to_have_count(1)
+    expect(
+        demo.get_by_role("checkbox", name="Agree to Terms and Conditions")
+    ).to_be_checked()
+    expect(demo.get_by_role("button", name="Register")).to_be_visible()
+```
+
 ## Third-party auth
 
-```python demo exec toggle
+```python demo exec
 def signup_single_thirdparty() -> rx.Component:
     return rx.card(
         rx.vstack(
@@ -275,9 +300,16 @@ def signup_single_thirdparty() -> rx.Component:
     )
 ```
 
+```python test
+def test_signup_form_with_github(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Create an account")
+    expect(demo.get_by_role("button", name="Register")).to_be_visible()
+    expect(demo.get_by_role("button", name="Sign in with GitHub")).to_be_visible()
+```
+
 ## Multiple third-party auth
 
-```python demo exec toggle
+```python demo exec
 def signup_multiple_thirdparty() -> rx.Component:
     return rx.card(
         rx.vstack(
@@ -369,4 +401,14 @@ def signup_multiple_thirdparty() -> rx.Component:
         max_width="28em",
         width="100%",
     )
+```
+
+```python test
+def test_signup_form_with_providers(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Create an account")
+    expect(demo.get_by_role("button").filter(has_not_text="Register")).to_have_text([
+        "GH",
+        "f",
+        "X",
+    ])
 ```

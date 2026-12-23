@@ -45,6 +45,11 @@ def radial_bar_simple():
     )
 ```
 
+```python test
+def test_radial_bar_draws_a_ring_per_item(demo):
+    expect(demo.locator(".recharts-radial-bar-sector")).to_have_count(7)
+```
+
 ## Advanced Example
 
 The `start_angle` and `end_angle` define the circular arc over which the bars are distributed, while `inner_radius` and `outer_radius` determine the radial extent of the bars from the center. Sweeping a half circle (`start_angle=180`, `end_angle=0`) is a common way to build a gauge chart.
@@ -79,14 +84,29 @@ def radial_bar_advanced():
     )
 ```
 
+```python test
+def test_radial_bar_half_circle_with_labels(demo):
+    expect(demo.locator(".recharts-radial-bar-sector")).to_have_count(7)
+    expect(demo.locator(".recharts-radial-bar-background-sector")).to_have_count(7)
+    expect(demo.locator(".recharts-label-list text")).to_have_text([
+        "31.47",
+        "26.69",
+        "-15.69",
+        "8.22",
+        "-8.63",
+        "-2.63",
+        "6.67",
+    ])
+```
+
 ## When to Use a Radial Bar Chart
 
-A radial bar chart is a compact, eye-catching alternative to a standard bar chart, best suited to comparing a small number of categories or showing progress toward a goal. Because the bars wrap around a circle, it works well for dashboards where space is limited. The key props for shaping the chart are `inner_radius` and `outer_radius` (how far the bars sit from the center), `start_angle` and `end_angle` (the arc the bars span — use `180` to `0` for a half-circle gauge), `min_angle` (the minimum bar length), and `background` (a track drawn behind each bar). For many categories or precise value comparisons, a standard [Bar Chart](/docs/library/graphing/charts/barchart) is usually easier to read.
+A radial bar chart is a compact, eye-catching alternative to a standard bar chart, best suited to comparing a small number of categories or showing progress toward a goal. Because the bars wrap around a circle, it works well for dashboards where space is limited. The key props for shaping the chart are `inner_radius` and `outer_radius` (how far the bars sit from the center), `start_angle` and `end_angle` (the arc the bars span — use `180` to `0` for a half-circle gauge), `min_angle` (the minimum bar length), and `background` (a track drawn behind each bar). For many categories or precise value comparisons, a standard [Bar Chart](/docs/library/graphing/charts/barchart/) is usually easier to read.
 
 ## Related Charts
 
 Explore more chart types you can build with Reflex and Recharts in pure Python:
 
-- [Radar Chart](/docs/library/graphing/charts/radarchart)
-- [Pie Chart](/docs/library/graphing/charts/piechart)
-- [Bar Chart](/docs/library/graphing/charts/barchart)
+- [Radar Chart](/docs/library/graphing/charts/radarchart/)
+- [Pie Chart](/docs/library/graphing/charts/piechart/)
+- [Bar Chart](/docs/library/graphing/charts/barchart/)

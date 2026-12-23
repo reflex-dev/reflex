@@ -1,41 +1,60 @@
-# API Integration
+---
+tags: Platform
+description: Connect a Reflex app to an external HTTP API and handle credentials, responses, and failures safely.
+---
 
-Not every service has a first-class integration — but your app can connect to **any external API** directly. By using standard HTTP requests, you can integrate with virtually any platform, fetch or send data, and trigger workflows without needing a prebuilt connector.
+# Call an External API
 
-This gives you full flexibility to work with modern REST, GraphQL, or other web APIs.
+Open **Data & integrations** and choose **Explore**. If your deployment offers **HTTP API**, use it to test a publicly reachable HTTPS service or reuse its configuration across apps. [Test a request](/docs/ai/features/data-explorer/#test-an-http-api) before asking the agent to use the connection.
 
-## What You Can Do
+For an app that calls the API directly from Python, give the agent the request details and store the credentials in the app's secrets.
 
-With custom API calls, your app can:
-- Connect to **any REST or GraphQL API** on the web.  
-- **Send and receive data** from external services.  
-- Trigger actions like creating records, sending messages, or fetching analytics.  
-- Build **custom automations** and workflows around APIs.  
-- Chain API calls with other integrations or AI actions for powerful flows.
+Check the service’s documentation for these details.
 
-## Step 1: Get API Access
+- The base URL and required endpoints.
+- The authentication method.
+- The request and response formats.
+- Rate limits, timeouts, and documented errors.
 
-1. Identify the service you want to connect to.  
-2. Check its developer documentation for API access requirements.  
-3. Obtain the necessary credentials (e.g., **API key**, **token**, or **OAuth**).  
-4. Store credentials securely using environment variables — **never** hardcode secrets.
+## Store credentials
 
-   *Example:*  
-   - **API Key:** `sk-xxxxxxxxxxxxxxxx`  
-   - **Base URL:** `https://api.example.com/v1/`
+````md guide-callout warning
+### Keep credentials out of prompts
 
-## Step 2: Hook up with your App
+Add API keys and tokens to [Secrets](/docs/ai/features/secrets/). Refer to each credential by its environment-variable name in the prompt. Never include the value.
+````
 
-1. In the AI Builder navigate to the `secrets` tab and add your API credentials as secrets.
-2. Then prompt the AI to use these secrets to do what you want and it will install the necessary libraries and set up the API calls for you.
+Replace the example URL and variable name with your own before sending.
 
-## Step 3: Notes
+```text prompt
+Use the BILLING_API_TOKEN environment variable to authenticate server-side
+requests to https://api.example.com/v1. Do not expose or log the token.
+```
 
-* **Keep secrets safe:** Use environment variables or secret storage for API keys.
-* **Check rate limits:** Many APIs have request limits — build accordingly.
-* **Combine with AI or other integrations:** For example, fetch data via API and summarize it using an LLM.
+OAuth flows usually require more than a static secret. Describe the provider's authorization flow, callback URL, and required scopes, or configure an appropriate integration first.
 
+## Describe the request
 
-With API integrations, you can connect your app to **almost any modern platform or service**, giving you unlimited extensibility beyond native integrations.
+In the same thread, describe the trigger, inputs, expected result and failure behavior.
 
+```text prompt
+When the user submits the form, POST the validated fields to /customers. Show the new customer ID on success.
+Use a 10-second timeout. Show a useful error for authentication, rate-limit,
+validation, and server failures, and do not retry validation errors.
+```
 
+The agent can use a standard HTTP client or add a supported package when the API needs a specific SDK. See [Install External Packages](/docs/ai/features/installing-external-packages/).
+
+## Review and test
+
+- Keep credentials and privileged calls in backend code.
+- Validate user-controlled values before sending them.
+- Do not log tokens, passwords, or sensitive response data.
+- Test success, timeout, rate-limit, authentication, and malformed-response cases.
+- Confirm the integration against test data before using production credentials.
+
+## Related
+
+- [Webhooks](/docs/ai/webhooks/) — send event payloads to an incoming webhook.
+- [Custom Integration](/docs/ai/features/integration-shortcut/#custom-integration) — save reusable service instructions and credentials at project level.
+- [Python Libraries](/docs/ai/python-libraries/) — guide the agent when an API uses a specialized SDK.

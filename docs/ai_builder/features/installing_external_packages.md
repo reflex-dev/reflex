@@ -1,45 +1,37 @@
-# Installing External Packages
+---
+tags: Platform
+description: Install a supported Python dependency through the agent or by editing the app's pyproject.toml.
+---
 
-```python exec
-import reflex as rx
+# Install External Packages
+
+To add a Python library to an app, ask the agent in the app's thread or edit `pyproject.toml` in **Files**.
+
+## Ask the agent
+
+Describe how the app should use the package and what to check after installation.
+
+```text prompt
+Add openpyxl to this app's dependencies. Add a button to export the filtered employee table as an Excel file. Keep salaries numeric, and verify the export contains only employees from the selected department.
 ```
 
-Reflex Build allows you to install external python packages to use in your app. This is useful if you want to use a package that is not included in the default Reflex Build environment. Examples might include `openai`, `langsmith`, `requests`, etc.
+Check the agent's changes in **Files**. In **Preview**, select a department, download the spreadsheet, and compare the exported rows with the table.
 
-There are two ways to install external packages:
+## Edit `pyproject.toml`
 
-1. **Through the Chat Interface**: You can ask the AI to install a package for you.
-2. **Add to the `requirements.txt` file**: You can add the package to the `requirements.txt` file and then save the app. This will install the package in your app's environment.
+In the thread, open **+** → **Files** and select `pyproject.toml`. Add the package to the `dependencies` list under `[project]` and choose **Save changes**. Reflex installs the dependency and recompiles the app. If the app also has `requirements.txt`, Reflex rewrites it from `pyproject.toml`. Changes made directly to `requirements.txt` are lost.
 
-## Installing through the Chat Interface
+````md guide-frame 890
+![The app’s pyproject.toml file open in Files, with dependencies under project.](/docs/platform-guides/editor-dependencies.png)
 
-Enter the name of the package you want to install in the chat interface. The AI will then install the package for you.
+Confirm the package appears under dependencies in pyproject.toml.
+````
 
+Pin or constrain dependencies used by a deployed app so future builds remain repeatable. Update those versions deliberately after reviewing compatibility. After installation, check **Preview** and the build output for import or compatibility errors.
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/external_packages_input.avif",
-        alt="Installing external packages via the chat interface",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+Some packages are too large or require system dependencies that are unavailable in the app sandbox. When that happens, use a hosted API or another supported service instead.
 
-## Installing through the requirements.txt file
+## Related
 
-Add the package to the `requirements.txt` file and then save the app. This will install the package in your app's environment and recompile your app.
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/external_packages_requirements.avif",
-        alt="Installing external packages via requirements.txt",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+- [Python Libraries](/docs/ai/python-libraries/) — give the agent reusable guidance for a specialized package.
+- [Call an External API](/docs/ai/apis/) — connect to a hosted service instead of installing a package.

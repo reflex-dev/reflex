@@ -8,7 +8,7 @@ cell_style = {
     "font_size": "14px",
     "line_height": "1.5",
     "letter_spacing": "-0.0125em",
-    "color": "var(--secondary-11)",
+    "color": "var(--muted-foreground)",
 }
 ```
 
@@ -30,7 +30,7 @@ app = rx.App(
 
 Here are the props that can be passed to the `rx.theme` component:
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(
@@ -252,13 +252,13 @@ rx.table.root(
 )
 ```
 
-Additionally you can modify the theme of your app through using the `Theme Panel` component which can be found in the [Theme Panel docs](/docs/library/other/theme).
+Additionally you can modify the theme of your app through using the `Theme Panel` component which can be found in the [Theme Panel docs](/docs/library/other/theme/).
 
 ## Colors
 
 ### Color Scheme
 
-On a high-level, component `color_scheme` inherits from the color specified in the theme. This means that if you change the theme, the color of the component will also change. Available colors can be found [here](https://www.radix-ui.com/colors).
+On a high-level, component `color_scheme` inherits from the color specified in the theme. This means that if you change the theme, the color of the component will also change. Explore the [available Radix color palettes](https://www.radix-ui.com/colors).
 
 You can also specify the `color_scheme` prop.
 
@@ -276,11 +276,23 @@ rx.flex(
 )
 ```
 
+```python test
+def test_color_scheme_buttons(demo):
+    buttons = demo.get_by_role("button", name="Hello World")
+    expect(buttons).to_have_count(2)
+    expect(buttons.first).to_have_attribute("data-accent-color", "tomato")
+    expect(buttons.last).to_have_attribute("data-accent-color", "teal")
+    expect(buttons.first).not_to_have_css(
+        "background-color",
+        buttons.last.evaluate("el => getComputedStyle(el).backgroundColor"),
+    )
+```
+
 ### Shades
 
 Sometime you may want to use a specific shade of a color from the theme. This is recommended vs using a hex color directly as it will automatically change when the theme changes appearance change from light/dark.
 
-To access a specific shade of color from the theme, you can use the `rx.color`. When switching to light and dark themes, the color will automatically change. Shades can be accessed by using the color name and the shade number. The shade number ranges from 1 to 12. Additionally, they can have their alpha value set by using the `True` parameter it defaults to `False`. A full list of colors can be found [here](https://www.radix-ui.com/colors).
+To access a specific shade of color from the theme, you can use the `rx.color`. When switching to light and dark themes, the color will automatically change. Shades can be accessed by using the color name and the shade number. The shade number ranges from 1 to 12. Additionally, they can have their alpha value set by using the `True` parameter it defaults to `False`. See the full list of [Radix color palettes](https://www.radix-ui.com/colors).
 
 ```python demo
 rx.flex(
@@ -294,7 +306,14 @@ rx.flex(
 )
 ```
 
-```python eval
+```python test
+def test_radix_color_button(demo):
+    button = demo.get_by_role("button", name="Hello World")
+    expect(button).to_have_css("color", "rgb(251, 254, 251)")
+    expect(button).to_have_css("background-color", "rgb(148, 206, 154)")
+```
+
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(
@@ -418,6 +437,14 @@ rx.flex(
 )
 ```
 
+```python test
+def test_css_color_button(demo):
+    button = demo.get_by_role("button", name="Hello World")
+    expect(button).to_have_css("color", "rgb(255, 255, 255)")
+    expect(button).to_have_css("background-color", "rgb(135, 206, 250)")
+    expect(button).to_have_css("border", "1px solid rgb(176, 196, 222)")
+```
+
 ## Toggle Appearance
 
 To toggle between the light and dark mode manually, you can use the `toggle_color_mode` with the desired event trigger of your choice.
@@ -452,6 +479,17 @@ rx.color_mode_cond(
 )
 ```
 
+```python test
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_color_mode_cond_image(demo, page, scheme):
+    page.emulate_media(color_scheme=scheme)
+    page.reload()
+    expect(demo.get_by_role("img")).to_have_count(1)
+    expect(demo.get_by_role("img", name=f"Reflex Logo {scheme}")).to_have_attribute(
+        "src", f"https://web.reflex-assets.dev/logos/{scheme}/reflex.svg"
+    )
+```
+
 This can also be applied to props.
 
 ```python demo
@@ -460,4 +498,20 @@ rx.button(
     color=rx.color_mode_cond(light="black", dark="white"),
     background_color=rx.color_mode_cond(light="white", dark="black"),
 )
+```
+
+```python test
+@pytest.mark.parametrize(
+    ("scheme", "color", "background"),
+    [
+        ("light", "rgb(0, 0, 0)", "rgb(255, 255, 255)"),
+        ("dark", "rgb(255, 255, 255)", "rgb(0, 0, 0)"),
+    ],
+)
+def test_color_mode_cond_props(demo, page, scheme, color, background):
+    page.emulate_media(color_scheme=scheme)
+    page.reload()
+    button = demo.get_by_role("button", name="Hello World")
+    expect(button).to_have_css("color", color)
+    expect(button).to_have_css("background-color", background)
 ```

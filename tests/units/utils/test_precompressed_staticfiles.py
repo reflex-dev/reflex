@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import ntpath
+import os
 from pathlib import Path
 
 import pytest
+from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
+from starlette.routing import Mount
+from starlette.testclient import TestClient
 from starlette.types import Message
 
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
@@ -96,6 +101,201 @@ async def test_precompressed_static_files_supports_html_404_fallback(tmp_path: P
     assert await _collect_body(response, scope) == b"compressed-404"
 
 
+def _articles_router(path: str) -> str | None:
+    """Match paths belonging to the dynamic articles route.
+
+    Args:
+        path: The request path with leading slash.
+
+    Returns:
+        The articles route for paths under ``/articles/``, otherwise None.
+    """
+    return "articles/[id]" if path.startswith("/articles/") else None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encodings", [[], ["gzip"]], ids=["identity", "gzip"])
+async def test_routable_spa_fallback_served_with_200(
+    tmp_path: Path, encodings: list[str]
+):
+    """Serve the SPA fallback with 200 for paths that match the route table."""
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=encodings,
+        router=_articles_router,
+    )
+
+    scope = _scope("/articles/7")
+    response = await static_files.get_response("articles/7", scope)
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 200
+    assert str(response.path).endswith("404.html")
+    assert response.media_type == "text/html"
+    if encodings:
+        assert response.headers["vary"] == "Accept-Encoding"
+    else:
+        assert "vary" not in response.headers
+    assert await _collect_body(response, scope) == b"<html>spa-fallback</html>"
+
+
+@pytest.mark.asyncio
+async def test_routable_spa_fallback_serves_precompressed_sidecar(tmp_path: Path):
+    """Serve the precompressed fallback sidecar with 200 for routable paths."""
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+    (tmp_path / "404.html.gz").write_bytes(b"compressed-fallback")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=["gzip"],
+        router=_articles_router,
+    )
+
+    scope = _scope("/articles/7", "gzip")
+    response = await static_files.get_response("articles/7", scope)
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 200
+    assert str(response.path).endswith("404.html.gz")
+    assert response.headers["content-encoding"] == "gzip"
+    assert response.headers["vary"] == "Accept-Encoding"
+    assert await _collect_body(response, scope) == b"compressed-fallback"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encodings", [[], ["gzip"]], ids=["identity", "gzip"])
+async def test_unroutable_spa_fallback_kept_as_404(
+    tmp_path: Path, encodings: list[str]
+):
+    """Keep serving 404 for fallback paths that match no route."""
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=encodings,
+        router=_articles_router,
+    )
+
+    scope = _scope("/definitely-not-a-page")
+    response = await static_files.get_response("definitely-not-a-page", scope)
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 404
+    assert await _collect_body(response, scope) == b"<html>spa-fallback</html>"
+
+
+@pytest.mark.asyncio
+async def test_missing_file_with_extension_matching_route_serves_fallback_200(
+    tmp_path: Path,
+):
+    """A routable path is routable even when it looks like a file name."""
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=[],
+        router=_articles_router,
+    )
+
+    response = await static_files.get_response(
+        "articles/report.pdf", _scope("/articles/report.pdf")
+    )
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_routable_spa_fallback_served_with_200_via_asgi(tmp_path: Path):
+    """The route check survives ``StaticFiles.get_path`` normalization.
+
+    Driving the ASGI callable (rather than ``get_response`` directly) exercises
+    the OS-specific separator handling of ``get_path``, so this fails on
+    Windows if the request path is matched with backslashes.
+    """
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=[],
+        router=_articles_router,
+    )
+
+    messages: list[Message] = []
+
+    async def receive() -> dict:
+        await asyncio.sleep(0)
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        await asyncio.sleep(0)
+        messages.append(message)
+
+    await static_files(_scope("/articles/7"), receive, send)
+
+    assert messages[0]["type"] == "http.response.start"
+    assert messages[0]["status"] == 200
+    assert (
+        b"".join(
+            m.get("body", b"") for m in messages if m["type"] == "http.response.body"
+        )
+        == b"<html>spa-fallback</html>"
+    )
+
+
+@pytest.mark.asyncio
+async def test_routable_spa_fallback_matches_os_separator_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Paths normalized with the Windows separator still match the route table."""
+    (tmp_path / "404.html").write_text("<html>spa-fallback</html>")
+    monkeypatch.setattr(os, "sep", ntpath.sep)
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=[],
+        router=_articles_router,
+    )
+
+    # What ``StaticFiles.get_path`` produces on Windows for ``/articles/7``.
+    path = ntpath.normpath(ntpath.join("articles", "7"))
+    assert path == "articles\\7"
+    response = await static_files.get_response(path, _scope("/articles/7"))
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_existing_file_not_rerouted_by_router(tmp_path: Path):
+    """Real files are served directly even when their path matches a route."""
+    (tmp_path / "articles").mkdir()
+    (tmp_path / "articles" / "7").write_text("real-file")
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        encodings=[],
+        router=_articles_router,
+    )
+
+    scope = _scope("/articles/7")
+    response = await static_files.get_response("articles/7", scope)
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == 200
+    assert str(response.path).endswith("7")
+    assert await _collect_body(response, scope) == b"real-file"
+
+
 @pytest.mark.asyncio
 async def test_precompressed_static_files_prefers_best_accept_encoding(
     tmp_path: Path,
@@ -122,6 +322,35 @@ async def test_precompressed_static_files_prefers_best_accept_encoding(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("accept_encoding", "response_name"),
+    [("identity", "app.js"), ("gzip", "app.js.gz")],
+)
+async def test_precompressed_static_files_use_javascript_mime_independent_of_system_mapping(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    accept_encoding: str,
+    response_name: str,
+):
+    """Serve JavaScript with its standard MIME type despite a host override."""
+    (tmp_path / "app.js").write_text("console.log('hello');")
+    (tmp_path / "app.js.gz").write_bytes(b"compressed-gzip")
+    monkeypatch.setattr(
+        "reflex.utils.precompressed_staticfiles.guess_type",
+        lambda _path: ("text/plain", None),
+    )
+
+    static_files = PrecompressedStaticFiles(directory=tmp_path, encodings=["gzip"])
+    response = await static_files.get_response(
+        "app.js", _scope("/app.js", accept_encoding)
+    )
+
+    assert isinstance(response, FileResponse)
+    assert str(response.path).endswith(response_name)
+    assert response.media_type == "text/javascript"
+
+
+@pytest.mark.asyncio
 async def test_precompressed_static_files_fall_back_to_identity(tmp_path: Path):
     """Keep serving the original file when no accepted sidecar is available."""
     (tmp_path / "app.js").write_text("console.log('hello');")
@@ -140,3 +369,56 @@ async def test_precompressed_static_files_fall_back_to_identity(tmp_path: Path):
     assert "content-encoding" not in response.headers
     assert response.headers["vary"] == "Accept-Encoding"
     assert await _collect_body(response, scope) == b"console.log('hello');"
+
+
+@pytest.mark.parametrize(
+    ("mount_path", "request_path", "expected_location"),
+    [
+        ("/", "/counter?x=1", "/counter/?x=1"),
+        ("/app", "/app/counter", "/app/counter/"),
+    ],
+)
+def test_directory_redirect_is_relative_to_the_page_origin(
+    tmp_path: Path, mount_path: str, request_path: str, expected_location: str
+):
+    """The trailing-slash redirect keeps the browser on the origin it requested.
+
+    A reverse proxy may rewrite the Host header (GitHub Codespaces sends
+    ``localhost:<port>``), so an absolute redirect built from it would send the
+    browser to the wrong host.
+    """
+    (tmp_path / "counter").mkdir()
+    (tmp_path / "counter" / "index.html").write_text("<html>counter</html>")
+    app = Starlette(
+        routes=[
+            Mount(
+                mount_path,
+                app=PrecompressedStaticFiles(directory=tmp_path, html=True),
+            )
+        ]
+    )
+    client = TestClient(app, base_url="https://qa-3000.app.github.dev")
+
+    response = client.get(
+        request_path, headers={"host": "localhost:3000"}, follow_redirects=False
+    )
+
+    assert (response.status_code, response.headers["location"]) == (
+        307,
+        expected_location,
+    )
+
+
+@pytest.mark.asyncio
+async def test_directory_redirect_is_never_protocol_relative(tmp_path: Path):
+    """A request path with leading slashes cannot redirect to another host."""
+    (tmp_path / "counter").mkdir()
+    (tmp_path / "counter" / "index.html").write_text("<html>counter</html>")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, html=True)
+
+    response = await static_files.get_response("counter", _scope("//counter"))
+
+    assert (response.status_code, response.headers["location"]) == (
+        307,
+        "/counter/",
+    )

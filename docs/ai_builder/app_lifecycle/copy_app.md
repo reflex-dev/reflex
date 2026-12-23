@@ -1,51 +1,26 @@
 # Copy App
 
-The **Copy** feature lets you duplicate an existing app inside Reflex Build.
-This is useful when you want to experiment with changes without affecting the original project, or when you want to use an app as a starting point for a new idea.
+Copying creates an independent app from an existing Reflex app. Use it to try a significant change without altering the original or to reuse a working starting point.
 
+## Copy an App
 
-```python exec
-import reflex as rx
+1. **Open the source app’s settings**
+   In the source thread, open **+** → **App settings**. Under **Copies & exports**, select **Copy** in the **Fork app** row.
+2. **Name the copy**
+   Enter a name and choose the visibility if available. Only the creator can copy an **Only me** app, and its copy stays private.
+3. **Create the new app**
+   Select **Create copy** and wait for the new app to open.
 
+````md guide-frame 512
+![Create a copy with the name Supplier report sandbox and visibility set to Private.](/docs/platform-guides/editor-copy.png)
 
-def render_image():
-    return rx.el.div(
-        rx.image(
-            src="https://web.reflex-assets.dev/ai_builder/app_lifecycle/copy_light.avif",
-            alt="Copying an app in Reflex AI Builder",
-            class_name="rounded-md h-auto",
-            border=f"0.81px solid {rx.color('slate', 5)}",
-        ),
-        class_name="w-full flex flex-col rounded-md",
-    )
-```
+Check the copy’s name and visibility before you create it.
+````
 
-```python eval
-rx.el.div(render_image())
-```
+Confirm the new name in **App settings** before making changes. The copy has its own source files. Changes to them leave the original app unchanged. Check which databases and services the copy uses before testing changes that write to external systems. Before sharing or publishing the copy, review its integrations, secrets, and visibility.
 
-## How to Copy an App
+````md guide-accordion
+### Why is Copy missing?
 
-1. In the Reflex Build workspace, click on the arrow down icon next to the deploy button and click on the **Copy** button. You can also do this in the Settings tab.
-2. Reflex Build will create a new app in your workspace with the same:
-   - Code files and components
-   - State and configuration
-   - Dependencies
-
-The copied app will appear as a separate project, independent from the original.
-
-
-## Common Use Cases
-
-- **Experiment Safely**
-  Try out new components, layouts, or integrations without risking your working app.
-
-- **Create Variations**
-  Use the original app as a base to quickly spin up a different version (e.g., a light and dark theme version).
-
-- **Template Reuse**
-  Turn an app into a personal template and copy it each time you start a new project.
-
-## Best Practices
-
-- Rename your copied app immediately so it’s easy to distinguish from the original.
+Check that the thread contains code for a single app. A thread that works on several apps cannot be copied as a unit. Open a thread for the app you want and check **Copies & exports** there. For an archived thread, [restore it as a branch](/docs/ai/features/apps-and-threads/#revisit-earlier-work) first.
+````

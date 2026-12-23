@@ -14,7 +14,7 @@ To enable cell selection in your AG Grid, set the `cell_selection` prop to `True
 
 ### Basic Selection Example
 
-```python demo exec
+```python demo exec notest
 import reflex as rx
 import reflex_enterprise as rxe
 import pandas as pd
@@ -128,6 +128,18 @@ def advanced_selection_example():
     )
 ```
 
+```python test
+def test_range_selection_counts_cells(demo, page):
+    alice_score = (
+        demo.get_by_role("row", name="Alice 85 B 3").get_by_role("gridcell").nth(1)
+    )
+    bob_grade = (
+        demo.get_by_role("row", name="Bob 92 A 2").get_by_role("gridcell").nth(2)
+    )
+    alice_score.drag_to(bob_grade, steps=5)
+    expect(page.get_by_text("Selected 4 cells across 1 ranges")).to_be_visible()
+```
+
 ## Fill Handle
 
 The fill handle is a powerful feature that allows users to quickly fill cells by dragging from a selected cell or range. When enabled, a small square appears at the bottom-right corner of the selection that users can drag to fill adjacent cells.
@@ -138,11 +150,26 @@ To enable the fill handle, configure the `cell_selection` prop with a dictionary
 
 ```python
 cell_selection = {
+    "mode": "multiCell",  # or "singleCell" to restrict selection to one cell
     "handle": {
         "mode": "fill",  # Enable fill handle
-    }
+        "direction": "xy",  # "x" (horizontal), "y" (vertical), or "xy" (both)
+    },
 }
 ```
+
+The fill handle is configured entirely through `cell_selection` — props like `enable_fill_handle`, `fill_handle`, or `grid_options={"enableFillHandle": True}` do not exist. Similarly, range selection is enabled with `cell_selection=True`, not `enable_range_selection`.
+
+To exclude specific columns from fill operations (typically text columns where an incremental series makes no sense), set `suppress_fill_handle: True` on the column definition:
+
+```python
+column_defs = [
+    {"field": "athlete", "suppress_fill_handle": True},
+    {"field": "age", "editable": True, "type": "numericColumn"},
+]
+```
+
+Fill behavior depends on the data type: numbers extend as an incremental series, while text and dates are copied to the filled cells.
 
 ### Fill Handle Events
 
@@ -170,17 +197,18 @@ class FillHandleState(rx.State):
 
     @rx.event
     def handle_cell_change(self, data: dict):
-        row_index = data.get("rowIndex", 0)
-        field = data.get("colId", "")
-        new_value = data.get("newValue", "")
-        old_value = data.get("oldValue", "")
+        row = next((r for r in self.data if r["item"] == data["node_id"]), None)
+        if row is None:
+            return
+        field = data["field"]
+        old_value = row[field]
+        new_value = data["newValue"]
+        row_number = data["rowIndex"] + 1
 
-        change_msg = f"Row {row_index + 1}, {field}: '{old_value}' → '{new_value}'"
+        change_msg = f"Row {row_number}, {field}: '{old_value}' → '{new_value}'"
         self.change_log = [change_msg] + self.change_log[:9]  # Keep last 10 changes
 
-        # Update the data
-        if 0 <= row_index < len(self.data):
-            self.data[row_index][field] = new_value
+        row[field] = new_value
 
 
 fill_column_defs = [
@@ -201,6 +229,7 @@ def fill_handle_example():
             id="fill_handle_grid",
             column_defs=fill_column_defs,
             row_data=FillHandleState.data,
+            row_id_key="item",
             cell_selection={
                 "handle": {
                     "mode": "fill",  # Enable fill handle
@@ -227,6 +256,31 @@ def fill_handle_example():
         width="100%",
         spacing="4",
     )
+```
+
+```python test
+@pytest.mark.parametrize(
+    ("sort_by_quantity", "item", "expected"),
+    [
+        (False, "Banana", "Row 2, quantity: '15' → '20'"),
+        (True, "Cherry", "Row 1, quantity: '8' → '20'"),
+    ],
+)
+def test_cell_change_is_logged(demo, page, sort_by_quantity, item, expected):
+    if sort_by_quantity:
+        header = demo.get_by_role("columnheader", name=re.compile("Quantity"))
+        header.click()
+        expect(header).to_have_attribute("aria-sort", "ascending")
+
+    cells = demo.get_by_role("row", name=re.compile(f"^{item} ")).get_by_role(
+        "gridcell"
+    )
+    cells.nth(1).dblclick()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("20")
+    page.keyboard.press("Enter")
+    expect(demo.get_by_text(expected, exact=True)).to_be_visible()
+    expect(cells.nth(1)).to_have_text("20")
 ```
 
 ## Advanced Configuration Options
@@ -299,6 +353,18 @@ def configuration_example():
         on_mount=ConfigurationState.load_data,
         width="100%",
     )
+```
+
+```python test
+def test_edit_product_name(demo, page):
+    cell = (
+        demo.get_by_role("row", name=re.compile("^1 ")).get_by_role("gridcell").nth(1)
+    )
+    cell.dblclick()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Gadget")
+    page.keyboard.press("Enter")
+    expect(cell).to_have_text("Gadget")
 ```
 
 ## Key Features

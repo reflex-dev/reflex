@@ -1,37 +1,45 @@
 # Templates
 
-Reflex has many certified templates, seen on the `Trending` tab of the Reflex Build, that can be used to kickstart your app.
+Templates give you a working starting point that you can adapt with prompts or direct code edits.
 
-```python exec
-import reflex as rx
-```
+## Use a Template
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/templates_light.avif",
-        alt="Reflex AI Builder templates gallery",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+1. Select the destination project and open [Templates](https://build.reflex.dev/templates).
+2. Use **Search templates** to find a starting point and select **Use template**.
+3. Open the copied app and prompt the agent to replace the template's sample content and data.
 
-## Using a Template
+Choose a template whose structure is close to your intended app. Look for the pages and interactions you need, then adapt the content and styling.
 
-To use a template, simply click the template and then in the bottom right corner of the app click the `Fork` button. This will create a copy of the template in your own account. You can then edit the app as you like with further prompting.
+For a supplier report, try a template with a table and filters. Ask the agent to replace the sample data with the [four delivery records](/docs/platform/connect-data/). Select Birch in **Preview** and check that you see only PO-103 and PO-104.
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/fork_template_light.avif",
-        alt="Forking a template in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+## Save an App as a Template
 
-Templates are great to get started if they have similar UI to what you are looking to build. You can then add your own data to the app.
+Remove credentials, personal data, and app-specific records before sharing. Keep sample records that let others test the app.
+
+1. In the app's thread, open **+** → **App settings**.
+2. Under **Copies & exports**, choose **Save as Template**. Enter a **Name** and a **Description** explaining what to replace.
+3. In **Visibility**, choose the project or organization that should be able to use the template. Select **Save as Template**.
+
+````md guide-frame 512
+![Save as Template shows a sample dashboard name and description with visibility set to the Supply Chain project.](/docs/platform-guides/editor-template.png)
+
+Check the template’s visibility to see who can reuse the dashboard.
+````
+
+Open **Templates** in the intended project and search for the name you entered. Check that the template appears for a teammate with access.
+
+## Team Templates
+
+````md guide-frame 620
+![Search for templates to open either Project templates or Organization templates.](/docs/platform-guides/template-search.png)
+
+Search for templates, then choose the project or organization collection.
+````
+
+Templates can be shared at the project or organization level:
+
+- To manage templates available to a project, open **Search** and choose **Project templates**.
+- To manage templates shared across the organization, open **Search** and choose **Organization templates**.
+- Start new apps from team templates in **Templates**.
+
+Access to create or manage shared templates depends on your organization and project role.

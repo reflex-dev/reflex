@@ -8,8 +8,6 @@ meta_description: "Use AG Grid in Python with Reflex. Build interactive, enterpr
 
 AG Grid (also written **ag-grid** or **aggrid**) is a powerful, feature-rich React data grid, and Reflex lets you use it entirely in Python — no JavaScript required. It brings enterprise-grade table functionality to your Reflex applications: with support for sorting, filtering, pagination, row selection, pivoting, and much more, AG Grid transforms how you display and interact with tabular data, whether it comes from a pandas DataFrame or your app's state.
 
-[Explore the full AG Grid showcase and examples](https://aggrid.reflex.run/)
-
 ## Your First Reflex AG Grid
 
 A basic Reflex AG Grid contains column definitions `column_defs`, which define the columns to be displayed in the grid, and `row_data`, which contains the data to be displayed in the grid.
@@ -38,6 +36,17 @@ def ag_grid_simple():
         column_defs=column_defs,
         width="100%",
     )
+```
+
+```python test
+def test_first_grid_shows_wind_data(demo):
+    expect(demo.get_by_role("columnheader")).to_have_text([
+        "Direction",
+        "Strength",
+        "Frequency",
+    ])
+    row = demo.get_by_role("row", name="NNE 0-1 0.6", exact=True)
+    expect(row.get_by_role("gridcell")).to_have_text(["NNE", "0-1", "0.6"])
 ```
 
 📊 **Dataset source:** [wind_dataset.csv](https://raw.githubusercontent.com/plotly/datasets/master/wind_dataset.csv)
@@ -72,6 +81,17 @@ def ag_grid_simple_2():
     )
 ```
 
+```python test
+def test_columns_come_from_dataframe(demo):
+    expect(demo.get_by_role("columnheader")).to_have_text([
+        "Direction",
+        "Strength",
+        "Frequency",
+    ])
+    row = demo.get_by_role("row", name="N 0-1 0.5", exact=True)
+    expect(row.get_by_role("gridcell")).to_have_text(["N", "0-1", "0.5"])
+```
+
 📊 **Dataset source:** [wind_dataset.csv](https://raw.githubusercontent.com/plotly/datasets/master/wind_dataset.csv)
 
 ## Headers
@@ -103,6 +123,21 @@ def ag_grid_simple_headers():
     )
 ```
 
+```python test
+def test_custom_header_names(demo):
+    expect(demo.get_by_role("columnheader")).to_have_text([
+        "Country",
+        "Population",
+        "Life Expectancy",
+    ])
+    row = demo.get_by_role("row", name="Afghanistan 31889923 43.828", exact=True)
+    expect(row.get_by_role("gridcell")).to_have_text([
+        "Afghanistan",
+        "31889923",
+        "43.828",
+    ])
+```
+
 📊 **Dataset source:** [gapminder2007.csv](https://raw.githubusercontent.com/plotly/datasets/master/gapminder2007.csv)
 
 ## Column Filtering
@@ -131,6 +166,18 @@ def ag_grid_simple_column_filtering():
         column_defs=column_defs,
         width="100%",
         height="40vh",
+    )
+```
+
+```python test
+def test_filter_country_column(demo, page):
+    demo.get_by_role("columnheader", name="Country").locator(
+        ".ag-header-cell-filter-button"
+    ).click()
+    page.get_by_role("textbox", name="Filter Value").fill("Zimb")
+    expect(demo.get_by_role("row")).to_have_count(2)
+    expect(demo.get_by_role("row").nth(1).get_by_role("gridcell").first).to_have_text(
+        "Zimbabwe"
     )
 ```
 
@@ -168,7 +215,45 @@ def ag_grid_column_filter_types():
     )
 ```
 
+```python test
+def test_typed_filters_on_gantt_data(demo):
+    expect(demo.get_by_role("columnheader")).to_have_text([
+        "Task",
+        "Start",
+        "Duration",
+        "Resource",
+    ])
+    for name in ["Task", "Start", "Duration", "Resource"]:
+        header = demo.get_by_role("columnheader", name=name)
+        expect(header.locator(".ag-header-cell-filter-button")).to_have_count(1)
+    row = demo.get_by_role("row", name="Task 2 2/20/2016 25 B", exact=True)
+    expect(row.get_by_role("gridcell")).to_have_text(["Task 2", "2/20/2016", "25", "B"])
+```
+
 📊 **Dataset source:** [GanttChart-updated.csv](https://raw.githubusercontent.com/plotly/datasets/master/GanttChart-updated.csv)
+
+To show an inline filter input below the column headers, set `floating_filter: True` in the column definition (or in `default_col_def` to apply it to every column).
+
+### Multi-Column Filter (Enterprise)
+
+The enterprise `agMultiColumnFilter` combines several filter types on a single column:
+
+```python
+column_defs = [
+    {
+        "field": "athlete",
+        "filter": "agMultiColumnFilter",
+        "filter_params": {
+            "filters": [
+                {"filter": "agTextColumnFilter"},
+                {"filter": "agSetColumnFilter"},
+            ],
+        },
+    },
+]
+```
+
+Enterprise filters may require loading their modules explicitly via the `enterprise_modules` prop — for example `SetFilterModule` for `agSetColumnFilter`, `MultiFilterModule` for `agMultiColumnFilter`, and `FiltersToolPanelModule` for the filter tool panel (shown with `side_bar=True`). See [Functionality you need is not available/working in Reflex](#functionality-you-need-is-not-available/working-in-reflex) below.
 
 ## Row Sorting
 
@@ -201,11 +286,23 @@ def ag_grid_simple_row_sorting():
     )
 ```
 
+```python test
+def test_sort_by_population_but_not_country(demo):
+    country = demo.get_by_role("columnheader", name="Country")
+    population = demo.get_by_role("columnheader", name="Population")
+    country.click()
+    expect(country).not_to_have_attribute("aria-sort", re.compile("."))
+    population.click()
+    expect(population).to_have_attribute("aria-sort", "ascending")
+    first_row = demo.get_by_role("row", name=re.compile("^Sao Tome and Principe "))
+    expect(first_row).to_have_attribute("aria-rowindex", "2")
+```
+
 📊 **Dataset source:** [gapminder2007.csv](https://raw.githubusercontent.com/plotly/datasets/master/gapminder2007.csv)
 
 ## Row Selection
 
-Row Selection is enabled using the `row_selection` attribute. Setting it to `multiple` allows users to select multiple rows at a time. You can use the `checkbox_selection` column definition attribute to render checkboxes for selection.
+Row Selection is enabled using the `row_selection` attribute. Setting its `mode` to `"multiRow"` allows users to select multiple rows at a time, and renders a selection column of checkboxes by default.
 
 ```python demo exec
 import reflex as rx
@@ -216,7 +313,7 @@ import pandas as pd
 df = pd.read_csv("data/gapminder2007.csv")
 
 column_defs = [
-    {"field": "country", "checkboxSelection": True},
+    {"field": "country"},
     {"field": "pop", "headerName": "Population"},
     {"field": "continent"},
 ]
@@ -227,13 +324,54 @@ def ag_grid_simple_row_selection():
         id="ag_grid_basic_row_selection",
         row_data=df.to_dict("records"),
         column_defs=column_defs,
-        row_selection={"mode": "multiple"},
+        row_selection={"mode": "multiRow"},
         width="100%",
         height="40vh",
     )
 ```
 
+```python test
+def test_select_multiple_rows_with_checkboxes(demo):
+    albania = demo.get_by_role("row", name=re.compile("Albania"))
+    algeria = demo.get_by_role("row", name=re.compile("Algeria"))
+    expect(albania).to_be_visible()
+    expect(algeria).to_be_visible()
+    expect(albania.get_by_role("checkbox")).to_have_count(1)
+    albania.get_by_role("checkbox").check()
+    algeria.get_by_role("checkbox").check()
+    expect(albania).to_have_attribute("aria-selected", "true")
+    expect(algeria).to_have_attribute("aria-selected", "true")
+```
+
 📊 **Dataset source:** [gapminder2007.csv](https://raw.githubusercontent.com/plotly/datasets/master/gapminder2007.csv)
+
+### Handling Selection Changes
+
+Use the `on_selection_changed` event trigger to react to selection changes. The event handler receives the selected rows directly as a `list[dict]` — not an event object, so don't try to read the rows from `event["rows"]` or through the grid API:
+
+```python
+class GridSelectionState(rx.State):
+    selected_rows: list[dict] = []
+
+    @rx.event
+    def handle_selection_changed(self, selected_rows: list[dict]):
+        self.selected_rows = selected_rows
+        return rx.toast(f"Selected {len(selected_rows)} rows")
+
+
+def grid_with_selection():
+    return rxe.ag_grid(
+        id="selection_grid",
+        row_data=df.to_dict("records"),
+        column_defs=column_defs,
+        row_selection={"mode": "multiRow"},
+        on_selection_changed=GridSelectionState.handle_selection_changed,
+        width="100%",
+        height="40vh",
+    )
+```
+
+An event handler annotated as `def handle(self, event: dict)` raises an `EventHandlerArgTypeMismatchError`, since the trigger passes a `list[dict]`.
 
 ## Editing
 
@@ -336,6 +474,17 @@ def ag_grid_simple_pagination():
         pagination_page_size_selector=[10, 40, 100],
         width="100%",
         height="40vh",
+    )
+```
+
+```python test
+def test_paginate_ten_rows_per_page(demo):
+    expect(demo.get_by_text("1 to 10 of 142. Page 1 of 15")).to_be_attached()
+    expect(demo.get_by_role("row")).to_have_count(11)
+    demo.get_by_role("button", name="Next Page").click()
+    expect(demo.get_by_text("11 to 20 of 142. Page 2 of 15")).to_be_attached()
+    expect(demo.get_by_role("row").nth(1).get_by_role("gridcell").first).to_have_text(
+        "Benin"
     )
 ```
 
@@ -592,7 +741,7 @@ import pandas as pd
 df = pd.read_csv("data/gapminder2007.csv")
 
 column_defs = [
-    {"field": "country", "checkboxSelection": True},
+    {"field": "country"},
     {"field": "pop"},
     {"field": "continent"},
 ]
@@ -605,7 +754,7 @@ def ag_grid_api_simple():
             id="ag_grid_basic_row_selection",
             row_data=df.to_dict("records"),
             column_defs=column_defs,
-            row_selection="single",
+            row_selection={"mode": "multiRow"},
             width="100%",
             height="40vh",
         ),
@@ -614,6 +763,17 @@ def ag_grid_api_simple():
         spacing="4",
         width="100%",
     )
+```
+
+```python test
+def test_select_all_and_deselect_all(demo):
+    rows = demo.get_by_role("row", name=re.compile("Afghanistan|Albania|Algeria"))
+    demo.get_by_role("button", name="Select All", exact=True).click()
+    for i in range(3):
+        expect(rows.nth(i)).to_have_attribute("aria-selected", "true")
+    demo.get_by_role("button", name="Deselect All").click()
+    for i in range(3):
+        expect(rows.nth(i)).to_have_attribute("aria-selected", "false")
 ```
 
 📊 **Dataset source:** [gapminder2007.csv](https://raw.githubusercontent.com/plotly/datasets/master/gapminder2007.csv)
@@ -666,6 +826,17 @@ def ag_grid_api_simple2():
         spacing="4",
         width="100%",
     )
+```
+
+```python test
+def test_export_csv_and_resize_columns(demo, page):
+    with page.expect_download() as download:
+        demo.get_by_role("button", name="Export").click()
+    assert download.value.suggested_filename == "export.csv"
+    header = demo.get_by_role("columnheader", name="Country")
+    width = header.evaluate("el => el.style.width")
+    demo.get_by_role("button", name="Resize Columns").click()
+    expect(header).not_to_have_css("width", width)
 ```
 
 📊 **Dataset source:** [gapminder2007.csv](https://raw.githubusercontent.com/plotly/datasets/master/gapminder2007.csv)
@@ -723,3 +894,7 @@ def ag_grid_api_argument():
 The react code for the `get_data_as_csv` method of the AG Grid API is `getDataAsCsv = (params?: CsvExportParams) => string  |  undefined;`. Here the function returns a `string` (or undefined).
 
 In Reflex to handle this returned value it is necessary to pass a `callback` as an argument to the `get_data_as_csv` method that will get the returned value. In this example the `handle_get_data` event handler is passed as the callback. This event handler will be called with the returned value from the `get_data_as_csv` method.
+
+## Migration notes
+
+The upcoming reflex-enterprise 0.9.7 release upgrades AG Grid to 36.2.0. Read the [migration guide for reflex-enterprise 0.9.7](/docs/enterprise/ag-grid/upgrading-to-36-2/) for changes to custom CSS, overlays, column definitions, and integrated charts.

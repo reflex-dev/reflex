@@ -1,30 +1,31 @@
 """Anonymous telemetry for Reflex."""
 
-import asyncio
 import dataclasses
 import importlib.metadata
 import json
+import logging
 import multiprocessing
 import os
 import platform
 import sys
+import threading
+import urllib.request
 import uuid
-import warnings
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
 from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.environment import environment
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils.decorator import once, once_unless_none
 from reflex_base.utils.exceptions import ReflexError
-from typing_extensions import NotRequired
 
-from reflex.utils import console, processes
+from reflex.utils import processes
 from reflex.utils.js_runtimes import get_bun_version, get_node_version
 from reflex.utils.prerequisites import (
     ensure_reflex_installation_id,
@@ -33,7 +34,8 @@ from reflex.utils.prerequisites import (
     mark_uuid_distinct_id_semantics,
 )
 
-UTC = timezone.utc
+logger = logging.getLogger(__name__)
+
 POSTHOG_API_URL: str = "https://app.posthog.com/capture/"
 
 
@@ -79,7 +81,8 @@ def _retrieve_cpu_info() -> CpuInfo | None:
                 cpuinfo["manufacturer_id"] = cpu_data["Manufacturer"]
                 cpuinfo["model_name"] = cpu_data["Name"]
         elif platform_os == "Linux":
-            output = processes.execute_command_and_return_output("lscpu")
+            # Force the C locale so the field names below aren't translated.
+            output = processes.execute_command_and_return_output("LC_ALL=C lscpu")
             if output:
                 lines = output.split("\n")
                 for line in lines:
@@ -102,7 +105,7 @@ def _retrieve_cpu_info() -> CpuInfo | None:
                 "uname -m"
             )
     except Exception as err:
-        console.error(f"Failed to retrieve CPU info. {err}")
+        logger.error(f"Failed to retrieve CPU info. {err}")
         return None
 
     return (
@@ -236,6 +239,9 @@ def get_reflex_package_versions() -> dict[str, str]:
     Returns:
         A mapping of Reflex subpackage name to installed version, sorted by name.
     """
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
     try:
         requirements = importlib.metadata.requires("reflex") or ()
     except importlib.metadata.PackageNotFoundError:
@@ -328,7 +334,7 @@ def _get_event_defaults() -> _DefaultEvent | None:
         The default event data.
     """
     if (installation_id := ensure_reflex_installation_id()) is None:
-        console.debug("Could not get installation_id")
+        logger.debug("Could not get installation_id")
         return None
     cpuinfo = get_cpu_info()
     properties: _Properties = {
@@ -430,10 +436,15 @@ def _prepare_event(
 
 
 def _send_event(event_data: _Event) -> bool:
-    import httpx
-
+    # urllib keeps httpx2 and its import cost out of the backend workers, which
+    # only ever send from here.
+    request = urllib.request.Request(
+        POSTHOG_API_URL,
+        data=json.dumps(event_data).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     try:
-        httpx.post(POSTHOG_API_URL, json=event_data)
+        urllib.request.urlopen(request, timeout=5).close()
     except Exception:
         return False
     else:
@@ -463,7 +474,209 @@ def _send(
     return False
 
 
-background_tasks = set()
+_executor_lock = threading.Lock()
+_executor: ThreadPoolExecutor | None = None
+
+
+def _get_telemetry_executor() -> ThreadPoolExecutor:
+    """Return the process-wide, lazily-created telemetry executor.
+
+    A single-worker thread pool runs all telemetry collection and delivery off
+    the caller's thread — in particular the asyncio event loop, which the
+    blocking syscalls, subprocess calls and synchronous HTTP request used to
+    gather and post an event would otherwise stall. The pool's queue serializes
+    events through the one worker, and the interpreter drains it at exit via
+    ``concurrent.futures``' atexit handler.
+
+    Returns:
+        The shared single-worker telemetry executor.
+    """
+    global _executor
+    if _executor is None:
+        with _executor_lock:
+            if _executor is None:
+                _executor = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="reflex-telemetry"
+                )
+    return _executor
+
+
+def _shutdown_executor(timeout: float = 2) -> bool:
+    """Deliver queued telemetry and stop the worker thread.
+
+    Called by a supervisor right before it forks workers, so no telemetry
+    thread is alive at the fork. A send that stalls past the timeout (e.g. on
+    a DNS lookup) is abandoned so it cannot hold up startup, and the caller
+    must then not fork.
+
+    Args:
+        timeout: Maximum number of seconds to wait for queued telemetry.
+
+    Returns:
+        Whether the worker thread has stopped, i.e. whether forking is safe.
+    """
+    global _executor
+    if (executor := _executor) is None:
+        return True
+    drained = _flush(timeout)
+    if not drained:
+        logger.debug(f"Telemetry did not drain within {timeout}s before forking.")
+    # Stay published while stopping: a racing send() then fails to submit (and
+    # is suppressed) instead of starting a second pool before the fork.
+    executor.shutdown(wait=drained, cancel_futures=True)
+    with _executor_lock:
+        if _executor is executor:
+            _executor = None
+    return not any(thread.is_alive() for thread in executor._threads)
+
+
+def _reset_executor_after_fork() -> None:
+    """Drop the inherited executor and lock; the child owns neither's thread."""
+    global _executor, _executor_lock
+    _executor_lock = threading.Lock()
+    _executor = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_executor_after_fork)
+
+
+def _current_registration_context() -> RegistrationContext | None:
+    """Return the caller's RegistrationContext, or None if none is attached.
+
+    Unlike ``ensure_context()`` this never attaches a context to the caller: a
+    thread that has none keeps none.
+
+    Returns:
+        The attached RegistrationContext, or None.
+    """
+    try:
+        return RegistrationContext.get()
+    except LookupError:
+        return None
+
+
+def _run_suppressed(
+    registration_context: RegistrationContext | None,
+    fn: Callable[..., Any],
+    /,
+    *args,
+    **kwargs,
+) -> None:
+    """Run ``fn`` in the worker thread, never letting a failure escape.
+
+    The submitting thread's RegistrationContext is attached for the duration of
+    the call, so the config the app already loaded is reused instead of the
+    worker importing ``rxconfig.py`` again into a context of its own.
+
+    Telemetry must never break the app, so any error (including a failed send)
+    is reported at debug level and otherwise discarded.
+
+    Caveat: a job submitted before any context exists runs without one, so a
+    config lookup inside it attaches a context of the worker's own that later
+    context-less jobs then reuse. Harmless for a Reflex app (one app, one config
+    per process), and once the app's context has loaded its config, every
+    subsequent send carries that context in and overrides the worker's.
+
+    Args:
+        registration_context: The submitter's RegistrationContext, or None when
+            it had none attached.
+        fn: The callable to run.
+        args: Positional arguments forwarded to ``fn``.
+        kwargs: Keyword arguments forwarded to ``fn``.
+    """
+    token = (
+        None
+        if registration_context is None
+        else RegistrationContext.set(registration_context)
+    )
+    try:
+        fn(*args, **kwargs)
+    except Exception as err:
+        logger.debug(f"Failed to process telemetry event: {err}")
+    finally:
+        if token is not None:
+            RegistrationContext.reset(token)
+
+
+def _submit(fn: Callable[..., Any], /, *args, **kwargs) -> None:
+    """Queue telemetry work on the background executor, swallowing all errors.
+
+    The caller's RegistrationContext travels with the job so event collection
+    sees the same config (and registrations) the caller does.
+
+    Args:
+        fn: The callable to run in the telemetry worker thread.
+        args: Positional arguments forwarded to ``fn``.
+        kwargs: Keyword arguments forwarded to ``fn``.
+    """
+    registration_context = _current_registration_context()
+    with suppress(Exception):
+        _get_telemetry_executor().submit(
+            _run_suppressed, registration_context, fn, *args, **kwargs
+        )
+
+
+def _flush(timeout: float | None = None) -> bool:
+    """Block until telemetry queued before this call has been processed.
+
+    The executor has a single worker draining a FIFO queue, so waiting on a
+    sentinel submitted now guarantees every previously-queued event has been
+    handled. Intended for tests and best-effort shutdown; ordinary call sites
+    fire and forget.
+
+    Args:
+        timeout: Maximum number of seconds to wait, or ``None`` to wait
+            indefinitely.
+
+    Returns:
+        ``True`` if the queue drained (or no worker was ever started),
+        ``False`` if the wait timed out before the queue emptied.
+    """
+    if _executor is None:
+        return True
+    try:
+        _executor.submit(lambda: None).result(timeout)
+    except Exception:
+        return False
+    return True
+
+
+def _spool_event(
+    spool: Path, event: str, properties: dict[str, Any] | None, kwargs: dict[str, Any]
+) -> None:
+    """Append an event to a spool file for another process to send.
+
+    Args:
+        spool: The spool file.
+        event: The event name.
+        properties: The event's structured payload.
+        kwargs: Additional event data.
+    """
+    with suppress(Exception), spool.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"event": event, "properties": properties, "kwargs": kwargs})
+            + "\n"
+        )
+
+
+def send_spooled(spool: Path) -> None:
+    """Send the events a compile child spooled, then remove the spool.
+
+    Args:
+        spool: The spool file (see ``REFLEX_TELEMETRY_SPOOL``).
+    """
+    try:
+        lines = spool.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    with suppress(OSError):
+        spool.unlink(missing_ok=True)
+    for line in lines:
+        with suppress(Exception):
+            entry = json.loads(line)
+            send(entry["event"], properties=entry["properties"], **entry["kwargs"])
+
 
 _legacy_alias_attempted = False
 
@@ -497,8 +710,7 @@ def _maybe_alias_legacy_distinct_id(telemetry_enabled: bool | None) -> None:
             # Don't latch: a later enabled send in this process should retry.
             return
 
-        # Latch before the alias send below (which re-enters send()) so it cannot
-        # recurse and so the attempt happens at most once per process.
+        # Latch first so the attempt happens at most once per process.
         _legacy_alias_attempted = True
 
         # Resolve the installation id first: a brand-new install is created and
@@ -510,8 +722,10 @@ def _maybe_alias_legacy_distinct_id(telemetry_enabled: bool | None) -> None:
 
         # distinct_id is the UUID form (set by get_event_defaults); send the
         # legacy integer as ``alias`` so PostHog coerces it to the same float as
-        # the historic events and merges the two persons.
-        send("$create_alias", telemetry_enabled, properties={"alias": installation_id})
+        # the historic events and merges the two persons. Delivered on the
+        # calling thread: this runs from the worker, or from a caller that must
+        # not start one.
+        _send("$create_alias", telemetry_enabled, properties={"alias": installation_id})
 
         # Record the new semantics regardless of outcome; we must not retry every
         # run even if the lossy legacy id failed to match.
@@ -527,6 +741,14 @@ def send(
 ):
     """Send anonymous telemetry for Reflex.
 
+    The event is collected and delivered on a dedicated single-worker thread
+    pool, so neither the data gathering (blocking syscalls and subprocess calls)
+    nor the synchronous HTTP request blocks the caller — in particular the
+    asyncio event loop serving a running app. Delivery is best-effort: any
+    failure is suppressed and never surfaces to the caller. A caller that must
+    not start a thread (a process about to fork) uses ``_process_event``
+    directly instead.
+
     Args:
         event: The event name.
         telemetry_enabled: Whether to send the telemetry (If None, get from config).
@@ -534,28 +756,42 @@ def send(
             properties. Preferred over ``kwargs`` for new events.
         kwargs: Additional data to send with the event.
     """
+    with suppress(Exception):
+        if telemetry_enabled is None:
+            telemetry_enabled = get_config().telemetry_enabled
+        if not telemetry_enabled:
+            return
+        if (spool := environment.REFLEX_TELEMETRY_SPOOL.get()) is not None:
+            _spool_event(spool, event, properties, kwargs)
+            return
+        # Only spin up the worker pool when there is actually something to send.
+        if telemetry_enabled:
+            _submit(
+                _process_event,
+                event,
+                telemetry_enabled,
+                properties=properties,
+                **kwargs,
+            )
+
+
+def _process_event(
+    event: str,
+    telemetry_enabled: bool,
+    *,
+    properties: dict[str, Any] | None = None,
+    **kwargs,
+) -> None:
+    """Collect and deliver a single telemetry event from the worker thread.
+
+    Args:
+        event: The event name.
+        telemetry_enabled: Whether telemetry is enabled.
+        properties: Structured payload merged into the event properties.
+        kwargs: Additional allow-listed event data.
+    """
     _maybe_alias_legacy_distinct_id(telemetry_enabled)
-
-    async def async_send(  # noqa: RUF029
-        event: str,
-        telemetry_enabled: bool | None,
-        properties: dict[str, Any] | None,
-        **kwargs,
-    ):
-        return _send(event, telemetry_enabled, properties=properties, **kwargs)
-
-    try:
-        # Within an event loop context, send the event asynchronously.
-        task = asyncio.create_task(
-            async_send(event, telemetry_enabled, properties, **kwargs),
-            name=f"reflex_send_telemetry_event|{event}",
-        )
-        background_tasks.add(task)
-        task.add_done_callback(background_tasks.discard)
-    except RuntimeError:
-        # If there is no event loop, send the event synchronously.
-        warnings.filterwarnings("ignore", category=RuntimeWarning)
-        _send(event, telemetry_enabled, properties=properties, **kwargs)
+    _send(event, telemetry_enabled, properties=properties, **kwargs)
 
 
 def send_error(error: Exception, context: str):

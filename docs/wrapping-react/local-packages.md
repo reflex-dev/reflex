@@ -6,7 +6,7 @@ title: Wrapping Local Packages
 import reflex as rx
 ```
 
-# Assets
+# Wrapping Local Packages
 
 If a wrapped component depends on assets such as images, scripts, or
 stylesheets, these can be kept adjacent to the component code and
@@ -127,7 +127,7 @@ code.
 
 These package specifiers can be used for `library` or `lib_dependencies`.
 
-```python demo exec toggle
+```python demo exec
 class GithubComponent(rx.Component):
     library = "@masenf/hello-react@github:masenf/hello-react"
     tag = "Counter"
@@ -140,6 +140,15 @@ def github_component_example():
     return GithubComponent.create()
 ```
 
+```python test
+def test_github_counter_increments(demo):
+    expect(demo.get_by_role("heading", name="Counter")).to_be_visible()
+    expect(demo.locator("strong")).to_have_text("0")
+    demo.get_by_role("button", name="Increment by one").click()
+    demo.get_by_role("button", name="Increment by one").click()
+    expect(demo.locator("strong")).to_have_text("2")
+```
+
 Although more complicated, this approach is useful when the local components
 have additional dependencies or build steps required to prepare the component
 for use.
@@ -149,6 +158,11 @@ Some important notes regarding this approach:
 - The repo or archive must contain a `package.json` file.
 - `prepare` or `build` scripts will NOT be executed. The distribution archive,
   directory, or repo must already contain the built javascript files (this is common).
+- When pointing at a local _directory_, the package manager links the files in
+  place instead of copying them, so the bundler resolves that package's own
+  runtime dependencies from the directory itself. Run `npm install` (or `bun
+  install`) inside the local package directory, or reference a packed archive
+  created with `npm pack` instead.
 
 ````md alert
 # Ensure CSS files are exported in `package.json`

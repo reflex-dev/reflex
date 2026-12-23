@@ -52,9 +52,15 @@ A state class is made up of two parts: vars and event handlers.
 
 **Event handlers** are functions that modify these vars in response to events.
 
+State declarations cannot reuse framework method or bookkeeping names, such as
+`get_state`, `get_delta`, or `dirty_vars`. Reflex checks these names when
+creating a state class and when adding vars, event handlers, or route arguments
+dynamically. Rename a conflicting declaration and update its references. Ordinary
+backend names such as `_count` remain supported.
+
 These are the main concepts to understand how state works in Reflex:
 
-```python eval
+```python eval notest
 rx.grid(
     definition(
         "Base Var",
@@ -110,13 +116,13 @@ rx.grid(
 
 ## Example
 
-Here is a example of how to use state within a Reflex app.
+Here is an example of how to use state within a Reflex app.
 Click the text to change its color.
 
 ```python demo exec
 class ExampleState(rx.State):
     # A base var for the list of colors to cycle through.
-    colors: list[str] = ["black", "red", "green", "blue", "purple"]
+    colors: list[str] = ["var(--gray-12)", "red", "green", "blue", "purple"]
 
     # A base var for the index of the current color.
     index: int = 0
@@ -145,6 +151,15 @@ def index():
         color=ExampleState.color,
         _hover={"cursor": "pointer"},
     )
+```
+
+```python test
+def test_click_cycles_heading_color(demo):
+    heading = demo.get_by_role("heading", name="Welcome to Reflex!")
+    heading.click()
+    expect(heading).to_have_css("color", "rgb(255, 0, 0)")
+    heading.click()
+    expect(heading).to_have_css("color", "rgb(0, 128, 0)")
 ```
 
 The base vars are `colors` and `index`. They are the only vars in the app that

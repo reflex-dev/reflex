@@ -1,50 +1,43 @@
 # General App Settings
 
-The **General App Settings** section lets you manage key aspects of your app, including its name, ID, and deletion. This is your central place to view and update your app’s core information.
+Open **Apps**, choose the app, and select **Settings** to manage its name, Git connection, and instructions. In a thread, open **+** → **App settings** for visibility, copies, and exports.
 
+## General Information
 
-```python exec
-import reflex as rx
+Edit **Name** or **Description** and select **Save**. Copy the **App ID** when support or another Reflex service asks for the exact app. To link the app's main version to a repository, use [Git repository](/docs/ai/features/connect-to-github/).
 
+## App instructions
 
-def render_image():
-    return rx.el.div(
-        rx.image(
-            src="https://web.reflex-assets.dev/ai_builder/app_lifecycle/general_light.avif",
-            alt="General app settings in Reflex AI Builder",
-            class_name="rounded-md h-auto",
-            border=f"0.81px solid {rx.color('slate', 5)}",
-        ),
-        class_name="w-full flex flex-col rounded-md",
-    )
-```
+On the app's **Settings** tab, find **Knowledge** and select **Edit** beside **App instructions**. These instructions supplement the project's [Knowledge](/docs/ai/features/knowledge/). For a supplier dashboard, you could ask the agent to keep a link to the original purchase order on every report. Keep shared delivery rules in project knowledge so other apps and threads can use them.
 
-```python eval
-rx.el.div(render_image())
-```
+## Visibility
 
+**Visibility** controls who can see the app in Reflex. Your plan and permissions determine which options are available.
 
-## How to Access Settings
+- **Only me** limits visibility to the creator and project admins. Only the creator can switch into or out of this setting.
+- **Project** makes it available within the project.
+- **Public** allows people outside the project to view the app in Reflex.
 
-1. In the AI Builder workspace, on the top bar click the more 3 dots icon and then click the **Settings** tab.
-2. This will open the **Settings** tab to see your app’s main settings.
+Review the source and sample data before making an app public. To control who can sign in to the running app, configure [app authentication](/docs/ai/features/user-authentication/).
 
-## What You Can Do
+## Reuse and Export
 
-- **Change App Name**
-  Update the name of your app to reflect its purpose or version.
+In the thread's **App settings**, open **Copies & exports**. Choose the action that fits your goal.
 
-- **Change App Visibility**
-  Update the visibility of your app to public or private.
+- [Save as a template](/docs/ai/overview/templates/)
+- [Copy the app](/docs/ai/app-lifecycle/copy-app/)
+- [Download the source](/docs/ai/app-lifecycle/download-app/)
 
-- **View App ID**
-  Find the unique identifier for your app, which can be used for integrations or support.
+````md guide-frame 866
+![The Copies & exports section with Copy, Save as Template, and Download source code.](/docs/platform-guides/editor-exports.png)
 
-- **Fork App**
-  Fork your app to create a copy of it.
+Choose Copy for an independent app, Save as Template for reuse, or Download source code for local development.
+````
 
--- **Download App**
-  Download your app to your local machine.
+If you opened another app in the same thread, you may see fewer actions. Open the app's own thread to manage its settings.
 
-- **Delete App**
-  Permanently remove an app you no longer need. **Warning:** This action cannot be undone.
+## Move or delete an app
+
+On the app's **Settings** tab, find **Move or delete**. In the **Project** row, select **Move app** to transfer the app, its threads, and its secrets to another project in the same organization. Check access in the destination project before moving it.
+
+**Delete app** permanently removes the app. You can also find this action under **Danger zone** in the thread's **App settings**. Check the app name and ID, and download any source you need to keep before confirming.

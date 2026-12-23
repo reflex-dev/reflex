@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 from collections.abc import Iterator, Sequence
 from typing import Any
 
 from reflex_base.components.component import BaseComponent, Component, ComponentStyle
-from reflex_base.components.tags import Tag
+from reflex_base.components.tags import CommonTag
 from reflex_base.components.tags.tagless import Tagless
 from reflex_base.environment import PerformanceMode, environment
-from reflex_base.utils import console
 from reflex_base.utils.decorator import once
-from reflex_base.utils.imports import ParsedImportDict
 from reflex_base.vars import BooleanVar, ObjectVar, Var
 from reflex_base.vars.base import GLOBAL_CACHE, VarData
 from reflex_base.vars.sequence import LiteralStringVar
+
+logger = logging.getLogger(__name__)
 
 
 @once
@@ -39,7 +41,7 @@ def validate_str(value: str):
     perf_mode = get_performance_mode()
     if perf_mode != PerformanceMode.OFF and value.startswith("reflex___state"):
         if perf_mode == PerformanceMode.WARN:
-            console.warn(
+            logger.warning(
                 f"Output includes {value!s} which will be displayed as a string. If you are calling `str` on a Var, consider using .to_string() instead."
             )
         elif perf_mode == PerformanceMode.RAISE:
@@ -84,9 +86,8 @@ class Bare(Component):
             The hooks for the component.
         """
         hooks = super()._get_all_hooks_internal()
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                hooks |= component._get_all_hooks_internal()
+        for component in self._contents_components():
+            hooks |= component._get_all_hooks_internal()
         return hooks
 
     def _get_all_hooks(self) -> dict[str, VarData | None]:
@@ -96,50 +97,9 @@ class Bare(Component):
             The hooks for the component.
         """
         hooks = super()._get_all_hooks()
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                hooks |= component._get_all_hooks()
+        for component in self._contents_components():
+            hooks |= component._get_all_hooks()
         return hooks
-
-    def _get_all_imports(self, collapse: bool = False) -> ParsedImportDict:
-        """Include the imports for the component.
-
-        Args:
-            collapse: Whether to collapse the imports.
-
-        Returns:
-            The imports for the component.
-        """
-        imports = super()._get_all_imports(collapse=collapse)
-        if isinstance(self.contents, Var):
-            var_data = self.contents._get_all_var_data()
-            if var_data:
-                imports |= {k: list(v) for k, v in var_data.imports}
-        return imports
-
-    def _get_all_dynamic_imports(self) -> set[str]:
-        """Get dynamic imports for the component.
-
-        Returns:
-            The dynamic imports.
-        """
-        dynamic_imports = super()._get_all_dynamic_imports()
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                dynamic_imports |= component._get_all_dynamic_imports()
-        return dynamic_imports
-
-    def _get_all_custom_code(self) -> dict[str, None]:
-        """Get custom code for the component.
-
-        Returns:
-            The custom code.
-        """
-        custom_code = super()._get_all_custom_code()
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                custom_code |= component._get_all_custom_code()
-        return custom_code
 
     def _get_all_app_wrap_components(
         self, *, ignore_ids: set[int] | None = None
@@ -156,37 +116,69 @@ class Bare(Component):
         app_wrap_components = super()._get_all_app_wrap_components(
             ignore_ids=ignore_ids
         )
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                component_id = id(component)
-                if isinstance(component, Component) and component_id not in ignore_ids:
-                    ignore_ids.add(component_id)
-                    app_wrap_components |= component._get_all_app_wrap_components(
-                        ignore_ids=ignore_ids
-                    )
+        for component in self._contents_components():
+            component_id = id(component)
+            if isinstance(component, Component) and component_id not in ignore_ids:
+                ignore_ids.add(component_id)
+                app_wrap_components |= component._get_all_app_wrap_components(
+                    ignore_ids=ignore_ids
+                )
         return app_wrap_components
 
-    def _get_all_refs(self) -> dict[str, None]:
-        """Get the refs for the children of the component.
+    @functools.cached_property
+    def _get_component_prop_property(self) -> Sequence[BaseComponent]:
+        """The components of the props and of the var rendered for the contents.
+
+        The compiler and the import, custom code, dynamic import and ref collectors
+        follow this traversal, so components a custom ``to_string()`` brings count.
 
         Returns:
-            The refs for the children.
+            Each component of the props, then the rendered var's others.
         """
-        refs = super()._get_all_refs()
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                refs |= component._get_all_refs()
-        return refs
+        components = super()._get_component_prop_property
+        seen = {id(component) for component in components}
+        return [
+            *components,
+            *(c for c in self._contents_components() if id(c) not in seen),
+        ]
 
-    def _render(self) -> Tag:
-        contents = (
-            Var.create(self.contents)
-            if not isinstance(self.contents, Var)
-            else self.contents
-        )
-        if isinstance(contents, (BooleanVar, ObjectVar)):
-            return Tagless(contents=f"{contents.to_string()!s}")
-        return Tagless(contents=f"{contents!s}")
+    def _contents_vars(self) -> tuple[Var, ...]:
+        """The contents and, when it differs, the var rendered for them, built once.
+
+        The rendered var shows booleans and objects as their string form.
+
+        Returns:
+            The vars, the rendered one last.
+        """
+        cached = self.__dict__.get("_vars_cache")
+        # The base class's vars cache, dropped with the other compile caches.
+        if cached is not None:
+            return cached
+        contents = self.contents
+        rendered = contents if isinstance(contents, Var) else Var.create(contents)
+        if isinstance(rendered, (BooleanVar, ObjectVar)):
+            rendered = rendered.to_string()
+        cached = (contents,) if rendered is contents else (contents, rendered)
+        self._vars_cache = cached
+        return cached
+
+    def _contents_components(self) -> Iterator[BaseComponent]:
+        """The components carried by the contents and the var rendered for them.
+
+        A custom ``to_string()`` can bring components the contents lack.
+
+        Yields:
+            Each component once, those of the contents first.
+        """
+        seen: set[int] = set()
+        for var in self._contents_vars():
+            for component in _components_from_var(var):
+                if id(component) not in seen:
+                    seen.add(id(component))
+                    yield component
+
+    def _render(self) -> CommonTag:
+        return Tagless(contents=f"{self._contents_vars()[-1]!s}")
 
     def render(self) -> dict:
         """Render the component as a dictionary.
@@ -196,14 +188,7 @@ class Bare(Component):
         Returns:
             The rendered component.
         """
-        contents = (
-            Var.create(self.contents)
-            if not isinstance(self.contents, Var)
-            else self.contents
-        )
-        if isinstance(contents, (BooleanVar, ObjectVar)):
-            return {"contents": f"{contents.to_string()!s}"}
-        return {"contents": f"{contents!s}"}
+        return {"contents": f"{self._contents_vars()[-1]!s}"}
 
     def _add_style_recursive(
         self, style: ComponentStyle, theme: Component | None = None
@@ -221,11 +206,10 @@ class Bare(Component):
 
         are_components_touched = False
 
-        if isinstance(self.contents, Var):
-            for component in _components_from_var(self.contents):
-                if isinstance(component, Component):
-                    component._add_style_recursive(style, theme)
-                    are_components_touched = True
+        for component in self._contents_components():
+            if isinstance(component, Component):
+                component._add_style_recursive(style, theme)
+                are_components_touched = True
 
         if are_components_touched:
             GLOBAL_CACHE.clear()
@@ -242,6 +226,6 @@ class Bare(Component):
             ignore_ids: The ids to ignore.
 
         Yields:
-            The contents if it is a Var, otherwise nothing.
+            The contents, and the var rendered for them when that differs.
         """
-        yield self.contents
+        yield from self._contents_vars()

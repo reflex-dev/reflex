@@ -1,49 +1,25 @@
 # Share App
 
-The **Share** feature makes it easy to show your app to others without deploying it.
-When you share, Reflex Build generates a unique link that points to the current version of your project in the builder.
+Send the published app's address to anyone who needs to use it. Give a teammate a project role when they need to build with you.
 
-```python exec
-import reflex as rx
+## Send someone the running app
 
+Open the app under **Apps** and select **Open app** to visit the published version. To copy its address, open **Production** and select **Copy link** in the **Domains** row. In a thread, **Open app** is also in the **Publishing** view. [App sign-in settings](/docs/ai/features/user-authentication/) determine who can enter the app.
 
-def render_image():
-    return rx.el.div(
-        rx.image(
-            src="https://web.reflex-assets.dev/ai_builder/app_lifecycle/share_light.avif",
-            alt="Sharing an app in Reflex AI Builder",
-            class_name="rounded-md h-auto",
-            border=f"0.81px solid {rx.color('slate', 5)}",
-        ),
-        class_name="w-full flex flex-col rounded-md",
-    )
-```
+**Open app** and **Copy link** appear only while the app is running. If the app has never been published, save the thread to main and publish it first. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/).
 
-```python eval
-rx.el.div(render_image())
-```
+````md guide-callout tip
+### Check access before sharing
 
-## How to Share
+Open it in a separate browser profile with the same access as the intended user. Check that it opens the right app and that sign-in works as expected.
+````
 
-1. In the AI Builder workspace, click on the arrow down icon next to the deploy button and click on the **Share** button.
-2. A popup will appear with a **shareable link**.
-3. Copy the link and send it to teammates, collaborators, or stakeholders.
+If you ask the agent to share the app, it can offer a **Share this app** card. Select **Share** on the card to copy the published link or add people to the project.
 
+## Invite a teammate to build
 
-## What Others See
+Open **Invite members** in the sidebar's project menu, or **Members** in project settings, and select **Add member**. Choose people from your organization and pick a project role for each. Confirm the count on the button, such as **Add 1 member**. The role applies across the project, so check the project name in the dialog. Adding members requires the Enterprise plan and permission to manage the project's members.
 
-- The link opens a **read-only view** of your app generation.
-- Recipients can see the app preview but cannot make edits.
-- This makes it safe to share work-in-progress versions for quick feedback.
+The list shows only people who already belong to the organization. If someone is missing, an organization admin must add them first. See [Members & Seats](/docs/ai/organization/members/).
 
-
-## Common Use Cases
-
-- **Get Feedback Quickly**
-  Share a work-in-progress version with your team before deploying.
-
-- **Demo Features**
-  Send a link to showcase a new component, layout, or integration.
-
-- **Collaboration**
-  Share context with another developer before handing off to GitHub or download.
+Select the **View effective permissions** icon on a member's row to see what they can do. Access inherited from a team or an organization role stays when you remove their direct assignment. See [Managing Project Access](/docs/ai/organization/project-access/).

@@ -141,6 +141,8 @@ class FrontMatter:
         components: Component paths to document (e.g. ``["rx.button"]``).
         only_low_level: Whether to show only low-level component variants.
         title: An optional page title.
+        description: An optional SEO meta description for the page.
+        image: An optional social-preview image path/URL for the page.
         component_previews: Preview lambdas keyed by component class name.
         metadata: The full raw frontmatter mapping, including the keys modeled
             by the fields above plus any arbitrary keys a site defines (e.g.
@@ -151,6 +153,8 @@ class FrontMatter:
     only_low_level: bool
     title: str | None
     component_previews: tuple[ComponentPreview, ...]
+    description: str | None = None
+    image: str | None = None
     metadata: Mapping[str, object] = field(
         default_factory=dict, hash=False, compare=False
     )
@@ -164,11 +168,13 @@ class CodeBlock:
         language: The language identifier (e.g. "python").
         flags: Additional flags after the language (e.g. ("demo", "exec")).
         content: The code content inside the block.
+        content_line: First source line of the code (one-based), if parsed.
     """
 
     language: str | None
     flags: tuple[str, ...]
     content: str
+    content_line: int = field(default=0, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -324,20 +330,20 @@ class Document:
 
     @property
     def metadata(self) -> Mapping[str, object]:
-        """Return the raw frontmatter mapping, or an empty mapping if absent."""
+        """The raw frontmatter mapping, or an empty mapping if absent."""
         return self.frontmatter.metadata if self.frontmatter is not None else {}
 
     @property
     def headings(self) -> tuple[HeadingBlock, ...]:
-        """Return all headings in the document."""
+        """All headings in the document."""
         return tuple(b for b in self.blocks if isinstance(b, HeadingBlock))
 
     @property
     def code_blocks(self) -> tuple[CodeBlock, ...]:
-        """Return all code blocks in the document."""
+        """All code blocks in the document."""
         return tuple(b for b in self.blocks if isinstance(b, CodeBlock))
 
     @property
     def directives(self) -> tuple[DirectiveBlock, ...]:
-        """Return all directive blocks in the document."""
+        """All directive blocks in the document."""
         return tuple(b for b in self.blocks if isinstance(b, DirectiveBlock))

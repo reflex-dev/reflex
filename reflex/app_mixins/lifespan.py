@@ -7,20 +7,39 @@ import contextlib
 import dataclasses
 import functools
 import inspect
+import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
+from types import FunctionType
 from typing import TYPE_CHECKING, TypeVar, overload
 
 from reflex_base.utils import console
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
+from reflex_base.utils.types import ASGIApp, Message, Scope
 from starlette.applications import Starlette
+from starlette.routing import _DefaultLifespan
+
+from reflex.utils import prerequisites
 
 from .mixin import AppMixin
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from typing_extensions import deprecated
 
 _LifespanTaskT = TypeVar("_LifespanTaskT", bound="Callable | asyncio.Task")
+
+# Seconds shutdown waits for cancelled lifespan tasks to finish their cleanup.
+_LIFESPAN_TASK_CANCEL_TIMEOUT = 5
+
+# FastAPI's lifespan that runs one lifespan inside another, and its closure
+# cells holding them, inner first.
+_FASTAPI_MERGED_LIFESPAN = "_merge_lifespan_context.<locals>.merged_lifespan"
+_FASTAPI_MERGED_CONTEXTS = ("nested_context", "original_context")
+# The runner FastAPI 0.166+ merges into every app's lifespan for lifespan-scoped
+# dependencies.
+_FASTAPI_LIFESPAN_DEPENDENCIES = "APIRouter._lifespan_dependencies"
 
 
 def _get_task_name(task: asyncio.Task | Callable) -> str:
@@ -35,6 +54,202 @@ def _get_task_name(task: asyncio.Task | Callable) -> str:
     if isinstance(task, asyncio.Task):
         return task.get_name()
     return task.__name__  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _report_task_result(task: asyncio.Task) -> None:
+    """Re-raise the outcome of a finished lifespan task so the event loop reports it.
+
+    Args:
+        task: The finished lifespan task.
+    """
+    task.result()
+
+
+def _log_cleanup_error(task: asyncio.Task) -> None:
+    """Log an error a lifespan task raised while handling its cleanup cancellation.
+
+    Args:
+        task: The finished lifespan task.
+    """
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.error(
+            f"Lifespan task {task.get_name()} failed during cleanup.", exc_info=exc
+        )
+
+
+async def _receive_message(
+    app_task: asyncio.Task, sent: asyncio.Queue
+) -> Message | None:
+    """Wait for the next message an app sends on its lifespan scope.
+
+    Args:
+        app_task: The task running the app on the lifespan scope.
+        sent: The queue of messages the app sent.
+
+    Returns:
+        The message, or None if the app returned without sending one.
+    """
+    getter = asyncio.ensure_future(sent.get())
+    try:
+        await asyncio.wait((getter, app_task), return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if not getter.done():
+            getter.cancel()
+    if getter.done() and not getter.cancelled():
+        return getter.result()
+    # Re-raise the error that ended the app.
+    app_task.result()
+    return None
+
+
+def _is_fastapi_function(obj: object, qualname: str) -> bool:
+    """Check whether an object is a given function of FastAPI's routing module.
+
+    Args:
+        obj: The object to check.
+        qualname: The qualified name of the FastAPI function.
+
+    Returns:
+        Whether the object is that function, or a method bound from it.
+    """
+    return (
+        getattr(obj, "__module__", None) == "fastapi.routing"
+        and getattr(obj, "__qualname__", None) == qualname
+    )
+
+
+def _transformer_lifespans(transformer: Starlette) -> list[Callable]:
+    """Get the lifespans a Starlette transformer runs, looking through FastAPI's merges.
+
+    FastAPI merges an app's lifespan with those of the routers it includes and,
+    since 0.166, with a runner for lifespan-scoped dependencies, so the lifespan
+    passed to the app is only reachable through the merged one's closure. The
+    dependency runner is FastAPI's own and is left out.
+
+    Args:
+        transformer: The Starlette transformer.
+
+    Returns:
+        The lifespans, outermost first.
+    """
+    lifespans = []
+    pending = [transformer.router.lifespan_context]
+    while pending:
+        context = pending.pop()
+        merged = getattr(context, "__wrapped__", None)
+        if isinstance(merged, FunctionType) and _is_fastapi_function(
+            merged, _FASTAPI_MERGED_LIFESPAN
+        ):
+            cells = dict(
+                zip(merged.__code__.co_freevars, merged.__closure__ or (), strict=True)
+            )
+            if all(name in cells for name in _FASTAPI_MERGED_CONTEXTS):
+                # Pushed inner first, so the outer lifespan is popped first.
+                pending.extend(
+                    cells[name].cell_contents for name in _FASTAPI_MERGED_CONTEXTS
+                )
+                continue
+        if not _is_fastapi_function(context, _FASTAPI_LIFESPAN_DEPENDENCIES):
+            lifespans.append(context)
+    return lifespans
+
+
+def _skipped_lifespan_hint(transformer: Starlette | None) -> str:
+    """Describe the lifespan of a transformer that a failing wrapper skipped.
+
+    Args:
+        transformer: The Starlette transformer under the wrapper, if any.
+
+    Returns:
+        A sentence to append to the warning, or an empty string when the
+        transformer has no lifespan to skip.
+    """
+    if transformer is None:
+        return ""
+    lifespans = [
+        lifespan
+        for lifespan in _transformer_lifespans(transformer)
+        if not isinstance(lifespan, _DefaultLifespan)
+    ]
+    if not lifespans:
+        return ""
+    if len(lifespans) == 1 and (
+        getattr(lifespans[0], "__module__", None) != "fastapi.routing"
+    ):
+        return (
+            f" The lifespan of api_transformer {transformer!r} "
+            f"({lifespans[0]!r}) may have been skipped."
+        )
+    # Several lifespans, or FastAPI's own, which can wrap zero or more user hooks.
+    return (
+        f" Wrapped api_transformer: {transformer!r}. "
+        "Any startup or shutdown hooks configured on this app "
+        "or its routers may have been skipped."
+    )
+
+
+@contextlib.asynccontextmanager
+async def _run_asgi_lifespan(
+    app: ASGIApp, server_scope: Scope, wrapped_transformer: Starlette | None
+):
+    """Send ASGI lifespan events to an app around the body of the context.
+
+    Continue without lifespan when an app does not acknowledge startup. Log a
+    warning with the traceback if the app raises before acknowledging startup.
+
+    Args:
+        app: The ASGI app.
+        server_scope: The server's lifespan scope, whose ``state`` the app shares.
+        wrapped_transformer: The Starlette transformer the app wraps, if any.
+
+    Yields:
+        None once the app has started.
+
+    Raises:
+        RuntimeError: If the app reports that its startup or shutdown failed.
+    """
+    received: asyncio.Queue[Message] = asyncio.Queue()
+    sent: asyncio.Queue[Message] = asyncio.Queue()
+    app_task = asyncio.ensure_future(app({**server_scope}, received.get, sent.put))
+    # A failure is reported through the messages or re-raised from _receive_message.
+    app_task.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        await received.put({"type": "lifespan.startup"})
+        try:
+            message = await _receive_message(app_task, sent) or {"type": "no answer"}
+        except Exception:
+            logger.warning(
+                "ASGI app %r raised during lifespan startup. "
+                "Continuing without its lifespan. If this is HTTP middleware, "
+                "pass non-HTTP scopes through "
+                "(check scope['type'] before reading scope['path']).%s",
+                app,
+                _skipped_lifespan_hint(wrapped_transformer),
+                exc_info=True,
+            )
+            yield
+            return
+        if message["type"] == "lifespan.startup.failed":
+            msg = f"Lifespan startup of {app!r} failed: {message.get('message', '')}"
+            raise RuntimeError(msg)
+        if message["type"] != "lifespan.startup.complete":
+            logger.info(
+                f"ASGI lifespan appears unsupported by {app!r}: {message['type']}"
+            )
+            yield
+            return
+        try:
+            yield
+        finally:
+            await received.put({"type": "lifespan.shutdown"})
+            message = await _receive_message(app_task, sent)
+            if message is not None and message["type"] == "lifespan.shutdown.failed":
+                msg = (
+                    f"Lifespan shutdown of {app!r} failed: {message.get('message', '')}"
+                )
+                raise RuntimeError(msg)
+    finally:
+        app_task.cancel()
 
 
 @dataclasses.dataclass
@@ -57,14 +272,14 @@ class LifespanMixin(AppMixin):
         @property
         @deprecated("Use get_lifespan_tasks method instead.")
         def lifespan_tasks(self) -> frozenset[asyncio.Task | Callable]:
-            """Get a copy of registered lifespan tasks (deprecated)."""
+            """A copy of registered lifespan tasks (deprecated)."""
             ...
 
     else:
 
         @property
         def lifespan_tasks(self) -> frozenset[asyncio.Task | Callable]:
-            """Get a copy of registered lifespan tasks.
+            """A copy of registered lifespan tasks.
 
             Returns:
                 A frozenset of registered lifespan tasks.
@@ -86,6 +301,21 @@ class LifespanMixin(AppMixin):
         """
         return tuple(self._lifespan_tasks)
 
+    def _is_lifespan_task_registered(self, lifespan: Callable) -> bool:
+        """Check whether a transformer hook is registered as a Reflex task.
+
+        Args:
+            lifespan: The transformer hook to check.
+
+        Returns:
+            Whether the hook is registered.
+        """
+        try:
+            return lifespan in self._lifespan_tasks
+        except TypeError:
+            # FastAPI accepts unhashable hooks, which cannot be task keys.
+            return False
+
     @contextlib.asynccontextmanager
     async def _run_lifespan_tasks(self, starlette_app: Starlette):
         self._lifespan_tasks_started = True
@@ -106,22 +336,37 @@ class LifespanMixin(AppMixin):
                         t_ = task()
                         if isinstance(t_, contextlib._AsyncGeneratorContextManager):
                             await stack.enter_async_context(t_)
-                            console.debug(run_msg.format(type="asynccontextmanager"))
+                            logger.debug(run_msg.format(type="asynccontextmanager"))
                         elif isinstance(t_, Coroutine):
                             task_ = asyncio.create_task(
                                 t_,
                                 name=f"reflex_lifespan_task|{task_name}|{time.time()}",
                             )
-                            task_.add_done_callback(lambda t: t.result())
+                            task_.add_done_callback(_report_task_result)
                             running_tasks.append(task_)
-                            console.debug(run_msg.format(type="coroutine"))
+                            logger.debug(run_msg.format(type="coroutine"))
                         else:
-                            console.debug(run_msg.format(type="function"))
+                            logger.debug(run_msg.format(type="function"))
                 yield
         finally:
             for task in running_tasks:
-                console.debug(f"Canceling lifespan task: {task}")
+                # A task that ended before cleanup was reported by its callback.
+                if task.done():
+                    continue
+                logger.debug(f"Canceling lifespan task: {task}")
+                # Cancellation by cleanup is expected, so it is not reported.
+                task.remove_done_callback(_report_task_result)
+                task.add_done_callback(_log_cleanup_error)
                 task.cancel(msg="lifespan_cleanup")
+            if cancelled := [task for task in running_tasks if not task.done()]:
+                _, pending = await asyncio.wait(
+                    cancelled, timeout=_LIFESPAN_TASK_CANCEL_TIMEOUT
+                )
+                for task in pending:
+                    logger.warning(
+                        f"Lifespan task {task.get_name()} did not stop within "
+                        f"{_LIFESPAN_TASK_CANCEL_TIMEOUT} seconds of cancellation."
+                    )
         # Disassociate sid / token pairings so they can be reconnected properly.
         try:
             event_namespace = self.event_namespace  # pyright: ignore[reportAttributeAccessIssue]
@@ -130,16 +375,56 @@ class LifespanMixin(AppMixin):
         else:
             try:
                 if event_namespace:
-                    await event_namespace._token_manager.disconnect_all()
+                    try:
+                        await event_namespace._token_manager.disconnect_all()
+                    finally:
+                        await event_namespace._token_manager.close()
             except Exception as e:
-                console.error(f"Error during lifespan cleanup: {e}")
-        # Flush any pending writes from the state manager.
+                logger.error(f"Error during lifespan cleanup: {e}")
         try:
-            state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
-        except (AttributeError, ValueError):
-            pass
-        else:
-            await state_manager.close()
+            # Flush any pending writes from the state manager.
+            try:
+                state_manager = self.state_manager  # pyright: ignore[reportAttributeAccessIssue]
+            except (AttributeError, ValueError):
+                pass
+            else:
+                await state_manager.close()
+        except BaseException:
+            # The flush error is the one to raise, so a failed release is only logged.
+            try:
+                await prerequisites.close_health_redis()
+            except Exception:
+                logger.exception("Error closing the health-check redis client")
+            raise
+        await prerequisites.close_health_redis()
+
+    @contextlib.asynccontextmanager
+    async def _run_lifespan(
+        self,
+        starlette_app: Starlette,
+        asgi_apps: Sequence[tuple[ASGIApp, Starlette | None]],
+        scope: Scope,
+    ):
+        """Run the lifespan tasks, then the ASGI lifespan protocol of each app.
+
+        Shutdown runs in reverse order, so the apps stop before the tasks.
+
+        Args:
+            starlette_app: The Starlette app passed to tasks accepting ``starlette_app``.
+            asgi_apps: The apps to send lifespan events to, in startup order, each
+                with the Starlette transformer it wraps, if any.
+            scope: The server's lifespan scope, whose ``state`` the apps share.
+
+        Yields:
+            None once every lifespan has started.
+        """
+        async with contextlib.AsyncExitStack() as stack:
+            await stack.enter_async_context(self._run_lifespan_tasks(starlette_app))
+            for asgi_app, wrapped_transformer in asgi_apps:
+                await stack.enter_async_context(
+                    _run_asgi_lifespan(asgi_app, scope, wrapped_transformer)
+                )
+            yield
 
     @overload
     def register_lifespan_task(
@@ -197,5 +482,5 @@ class LifespanMixin(AppMixin):
             registered_task = functools.partial(task, **task_kwargs)
             functools.update_wrapper(registered_task, task)
         self._lifespan_tasks[registered_task] = None
-        console.debug(f"Registered lifespan task: {task_name}")
+        logger.debug(f"Registered lifespan task: {task_name}")
         return task

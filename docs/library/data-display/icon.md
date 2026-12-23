@@ -6,57 +6,44 @@ components:
 ```python exec
 import reflex as rx
 
-from reflex_components_lucide.icon import LUCIDE_ICON_LIST
-from reflex.experimental.client_state import ClientStateVar
+from reflex_base.utils import format
+from reflex_components_lucide.icon import (
+    LUCIDE_ICON_FILENAME_OVERRIDE,
+    LUCIDE_ICON_LIST,
+)
 
-icon_search_cs = ClientStateVar.create("icon_search", default="")
+
+class IconGallery(rx.Component):
+    """Searchable Lucide gallery that loads every icon from one chunk after hydration."""
+
+    library = "$/public/components/IconGallery"
+    tag = "IconGallery"
+
+    names: rx.Var[list[list[str]]]
+    input_class_name: rx.Var[str]
+    grid_class_name: rx.Var[str]
+    tile_class_name: rx.Var[str]
+    on_copy: rx.EventHandler[rx.event.passthrough_event_spec(str)]
 
 
-@rx.memo
 def lucide_icons() -> rx.Component:
-    return rx.box(
-        rx.box(
-            rx.box(
-                rx.icon(
-                    tag="search",
-                    size=20,
-                    class_name="shrink-0 !text-secondary-11",
-                ),
-                class_name="absolute left-2 top-1/2 transform -translate-y-1/2 z-[1] shrink-0 flex items-center justify-center pb-2",
-            ),
-            rx.el.input(
-                placeholder="Search icons...",
-                on_change=icon_search_cs.set_value,
-                class_name="relative box-border border-secondary-4 focus:border-violet-9 focus:border-1 bg-secondary-2 p-[0.5rem_0.75rem] border rounded-xl font-base text-secondary-11 placeholder:text-secondary-9 outline-none focus:outline-none w-full mb-2 pl-10",
-            ),
-            class_name="relative flex items-center",
+    return IconGallery.create(
+        rx.icon(
+            tag="search",
+            size=20,
+            class_name="shrink-0 !text-muted-foreground",
         ),
-        rx.el.div(
-            rx.box(
-                rx.foreach(
-                    LUCIDE_ICON_LIST,
-                    lambda icon: rx.cond(
-                        icon.startswith(icon_search_cs.value),
-                        rx.tooltip(
-                            rx.box(
-                                rx.icon(tag=icon),
-                                class_name="flex items-center justify-center rounded-md hover:bg-secondary-3 transition-bg p-2 cursor-pointer",
-                                on_click=[
-                                    rx.set_clipboard(icon),
-                                    rx.toast.success(f"Copied {icon} to clipboard"),
-                                ],
-                                key=icon,
-                            ),
-                            content=icon,
-                        ),
-                        None,
-                    ),
-                ),
-                class_name="flex flex-wrap justify-start gap-4 mb-4",
-            ),
-            class_name="overflow-y-auto max-h-[500px]",
-        ),
-        class_name="flex flex-col gap-4",
+        names=[
+            [name, LUCIDE_ICON_FILENAME_OVERRIDE.get(name, format.to_kebab_case(name))]
+            for name in LUCIDE_ICON_LIST
+        ],
+        input_class_name="relative box-border border-border-subtle focus:border-border-strong focus:border-1 bg-muted p-[0.5rem_0.75rem] border rounded-xl font-base text-muted-foreground placeholder:text-subtle-foreground outline-none focus:outline-none w-full mb-2 pl-10",
+        grid_class_name="flex flex-wrap justify-start gap-4 mb-4",
+        tile_class_name="flex items-center justify-center rounded-md hover:bg-accent transition-bg p-2 cursor-pointer",
+        on_copy=lambda name: [
+            rx.set_clipboard(name),
+            rx.toast.success("Copied " + name + " to clipboard"),
+        ],
     )
 ```
 
@@ -68,6 +55,17 @@ The Icon component is used to display an icon from a library of icons. This impl
 
 ```python eval
 lucide_icons()
+```
+
+```python test
+def test_icon_list_search_filters_and_copies(page, demo):
+    demo.get_by_placeholder("Search icons...").fill("zoom")
+    icons = demo.locator("[title]")
+    expect(icons).to_have_count(2)
+    expect(demo.get_by_title("zoom_in")).to_be_visible()
+    expect(demo.get_by_title("zoom_out")).to_be_visible()
+    demo.get_by_title("zoom_in").click()
+    expect(page.get_by_text("Copied zoom_in to clipboard")).to_be_visible()
 ```
 
 ## Basic Example
@@ -83,6 +81,11 @@ rx.flex(
     rx.icon(tag="calendar"),
     gap="2",
 )
+```
+
+```python test
+def test_icon_tag_as_child_or_prop(demo):
+    expect(demo.locator("svg.lucide-calendar")).to_have_count(2)
 ```
 
 ## Dynamic Icons
@@ -138,6 +141,26 @@ rx.vstack(
 )
 ```
 
+```python test
+def test_icon_dynamic_tag_changes(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Dynamic Icon Example")
+    icon = demo.locator('svg[width="30"]')
+    expect(icon).to_have_css("color", "rgb(255, 0, 0)")
+    path = icon.locator("path").first
+    expect(path).to_be_attached()
+    initial = path.get_attribute("d")
+    # The next icon is random, so click until it differs from the heart.
+    for _ in range(20):
+        demo.get_by_role("button", name="Change Icon").click()
+        try:
+            expect(path).not_to_have_attribute("d", initial, timeout=1000)
+            break
+        except AssertionError:
+            continue
+    else:
+        pytest.fail("The icon never changed")
+```
+
 Under the hood, when a dynamic value is passed as the `tag` prop to `rx.icon()`, Reflex automatically uses a special `DynamicIcon` component that can load icons at runtime.
 
 ```md alert
@@ -160,6 +183,14 @@ rx.flex(
 )
 ```
 
+```python test
+def test_icon_stroke_widths(demo):
+    icons = demo.locator("svg.lucide-moon")
+    expect(icons).to_have_count(4)
+    for i, width in enumerate(["1px", "1.5px", "2px", "2.5px"]):
+        expect(icons.nth(i)).to_have_css("stroke-width", width)
+```
+
 ### Size
 
 ```python demo
@@ -171,6 +202,15 @@ rx.flex(
     align="center",
     gap="2",
 )
+```
+
+```python test
+def test_icon_sizes(demo):
+    icons = demo.locator("svg.lucide-zoom-in")
+    expect(icons).to_have_count(4)
+    for i, size in enumerate(["15", "20", "25", "30"]):
+        expect(icons.nth(i)).to_have_attribute("width", size)
+        expect(icons.nth(i)).to_have_attribute("height", size)
 ```
 
 ### Color
@@ -185,6 +225,20 @@ rx.flex(
     rx.icon("zoom_in", size=18, color="crimson"),
     gap="2",
 )
+```
+
+```python test
+def test_icon_colors(demo):
+    icons = demo.locator("svg.lucide-zoom-in")
+    colors = [
+        "rgb(75, 0, 130)",
+        "rgb(0, 255, 255)",
+        "rgb(255, 165, 0)",
+        "rgb(220, 20, 60)",
+    ]
+    expect(icons).to_have_count(4)
+    for i, color in enumerate(colors):
+        expect(icons.nth(i)).to_have_css("color", color)
 ```
 
 A radix color with a scale may also be specified using `rx.color()` as seen below.
@@ -207,6 +261,15 @@ rx.flex(
 )
 ```
 
+```python test
+def test_icon_purple_scale(demo):
+    icons = demo.locator("svg.lucide-zoom-in")
+    expect(icons).to_have_count(12)
+    # Each step of the purple scale is a different color.
+    colors = icons.evaluate_all("els => els.map(el => getComputedStyle(el).color)")
+    assert len(set(colors)) == 12
+```
+
 Here is another example using the `accent` color with scales. The `accent` is the most dominant color in your theme.
 
 ```python demo
@@ -227,6 +290,15 @@ rx.flex(
 )
 ```
 
+```python test
+def test_icon_accent_scale(demo):
+    icons = demo.locator("svg.lucide-zoom-in")
+    expect(icons).to_have_count(12)
+    # Each step of the accent scale is a different color.
+    accents = icons.evaluate_all("els => els.map(el => getComputedStyle(el).color)")
+    assert len(set(accents)) == 12
+```
+
 ## Final Example
 
 Icons can be used as child components of many other components. For example, adding a magnifying glass icon to a search bar.
@@ -244,4 +316,11 @@ rx.badge(
     radius="full",
     color_scheme="gray",
 )
+```
+
+```python test
+def test_icon_in_search_badge(demo):
+    badge = demo.locator(".rt-Badge")
+    expect(badge).to_have_text("Search documentation...")
+    expect(badge.locator("svg.lucide-search")).to_have_attribute("width", "18")
 ```

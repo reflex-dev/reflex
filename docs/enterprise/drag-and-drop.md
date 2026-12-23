@@ -13,6 +13,10 @@ Reflex Enterprise provides comprehensive drag and drop functionality for creatin
 
 ```md alert warning
 # Important: Always decorate functions defining `rxe.dnd.draggable` components with `@rx.memo` to avoid compilation errors.
+
+The same applies to `rxe.dnd.drop_target` rendered inside `rx.foreach`: put each drop target in an `@rx.memo` component. Without it the targets never register, so items drag but can't be dropped.
+
+See [memo](/docs/library/other/memo) for how `@rx.memo` components handle parameters.
 ```
 
 ## Basic Usage
@@ -76,6 +80,16 @@ def basic_drag_drop():
         ),
         spacing="4",
     )
+```
+
+```python test
+def test_drop_increments_counter(demo):
+    expect(demo.get_by_text("Items dropped: 0")).to_be_visible()
+    card = demo.get_by_text("Drag me!")
+    card.drag_to(demo.get_by_text("Drop Zone"))
+    expect(demo.get_by_text("Items dropped: 1")).to_be_visible()
+    card.drag_to(demo.get_by_text("Drop Zone"))
+    expect(demo.get_by_text("Items dropped: 2")).to_be_visible()
 ```
 
 ### Multi-Position Drag and Drop
@@ -147,6 +161,15 @@ def multi_position_example():
     )
 ```
 
+```python test
+def test_move_card_between_zones(demo):
+    expect(demo.get_by_text("Position: 0")).to_be_visible()
+    demo.get_by_text("Movable Card").drag_to(demo.get_by_text("Drop Zone 2"))
+    expect(demo.get_by_text("Position: 2")).to_be_visible()
+    expect(demo.get_by_text("Drop Zone 2")).to_have_count(0)
+    expect(demo.get_by_text("Drop Zone 0")).to_be_visible()
+```
+
 ## Advanced Features
 
 ### State Tracking with Collected Parameters
@@ -209,6 +232,14 @@ def state_tracking_example():
         rx.hstack(tracked_draggable(), tracked_drop_target(), spacing="4"),
         spacing="4",
     )
+```
+
+```python test
+def test_drag_status_is_tracked(demo):
+    expect(demo.get_by_text("Status: No drag activity")).to_be_visible()
+    expect(demo.get_by_text("Ready to drag")).to_be_visible()
+    demo.get_by_text("Tracked Draggable").drag_to(demo.get_by_text("Smart Drop Zone"))
+    expect(demo.get_by_text("Status: Drag ended")).to_be_visible()
 ```
 
 ### Dynamic Lists with Drag and Drop
@@ -277,7 +308,7 @@ class DynamicListState(rx.State):
 
 
 @rx.memo
-def draggable_list_item(item: rx.Var[ListItem]) -> rx.Component:
+def draggable_list_item(rest: rx.RestProp, *, item: rx.Var[ListItem]) -> rx.Component:
     return rxe.dnd.draggable(
         rx.card(
             rx.text(item.text, weight="bold"),
@@ -286,6 +317,7 @@ def draggable_list_item(item: rx.Var[ListItem]) -> rx.Component:
             cursor="grab",
             _hover={"bg": "gray.50"},
         ),
+        rest,
         type="ListItem",
         item={"id": item.id, "text": item.text, "list_id": item.list_id},
     )
@@ -324,6 +356,66 @@ def dynamic_list_example():
     )
 ```
 
+```python test
+def test_move_item_to_other_list(demo):
+    item = demo.get_by_text("Item 1", exact=True)
+    expect(demo.get_by_text("From List A")).to_have_count(3)
+    item.drag_to(demo.get_by_text("List B", exact=True))
+    expect(demo.get_by_text("From List A")).to_have_count(2)
+    expect(demo.get_by_text("From List B")).to_have_count(3)
+    expect(demo.get_by_text(re.compile("^Item \\d$"))).to_have_text([
+        "Item 2",
+        "Item 3",
+        "Item 4",
+        "Item 5",
+        "Item 1",
+    ])
+```
+
+When the drop targets themselves come from `rx.foreach` (for example, one column
+per item in a state list), define the drop target in an `@rx.memo` function too.
+Otherwise the targets don't register: items can be dragged but never dropped.
+This example reuses `ListItem` and `draggable_list_item` from above:
+
+```python
+@dataclasses.dataclass
+class Column:
+    id: str
+    title: str
+    cards: list[ListItem]
+
+
+class BoardState(rx.State):
+    columns: list[Column] = []
+
+    def move_item(self, item_data: dict, target_column: str): ...
+
+
+@rx.memo
+def board_column(rest: rx.RestProp, *, column: rx.Var[Column]) -> rx.Component:
+    return rxe.dnd.drop_target(
+        rx.vstack(
+            rx.text(column.title, weight="bold"),
+            rx.foreach(
+                column.cards,
+                lambda item: draggable_list_item(item=item, key=item.id),
+            ),
+        ),
+        rest,
+        accept=["ListItem"],
+        on_drop=lambda item: BoardState.move_item(item, column.id),
+    )
+
+
+def board():
+    return rx.hstack(
+        rx.foreach(
+            BoardState.columns,
+            lambda column: board_column(column=column, key=column.id),
+        ),
+    )
+```
+
 ## Core Components
 
 ### Draggable
@@ -335,6 +427,8 @@ The `rxe.dnd.draggable` component makes any element draggable:
 - `item`: Data object passed to drop handlers
 - `on_end`: Called when drag operation ends
 
+There is no event that fires when a drag begins — `on_end`, which fires when the drag completes, is the only drag lifecycle event on the draggable.
+
 ### Drop Target
 
 The `rxe.dnd.drop_target` component creates areas that accept draggable items:
@@ -343,6 +437,8 @@ The `rxe.dnd.drop_target` component creates areas that accept draggable items:
 - `accept`: List of drag types this target accepts
 - `on_drop`: Called when item is dropped
 - `on_hover`: Called when item hovers over target
+
+When drop targets are nested, a drop fires an event for each layer under the cursor, so deduplicate in the state handler (for example, with a timestamp or flag). To support dropping at the root level — such as the background of a file explorer — wrap the root container itself in a drop target.
 
 ### Collected Parameters
 
@@ -354,6 +450,37 @@ Access real-time drag/drop state:
 **Drop Target Parameters (`rxe.dnd.DropTarget.collected_params`):**
 - `is_over`: Boolean indicating if draggable is hovering
 - `can_drop`: Boolean indicating if drop is allowed
+
+```md alert warning
+# Assign collected params to a variable first
+
+Do not read fields directly off the class (e.g. `rxe.dnd.DropTarget.is_over`). Assign `collected_params` to a variable, then access fields through it: `params = rxe.dnd.DropTarget.collected_params`, then `params.is_over`.
+```
+
+When a single `@rx.memo` component renders more than one draggable or drop target, give each its own collected params name to avoid JavaScript name collisions. Use `_replace(_js_expr=...)` to create a uniquely named params Var and pass it via `_collected_params`. Note that `_replace` and `_js_expr` are internal Reflex APIs and may change between releases:
+
+```python
+@rx.memo
+def dual_drop_zones() -> rx.Component:
+    left_params = rxe.dnd.DropTarget.collected_params._replace(
+        _js_expr="leftZoneParams"
+    )
+    right_params = rxe.dnd.DropTarget.collected_params._replace(
+        _js_expr="rightZoneParams"
+    )
+    return rx.hstack(
+        rxe.dnd.drop_target(
+            rx.box("Left", bg=rx.cond(left_params.is_over, "green.100", "gray.100")),
+            accept=["MyDraggable"],
+            _collected_params=left_params,
+        ),
+        rxe.dnd.drop_target(
+            rx.box("Right", bg=rx.cond(right_params.is_over, "green.100", "gray.100")),
+            accept=["MyDraggable"],
+            _collected_params=right_params,
+        ),
+    )
+```
 
 ## API Reference
 
@@ -434,7 +561,7 @@ Provides information about the drop target state:
 
 The `item` parameter allows you to pass data from draggable components to drop handlers:
 
-```python demo exec toggle
+```python demo exec
 import reflex as rx
 import reflex_enterprise as rxe
 
@@ -472,11 +599,18 @@ def item_data_example():
     return rx.vstack(simple_draggable(), simple_drop_target(), spacing="4")
 ```
 
+```python test
+def test_drop_passes_item_data(demo):
+    expect(demo.get_by_text("No items dropped yet")).to_be_visible()
+    demo.get_by_text("Drag me!").drag_to(demo.get_by_text("No items dropped yet"))
+    expect(demo.get_by_text("Dropped: test_item")).to_be_visible()
+```
+
 ### Custom Collect Functions
 
 The `collect` parameter allows you to access drag and drop state information in real-time:
 
-```python demo exec toggle
+```python demo exec
 import reflex as rx
 import reflex_enterprise as rxe
 
@@ -557,6 +691,15 @@ def custom_collect_example():
     )
 ```
 
+```python test
+def test_collected_params_and_drop(demo, page):
+    expect(demo.get_by_text("Can drag: true")).to_be_visible()
+    expect(demo.get_by_text("Can drop: false")).to_be_visible()
+    demo.get_by_text("Drag me!").drag_to(demo.get_by_text("Drop Zone"))
+    expect(demo.get_by_text("Dropped: Test Item")).to_be_visible()
+    expect(page.get_by_text("Successfully dropped Test Item")).to_be_visible()
+```
+
 ## Provider
 
 Drag and drop functionality requires the `rxe.dnd.provider` component to wrap your app. The provider is automatically added when using `draggable` or `drop_target` components.
@@ -568,8 +711,14 @@ def app():
     return rxe.dnd.provider(
         # Your app content
         your_app_content(),
-        backend="HTML5",  # or "Touch" for mobile
+        backend=rxe.dnd.HTML5Backend,  # or rxe.dnd.TouchBackend for mobile
     )
+```
+
+```md alert warning
+# Do not add a second provider
+
+Because the provider is added automatically when `draggable` or `drop_target` components are used, wrapping the app in an additional `rxe.dnd.provider` results in duplicate providers and breaks drag and drop. Only use manual control when the automatic provider does not fit (e.g. to select the touch backend), and make sure it is the only provider in the tree.
 ```
 
 ## Best Practices

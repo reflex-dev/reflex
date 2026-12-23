@@ -1,5 +1,6 @@
 import pytest
-from reflex_base.components.tags import CondTag, Tag, tagless
+from reflex_base.components.tags import CommonTag, CondTag, Tag, tagless
+from reflex_base.components.tags.tag import render_prop
 from reflex_base.vars.base import LiteralVar, Var
 
 
@@ -54,6 +55,26 @@ def test_add_props():
     assert tag.props["key2"].equals(LiteralVar.create(42))
     assert "invalid" not in tag.props
     assert "invalid2" not in tag.props
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("class_name", "className"),
+        ("on-click", "on-click"),
+        ("data-url_code", "data-url_code"),
+        ("data-url-code", "data-url-code"),
+        ("aria-x_y", "aria-x_y"),
+    ],
+)
+def test_add_props_keeps_data_and_aria_names(name: str, expected: str):
+    """Test that data-* and aria-* props keep their names, underscores included.
+
+    Args:
+        name: The name the prop is added under.
+        expected: The name it is rendered under.
+    """
+    assert list(Tag().add_props(**{name: "value"}).props) == [expected]
 
 
 @pytest.mark.parametrize(
@@ -127,3 +148,38 @@ def test_tagless_string_representation():
     tag = tagless.Tagless(contents="Hello world")
     expected_output = "Hello world"
     assert str(tag) == expected_output
+
+
+def test_render_prop_preserves_plain_values_and_subclass_dispatch():
+    """Already-rendered dictionaries pass through; callable subclasses do not."""
+
+    class CallableString(str):
+        """A string whose callability must still be inspected."""
+
+        def __call__(self):
+            """Return a marker value."""
+            return "called"
+
+    class CallableDict(dict):
+        """A mapping whose callability must still be inspected."""
+
+        def __call__(self):
+            """Return a marker value."""
+            return "called"
+
+    rendered = {"name": "div", "children": []}
+    assert render_prop(rendered) is rendered
+    assert render_prop("text") == "text"
+    assert render_prop(CallableString("text")) is None
+    assert render_prop(CallableDict(rendered)) is None
+    assert render_prop(("text", rendered)) == ["text", rendered]
+
+
+@pytest.mark.parametrize("name", ["div", "", None])
+def test_tag_render_matches_common_tag_protocol(name):
+    """The direct Tag render matches the generic CommonTag protocol."""
+    tag = Tag(name=name).add_props(title="hello")
+    children = [{"name": "span", "props": [], "children": []}]
+    assert tag.render(children) == CommonTag.render(tag, children)
+    assert tag.render() == CommonTag.render(tag) == dict(tag)
+    assert not tag.children

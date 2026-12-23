@@ -16,7 +16,7 @@ app = rx.App(
 
 ## Local Stylesheets
 
-You can also add local stylesheets. Just put the stylesheet under [`assets/`](/docs/assets/upload-and-download-files) and pass the path to the stylesheet to `rx.App`:
+You can also add local stylesheets. Just put the stylesheet under [`assets/`](/docs/assets/upload-and-download-files/) and pass the path to the stylesheet to `rx.App`:
 
 ```python
 app = rx.App(
@@ -154,6 +154,23 @@ rx.text(
     font_family="JetBrains Mono",
     font_size="1.5em",
 )
+```
+
+```python test
+@pytest.mark.xfail(
+    raises=KnownDemoError,
+    strict=True,
+    reason="The docs app does not load the JetBrains Mono stylesheet the docs tell users to add, so the demo renders in a fallback font.",
+)
+def test_custom_font(demo, page):
+    text = demo.get_by_text("Check out my font")
+    expect(text).to_have_css("font-family", '"JetBrains Mono"')
+    faces = page.evaluate(
+        "async () => (await document.fonts.load('16px \"JetBrains Mono\"')).length"
+    )
+    if faces == 0:
+        raise KnownDemoError("JetBrains Mono is not loaded")
+    assert faces > 0
 ```
 
 ## Local Fonts

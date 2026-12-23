@@ -1,135 +1,83 @@
-# Your First Reflex Build App
+# Build Your First App
 
-In this tutorial, you'll build a data dashboard application that displays employee information in both table and chart formats, with interactive features for filtering and adding new data. We'll also add a simple chatbot page to demonstrate multi-page navigation.
+In this tutorial, you will create an employee dashboard, improve it through focused prompts, test filtering and editing, and prepare it to share.
 
-## What You'll Build
+## 1. Create the App
 
-By the end of this tutorial, you'll have created:
-- A dashboard displaying employee data in a table and bar chart
-- Interactive filtering to search through your data
-- A modal form for adding new employees
-- A separate page with a simple chatbot interface
+Select your project and open **Threads**. Start a new thread with this prompt.
 
-This tutorial assumes you're starting with a new project in AI Builder.
-
----
-
-## Creating Your Dashboard
-
-Let's start by building the core of our application - a dashboard that displays employee data.
-
-**Prompt:**
-```
-Create a dashboard page with a table showing sample employee data with columns: Name, Department, and Salary. Below the table, add a bar chart that visualizes the salary data. Include at least 5 sample employees with different departments and salary ranges.
+```text prompt
+Create a responsive employee dashboard. Add a table with sample employees and columns for name, department, and salary. Below it, add a bar chart that compares salary by employee. Use five sample employees from different departments.
 ```
 
-This will create your main dashboard page with both tabular and visual representations of your data. The AI will generate sample employee records and create a bar chart that makes it easy to compare salaries across your team.
+This example uses sample data. For a project of your own, select **+** (**Prompt options**) beside the prompt and choose **Upload** to attach a file or **Use project data** to work with a file already uploaded to the project. Leave **Effort** on **Auto** for this tutorial.
 
-```python exec
-import reflex as rx
+````md guide-frame 960
+![The first employee dashboard prompt with Effort set to Auto.](/docs/platform-guides/tutorial.png)
+
+Start with the employee dashboard prompt and leave effort on Auto.
+````
+
+## 2. Check the First Result
+
+When generation finishes, use **Preview** to interact with the app. Check that the table and chart render and that the page works at different widths.
+
+Count five rows and five bars. Compare one salary with the height or label of its bar. If either view is missing a record, ask the agent to fix that discrepancy before adding filters.
+
+## 3. Add Filtering
+
+```text prompt copy-only
+Above the employee table, add a name search input and a department filter. Apply both filters together and update the table and chart immediately. Include a clear-filters action.
 ```
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/tutorial_1_light.avif",
-        alt="Creating a dashboard in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
+Search for one employee and select a different department. The table and chart should both show no matches. Clear the filters and confirm all five employees return.
+
+## 4. Add Employee Management
+
+```text prompt copy-only
+Add an "Add employee" button that opens a form for name, department, and salary. Validate every required field. Also add edit and delete actions for each row, and keep the table and chart synchronized after every change.
 ```
 
-## Adding Interactive Filtering
+Try submitting the form with a blank salary. It should stay open and explain the error. Then add a sample employee, edit their salary, and delete them. Check that the chart follows each change. If the app stores data in memory, ask the agent to connect a database before relying on the records after a restart.
 
-Now that you have your basic dashboard, let's make it more interactive by adding the ability to filter and search through your employee data.
+## 5. Add a Second Page
 
-**Prompt:**
-```
-Add filtering functionality to the employee table. Include a search input above the table that filters rows based on name, and dropdown filters for department. Make sure the filters work together and update the table in real-time.
-```
-
-Your dashboard now becomes much more useful with real-time filtering. Users can quickly find specific employees by name or narrow down results by department. The filters work together, so you can combine a department filter with a name search.
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/tutorial_2_light.avif",
-        alt="Adding interactive filtering in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
+```text prompt copy-only
+Create a Chat page and add it to the navigation. Include a message history, message input, and send button. For now, reply by echoing the user's message. Match the dashboard's layout, spacing, and component styles.
 ```
 
+Use the address selector in **Preview** to open the Chat page. Send `hello`, check that the reply echoes it once, then navigate back to the dashboard.
 
-## Enabling Data Entry
+## 6. Review the Result
 
-A static dashboard is useful, but being able to add new data makes your app much more practical. Let's add the ability to create new employee records.
+Open **Preview** and test the result. Switch Preview to a desktop width so **Suggest edits** is available. For feedback tied to a specific visual area, select **Suggest edits**, draw around the chart spacing and title, and add a comment.
 
-**Prompt:**
-```
-Add an "Add Employee" button above the table. When clicked, open a modal with input fields for Name, Department, and Salary. When the form is submitted, add the new employee to the table and update the bar chart. Include form validation for required fields.
-```
-
-Your app now has full CRUD capability for employee records. The modal form provides a clean interface for data entry, and both your table and chart update immediately when new employees are added.
-
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/tutorial_3_light.avif",
-        alt="Enabling data entry in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
+```text prompt copy-only
+Keep the table behavior unchanged. Reduce the empty space above the chart and align the chart title with the left edge of the table.
 ```
 
+Select **Add to prompt**, review the draft, and send it to the agent. Wait for the follow-up generation to finish, then check the same area again. Use a normal chat prompt for feedback that does not point to a specific UI region.
 
-## Building a Multi-Page App
+See [Code and Review](/docs/ai/features/editor-modes/) for more examples.
 
-Most real applications have multiple pages. Let's add a chatbot page to demonstrate navigation and create a more complete user experience.
+## 7. Test the Dashboard
 
-**Prompt:**
-```
-Create a new page called "Chat" and add it to the navigation. Build a simple chatbot interface with a message input field, send button, and chat history display. For now, make the bot echo back the user's messages with "Bot says: [user message]".
-```
+Open **+** → **Tests** in the workspace. Under **No tests yet**, choose **Browser test**. If your dashboard already has tests, choose **Add test** first.
 
-Your app now has proper navigation between the dashboard and chat functionality. The chatbot page demonstrates how easy it is to add new features and pages to your AI Builder application.
-
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/overview/tutorial_4_light.avif",
-        alt="Building a multi-page app in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
+```text prompt copy-only
+Open the dashboard and record the employee count. Add a sample employee named Alex Test and search for that name. Check that the table and chart show only Alex Test. Clear the filters, delete Alex Test, and verify the original count returns.
 ```
 
-## What's Next?
+````md guide-frame 890
+![A browser test for adding, finding, and deleting a sample employee, ready to generate.](/docs/platform-guides/editor-browser-test.png)
 
-You've successfully built a complete web application with data visualization, interactive filtering, data entry, and multi-page navigation. Your app demonstrates many common patterns used in modern web applications:
+Review the test steps before generating a browser test for the employee dashboard.
+````
 
-- **Data presentation** with tables and charts
-- **User interaction** through filtering and forms
-- **Real-time updates** when data changes
-- **Multi-page architecture** with navigation
+Select **Generate**, run the test, and open **Details** to review the result. Use **Fix** if the app needs a correction. See [Testing](/docs/ai/features/automated-testing/) for more examples.
 
-## Exploring Further
+## 8. Save and Publish
 
-Now that you have a working foundation, try experimenting with these ideas:
+Select **Save** in the thread. Review the dashboard in **Save to main** and select **Save**. This updates the shared source. The published app stays on its previous version until you publish again.
 
-- **Customize the data model** - change the employee fields or add new columns
-- **Enhance the visualizations** - try different chart types or add more charts
-- **Improve the chatbot** - give it more sophisticated responses or integrate it with your employee data
-- **Add more pages** - create additional features like employee profiles or reporting dashboards
-
-The power of AI Builder is that you can iterate quickly with natural language prompts. Each new feature is just a conversation away!
+Open **+** → **Publishing** in the thread and choose **Publish**. If your project requires approval, choose **Submit for approval**. Once the app is running, choose **Open app** and try the same search and edits at the published URL. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).

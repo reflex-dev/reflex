@@ -1,56 +1,47 @@
-# AI Testing Feature
+# Testing
 
-## Overview
+Reflex can generate and run tests from plain-language descriptions. Use tests to verify important app behavior after generation and before sharing or deploying.
 
-The Testing feature allows you to automatically test your generated applications for common issues and functionality problems. The AI will analyze your app and identify potential bugs, broken links, navigation issues, and other problems.
+## Create a Test
 
+1. In the thread workspace, select **+** and open **Tests** for the thread's own app.
+2. Under **No tests yet**, choose **Unit test** to test Python logic or **Browser test** to exercise the running app. If the app already has tests, select **Add test** first.
+3. Describe the starting state, the action to take, and the expected result.
+4. Select **Generate**, review the generated test, and run it.
 
-```python exec
-import reflex as rx
+````md guide-frame 890
+![When there are no tests yet, choose Unit test or Browser test to get started.](/docs/platform-guides/editor-tests.png)
+
+Choose Browser test to check a user action or Unit test to check a function.
+````
+
+For example, test the filters from the [employee dashboard tutorial](/docs/ai/overview/tutorial/).
+
+```text prompt copy-only
+Open the employee dashboard and count the rows. Select a department and verify that every visible row belongs to it. Clear the filters and verify that the original row count returns.
 ```
 
-```python eval
-rx.el.div(
-    rx.image(
-        src=rx.color_mode_cond(
-            "https://web.reflex-assets.dev/ai_builder/features/test_light.webp",
-            "https://web.reflex-assets.dev/ai_builder/features/test_dark.webp",
-        ),
-        alt="Automated testing in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+## Run and Review Tests
 
-## How to Use
+To include your own unit tests, place files named `test_*.py` in the app's `tests/` folder. They appear alongside generated tests.
 
-1. **Start Testing**: Type "test this app" or similar command to activate testing mode
-2. **AI Analysis**: The AI will automatically switch to testing mode and begin analyzing your application
-3. **Review Results**: The preview tab switches to "Testing" mode to show the testing process and results
+In **Tests**, search existing tests, run an individual test, or select **Run all**. Open **Details** for the result. Browser tests can include **Playback** and a **Report**. For a failing unit test, inspect **Errors** and its source file. Choose **Fix** when you want the agent to address a failure. Test generation and test runs may have to wait for an active build to finish.
 
-## What Gets Tested
+A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Repeat the same steps in **Preview** before deciding what to change.
 
-The AI automatically checks for:
+## Test another app
 
-- **Broken Navigation**: Links that don't work or lead to missing pages
-- **Non-functional Buttons**: Buttons that don't respond or trigger errors
-- **Broken Links**: External or internal links that return errors
-- **UI/UX Issues**: Interface elements that don't function as expected
-- **Data Flow Problems**: Issues with forms, inputs, and data handling
-- **Layout Issues**: Visual or structural problems with the interface
+For an additional app, open **+** and select that app's **Tests** view. Choose **Run unit tests** and use **Fix failed** to ask the agent to address failures. If the app has no tests, ask the agent to add some. Browser tests are listed here, but you must open a thread for that app to run them.
 
-## Testing Interface
+## What to Test
 
-When testing is active:
-- The preview tab changes to "Testing" mode
-- You can see the AI interact with your application in real-time
-- Issues and results are reported as they're discovered
-- The testing process is visual and interactive
+Start with tasks that would block a user if they broke.
 
-## Benefits
+- Navigation and authentication.
+- Forms, validation, and submission.
+- Creating, editing, and deleting records.
+- Filters and search.
+- Data loading, empty states, and error states.
+- Integrations and other external-service boundaries.
 
-- **Quality Assurance**: Catch issues before deployment
-- **Time Saving**: Automated testing is faster than manual checking
-- **Comprehensive Coverage**: Tests multiple aspects of your application
+Keep each test focused on one task. Small tests are easier to understand and maintain than one test that tries to cover the whole app.

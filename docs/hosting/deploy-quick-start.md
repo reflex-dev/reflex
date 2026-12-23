@@ -1,90 +1,63 @@
-# Reflex Cloud - Quick Start
+# Deploy from the CLI
 
-```python exec
-import reflex as rx
-```
-
-So far, we have been running our apps locally on our own machines.
-But what if we want to share our apps with the world? This is where
-the hosting service comes in.
+Use the Reflex CLI to publish a local app to your team's project. If you built the app in a thread, follow [Deploy App](/docs/ai/app-lifecycle/deploy-app/) to publish it from **Apps**. See the [Platform overview](/docs/platform/) for other hosting options.
 
 ## Quick Start
 
-Reflex’s hosting service makes it easy to deploy your apps without worrying about configuring the infrastructure.
-
 ### Prerequisites
 
-1. Hosting service requires `reflex>=0.6.6`.
-2. This tutorial assumes you have successfully `reflex init` and `reflex run` your app.
-3. Also make sure you have a `requirements.txt` file at the top level app directory that contains all your python dependencies! (To create a `requirements.txt` file, run `pip freeze > requirements.txt`.)
+Run `reflex run` from your app directory and check that the app works locally. List the app's Python dependencies in `pyproject.toml` or `requirements.txt`. If you use pip and don't have either file, activate the app's virtual environment and run `python -m pip freeze > requirements.txt`. Review the generated file before deploying.
 
+During an interactive deployment, the CLI can warn you if installed packages differ from `requirements.txt`. Press **Ctrl+C** to cancel and update the file if the app needs those packages.
 
 ### Authentication
 
-First run the command below to login / signup to your Reflex Cloud account: (command line)
+Run the following command and sign in through the browser.
 
 ```bash
 reflex login
 ```
 
-You will be redirected to your browser where you can authenticate through Github or Gmail.
+### Find the Deploy Command
 
-### Web UI
+In Reflex, select the destination organization and project in the switcher at the top of the sidebar. Open **Search**, find **How to deploy**, and copy the command under **From the CLI**.
 
-Once you are at this URL and you have successfully authenticated, click on the one project you have in your workspace. You should get a screen like this:
+````md guide-frame 536
+![The From the CLI card provides the deploy command with the selected project ID.](/docs/platform-guides/deploy.png)
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/cloud_project_page.webp",
-    alt="Reflex Cloud Dashboard",
-)
-```
+Choose the destination project first so the command includes its ID.
+````
 
-This screen shows the login command and the deploy command. As we are already logged in, we can skip the login command.
+With a project selected, the command includes its ID. You can also copy this ID from [Project settings → General](/docs/hosting/project-settings/).
 
 ### Deployment
 
-Now you can start deploying your app.
-
-In your cloud UI copy the `reflex deploy` command similar to the one shown below.
+Run the copied command from the directory where you ran `reflex run`. If you use this example, replace `<PROJECT_ID>` with the destination project's ID.
 
 ```bash
-reflex deploy --project 2a432b8f-2605-4753-####-####0cd1####
+reflex deploy --project <PROJECT_ID>
 ```
 
-In your project directory (where you would normally run `reflex run`) paste this command.
+Review the app name and destination before confirming the prompts. Wait for the CLI to confirm that the upload is complete before closing the terminal. Reflex continues building the app after the upload finishes.
 
-The command is by default interactive. It asks you a few questions for information required for the deployment.
+If the project requires review, follow the request under [Approvals](/docs/ai/organization/deployment-approvals/). If it uses [deployment environments](/docs/ai/app-lifecycle/deployment-environments/), test the first stage before promoting the build.
 
+### Verify the deployment
 
-1. The first question will compare your `requirements.txt` to your python environment and if they are different then it will ask you if you want to update your `requirements.txt` or to continue with the current one. If they are identical this question will not appear. To create a `requirements.txt` file, run `pip freeze > requirements.txt`.
-2. The second question will search for a deployed app with the name of your current app, if it does not find one then it will ask if you wish to proceed in deploying your new app.
-3. The third question is optional and will ask you for an app description.
+1. Return to the project, open **Apps**, and select your app.
+2. Check the status on **Deployment**. When the app is running, open its URL and test it.
+3. If the build fails, open **History**, select the deployment, and inspect **Build logs**. If the app starts but behaves unexpectedly, check its [runtime logs](/docs/hosting/logs/).
 
+````md guide-frame
+![Apps in list view with the Published filter and the order-tracker app.](/docs/platform-guides/apps-table.png)
 
-That’s it! You should receive some feedback on the progress of your deployment and in a few minutes your app should be up. 🎉
+Select the published app to check its deployment status and live URL.
+````
 
-For detailed information about the deploy command and its options, see the [Deploy API Reference](/docs/hosting/deploy-quick-start/) and the [CLI Reference](https://reflex.dev/docs/api-reference/cli/).
+Run `reflex deploy --help` or see the [Deploy Command Reference](/docs/hosting/cli/deploy/) and [CLI Reference](https://reflex.dev/docs/api-reference/cli/) for the available flags.
 
+````md guide-card file-code
+[Configure repeat deployments](/docs/hosting/config-file/)
 
-```md alert info
-# Once your code is uploaded, the hosting service will start the deployment. After a complete upload, exiting from the command **does not** affect the deployment process. The command prints a message when you can safely close it without affecting the deployment.
-```
-
-If you go back to the Cloud UI you should be able to see your deployed app and other useful app information.
-
-
-```md alert info
-# Setup a Cloud Config File
-To create a `config.yml` file for your app to set your app configuration check out the [Cloud Config Docs](/docs/hosting/config-file/).
-```
-
-```md alert info
-# Moving around the Cloud UI
-To go back, i.e. from an app to a project or from a project to your list of projects you just click the `REFLEX logo` in the top left corner of the page.
-```
-
-```md alert info
-# All flag values are saved between runs
-All your flag values, i.e. environment variables or regions or tokens, are saved between runs. This means that if you run a command and you pass a flag value, the next time you run the same command the flag value will be the same as the last time you ran it. This means you should only set the flag values again if you want to change them.
-```
+Save your project, machine type, and region in a configuration file for the next deploy.
+````

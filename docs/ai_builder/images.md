@@ -1,44 +1,38 @@
+---
+tags: Platform
+description: Attach images as visual context, add image assets to an app, or ask the agent to generate an original visual.
+---
+
 # Images
 
-## Upload an image as context for AI Builder
+## Attach an Image as Context
 
-To upload an image to the AI Builder that will be used as context for the AI builder to build an app that is similar to the image click the `📎 Attach` button and select the file you want to upload from your computer. You can also drag and drop files directly into the chat window.
+Open **+** beside the prompt and choose **Upload**, drag an image into chat, or paste one from the clipboard. Describe the part of the image that matters and whether it is a visual reference, content to extract, or an existing asset to preserve.
 
-```md alert
-## Supported Image Types
-The AI Builder currently supports the following image types for upload and processing:
-1. `.png`
-2. `.jpg`
-3. `.jpeg`
-4. `.webp`
-5. `.gif`
-6. `.svg`
-7. `.bmp`
-8. `.tiff`
-9. `.tif`
-10. `.ico`
+The agent can interpret `.png`, `.jpg`, `.jpeg`, and `.webp` images as visual prompt context.
+
+````md guide-frame
+![A screenshot attached to a prompt about a project access form.](/docs/platform-guides/attach-image.png)
+
+Check the attachment thumbnail before sending your prompt.
+````
+
+By default, you can attach up to **5 images per message**, each up to **3.75 MB**. Images count toward the [20-attachment limit](/docs/ai/files/). Compress or resize larger reference images before attaching them. Other image formats can be added to the app as files, but they are not interpreted as visual prompt context.
+
+See [Images and Attachments](/docs/ai/features/image-as-prompt/) for prompting guidance.
+
+## Add an Image to the App
+
+Attach the original file and tell the agent where to display it.
+
+```text prompt
+Save the attached logo as an app asset. Put it in the top-left corner of the header. Preserve its colors and aspect ratio, including on mobile.
 ```
 
+Verify the result in **Preview**, including its crop, aspect ratio, loading behavior, and mobile layout.
 
-## Upload an image to be used within the app
+## Generate an Image
 
-If you want to upload an image to be used within the app, such as a company logo, then you can manually upload it to the `assets/` folder within the `code` tab. Drag and drop the image into the `assets/` folder.
+Ask the agent to create an original image without leaving Reflex. Describe the intended size, composition, style, colors, and any space required for overlaid text. Generated images appear alongside the conversation and app changes.
 
-```python exec
-import reflex as rx
-```
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/ai_builder/add_images_to_assets.avif",
-        alt="Uploading an image to app assets in Reflex AI Builder",
-        class_name="rounded-md h-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
-
-
-Video uploads are not currently supported but are coming soon!
+See [Agent Tools](/docs/ai/features/agent-tools/) for examples and review guidance.

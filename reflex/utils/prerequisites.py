@@ -3,30 +3,42 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import hashlib
 import importlib
 import importlib.metadata
 import inspect
 import json
+import logging
 import re
 import sys
 import typing
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from os import getcwd
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from packaging import version
 from reflex_base import constants
 from reflex_base.config import Config, get_config
 from reflex_base.constants.base import RunningMode
 from reflex_base.environment import environment
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils.decorator import once
+from reflex_base.utils.exceptions import EnvironmentVarValueError
 
-from reflex import model
-from reflex.utils import console, net, path_ops
+from reflex.utils import net, path_ops
 from reflex.utils.misc import get_module_path
+
+logger = logging.getLogger(__name__)
+
+_LATEST_VERSION_CHECK_INTERVAL = timedelta(days=1)
+_LATEST_VERSION_CHECK_FAILURE_INTERVAL = timedelta(hours=1)
+_LATEST_VERSION_CHECK_DATETIME_KEY = "last_version_check_datetime"
+_LATEST_VERSION_CHECK_ATTEMPT_DATETIME_KEY = "last_version_check_attempt_datetime"
+WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
@@ -34,6 +46,7 @@ if typing.TYPE_CHECKING:
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
+    from reflex.utils._redis_retry import FailFastRetry, FailFastRetrySync
 
 
 class AppInfo(NamedTuple):
@@ -83,43 +96,98 @@ def check_latest_package_version(package_name: str):
     if environment.REFLEX_CHECK_LATEST_VERSION.get() is False:
         return
     try:
-        console.debug(f"Checking for the latest version of {package_name}...")
+        if get_or_set_last_reflex_version_check_datetime(package_name):
+            return
+        logger.debug(f"Checking for the latest version of {package_name}...")
         # Get the latest version from PyPI
         current_version = importlib.metadata.version(package_name)
         url = f"https://pypi.org/pypi/{package_name}/json"
         response = net.get(url, timeout=2)
         latest_version = response.json()["info"]["version"]
-        console.debug(f"Latest version of {package_name}: {latest_version}")
-        if get_or_set_last_reflex_version_check_datetime():
-            # Versions were already checked and saved in reflex.json, no need to warn again
-            return
-        if version.parse(current_version) < version.parse(latest_version):
+        logger.debug(f"Latest version of {package_name}: {latest_version}")
+        current_version_parsed = version.parse(current_version)
+        latest_version_parsed = version.parse(latest_version)
+        path_ops.update_json_file(
+            get_web_dir() / constants.Reflex.JSON,
+            {_version_check_timestamp_key(package_name): str(datetime.now())},
+        )
+        if current_version_parsed < latest_version_parsed:
             # Show a warning when the host version is older than PyPI version
-            console.warn(
+            logger.warning(
                 f"Your version ({current_version}) of {package_name} is out of date. Upgrade to {latest_version} with 'pip install {package_name} --upgrade'"
             )
     except Exception:
-        console.debug(f"Failed to check for the latest version of {package_name}.")
+        logger.debug(f"Failed to check for the latest version of {package_name}.")
 
 
-def get_or_set_last_reflex_version_check_datetime():
-    """Get the last time a check was made for the latest reflex version.
-    This is typically useful for cases where the host reflex version is
-    less than that on Pypi.
+def _version_check_timestamp_key(package_name: str, *, attempt: bool = False) -> str:
+    """Return the per-package reflex.json key for a version-check timestamp.
+
+    Args:
+        package_name: The distribution being checked.
+        attempt: Whether to return the shorter failure-cooldown key.
 
     Returns:
-        The last version check datetime.
+        The normalized timestamp key, retaining the legacy key for Reflex.
+    """
+    normalized_name = re.sub(r"[-_.]+", "_", package_name).lower()
+    reflex_name = re.sub(r"[-_.]+", "_", constants.Reflex.MODULE_NAME).lower()
+    suffix = "" if normalized_name == reflex_name else f"_{normalized_name}"
+    key = (
+        _LATEST_VERSION_CHECK_ATTEMPT_DATETIME_KEY
+        if attempt
+        else _LATEST_VERSION_CHECK_DATETIME_KEY
+    )
+    return f"{key}{suffix}"
+
+
+def get_or_set_last_reflex_version_check_datetime(
+    package_name: str = constants.Reflex.MODULE_NAME,
+) -> str | None:
+    """Return a recent version-check timestamp or record a new attempt.
+
+    Successful checks remain fresh for a day. Failed attempts use a shorter
+    cooldown so offline commands do not repeatedly wait on the network without
+    delaying update notices for a full day.
+
+    Args:
+        package_name: The distribution being checked.
+
+    Returns:
+        A fresh existing timestamp when the check can be skipped, otherwise None.
     """
     reflex_json_file = get_web_dir() / constants.Reflex.JSON
     if not reflex_json_file.exists():
         return None
-    # Open and read the file
+
     data = json.loads(reflex_json_file.read_text())
-    last_version_check_datetime = data.get("last_version_check_datetime")
-    if not last_version_check_datetime:
-        data.update({"last_version_check_datetime": str(datetime.now())})
-        path_ops.update_json_file(reflex_json_file, data)
-    return last_version_check_datetime
+    now = datetime.now()
+    for key, interval in (
+        (
+            _version_check_timestamp_key(package_name),
+            _LATEST_VERSION_CHECK_INTERVAL,
+        ),
+        (
+            _version_check_timestamp_key(package_name, attempt=True),
+            _LATEST_VERSION_CHECK_FAILURE_INTERVAL,
+        ),
+    ):
+        timestamp = data.get(key)
+        if not isinstance(timestamp, str):
+            continue
+        try:
+            elapsed = now - datetime.fromisoformat(timestamp)
+        except (TypeError, ValueError):
+            continue
+        else:
+            if timedelta(0) <= elapsed < interval:
+                return timestamp
+
+    path_ops.update_json_file(
+        reflex_json_file,
+        {_version_check_timestamp_key(package_name, attempt=True): str(now)},
+    )
+    return None
 
 
 def set_last_reflex_run_time():
@@ -194,22 +262,37 @@ def get_app(reload: bool = False) -> ModuleType:
 
         module = config.module
         sys.path.insert(0, getcwd())  # noqa: PTH109
-        app = (
-            __import__(module, fromlist=(constants.CompileVars.APP,))
-            if not config.app_module
-            else config.app_module
-        )
-        if reload:
-            from reflex.page import DECORATED_PAGES
-            from reflex.state import reload_state_module
+        from reflex.utils import compile_daemon
 
-            # Reset rx.State subclasses to avoid conflict when reloading.
-            reload_state_module(module=module)
+        if (
+            environment.REFLEX_COMPILE_CACHE.get()
+            and not environment.REFLEX_SKIP_COMPILE.get()
+            and compile_daemon.owns_compilation()
+        ):
+            from reflex.compiler import page_cache
 
-            DECORATED_PAGES.clear()
+            page_cache.enable_read_tracking()
+            recorder = page_cache.record_app_import()
+        else:
+            recorder = contextlib.nullcontext()
+        with recorder:
+            app = (
+                __import__(module, fromlist=(constants.CompileVars.APP,))
+                if not config.app_module
+                else config.app_module
+            )
+            if reload:
+                from reflex.state import reload_state_module
 
-            # Reload the app module.
-            importlib.reload(app)
+                # Reset rx.State subclasses to avoid conflict when reloading.
+                reload_state_module(module=module)
+
+                reg_ctx = RegistrationContext.ensure_context()
+                reg_ctx.decorated_pages.clear()
+                object.__setattr__(reg_ctx, "_app", None)
+
+                # Reload the app module.
+                importlib.reload(app)
     except Exception as ex:
         telemetry.send_error(ex, context="frontend")
         raise
@@ -267,15 +350,19 @@ def get_compiled_app(
     Returns:
         The compiled app based on the default config.
     """
-    app, app_module = get_and_validate_app(
-        reload=reload, check_if_schema_up_to_date=check_if_schema_up_to_date
-    )
+    app, app_module = get_and_validate_app(reload=reload)
+    # The marker only lets the backend worker of a dev run skip its own compile.
+    # A run stopped before that worker loaded the app leaves it behind.
+    (get_web_dir() / constants.NOCOMPILE_FILE).unlink(missing_ok=True)
     app._compile(
         prerender_routes=prerender_routes,
         dry_run=dry_run,
         use_rich=use_rich,
         trigger=trigger,
     )
+    # After the compile, so that models the pages import lazily are compared too.
+    if check_if_schema_up_to_date:
+        check_schema_up_to_date()
     return app_module
 
 
@@ -378,24 +465,92 @@ def compile_or_validate_app(
         return True
 
 
+def _redis_pool_limits() -> tuple[int, float]:
+    """Read the redis pool cap and its wait time.
+
+    Returns:
+        The max connections and the pool timeout in seconds.
+
+    Raises:
+        EnvironmentVarValueError: If the cap or the pool timeout is out of range.
+    """
+    max_connections = environment.REFLEX_REDIS_MAX_CONNECTIONS.get()
+    # The token manager keeps two pub/sub listeners on this separate client;
+    # leave at least one connection for ordinary commands.
+    if max_connections < 3:
+        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3."
+        raise EnvironmentVarValueError(msg)
+    lock_seconds = get_config().redis_lock_expiration / 1000
+    timeout = environment.REFLEX_REDIS_POOL_TIMEOUT.get().total_seconds()
+    if not environment.REFLEX_REDIS_POOL_TIMEOUT.is_set():
+        # Fit the default wait under a state lock configured shorter than it.
+        timeout = min(timeout, lock_seconds / 2)
+    # A state lock defaults to ten seconds. Do not wait longer for a pool
+    # connection while holding that lock; reserve time for the state write.
+    if not 0 < timeout < lock_seconds:
+        msg = (
+            "REFLEX_REDIS_POOL_TIMEOUT must be greater than 0 and shorter than "
+            "the configured redis_lock_expiration."
+        )
+        raise EnvironmentVarValueError(msg)
+    return max_connections, timeout
+
+
+def _redis_client_kwargs(
+    retry_class: type[FailFastRetry | FailFastRetrySync],
+) -> dict[str, Any]:
+    """Keyword arguments every redis client Reflex builds is created with.
+
+    Args:
+        retry_class: The client's Retry class, FailFastRetry or FailFastRetrySync.
+
+    Returns:
+        The retry policy and no socket timeout.
+    """
+    from redis.backoff import EqualJitterBackoff
+    from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
+
+    # A Sentinel failover or a restarting server refuses connections, answers
+    # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
+    # 3-6 seconds rides that out while staying below the default lock
+    # expiration; any other error, authentication errors included, is
+    # deterministic and raised at once.
+    retry = retry_class(
+        EqualJitterBackoff(cap=1.0, base=0.1),
+        retries=8,
+        supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
+    )
+    # A socket timeout makes redis-py send every command through
+    # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
+    # as the send completes, so a cancelled task can run on forever (#7026).
+    return {"retry": retry, "socket_timeout": None}
+
+
 def get_redis() -> Redis | None:
     """Get the asynchronous redis client.
+
+    The client uses a blocking pool of REFLEX_REDIS_MAX_CONNECTIONS connections,
+    so callers wait for a free connection instead of opening more. redis-py's
+    own default pool raises once it holds 100 connections (redis-py 8).
 
     Returns:
         The asynchronous redis client.
     """
     try:
-        from redis.asyncio import Redis
-        from redis.exceptions import RedisError
+        from redis.asyncio import BlockingConnectionPool, Redis
+
+        from reflex.utils._redis_retry import FailFastRetry
     except ImportError:
-        console.debug("Redis package not installed.")
+        logger.debug("Redis package not installed.")
         return None
-    if (redis_url := parse_redis_url()) is not None:
-        return Redis.from_url(
-            redis_url,
-            retry_on_error=[RedisError],
-        )
-    return None
+    if (redis_url := parse_redis_url()) is None:
+        return None
+    kwargs = _redis_client_kwargs(FailFastRetry)
+    max_connections, timeout = _redis_pool_limits()
+    pool = BlockingConnectionPool.from_url(
+        redis_url, max_connections=max_connections, timeout=timeout, **kwargs
+    )
+    return Redis.from_pool(pool)
 
 
 def get_redis_sync() -> RedisSync | None:
@@ -406,15 +561,13 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
-        from redis.exceptions import RedisError
+
+        from reflex.utils._redis_retry import FailFastRetrySync
     except ImportError:
-        console.debug("Redis package not installed.")
+        logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(
-            redis_url,
-            retry_on_error=[RedisError],
-        )
+        return RedisSync.from_url(redis_url, **_redis_client_kwargs(FailFastRetrySync))
     return None
 
 
@@ -436,17 +589,48 @@ def parse_redis_url() -> str | None:
     return config.redis_url
 
 
+# The long-lived redis client shared by health checks, closed on app shutdown.
+_health_redis: Redis | None = None
+
+
+def _get_health_redis() -> Redis | None:
+    """Get the long-lived redis client used by health checks.
+
+    Each health probe pings this one client so it reuses an established
+    connection instead of opening and closing a new TCP connection per probe.
+
+    Returns:
+        The asynchronous redis client, or None if redis is not configured.
+    """
+    global _health_redis
+    if _health_redis is None and (client := get_redis()) is not None:
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
+
+        client.set_retry(Retry(NoBackoff(), 0))
+        _health_redis = client
+    return _health_redis
+
+
+async def close_health_redis() -> None:
+    """Close the cached health-check redis client, if one was created."""
+    global _health_redis
+    if _health_redis is not None:
+        await _health_redis.aclose(close_connection_pool=True)
+        _health_redis = None
+
+
 async def get_redis_status() -> dict[str, bool | None]:
     """Checks the status of the Redis connection.
 
-    Attempts to connect to Redis and send a ping command to verify connectivity.
+    Sends a ping command over the cached health-check client to verify connectivity.
 
     Returns:
         The status of the Redis connection.
     """
     try:
         status = True
-        redis_client = get_redis()
+        redis_client = _get_health_redis()
         if redis_client is not None:
             ping_command = redis_client.ping()
             if inspect.isawaitable(ping_command):
@@ -455,9 +639,9 @@ async def get_redis_status() -> dict[str, bool | None]:
             status = None
     except Exception as exc:
         status = False
-        console.error(
+        logger.error(
             f"Redis health check failed: {exc} (subsequent errors will not be logged)",
-            dedupe=True,
+            extra={"dedupe": True},
         )
 
     return {"redis": status}
@@ -480,14 +664,15 @@ def validate_app_name(app_name: str | None = None) -> str:
     app_name = app_name or Path.cwd().name.replace("-", "_")
     # Make sure the app is not named "reflex".
     if app_name.lower() == constants.Reflex.MODULE_NAME:
-        console.error(
-            f"The app directory cannot be named [bold]{constants.Reflex.MODULE_NAME}[/bold]."
+        logger.error(
+            f"The app directory cannot be named [bold]{constants.Reflex.MODULE_NAME}[/bold].",
+            extra={"rich": True},
         )
         raise SystemExit(1)
 
     # Make sure the app name is standard for a python package name.
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*$", app_name):
-        console.error(
+        logger.error(
             "The app directory name must start with a letter and can contain letters, numbers, and underscores."
         )
         raise SystemExit(1)
@@ -576,8 +761,9 @@ def assert_in_reflex_dir():
         SystemExit: If the current working directory is not the reflex directory.
     """
     if not constants.Config.FILE.exists():
-        console.error(
-            f"[cyan]{constants.Config.FILE}[/cyan] not found. Move to the root folder of your project, or run [bold]{constants.Reflex.MODULE_NAME} init[/bold] to start a new project."
+        logger.error(
+            f"[cyan]{constants.Config.FILE}[/cyan] not found. Move to the root folder of your project, or run [bold]{constants.Reflex.MODULE_NAME} init[/bold] to start a new project.",
+            extra={"rich": True},
         )
         raise SystemExit(1)
 
@@ -596,28 +782,59 @@ def needs_reinit() -> bool:
     if not get_web_dir().exists():
         return True
 
-    if not _is_app_compiled_with_same_reflex_version():
+    if not _is_web_dir_up_to_date():
         return True
 
     if constants.IS_WINDOWS:
-        console.warn(
+        logger.warning(
             """Windows Subsystem for Linux (WSL) is recommended for improving initial install times."""
         )
 
         if windows_check_onedrive_in_path():
-            console.warn(
+            logger.warning(
                 "Creating project directories in OneDrive may lead to performance issues. For optimal performance, It is recommended to avoid using OneDrive for your reflex app."
             )
     # No need to reinitialize if the app is already initialized.
     return False
 
 
-def _is_app_compiled_with_same_reflex_version() -> bool:
+def _is_web_dir_up_to_date() -> bool:
+    """Check whether the web directory was built by this Reflex version and web template.
+
+    Returns:
+        Whether reflex.json in the web directory records the current version and template hash.
+    """
     json_file = get_web_dir() / constants.Reflex.JSON
     if not json_file.exists():
         return False
-    app_version = json.loads(json_file.read_text()).get("version")
-    return app_version == constants.Reflex.VERSION
+    reflex_json = json.loads(json_file.read_text())
+    return (
+        reflex_json.get("version") == constants.Reflex.VERSION
+        and reflex_json.get(WEB_TEMPLATE_HASH_KEY) == get_web_template_hash()
+    )
+
+
+@functools.cache
+def get_web_template_hash() -> str:
+    """Hash the paths and contents of the frontend template copied into the web directory.
+
+    The version alone misses template changes that keep it, e.g. in an editable
+    install or a fork, which would leave the web directory with stale files.
+
+    Returns:
+        The hex digest of the template tree, computed once per process.
+    """
+    template_dir = constants.Templates.Dirs.WEB_TEMPLATE
+    digest = hashlib.sha256()
+    for path in sorted(template_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        digest.update(
+            f"{path.relative_to(template_dir).as_posix()}\0{len(content)}\0".encode()
+        )
+        digest.update(content)
+    return digest.hexdigest()
 
 
 def ensure_reflex_installation_id() -> int | None:
@@ -627,7 +844,7 @@ def ensure_reflex_installation_id() -> int | None:
         Distinct id.
     """
     try:
-        console.debug("Ensuring reflex installation id.")
+        logger.debug("Ensuring reflex installation id.")
         initialize_reflex_user_directory()
         installation_id_file = environment.REFLEX_DIR.get() / "installation_id"
 
@@ -651,7 +868,7 @@ def ensure_reflex_installation_id() -> int | None:
             # up front; there is no legacy numeric id for telemetry to alias.
             mark_uuid_distinct_id_semantics()
     except Exception as e:
-        console.debug(f"Failed to ensure reflex installation id: {e}")
+        logger.debug(f"Failed to ensure reflex installation id: {e}")
         return None
     else:
         # If we get here, installation_id is definitely set
@@ -660,7 +877,7 @@ def ensure_reflex_installation_id() -> int | None:
 
 def initialize_reflex_user_directory():
     """Initialize the reflex user directory."""
-    console.debug(f"Creating {environment.REFLEX_DIR.get()}")
+    logger.debug(f"Creating {environment.REFLEX_DIR.get()}")
     # Create the reflex directory.
     path_ops.mkdir(environment.REFLEX_DIR.get())
 
@@ -671,10 +888,10 @@ def initialize_frontend_dependencies():
     from reflex.utils.js_runtimes import install_bun, validate_frontend_dependencies
 
     # validate dependencies before install
-    console.debug("Validating frontend dependencies.")
+    logger.debug("Validating frontend dependencies.")
     validate_frontend_dependencies()
     # Install the frontend dependencies.
-    console.debug("Installing or validating bun.")
+    logger.debug("Installing or validating bun.")
     install_bun()
     # Set up the web directory.
     initialize_web_directory()
@@ -702,41 +919,54 @@ def check_db_initialized() -> bool:
     """Check if the database migrations are initialized.
 
     Returns:
-        True if alembic is initialized (or if database is not used).
+        True if the database is configured and the migration environment exists.
     """
-    if (
-        get_config().db_url is not None
-        and not environment.ALEMBIC_CONFIG.get().exists()
-    ):
-        console.error(
-            "Database is not initialized. Run [bold]reflex db init[/bold] first.",
-            dedupe=True,
+    if get_config().db_url is None:
+        logger.error(
+            "db_url is not configured in rxconfig.py, so there is no database to "
+            "migrate.",
+            extra={"dedupe": True},
         )
         return False
+    if not environment.ALEMBIC_CONFIG.get().exists():
+        logger.error(
+            "Database is not initialized. Run [bold]reflex db init[/bold] first.",
+            extra={"dedupe": True, "rich": True},
+        )
+        return False
+    from reflex.utils import migrations
+
+    backup = migrations.update_legacy_env()
+    if backup is not None:
+        logger.info(migrations.UPDATED_ENV_MESSAGE.format(backup=backup))
     return True
 
 
 def check_schema_up_to_date():
-    """Check if the sqlmodel metadata matches the current database schema."""
+    """Warn when the models and the database schema differ (alembic check)."""
     if get_config().db_url is None or not environment.ALEMBIC_CONFIG.get().exists():
         return
-    with model.get_engine().connect() as connection:
-        from alembic.util.exc import CommandError
+    from alembic.util.exc import AutogenerateDiffsDetected, CommandError
 
-        try:
-            if model.alembic_autogenerate(
-                connection=connection,
-                write_migration_scripts=False,
-            ):
-                console.error(
-                    "Detected database schema changes. Run [bold]reflex db makemigrations[/bold] "
-                    "to generate migration scripts.",
-                )
-        except CommandError as command_error:
-            if "Target database is not up to date." in str(command_error):
-                console.error(
-                    f"{command_error} Run [bold]reflex db migrate[/bold] to update database."
-                )
+    from reflex.utils import migrations
+
+    if migrations.check_env() == "legacy":
+        logger.error(migrations.LEGACY_ENV_HINT, extra={"dedupe": True, "rich": True})
+        return
+    try:
+        migrations.run("--quiet", "check")
+    except AutogenerateDiffsDetected:
+        logger.error(
+            "Detected database schema changes. Run [bold]reflex db makemigrations[/bold] "
+            "to generate migration scripts.",
+            extra={"rich": True},
+        )
+    except CommandError as command_error:
+        logger.error(migrations.describe_error(command_error), extra={"rich": True})
+    except Exception as error:
+        # Reported, not raised: the app starts without the check, as it did when
+        # earlier releases never ran env.py.
+        migrations.report_failure(error)
 
 
 @once

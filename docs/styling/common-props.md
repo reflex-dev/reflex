@@ -10,7 +10,7 @@ cell_style = {
     "font_size": "14px",
     "line_height": "1.5",
     "letter_spacing": "-0.0125em",
-    "color": "var(--secondary-11)",
+    "color": "var(--muted-foreground)",
 }
 c_color = lambda color, shade: f"var(--c-{color}-{shade})"
 
@@ -280,7 +280,7 @@ Any [CSS](https://developer.mozilla.org/en-US/docs/Web/CSS) prop can be used in 
 
 Hyphens in CSS property names may be replaced by underscores to use as valid python identifiers, i.e. the CSS prop `z-index` would be used as `z_index` in Reflex.
 
-```python eval
+```python eval notest
 rx.table.root(
     rx.table.header(
         rx.table.row(

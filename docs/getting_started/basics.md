@@ -18,7 +18,7 @@ import reflex as rx
 - Create pages and navigate between them
 ```
 
-If you haven't yet, [install Reflex](/docs/getting-started/installation) before continuing. Every example below imports the library as `rx`:
+If you haven't yet, [install Reflex](/docs/getting-started/installation/) before continuing. Every example below imports the library as `rx`:
 
 ```python
 import reflex as rx
@@ -26,13 +26,18 @@ import reflex as rx
 
 ## Creating and nesting components
 
-[Components](/docs/ui/overview) are the building blocks for your app's user interface (UI). They are the visual elements that make up your app, like buttons, text, and images. Reflex has a wide selection of [built-in components](/docs/library) to get you started quickly.
+[Components](/docs/ui/overview/) are the building blocks for your app's user interface (UI). They are the visual elements that make up your app, like buttons, text, and images. Reflex has a wide selection of [built-in components](/docs/library/) to get you started quickly.
 
 Components are created using functions that return a component object.
 
 ```python demo exec
 def my_button():
     return rx.button("Click Me")
+```
+
+```python test
+def test_my_button(demo):
+    expect(demo.get_by_role("button")).to_have_text(["Click Me"])
 ```
 
 Components can be nested inside each other to create complex UIs.
@@ -48,6 +53,12 @@ def my_container():
     )
 ```
 
+```python test
+def test_nested_components(demo):
+    expect(demo.get_by_role("paragraph")).to_have_text("This is a page")
+    expect(demo.get_by_role("button")).to_have_text(["Click Me"])
+```
+
 You can also use any base HTML element through the [rx.el](/docs/library/html/) namespace. This allows you to use standard HTML elements directly in your Reflex app when you need more control or when a specific component isn't available in the Reflex component library.
 
 ```python demo exec
@@ -57,17 +68,29 @@ def my_div():
     )
 ```
 
-If you need a component not provided by Reflex, you can check the [3rd party ecosystem](/docs/custom-components) or [wrap your own React component](/docs/wrapping-react/library-and-tags).
+```python test
+def test_base_html_elements(demo):
+    paragraph = demo.locator("div > p")
+    expect(paragraph).to_have_text("Use base html!")
+```
+
+If you need a component not provided by Reflex, you can [wrap your own React component](/docs/wrapping-react/library-and-tags/).
 
 ## Customizing and styling components
 
-Components can be customized using [props](/docs/components/props), which are passed in as keyword arguments to the component function.
+Components can be customized using [props](/docs/components/props/), which are passed in as keyword arguments to the component function.
 
 Each component has props that are specific to that component. Check the docs for the component you are using to see what props are available.
 
 ```python demo exec
 def half_filled_progress():
     return rx.progress(value=50)
+```
+
+```python test
+def test_half_filled_progress(demo):
+    progress = demo.get_by_role("progressbar")
+    expect(progress).to_have_attribute("aria-valuenow", "50")
 ```
 
 In addition to component-specific props, components can also be styled using CSS properties passed as props.
@@ -77,11 +100,19 @@ def round_button():
     return rx.button("Click Me", border_radius="15px", font_size="18px")
 ```
 
+```python test
+def test_styled_button(demo):
+    button = demo.get_by_role("button")
+    expect(button).to_have_text("Click Me")
+    expect(button).to_have_css("border-radius", "15px")
+    expect(button).to_have_css("font-size", "18px")
+```
+
 ```md alert
 Use the `snake_case` version of the CSS property name as the prop name.
 ```
 
-See the [styling guide](/docs/styling/overview) for more information on how to style components
+See the [styling guide](/docs/styling/overview/) for more information on how to style components
 
 In summary, components are made up of children and props.
 
@@ -99,9 +130,9 @@ In summary, components are made up of children and props.
 
 ## Displaying data that changes over time
 
-Apps need to store and display data that changes over time. Reflex handles this through [State](/docs/state/overview), which is a Python class that stores variables that can change when the app is running, as well as the functions that can change those variables.
+Apps need to store and display data that changes over time. Reflex handles this through [State](/docs/state/overview/), which is a Python class that stores variables that can change when the app is running, as well as the functions that can change those variables.
 
-To define a state class, subclass `rx.State` and define fields that store the state of your app. The state variables ([vars](/docs/vars/base-vars)) should have a type annotation, and can be initialized with a default value.
+To define a state class, subclass `rx.State` and define fields that store the state of your app. The state variables ([vars](/docs/vars/base-vars/)) should have a type annotation, and can be initialized with a default value.
 
 ```python
 class MyState(rx.State):
@@ -129,11 +160,18 @@ def counter():
     )
 ```
 
+```python test
+def test_state_vars_render(demo):
+    headings = demo.get_by_role("heading")
+    expect(headings).to_have_text(["Count:", "0"])
+    expect(headings.first).to_have_css("color", "rgb(255, 0, 0)")
+```
+
 Vars can be referenced in multiple components, and will automatically update when the state changes.
 
 ## Responding to events and updating the screen
 
-So far, we've defined state vars but we haven't shown how to change them. All state changes are handled through functions in the state class, called [event handlers](/docs/events/events-overview).
+So far, we've defined state vars but we haven't shown how to change them. All state changes are handled through functions in the state class, called [event handlers](/docs/events/events-overview/).
 
 ```md alert
 Event handlers are the **only** way to change state in Reflex.
@@ -155,6 +193,15 @@ def counter_increment():
         rx.heading(CounterState.count, as_="h2"),
         rx.button("Increment", on_click=CounterState.increment),
     )
+```
+
+```python test
+def test_increment_handler(demo):
+    count = demo.get_by_role("heading")
+    expect(count).to_have_text("0")
+    demo.get_by_role("button", name="Increment").click()
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text("2")
 ```
 
 When an event trigger is activated, the event handler is called, which updates the state. The UI is automatically re-rendered to reflect the new state.
@@ -186,6 +233,16 @@ def counter_variable():
     )
 ```
 
+```python test
+def test_increment_with_arguments(demo):
+    count = demo.get_by_role("heading")
+    expect(count).to_have_text("0")
+    demo.get_by_role("button", name="Increment by 5").click()
+    expect(count).to_have_text("5")
+    demo.get_by_role("button", name="Increment by 1").click()
+    expect(count).to_have_text("6")
+```
+
 The `on_click` event trigger doesn't pass any arguments here, but some event triggers do. For example, the `on_blur` event trigger passes the text of an input as an argument to the event handler.
 
 ```python demo exec
@@ -202,6 +259,16 @@ def text_input():
         rx.heading(TextState.text, as_="h2"),
         rx.input(default_value=TextState.text, on_blur=TextState.update_text),
     )
+```
+
+```python test
+def test_text_updates_on_blur(demo):
+    heading = demo.get_by_role("heading")
+    expect(heading).to_have_text("")
+    demo.get_by_role("textbox").fill("Hello Reflex")
+    expect(heading).to_have_text("")
+    demo.get_by_role("textbox").blur()
+    expect(heading).to_have_text("Hello Reflex")
 ```
 
 ```md alert
@@ -251,11 +318,30 @@ def count_and_check():
     )
 ```
 
+```python test
+def test_even_odd_text(demo):
+    heading = demo.get_by_role("heading")
+    button = demo.get_by_role("button", name="Increment")
+    expect(heading).to_have_text("even")
+    button.click()
+    expect(heading).to_have_text("even")
+    button.click()
+    expect(heading).to_have_text("odd")
+```
+
 Use any Python function within components, as long as it is defined at compile time (i.e. does not reference any state var)
 
 ```python demo exec
 def show_numbers():
     return rx.vstack(*[rx.hstack(i, check_even(i)) for i in range(10)])
+```
+
+```python test
+def test_numbers_with_parity(demo):
+    rows = demo.locator(".rx-Stack .rx-Stack")
+    expect(rows).to_have_text([
+        f"{i}{'true' if i % 2 == 0 else 'false'}" for i in range(10)
+    ])
 ```
 
 ### Examples that don't work
@@ -309,7 +395,7 @@ In the next sections, we will show how to handle these cases.
 
 ## Conditional rendering
 
-As mentioned above, you cannot use Python `if/else` statements with state vars in components. Instead, use the [rx.cond](/docs/components/conditional-rendering) function to conditionally render components.
+As mentioned above, you cannot use Python `if/else` statements with state vars in components. Instead, use the [rx.cond](/docs/components/conditional-rendering/) function to conditionally render components.
 
 ```python demo exec
 class LoginState(rx.State):
@@ -331,9 +417,19 @@ def show_login():
     )
 ```
 
+```python test
+def test_toggle_login(demo):
+    heading = demo.get_by_role("heading")
+    expect(heading).to_have_text("Not Logged In")
+    demo.get_by_role("button", name="Toggle Login").click()
+    expect(heading).to_have_text("Logged In")
+    demo.get_by_role("button", name="Toggle Login").click()
+    expect(heading).to_have_text("Not Logged In")
+```
+
 ## Rendering lists
 
-To iterate over a var that is a list, use the [rx.foreach](/docs/components/rendering-iterables) function to render a list of components.
+To iterate over a var that is a list, use the [rx.foreach](/docs/components/rendering-iterables/) function to render a list of components.
 
 Pass the list var and a function that returns a component as arguments to `rx.foreach`.
 
@@ -354,11 +450,17 @@ def show_fruits():
     )
 ```
 
+```python test
+def test_foreach_fruits(demo):
+    items = demo.get_by_role("listitem")
+    expect(items).to_have_text(["Apple", "Banana", "Cherry"])
+```
+
 The function that renders each item takes in a `Var`, since this will get compiled up front.
 
 ## Var Operations
 
-You can't use arbitrary Python operations on state vars in components, but Reflex has [var operations](/docs/vars/var-operations) that you can use to manipulate state vars.
+You can't use arbitrary Python operations on state vars in components, but Reflex has [var operations](/docs/vars/var-operations/) that you can use to manipulate state vars.
 
 For example, to check if a var is even, you can use the `%` and `==` var operations.
 
@@ -382,6 +484,16 @@ def count_if_even():
         ),
         rx.button("Increment", on_click=CountEvenState.increment),
     )
+```
+
+```python test
+def test_count_even_odd(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Count:")
+    expect(demo.get_by_role("paragraph")).to_have_text("Even")
+    demo.get_by_role("button", name="Increment").click()
+    expect(demo.get_by_role("paragraph")).to_have_text("Odd")
+    demo.get_by_role("button", name="Increment").click()
+    expect(demo.get_by_role("paragraph")).to_have_text("Even")
 ```
 
 ## App and Pages
@@ -411,7 +523,7 @@ You've got the core pieces — components, state, events, compile-time vs. runti
 ```md alert info
 # Go deeper
 
-- [Vars](/docs/vars/base-vars) and [var operations](/docs/vars/var-operations) — the full API.
-- [Events](/docs/events/events-overview) and [pages](/docs/pages/overview) — routing, triggers, handlers.
+- [Vars](/docs/vars/base-vars/) and [var operations](/docs/vars/var-operations/) — the full API.
+- [Events](/docs/events/events-overview/) and [pages](/docs/pages/overview) — routing, triggers, handlers.
 - [How Reflex works](/docs/advanced-onboarding/how-reflex-works) — what runs where, and why.
 ```

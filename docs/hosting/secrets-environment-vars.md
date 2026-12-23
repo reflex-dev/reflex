@@ -1,59 +1,64 @@
+# Secrets and Environment Variables
+
+Use environment variables for API keys, database URLs, tokens, and other values that must not be committed to source control.
+
 ```python exec
 import reflex as rx
 ```
 
-# Secrets (Environment Variables)
+## Project Secrets
 
+Open **Developer tools → Secrets** in the project to add, edit, or remove project-level values. Access is controlled by project permissions:
 
-## Adding Secrets through the CLI
+- **View secret names** allows a member to see which variables exist.
+- **Reveal secret values** allows reading stored values.
+- **Edit secrets** allows adding and changing values.
 
-Below is an example of how to use an environment variable file. You can pass the `--envfile` flag with the path to the env file. For example:
+From a thread, use the **+** menu in the workspace and open **Secrets** to manage values for that app only. An app-level secret overrides a project secret with the same name. Store credentials in Secrets or an integration form, never in a prompt or source file.
+
+## Hosted App Secrets
+
+Open **Apps** and select your app. For an app built in a thread, open **Secrets**. For a CLI deployment, open **Settings → Secrets**.
+
+- Choose **Add secret** to enter individual names and values or paste a `.env` file.
+- To update one value, find its name in the list and edit that secret.
+- To replace the entire set, open **More secret actions → Edit as .env**. Review every line before saving. Removing a line deletes that secret.
+- Select **Restart the app now** to apply changes immediately when available. Otherwise the published app keeps its current values until you publish again.
+
+Choose **Lock values** from the same actions menu to leave names visible and prevent anyone from viewing, changing, or deleting the values. The app keeps using them. Someone with permission to edit the app's secrets can select **Unlock** to make changes.
+
+Keep values hidden in screenshots and support requests.
+
+## Deploy with an Environment File
+
+Pass a local environment file to the CLI:
 
 ```bash
-reflex deploy --project f88b1574-f101-####-####-5f########## --envfile .env
+reflex deploy --project <project-id> --envfile .env
 ```
 
-In this example the path to the file is `.env`.
-
-
-If you prefer to pass the environment variables manually below is deployment command example:
+Or pass an individual value:
 
 ```bash
-reflex deploy --project f88b1574-f101-####-####-5f########## --env OPENAI_API_KEY=sk-proj-vD4i9t6U############################
+reflex deploy --project <project-id> --env OPENAI_API_KEY=<value>
 ```
 
-They are passed after the `--env` flag as key value pairs. 
+Repeat `--env` for multiple values. When you supply `--envfile`, the CLI uses the file's assignments and discards the list passed with `--env`. Include every required value in the file.
 
-To pass multiple environment variables, you can repeat the `--env` tag. i.e. `reflex deploy --project f88b1574-f101-####-####-5f########## --env KEY1=VALUE1 --env KEY2=VALUE`. The `--envfile` flag will override any envs set manually.
+## Read a Value in the App
 
+Backend Python code can read a value with `os.environ`:
 
-```md alert info
-# More information on Environment Variables
-Environment variables are encrypted and safely stored. We recommend that backend API keys or secrets are entered as `envs`. Make sure to enter the `envs` without any quotation marks. We do not show the values of them in any CLI commands, only their names (or keys).
+```python
+import os
 
-You access the values of `envs` by referencing `os.environ` with their names as keys in your app's backend. For example, if you set an env `ASYNC_DB_URL`, you are able to access it by `os.environ["ASYNC_DB_URL"]`. Some Python libraries automatically look for certain environment variables. For example, `OPENAI_API_KEY` for the `openai` python client. The `boto3` client credentials can be configured by setting `AWS_ACCESS_KEY_ID`,`AWS_SECRET_ACCESS_KEY`. This information is typically available in the documentation of the Python packages you use.
+database_url = os.environ["ASYNC_DB_URL"]
 ```
 
-## Adding Secrets through the Cloud UI
+Some SDKs read standard names automatically, such as `OPENAI_API_KEY`.
 
-To find the secrets tab, click on the `Settings` tab in the Cloud UI on the app page.
+````md guide-callout warning
+### Keep secrets out of source control
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/environment_variables.webp",
-    alt="Environment variables panel in Reflex Cloud UI",
-)
-```
-
-Then click on the `Secrets` tab as shown below.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/other/environment_variables_2.webp",
-    alt="Adding environment variables in Reflex Cloud UI",
-)
-```
-
-From here you can add or edit your environment variables. You will need to restart your app for these changes to take effect.
-
-This functionality in the UI can be disabled by an admin of the project.
+Do not commit `.env` files, paste credentials into threads, or include real values in screenshots and logs.
+````

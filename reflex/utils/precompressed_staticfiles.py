@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from mimetypes import guess_type
 from os import PathLike
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
@@ -72,6 +73,7 @@ class PrecompressedStaticFiles(StaticFiles):
         self,
         *args,
         encodings: Sequence[str] = (),
+        router: Callable[[str], str | None] | None = None,
         **kwargs,
     ):
         """Initialize the static file server.
@@ -79,10 +81,15 @@ class PrecompressedStaticFiles(StaticFiles):
         Args:
             *args: Passed through to ``StaticFiles``.
             encodings: Ordered list of supported precompressed formats.
+            router: Optional route matcher taking the request path (with leading
+                slash) and returning the matching app route, or ``None``. Paths
+                with no on-disk file that match a route are served the SPA
+                fallback with status 200 instead of 404.
             **kwargs: Passed through to ``StaticFiles``.
         """
         super().__init__(*args, **kwargs)
         self._encodings = tuple(_SUPPORTED_ENCODINGS[name] for name in encodings)
+        self._router = router
 
     def _select_sidecar(
         self, full_path: str | PathLike[str], scope: Scope
@@ -143,7 +150,11 @@ class PrecompressedStaticFiles(StaticFiles):
         response_path: str | PathLike[str] = full_path
         response_stat = stat_result
         response_headers: dict[str, str] = {}
-        media_type: str | None = None
+        media_type = (
+            "text/javascript"
+            if Path(full_path).suffix.lower() in {".js", ".mjs"}
+            else guess_type(os.fspath(full_path))[0]
+        )
 
         if self._encodings:
             response_headers["Vary"] = "Accept-Encoding"
@@ -151,7 +162,6 @@ class PrecompressedStaticFiles(StaticFiles):
             if sidecar is not None:
                 content_encoding, response_path, response_stat = sidecar
                 response_headers["Content-Encoding"] = content_encoding
-                media_type = guess_type(os.fspath(full_path))[0] or "text/plain"
 
         response = FileResponse(
             response_path,
@@ -167,6 +177,9 @@ class PrecompressedStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         """Serve ``path``, re-routing the 404.html fallback through ``file_response``.
 
+        The trailing-slash redirect for a directory is made relative, so it
+        does not depend on the Host header.
+
         Args:
             path: The requested relative file path.
             scope: The ASGI request scope.
@@ -175,16 +188,41 @@ class PrecompressedStaticFiles(StaticFiles):
             The resolved static response for the request.
         """
         response = await super().get_response(path, scope)
-        # Starlette's get_response builds the 404.html fallback with bare FileResponse,
-        # bypassing file_response. Re-route it so the sidecar/Vary handling applies.
+        if isinstance(response, RedirectResponse):
+            # Starlette builds the trailing-slash redirect from the Host header,
+            # which a proxy may have rewritten. A relative Location keeps the
+            # browser on the origin it requested; collapsing leading slashes
+            # keeps it from reading as a protocol-relative URL.
+            location = urlsplit(response.headers["location"])
+            response.headers["location"] = (
+                "/"
+                + location.path.lstrip("/")
+                + (f"?{location.query}" if location.query else "")
+            )
+            return response
         if (
-            self._encodings
-            and self.html
+            self.html
             and isinstance(response, FileResponse)
             and response.status_code == 404
             and response.stat_result is not None
         ):
-            return self.file_response(
-                response.path, response.stat_result, scope, status_code=404
-            )
+            # SPA fallback: a path with no prerendered file that still matches
+            # the app's route table is a valid page, so serve it with 200 and
+            # reserve 404 for genuinely unknown paths.
+            # ``path`` was normalized with OS separators, so restore the URL
+            # form before matching (Windows serves ``articles\\7`` here).
+            if (
+                self._router is not None
+                and self._router("/" + path.replace(os.sep, "/")) is not None
+            ):
+                return self.file_response(
+                    response.path, response.stat_result, scope, status_code=200
+                )
+            # Starlette's get_response builds the 404.html fallback with bare
+            # FileResponse, bypassing file_response. Re-route it so the
+            # sidecar/Vary handling applies.
+            if self._encodings:
+                return self.file_response(
+                    response.path, response.stat_result, scope, status_code=404
+                )
         return response

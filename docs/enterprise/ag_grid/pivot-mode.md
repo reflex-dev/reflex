@@ -15,8 +15,6 @@ To enable pivot mode, set the `pivot_mode` property to `True` in the grid props.
 
 You can also define how rows are aggregated by passing the `agg_func` property in the column definition. The `agg_func` property should be set to a string that represents the aggregation function to use. The built-in aggregation functions are `sum`, `min`, `max`, `count`, `avg`, `first`, and `last`.
 
-You can find a live example here: [Pivot Mode Example](https://aggrid.reflex.run/pivot).
-
 ```python demo exec
 import pandas as pd
 import reflex as rx
@@ -57,6 +55,16 @@ def pivot_page():
             height="500px",
         ),
     )
+```
+
+```python test
+def test_pivot_by_sport_and_year(demo):
+    # The pivot panel and the side bar both list the column labels.
+    labels = demo.get_by_role("listbox", name="Column Labels").get_by_role("option")
+    expect(labels).to_have_text(["Sport", "Year", "Sport", "Year"])
+    expect(demo.get_by_role("columnheader", name="Group")).to_be_visible()
+    expect(demo.get_by_role("columnheader", name="Archery")).to_be_visible()
+    expect(demo.get_by_role("gridcell", name="United States (1109)")).to_be_visible()
 ```
 
 ## Pivot using State
@@ -128,6 +136,22 @@ def sandbox_page():
         ),
         width="100%",
     )
+```
+
+```python test
+def test_toggle_pivot_and_grouping(demo):
+    pivot, grouping = demo.get_by_role("switch").first, demo.get_by_role("switch").last
+    expect(demo.get_by_role("columnheader", name="Direction")).to_be_visible()
+    pivot.click()
+    expect(pivot).to_be_checked()
+    expect(demo.get_by_role("columnheader", name="ENE", exact=True)).to_be_visible()
+    expect(
+        demo.get_by_role("columnheader", name="count(Frequency)").first
+    ).to_be_visible()
+    grouping.click()
+    expect(grouping).to_be_checked()
+    expect(demo.get_by_role("columnheader", name="Group")).to_be_visible()
+    expect(demo.get_by_role("gridcell", name="0.5 (8)")).to_be_visible()
 ```
 
 📊 **Dataset source:** [wind_dataset.csv](https://raw.githubusercontent.com/plotly/datasets/master/wind_dataset.csv)

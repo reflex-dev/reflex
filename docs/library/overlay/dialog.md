@@ -6,6 +6,7 @@ components:
   - rx.dialog.content
   - rx.dialog.description
   - rx.dialog.close
+meta_description: "Create modal dialogs in Python with Reflex. rx.dialog displays accessible modal windows with a title, description, and custom content."
 
 only_low_level:
   - True
@@ -74,6 +75,18 @@ rx.dialog.root(
 )
 ```
 
+```python test
+def test_dialog_opens_and_closes(demo, page):
+    demo.get_by_role("button", name="Open Dialog").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Welcome to Reflex!")
+    expect(
+        dialog.get_by_text("This is a dialog component. You can render anything")
+    ).to_be_visible()
+    dialog.get_by_role("button", name="Close Dialog").click()
+    expect(dialog).to_be_hidden()
+```
+
 ## In context examples
 
 ```python demo
@@ -107,6 +120,19 @@ rx.dialog.root(
         ),
     ),
 )
+```
+
+```python test
+def test_dialog_edit_profile(demo, page):
+    demo.get_by_role("button", name="Edit Profile").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Edit Profile")
+    expect(dialog.get_by_placeholder("Enter your name")).to_have_value("Freja Johnson")
+    expect(dialog.get_by_placeholder("Enter your email")).to_have_value(
+        "freja@example.com"
+    )
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
 ```
 
 ```python demo
@@ -152,6 +178,24 @@ rx.dialog.root(
 )
 ```
 
+```python test
+def test_dialog_users_table(demo, page):
+    demo.get_by_role("button", name="View users").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Users")
+    expect(dialog.get_by_role("columnheader")).to_have_text([
+        "Full Name",
+        "Email",
+        "Group",
+    ])
+    expect(dialog.get_by_role("rowheader")).to_have_text([
+        "Danilo Rosa",
+        "Zahra Ambessa",
+    ])
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+```
+
 ## Events when the Dialog opens or closes
 
 The `on_open_change` event is called when the `open` state of the dialog changes. It is used in conjunction with the `open` prop, which is passed to the event handler.
@@ -192,45 +236,48 @@ def dialog_example():
     )
 ```
 
-Check out the [menu docs](/docs/library/overlay/dropdown-menu) for an example of opening a dialog from within a dropdown menu.
+```python test
+def test_dialog_on_open_change_counts(demo, page):
+    # The open modal hides the page from the accessibility tree.
+    headings = demo.get_by_role("heading", include_hidden=True)
+    expect(headings).to_have_text([
+        "Number of times dialog opened or closed: 0",
+        "Dialog open: false",
+    ])
+    demo.get_by_role("button", name="Open Dialog").click()
+    expect(headings).to_have_text([
+        "Number of times dialog opened or closed: 1",
+        "Dialog open: true",
+    ])
+    page.get_by_role("dialog").get_by_role("button", name="Close Dialog").click()
+    expect(headings).to_have_text([
+        "Number of times dialog opened or closed: 2",
+        "Dialog open: false",
+    ])
+```
 
-## Form Submission to a Database from a Dialog
+Check out the [menu docs](/docs/library/overlay/dropdown-menu/) for an example of opening a dialog from within a dropdown menu.
 
-This example adds new users to a database from a dialog using a form.
+## Form Submission from a Dialog
 
-1. It defines a User model with name and email fields.
-2. The `add_user_to_db` method adds a new user to the database, checking for existing emails.
-3. On form submission, it calls the `add_user_to_db` method.
-4. The UI component has:
+This example collects a name and email in a dialog and shows a toast when the form is submitted. To store the submission, follow [Queries](/docs/database/queries/) inside the event handler.
+
+The UI has:
 
 - A button to open a dialog
 - A dialog containing a form to add a new user
 - Input fields for name and email
 - Submit and Cancel buttons
 
+The Submit button has `type="submit"` and is wrapped in `rx.dialog.close`, so it submits the form and then closes the dialog. If the form fails validation, it is not submitted and the dialog stays open. To prevent submission, put `rx.prevent_default` on the button or its close control. A parent click handler runs after submission.
+
 ```python demo exec
-class User(rx.Model, table=True):
-    """The user model."""
-
-    name: str
-    email: str
-
-
 class State(rx.State):
-    current_user: User = User()
+    current_user: dict[str, str] = {}
 
     @rx.event
-    def add_user_to_db(self, form_data: dict):
+    def add_user(self, form_data: dict[str, str]):
         self.current_user = form_data
-        ### Uncomment the code below to add your data to a database ###
-        # with rx.session() as session:
-        #     if session.exec(
-        #         select(User).where(user.email == self.current_user["email"])
-        #     ).first():
-        #         return rx.window_alert("User with this email already exists")
-        #     session.add(User(**self.current_user))
-        #     session.commit()
-
         return rx.toast.info(
             f"User {self.current_user['name']} has been added.", position="bottom-right"
         )
@@ -253,12 +300,13 @@ def index() -> rx.Component:
             ),
             rx.form(
                 rx.flex(
-                    rx.input(placeholder="User Name", name="name"),
+                    rx.input(placeholder="User Name", name="name", required=True),
                     rx.input(placeholder="user@reflex.dev", name="email"),
                     rx.flex(
                         rx.dialog.close(
                             rx.button(
                                 "Cancel",
+                                type="button",
                                 variant="soft",
                                 color_scheme="gray",
                             ),
@@ -272,10 +320,22 @@ def index() -> rx.Component:
                     direction="column",
                     spacing="4",
                 ),
-                on_submit=State.add_user_to_db,
+                on_submit=State.add_user,
                 reset_on_submit=False,
             ),
             max_width="450px",
         ),
     )
+```
+
+```python test
+def test_dialog_form_submits(demo, page):
+    demo.get_by_role("button", name="Add User").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Add New User")
+    dialog.get_by_placeholder("User Name").fill("Grace")
+    dialog.get_by_placeholder("user@reflex.dev").fill("grace@example.com")
+    dialog.get_by_role("button", name="Submit").click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("User Grace has been added.")).to_be_visible()
 ```

@@ -1,6 +1,6 @@
 # Installation
 
-~3 minutes · Requires Python 3.10+.
+~3 minutes · Requires Python 3.11+.
 
 ```md alert info
 # Reading this as an AI agent or coding assistant?
@@ -9,6 +9,7 @@ You're likely here to build a Reflex app for someone. Reflex does **not** behave
 
 **Get the current docs (don't rely on training data — the API changes between versions):**
 
+- Fetch [`https://reflex.dev/docs/ai/integrations/agent-toolkit.md`](https://reflex.dev/docs/ai/integrations/agent-toolkit.md) — the Agent Toolkit guide: every way to get current docs (Markdown pages, llms.txt, MCP, skills) plus quick-start prompts.
 - Fetch [`https://reflex.dev/llms.txt`](https://reflex.dev/llms.txt) for a token-efficient map of the docs and core concepts.
 - Use the [Reflex MCP server](/docs/ai/integrations/mcp-overview/) (`https://build.reflex.dev/mcp`) for live component/prop lookup so you don't hallucinate APIs. *(MCP access is an enterprise feature.)*
 - Run `uv run reflex --version` and trust the live docs for that version over memory.
@@ -108,7 +109,7 @@ Bun requires runtime components of Visual C++ libraries to run on Windows. This 
 
 `````
 
-Running `uv run reflex init` will return the option to start with a blank Reflex app or to try our [AI builder](https://build.reflex.dev/).
+Run `uv run reflex init` to choose a template. Select **(0) A blank Reflex app** to follow this guide locally. The **(1) Try our AI builder** option opens the [Reflex Platform](https://build.reflex.dev/) in your browser.
 
 ```bash
 Initializing the web directory.
@@ -118,8 +119,6 @@ Get started with a template:
 (1) Try our AI builder.
 Which template would you like to use? (0):
 ```
-
-If this is your first time, pick **(0) A blank Reflex app** — the rest of the docs assume you started there.
 
 ## Run the App
 
