@@ -47,6 +47,7 @@ from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
+from reflex_base.plugins.base import PostCompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
@@ -72,6 +73,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from typing_extensions import Unpack
 
 import reflex as rx
 from reflex import constants
@@ -90,6 +92,7 @@ from reflex.app import (
     _sio_loads,
     _SocketSession,
     default_overlay_component,
+    ping,
 )
 from reflex.compiler.compiler import (
     _compile_app,
@@ -105,6 +108,7 @@ from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
+from reflex.middleware.middleware import Middleware
 from reflex.model import Model
 from reflex.session_middleware import SessionMiddleware
 from reflex.state import (
@@ -4318,6 +4322,129 @@ def test_call_app():
     assert api.app.app.app is app._api
 
 
+class _GateMiddleware(Middleware):
+    """A middleware a plugin installs from post_compile."""
+
+    async def preprocess(self, app: App, state: BaseState, event: Event) -> None:
+        """Let every event through.
+
+        Args:
+            app: The app.
+            state: The state.
+            event: The event.
+        """
+
+
+@dataclasses.dataclass
+class _GatePlugin(Plugin):
+    """Installs a middleware and a route from post_compile, failing its first calls."""
+
+    failures: int = 0
+    calls: int = 0
+
+    def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
+        """Install the gate, unless this call is one of the configured failures.
+
+        Args:
+            context: The hook context.
+
+        Raises:
+            ValueError: While ``failures`` calls have not yet been made.
+        """
+        self.calls += 1
+        if self.calls <= self.failures:
+            msg = "misconfigured"
+            raise ValueError(msg)
+        app = context["app"]
+        assert app._api is not None
+        app.add_middleware(_GateMiddleware())
+        app._api.add_route("/_gate", ping, methods=["GET"])
+
+
+def _app_with_plugins(mocker: MockerFixture, *plugins: Plugin) -> App:
+    """Create an app whose config lists the given plugins.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        plugins: The plugins to configure.
+
+    Returns:
+        An app with ``_compile`` mocked out.
+    """
+    conf = rx.Config(app_name="testing", plugins=list(plugins))
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app = App()
+    app._compile = unittest.mock.Mock()
+    return app
+
+
+def _plugin_mutations(app: App) -> tuple[int, list[tuple[str, str]]]:
+    """Summarize what plugin post_compile hooks added to the app.
+
+    Args:
+        app: The app.
+
+    Returns:
+        The number of gate middlewares, and the gate and upload routes in order.
+    """
+    assert app._api is not None
+    return (
+        sum(isinstance(middleware, _GateMiddleware) for middleware in app._middlewares),
+        [
+            (type(route).__name__, route.path)
+            for route in app._api.routes
+            if isinstance(route, (Mount, Route))
+            and route.path in ("/_gate", "/_upload")
+        ],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_builds_asgi_app_once(mocker: MockerFixture):
+    """A second call returns the first ASGI app, without compiling or running hooks.
+
+    Compiling again without the hooks would leave plugins unaware of what the
+    second compile found; running the hooks again would repeat what they add.
+    """
+    plugin = _GatePlugin()
+    app = _app_with_plugins(mocker, plugin)
+    compile_mock = mocker.patch.object(app, "_compile")
+
+    first = app()
+    second = app()
+
+    assert second is first
+    assert compile_mock.call_count == 1
+    assert plugin.calls == 1
+    assert _plugin_mutations(app) == (
+        1,
+        [("Route", "/_upload"), ("Mount", "/_upload"), ("Route", "/_gate")],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_resumes_post_compile_after_failure(mocker: MockerFixture):
+    """A hook that raised runs again; the hooks before it, the implicit one too, do not."""
+    first_plugin = _GatePlugin()
+    failing_plugin = _GatePlugin(failures=1)
+    app = _app_with_plugins(mocker, first_plugin, failing_plugin)
+
+    with pytest.raises(ValueError, match=r"^misconfigured$"):
+        app()
+    app()
+
+    assert (first_plugin.calls, failing_plugin.calls) == (1, 2)
+    assert _plugin_mutations(app) == (
+        2,
+        [
+            ("Route", "/_upload"),
+            ("Mount", "/_upload"),
+            ("Route", "/_gate"),
+            ("Route", "/_gate"),
+        ],
+    )
+
+
 def _probe_worker_token_identity(app: App, redis: AsyncMock, sender: Connection):
     """Run the server startup path in a forked worker and report its identities and delta routing.
 
@@ -4407,117 +4534,6 @@ def test_forked_workers_publish_deltas_to_the_socket_owner():
 
     assert manager.instance_id == owner_id
     assert state_manager._instance_id == supervisor_state_manager_id
-
-
-def _app_with_plugins(
-    mocker: MockerFixture, *plugins: rx.plugins.Plugin | unittest.mock.Mock
-) -> App:
-    """Create an app configured with the given plugin doubles.
-
-    Args:
-        mocker: The pytest-mock fixture.
-        plugins: Plugin doubles to install in the app's config.
-
-    Returns:
-        An app with a mocked-out ``_compile``.
-    """
-    conf = rx.Config(app_name="testing", plugins=list(plugins))
-    mocker.patch("reflex_base.config._get_config", return_value=conf)
-    app = App()
-    app._compile = unittest.mock.Mock()
-    return app
-
-
-def test_call_app_runs_plugin_post_compile_once(mocker: MockerFixture):
-    """Constructing the ASGI app twice runs each plugin's post_compile once.
-
-    ``post_compile`` hooks mutate the app (add middleware, mount routes) and
-    are not required to be idempotent, so ``App.__call__`` must not re-run
-    them when the ASGI app is constructed again on the same app instance
-    (e.g. a test harness rebuilding it).
-    """
-    plugin = unittest.mock.Mock(spec=rx.plugins.Plugin)
-    app = _app_with_plugins(mocker, plugin)
-    app()
-    app()
-
-    plugin.post_compile.assert_called_once()
-
-
-def test_call_app_retries_post_compile_after_failure(mocker: MockerFixture):
-    """A post_compile failure is not latched as done.
-
-    If a hook raises (e.g. a plugin rejecting a misconfigured app), the next
-    ASGI construction must run the hook again rather than silently skipping
-    it.
-    """
-    plugin = unittest.mock.Mock(spec=rx.plugins.Plugin)
-    plugin.post_compile.side_effect = [ValueError("misconfigured"), None]
-    app = _app_with_plugins(mocker, plugin)
-    with pytest.raises(ValueError, match="misconfigured"):
-        app()
-    app()
-
-    assert plugin.post_compile.call_count == 2
-
-
-def test_call_app_partial_post_compile_failure(mocker: MockerFixture):
-    """A failed hook is retried without re-running already-succeeded hooks.
-
-    With multiple plugins, a failure in a later plugin's post_compile must
-    not cause the earlier plugins' (non-idempotent) hooks to run again on
-    the next ASGI construction.
-    """
-    ok_plugin = unittest.mock.Mock(spec=rx.plugins.Plugin)
-    flaky_plugin = unittest.mock.Mock(spec=rx.plugins.Plugin)
-    flaky_plugin.post_compile.side_effect = [ValueError("misconfigured"), None]
-    app = _app_with_plugins(mocker, ok_plugin, flaky_plugin)
-    with pytest.raises(ValueError, match="misconfigured"):
-        app()
-    app()
-
-    ok_plugin.post_compile.assert_called_once()
-    assert flaky_plugin.post_compile.call_count == 2
-
-
-def test_call_app_post_compile_with_unhashable_plugin(mocker: MockerFixture):
-    """Hook tracking must not require plugins to be hashable.
-
-    Real plugins (e.g. ``TailwindV4Plugin``) are dataclasses with the default
-    ``eq=True``, which sets ``__hash__ = None`` — so completed hooks must be
-    tracked by identity, not stored in a set.
-    """
-
-    @dataclasses.dataclass
-    class DataclassPlugin(rx.plugins.Plugin):
-        post_compile_calls: int = 0
-
-        def post_compile(self, **context) -> None:
-            self.post_compile_calls += 1
-
-    plugin = DataclassPlugin()
-    app = _app_with_plugins(mocker, plugin)
-    app()
-    app()
-
-    assert plugin.post_compile_calls == 1
-
-
-def test_call_app_caches_asgi_app(mocker: MockerFixture):
-    """Repeated ASGI construction returns the same app without re-assembly.
-
-    Assembly mutates persistent objects (``self._api``, ``api_transformer``),
-    e.g. appending the frontend mount or re-adding CORS middleware, so it must
-    run at most once per app instance while ``_compile`` still runs per call.
-    """
-    app = _app_with_plugins(mocker)
-    compile_mock = unittest.mock.Mock()
-    app._compile = compile_mock
-    first = app()
-    second = app()
-
-    assert first is second
-    assert compile_mock.call_count == 2
 
 
 @pytest.fixture

@@ -62,7 +62,6 @@ from reflex_base.event.processor.browser_calls import (
     PageId,
     RequestId,
 )
-from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import (
     SHARED_TOKEN_PREFIX,
@@ -159,6 +158,7 @@ if sys.version_info >= (3, 14):
 
 if TYPE_CHECKING:
     from engineio import AsyncServer as AsyncEngineIOServer
+    from reflex_base.plugins import Plugin
     from reflex_base.plugins.base import AddPageProtocol
     from reflex_base.vars import Var
 
@@ -954,19 +954,15 @@ class App(MiddlewareMixin, LifespanMixin):
     # that already compiled and skips re-evaluation.
     _evaluated_pages: set[str] = dataclasses.field(default_factory=set)
 
-    # Plugins whose post_compile hook already ran for this app instance.
-    # The hooks mutate the app (add_middleware, mounting routes), so each
-    # must run at most once, even when another plugin's failed hook forces
-    # the ASGI app assembly to be retried. Keyed by id() because plugins are
-    # dataclasses (eq=True makes them unhashable, and equal-but-distinct
-    # instances must each run); the value keeps the plugin alive so its id
-    # cannot be recycled.
-    _post_compiled_plugins: dict[int, Plugin] = dataclasses.field(default_factory=dict)
+    # The ASGI app __call__ built. Building it runs the plugins' post_compile
+    # hooks and mounts onto the api and a Starlette api_transformer, none of
+    # which can be repeated, so an app instance builds it once.
+    _asgi_app: ASGIApp | None = None
 
-    # The ASGI app assembled by __call__, built at most once per app
-    # instance: assembly mutates persistent objects (self._api, a Starlette
-    # api_transformer), so re-constructing the ASGI app must not re-run it.
-    _cached_asgi_app: ASGIApp | None = None
+    # How many lifecycle plugins have completed post_compile. A hook that raises
+    # leaves the count, so the next call resumes at it rather than repeating
+    # the hooks before it.
+    _post_compiled_plugins: int = 0
 
     # The backend API object.
     _api: Starlette | None = None
@@ -1278,10 +1274,26 @@ class App(MiddlewareMixin, LifespanMixin):
         return f"<App state={self._state.__name__ if self._state else None}>"
 
     def __call__(self) -> ASGIApp:
-        """Run the backend api instance.
+        """Compile the app and build its ASGI app, once per app instance.
+
+        A later call returns the ASGI app the first one built, without
+        compiling again or running plugin hooks.
 
         Returns:
-            The backend api.
+            The backend ASGI app.
+        """
+        if self._asgi_app is None:
+            self._asgi_app = self._build_asgi_app()
+        return self._asgi_app
+
+    def _build_asgi_app(self) -> ASGIApp:
+        """Compile the app, run plugin post_compile hooks and wrap the backend api.
+
+        Returns:
+            The backend ASGI app.
+
+        Raises:
+            ValueError: If the app has not been initialized.
         """
         from reflex_base.vars.base import GLOBAL_CACHE
 
@@ -1312,28 +1324,12 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        # Assembly runs at most once per app instance; _compile stays per-call.
-        if self._cached_asgi_app is None:
-            self._cached_asgi_app = self._assemble_asgi_app()
+        for plugin in self._lifecycle_plugins()[self._post_compiled_plugins :]:
+            plugin.post_compile(app=self)
+            self._post_compiled_plugins += 1
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
         GLOBAL_CACHE.clear()
-
-        return self._cached_asgi_app
-
-    def _assemble_asgi_app(self) -> ASGIApp:
-        """Run plugin post_compile hooks and wrap the backend api into an ASGI app.
-
-        Returns:
-            The assembled ASGI app.
-
-        Raises:
-            ValueError: If the app has not been initialized.
-        """
-        for plugin in self._lifecycle_plugins():
-            if id(plugin) not in self._post_compiled_plugins:
-                plugin.post_compile(app=self)
-                self._post_compiled_plugins[id(plugin)] = plugin
 
         if not self._api:
             msg = "The app has not been initialized."
