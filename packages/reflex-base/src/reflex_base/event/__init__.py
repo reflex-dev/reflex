@@ -1531,6 +1531,56 @@ def pointer_event_spec(
     )
 
 
+class JavascriptTouchEvent:
+    """Interface for a Javascript TouchEvent https://developer.mozilla.org/en-US/docs/Web/API/TouchEvent."""
+
+
+class TouchPoint(TypedDict):
+    """One finger on the screen."""
+
+    # Stays the same for a finger from its touch start to its touch end.
+    identifier: int
+    client_x: float
+    client_y: float
+
+
+class TouchEventInfo(TypedDict):
+    """Information about a touch event."""
+
+    # Every finger on the screen. Empty once the last one is lifted.
+    touches: list[TouchPoint]
+    # The fingers that caused this event.
+    changed_touches: list[TouchPoint]
+
+
+def touch_event_spec(
+    e: ObjectVar[JavascriptTouchEvent],
+) -> tuple[Var[TouchEventInfo]]:
+    """Get the touch event information.
+
+    Args:
+        e: The touch event.
+
+    Returns:
+        The touch event information.
+    """
+
+    def points(touch_list: str) -> Var[list[TouchPoint]]:
+        # A TouchList is not an array and its items do not serialize to JSON.
+        return Var(
+            _js_expr=f"Array.from({e!s}.{touch_list}, (t) => ({{identifier: t.identifier, client_x: t.clientX, client_y: t.clientY}}))",
+            _var_type=list[TouchPoint],
+            _var_data=e._get_all_var_data(),
+        )
+
+    return (
+        Var.create({
+            "touches": points("touches"),
+            "changed_touches": points("changedTouches"),
+        }).to(TouchEventInfo),
+    )
+
+
 def no_args_event_spec() -> tuple[()]:
     """Empty event handler.
 
@@ -3894,11 +3944,14 @@ class EventNamespace:
     JavascriptKeyboardEvent: TypeAlias = JavascriptKeyboardEvent
     JavascriptMouseEvent: TypeAlias = JavascriptMouseEvent
     JavascriptPointerEvent: TypeAlias = JavascriptPointerEvent
+    JavascriptTouchEvent: TypeAlias = JavascriptTouchEvent
 
     # Type Info Classes
     KeyInputInfo: TypeAlias = KeyInputInfo
     MouseEventInfo: TypeAlias = MouseEventInfo
     PointerEventInfo: TypeAlias = PointerEventInfo
+    TouchEventInfo: TypeAlias = TouchEventInfo
+    TouchPoint: TypeAlias = TouchPoint
     from reflex_base.event import IdentityEventReturn as IdentityEventReturn
 
     # File Upload
@@ -4161,6 +4214,7 @@ class EventNamespace:
     checked_input_event = staticmethod(checked_input_event)
     key_event = staticmethod(key_event)
     pointer_event_spec = staticmethod(pointer_event_spec)
+    touch_event_spec = staticmethod(touch_event_spec)
     no_args_event_spec = staticmethod(no_args_event_spec)
     on_submit_event = staticmethod(on_submit_event)
     on_submit_string_event = staticmethod(on_submit_string_event)
