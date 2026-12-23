@@ -32,6 +32,7 @@ from reflex_base.utils.exceptions import EnvironmentVarValueError
 from reflex_base.utils.process_tree import stop_process_tree
 
 from reflex.utils import path_ops
+from reflex.utils.garbage_collection import defer_full_collections
 from reflex.utils.misc import get_module_path
 from reflex.utils.prerequisites import get_web_dir
 
@@ -568,8 +569,9 @@ def _backend_app():
     Returns:
         The backend ASGI app.
     """
-    app_module = importlib.import_module(get_app_module())
-    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+    with defer_full_collections():
+        app_module = importlib.import_module(get_app_module())
+        asgi_app = getattr(app_module, constants.CompileVars.APP)()
     if is_prod_mode():
         # Collect first, so the build's garbage is freed rather than frozen.
         gc.collect()

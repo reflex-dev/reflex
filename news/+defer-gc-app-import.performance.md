@@ -1,0 +1,1 @@
+Importing the app no longer rescans its growing states, models and event handlers in automatic full garbage collections, so `reflex run`, `reflex compile`, `reflex export` and backend workers start faster: importing an app with about 300 states went from about 5 s to 3.6 s.

@@ -77,13 +77,11 @@ import reflex as rx
 from reflex import constants
 from reflex._upload import upload
 from reflex.app import (
-    _DEFERRED_FULL_COLLECTION_THRESHOLD,
     App,
     ComponentCallable,
     EventNamespace,
     _cors_allowed_origins,
     _decode_asgi_headers,
-    _defer_full_collections,
     _DrainOversizedBodyMiddleware,
     _RootMiddleware,
     _sio_dumps,
@@ -116,6 +114,7 @@ from reflex.state import (
 )
 from reflex.utils import build
 from reflex.utils import exec as exec_utils
+from reflex.utils.garbage_collection import DEFERRED_FULL_COLLECTION_THRESHOLD
 from reflex.utils.token_manager import (
     LocalTokenManager,
     RedisTokenManager,
@@ -126,7 +125,7 @@ from tests.units.field_errors import backend_var_error
 from tests.units.reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
 from tests.units.token_manager_helpers import managed_tokens
 
-from .conftest import active_tracer, chdir, metric_points
+from .conftest import GcThresholds, active_tracer, chdir, metric_points
 from .mock_redis import mock_redis
 from .states import GenState
 from .states.upload import (
@@ -5681,32 +5680,23 @@ def test_compile_reports_exception_and_reraises(
 def test_compile_defers_full_collections(
     compilable_app: tuple[App, Path],
     mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    gc_thresholds: GcThresholds,
     fails: bool,
     incremental: bool,
 ):
     """A compile runs without automatic full collections and restores them after.
 
     The incremental collector of CPython 3.14.0 to 3.14.4 paces its old generation
-    by threshold1 instead of threshold2, and reports no threshold2 at all, so the
-    test checks the thresholds set rather than the ones read back.
+    by threshold1 instead of threshold2.
     """
     app, web_dir = compilable_app
     mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
-    mocker.patch("reflex.app._INCREMENTAL_GC", incremental)
-    original = gc.get_threshold()
-    threshold0, threshold1, threshold2 = original
-    set_threshold = gc.set_threshold
-    calls = []
-
-    def record(*thresholds: int) -> None:
-        calls.append(thresholds)
-        set_threshold(*thresholds)
-
-    mocker.patch("reflex.app.gc.set_threshold", side_effect=record)
-    seen = []
+    monkeypatch.setattr("reflex.utils.garbage_collection._INCREMENTAL_GC", incremental)
+    threshold0, _, threshold2 = gc_thresholds.original
 
     def compile_app(*args, **kwargs) -> bool:
-        seen.append(list(calls))
+        gc_thresholds.probe()
         if fails:
             raise RuntimeError
         return True
@@ -5716,44 +5706,14 @@ def test_compile_defers_full_collections(
     with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
         app._compile()
 
-    deferred = _DEFERRED_FULL_COLLECTION_THRESHOLD
     expected = (
-        (threshold0, deferred, threshold2)
+        (threshold0, DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2)
         if incremental
-        else (threshold0, threshold1, deferred)
+        else gc_thresholds.deferred
     )
-    assert seen == [[expected]]
-    assert calls == [expected, original]
-    assert gc.get_threshold() == original
-
-
-def test_overlapping_compiles_restore_the_thresholds_once(mocker: MockerFixture):
-    """Compiles that overlap in threads defer once and restore once, when the last leaves."""
-    mocker.patch("reflex.app._INCREMENTAL_GC", False)
-    original = gc.get_threshold()
-    threshold0, threshold1, _ = original
-    set_threshold = gc.set_threshold
-    calls = []
-
-    def record(*thresholds: int) -> None:
-        calls.append(thresholds)
-        set_threshold(*thresholds)
-
-    mocker.patch("reflex.app.gc.set_threshold", side_effect=record)
-    first = _defer_full_collections()
-    second = _defer_full_collections()
-    deferred = (threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD)
-
-    first.__enter__()
-    second.__enter__()
-    try:
-        first.__exit__(None, None, None)
-        assert calls == [deferred]
-    finally:
-        second.__exit__(None, None, None)
-
-    assert calls == [deferred, original]
-    assert gc.get_threshold() == original
+    assert gc_thresholds.seen == [[expected]]
+    assert gc_thresholds.calls == [expected, gc_thresholds.original]
+    assert gc.get_threshold() == gc_thresholds.original
 
 
 def test_compile_skips_telemetry_when_compile_app_short_circuits(

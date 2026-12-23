@@ -3,6 +3,7 @@
 import collections
 import dataclasses
 import enum
+import gc
 import inspect
 import io
 import os
@@ -44,6 +45,7 @@ from reflex.model import ModelRegistry
 from reflex.state import BaseState
 from reflex.testing import chdir
 from reflex.utils import prerequisites
+from reflex.utils.garbage_collection import DEFERRED_FULL_COLLECTION_THRESHOLD
 from tests.units.mock_redis import mock_redis
 
 from .states.upload import SubUploadState, UploadState
@@ -175,6 +177,70 @@ def clean_config_modules() -> Generator[None, None, None]:
         reflex_base.config._config_module_deps.clear()
         reflex_base.config._config_module_deps_root = None
         reflex_base.config._loaded_config_module = None
+
+
+@dataclasses.dataclass
+class GcThresholds:
+    """The thresholds the cyclic GC was set to, and those set at each probe.
+
+    Attributes:
+        original: The thresholds before the test.
+        calls: The arguments of each ``gc.set_threshold`` call, in order.
+        seen: The calls made before each probe.
+    """
+
+    original: tuple[int, int, int]
+    calls: list[tuple[int, ...]] = dataclasses.field(default_factory=list)
+    seen: list[list[tuple[int, ...]]] = dataclasses.field(default_factory=list)
+
+    @property
+    def deferred(self) -> tuple[int, int, int]:
+        """The thresholds while full collections are deferred.
+
+        Returns:
+            The original thresholds with threshold2 out of reach.
+        """
+        threshold0, threshold1, _ = self.original
+        return (threshold0, threshold1, DEFERRED_FULL_COLLECTION_THRESHOLD)
+
+    def probe(self) -> None:
+        """Record the calls made so far."""
+        self.seen.append(list(self.calls))
+
+
+@pytest.fixture
+def gc_thresholds(monkeypatch: pytest.MonkeyPatch) -> GcThresholds:
+    """Record the thresholds set on the cyclic GC, which is not incremental.
+
+    On CPython 3.14.0 to 3.14.4, emulate threshold2 readback when testing
+    the non-incremental collector. A module a test imports
+    probes them with ``import gc_threshold_probe; gc_threshold_probe.probe()``.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        The recorded thresholds.
+    """
+    recorded = GcThresholds(original=gc.get_threshold())
+    set_threshold = gc.set_threshold
+
+    def record(*thresholds: int) -> None:
+        recorded.calls.append(thresholds)
+        set_threshold(*thresholds)
+
+    if (3, 14) <= sys.version_info[:3] < (3, 14, 5):
+        monkeypatch.setattr(
+            gc,
+            "get_threshold",
+            lambda: recorded.calls[-1] if recorded.calls else recorded.original,
+        )
+    monkeypatch.setattr("reflex.utils.garbage_collection._INCREMENTAL_GC", False)
+    monkeypatch.setattr(gc, "set_threshold", record)
+    probe_module = ModuleType("gc_threshold_probe")
+    probe_module.probe = recorded.probe  # pyright: ignore[reportAttributeAccessIssue]
+    monkeypatch.setitem(sys.modules, probe_module.__name__, probe_module)
+    return recorded
 
 
 @pytest.fixture(autouse=True)
