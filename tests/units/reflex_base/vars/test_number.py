@@ -1,5 +1,8 @@
 """Tests for reflex_base.vars.number."""
 
+import json
+import shutil
+import subprocess
 from decimal import Decimal
 
 import pytest
@@ -55,7 +58,8 @@ def test_group_negative_var_parenthesizes_the_value():
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{Var.create(1234):,}")) == (
-        """((1234)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """((1234)?.toLocaleString('en-US', """
+        """{maximumSignificantDigits: 21, signDisplay: 'negative'})"""
         """.replaceAll(',', ","))"""
     )
     assert str(Var.create(f"{-x:,.2f}")) == (
@@ -153,3 +157,52 @@ def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: 
             import_var.tag
             for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
         ] == ["pyRound"]
+
+
+@pytest.mark.parametrize("var_type", [int, int | None])
+def test_int_format_hides_the_sign_of_zero(var_type):
+    """An int format asks toLocaleString not to show the sign of a `-0` result."""
+    x = Var(_js_expr="x", _var_type=var_type).guess_type()
+    assert str(Var.create(f"{x:,}")) == (
+        """((x)?.toLocaleString('en-US', """
+        """{maximumSignificantDigits: 21, signDisplay: 'negative'})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{x:.2f}")) == (
+        """(pyRound(x, 2)?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals, """
+        """signDisplay: 'negative'}))(2)).replaceAll(',', ""))"""
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("spec", [",", "_", ".0f", ".2f", ",.2f"])
+def test_int_format_matches_python(spec: str):
+    """Formatting an int result gives Python's string: 0 has no sign, other values keep theirs.
+
+    Args:
+        spec: The format specifier.
+    """
+    x = Var(_js_expr="x").to(int)
+    # An integral value is already rounded, so pyRound returns it unchanged.
+    script = "const pyRound = (x) => x;\n"
+    expected = []
+    results = []
+    for value in (0, 1, -1234567):
+        for js, result in (
+            (Var.create(f"{x:{spec}}"), value),
+            (Var.create(f"{-x:{spec}}"), -value),
+            (Var.create(f"{x * -5:{spec}}"), value * -5),
+            (Var.create(f"{x // -1:{spec}}"), value // -1),
+        ):
+            results.append(f"((x) => {js!s})({value})")
+            expected.append(f"{result:{spec}}")
+    script += f"process.stdout.write(JSON.stringify([{', '.join(results)}]));\n"
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == expected
