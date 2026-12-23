@@ -70,6 +70,17 @@ end
 return 0
 """
 
+# A retry after a lost reply already owns the lock. Refresh its full TTL
+# without a second round trip or changing another owner's expiration.
+_ACQUIRE_LOCK_SCRIPT = """
+local owner = redis.call("get", KEYS[1])
+if owner and owner ~= ARGV[1] then
+    return 0
+end
+redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+return 1
+"""
+
 # Counts the instances in a lock's contender set (KEYS[1]) other than ARGV[1].
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
@@ -1009,7 +1020,7 @@ class StateManagerRedis(StateManager):
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
         return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
 
-    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool | None:
+    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
         """Try to get a redis lock for a token.
 
         Args:
@@ -1019,16 +1030,12 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        # With `nx=True` and no `get=True`, SET replies with True or None.
         with self._note_unreachable(lock_id):
-            return cast(
-                "bool | None",
-                await self.redis.set(
-                    lock_key,
-                    lock_id,
-                    px=self.lock_expiration,
-                    nx=True,  # only set if it doesn't exist
-                ),
+            acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+            return bool(
+                await acquire(
+                    _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+                )
             )
 
     @contextlib.contextmanager
@@ -1405,8 +1412,8 @@ class StateManagerRedis(StateManager):
             if lock_id in self._unreachable_lock_ids:
                 # The acquisition could not reach or write to redis, so a
                 # release would most likely fail the same way, often after
-                # another round of retries. A lock set by a SET whose reply
-                # was lost expires on its own.
+                # another round of retries. A lock taken by an acquire whose
+                # reply was lost expires on its own.
                 self._unreachable_lock_ids.discard(lock_id)
             else:
                 # A cancelled acquisition can have set the lock without

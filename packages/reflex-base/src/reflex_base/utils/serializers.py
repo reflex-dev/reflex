@@ -52,13 +52,48 @@ _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 _TYPE_CACHE_SIZE = 4096
 
 
+def _deserialize_timedelta(value: str) -> timedelta:
+    """Rebuild a timedelta from its serialized form, the output of str().
+
+    Args:
+        value: The serialized timedelta, such as "1 day, 2:03:04.000005".
+
+    Returns:
+        The timedelta.
+
+    Raises:
+        ValueError: If the value is not the output of str() for a timedelta.
+    """
+    try:
+        prefix, _, clock = value.rpartition(", ")
+        days = int(prefix.partition(" ")[0]) if prefix else 0
+        hours, minutes, remainder = clock.split(":", 2)
+        seconds, _, micros = remainder.partition(".")
+        result = timedelta(
+            days,
+            int(hours) * 3600 + int(minutes) * 60 + int(seconds),
+            int(micros or 0),
+        )
+    except (ValueError, OverflowError):
+        pass
+    else:
+        # Reject noncanonical formats and fields normalized by timedelta.
+        if str(result) == value:
+            return result
+    msg = f"Invalid timedelta format: {value!r}"
+    raise ValueError(msg)
+
+
 deserializers = {
     int: int,
     float: float,
     datetime: datetime.fromisoformat,
     date: date.fromisoformat,
     time: time.fromisoformat,
+    timedelta: _deserialize_timedelta,
     uuid.UUID: uuid.UUID,
+    decimal.Decimal: decimal.Decimal,
+    Path: Path,
 }
 
 

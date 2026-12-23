@@ -25,6 +25,7 @@ from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredEr
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager.redis import (
+    _ACQUIRE_LOCK_SCRIPT,
     _RELEASE_LOCK_SCRIPT,
     RedisPubSubMessage,
     StateManagerRedis,
@@ -1584,16 +1585,16 @@ async def test_cancel_while_acquiring_lock_releases_it(
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_set = asyncio.Event()
-    redis_set = state_manager_redis.redis.set
+    redis_eval = cast("Callable[..., Awaitable[Any]]", state_manager_redis.redis.eval)
 
-    async def set_then_hang(*args: Any, **kwargs: Any) -> Any:
-        result = await redis_set(*args, **kwargs)
-        if kwargs.get("nx"):
+    async def acquire_then_hang(script: str, *args: Any) -> Any:
+        result = await redis_eval(script, *args)
+        if script == _ACQUIRE_LOCK_SCRIPT:
             lock_set.set()
             await asyncio.Event().wait()
         return result
 
-    monkeypatch.setattr(state_manager_redis.redis, "set", set_then_hang)
+    monkeypatch.setattr(state_manager_redis.redis, "eval", acquire_then_hang)
 
     async def modify():
         async with state_manager_redis.modify_state(token):
@@ -1647,35 +1648,29 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
     error: type[Exception],
     oplock_enabled: bool,
 ):
-    """A lock SET that fails to reach redis raises without a release.
+    """A lock acquire that fails to reach redis raises without a release.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
         root_state: The root state class.
         monkeypatch: Pytest monkeypatch fixture.
-        error: The redis error the SET fails with.
+        error: The redis error the acquire fails with.
         oplock_enabled: Whether oplock is enabled.
     """
     state_manager_redis._oplock_enabled = oplock_enabled
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
-    redis_set = state_manager_redis.redis.set
-
-    async def unreachable_set(*args: Any, **kwargs: Any) -> Any:
-        if kwargs.get("nx"):
-            msg = "redis is down"
-            raise error(msg)
-        return await redis_set(*args, **kwargs)
-
-    monkeypatch.setattr(state_manager_redis.redis, "set", unreachable_set)
     redis_eval = state_manager_redis.redis.eval
 
-    async def unreachable_release(script: str, *args: Any) -> Any:
+    async def unreachable_eval(script: str, *args: Any) -> Any:
+        if script == _ACQUIRE_LOCK_SCRIPT:
+            msg = "redis is down"
+            raise error(msg)
         if script == _RELEASE_LOCK_SCRIPT:
             msg = "release could not reach redis"
             raise error(msg)
         return await redis_eval(script, *args)
 
-    monkeypatch.setattr(state_manager_redis.redis, "eval", unreachable_release)
+    monkeypatch.setattr(state_manager_redis.redis, "eval", unreachable_eval)
     release_lock = AsyncMock(wraps=state_manager_redis._release_lock)
     monkeypatch.setattr(state_manager_redis, "_release_lock", release_lock)
     notify_next_waiter = Mock(wraps=state_manager_redis._notify_next_waiter)
@@ -1700,29 +1695,29 @@ async def test_unreachable_redis_while_waiting_for_lock_skips_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     error: type[Exception],
 ):
-    """A contended waiter whose retried SET fails skips the release and SREM.
+    """A contended waiter whose retried acquire fails skips the release and SREM.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
         root_state: The root state class.
         monkeypatch: Pytest monkeypatch fixture.
-        error: The redis error the SET fails with.
+        error: The redis error the acquire fails with.
     """
     state_manager_redis._oplock_enabled = True
     await _subscribed(state_manager_redis)
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_key = state_manager_redis._lock_key(token)
     await state_manager_redis.redis.set(lock_key, b"other-holder")
-    redis_set = state_manager_redis.redis.set
+    redis_eval = state_manager_redis.redis.eval
     redis_down = False
 
-    async def unreachable_set(*args: Any, **kwargs: Any) -> Any:
-        if redis_down and kwargs.get("nx"):
+    async def unreachable_acquire(script: str, *args: Any) -> Any:
+        if redis_down and script == _ACQUIRE_LOCK_SCRIPT:
             msg = "redis is down"
             raise error(msg)
-        return await redis_set(*args, **kwargs)
+        return await redis_eval(script, *args)
 
-    monkeypatch.setattr(state_manager_redis.redis, "set", unreachable_set)
+    monkeypatch.setattr(state_manager_redis.redis, "eval", unreachable_acquire)
     release_lock = AsyncMock(wraps=state_manager_redis._release_lock)
     monkeypatch.setattr(state_manager_redis, "_release_lock", release_lock)
     srem_calls = _count_srem(state_manager_redis, monkeypatch)
@@ -1839,6 +1834,64 @@ async def test_unreachable_redis_after_acquiring_lock_releases_it(
         await task
 
     assert await state_manager_redis.redis.get(lock_key) is None
+
+
+@pytest.mark.asyncio
+async def test_lock_conflict_uses_one_redis_command(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A competing owner must be rejected in a single round trip.
+
+    Args:
+        state_manager_redis: The state manager under test.
+        root_state: The root state class.
+        monkeypatch: Fixture for counting calls to the Redis client.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    key = state_manager_redis._lock_key(token)
+    redis = state_manager_redis.redis
+    await redis.set(key, b"owner", px=state_manager_redis.lock_expiration)
+    client = Mock(wraps=redis)
+    monkeypatch.setattr(state_manager_redis, "redis", client)
+
+    assert not await state_manager_redis._try_get_lock(key, b"contender")
+    assert len(client.method_calls) == 1
+    assert await redis.get(key) == b"owner"
+
+
+@pytest.mark.asyncio
+async def test_lock_set_with_lost_reply_is_acquired(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A lock whose acquisition reply got lost is acquired by the retry, not waited out.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    redis_eval = cast("Callable[..., Awaitable[Any]]", state_manager_redis.redis.eval)
+
+    async def retried_acquire(script: str, *args: Any) -> Any:
+        if script == _ACQUIRE_LOCK_SCRIPT:
+            # This one reaches redis, but redis-py only sees the retry's reply.
+            await redis_eval(script, *args)
+        return await redis_eval(script, *args)
+
+    monkeypatch.setattr(state_manager_redis.redis, "eval", retried_acquire)
+
+    async def modify() -> bytes | str | None:
+        async with state_manager_redis.modify_state(token):
+            return await state_manager_redis.redis.get(
+                state_manager_redis._lock_key(token)
+            )
+
+    assert await asyncio.wait_for(modify(), timeout=1) is not None
 
 
 @pytest.mark.asyncio

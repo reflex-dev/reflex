@@ -19,6 +19,75 @@ def test_exponent_parenthesizes_a_unary_base():
     assert str(2**-x) == "(2 ** -(x))"
 
 
+def test_group_float_var_keeps_fraction_digits():
+    """Grouping without a precision keeps every digit, as Python does.
+
+    ``toLocaleString`` defaults to at most 3 fraction digits, which would
+    render ``0.000123`` as ``0`` and ``1234.56789`` as ``1,234.568``. A
+    significant-digit cap (rather than a fraction-digit cap) also keeps
+    tiny values such as ``1e-21`` from rounding to ``0``, while large
+    values such as ``13212312312.123123`` keep all their fraction digits.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{x:,}")) == (
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{x:_}")) == (
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', "_"))"""
+    )
+
+
+def test_group_negative_var_parenthesizes_the_value():
+    """Grouping a negated or literal var must not negate the formatted string.
+
+    Member access binds tighter than unary minus in JavaScript, so
+    ``-(x).toLocaleString(...)`` negates the resulting string and renders
+    ``NaN``, and a bare int literal (``1234.toLocaleString()``) is a
+    SyntaxError. The grouping form parenthesizes the value before
+    ``.toLocaleString``; the precision form (``:.2f``) passes it to
+    ``pyRound`` as an argument, which needs no parentheses.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{-x:,}")) == (
+        """((-(x))?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{Var.create(1234):,}")) == (
+        """((1234)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{-x:,.2f}")) == (
+        """(pyRound(-(x), 2)?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
+    )
+
+
+def test_group_optional_chain_var_stays_undefined():
+    """Grouping a possibly-undefined var must not throw in the browser.
+
+    ``rows[0].balance`` on an empty list compiles to an optional chain
+    that evaluates to ``undefined``. Parenthesizing the value for the
+    negative/literal fix would end that chain, so ``.toLocaleString``
+    would throw on ``undefined``; the call itself is optional-chained
+    so the whole expression stays ``undefined``. The precision form
+    (``:.2f``) gets the same result because ``pyRound`` returns ``undefined``
+    for a missing value.
+    """
+    balance = Var(_js_expr='rows?.[0]?.["balance"]').to(float)
+    assert str(Var.create(f"{balance:,}")) == (
+        """((rows?.[0]?.["balance"])?.toLocaleString('en-US', """
+        """{maximumSignificantDigits: 21}).replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{balance:,.2f}")) == (
+        """(pyRound(rows?.[0]?.["balance"], 2)?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
+    )
+
+
 def test_modulo_takes_the_sign_of_the_divisor():
     """Python's `%` takes the sign of the divisor (`-7 % 3` is 2), JavaScript's the dividend's."""
     x = Var(_js_expr="x").to(int)

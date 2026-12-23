@@ -1281,3 +1281,69 @@ def test_serializer_caches_release_classes_past_their_size():
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("value", "serialized"),
+    [
+        (datetime.timedelta(), "0:00:00"),
+        (datetime.timedelta(hours=2), "2:00:00"),
+        (datetime.timedelta(microseconds=1), "0:00:00.000001"),
+        (datetime.timedelta(days=1), "1 day, 0:00:00"),
+        (datetime.timedelta(days=-1), "-1 day, 0:00:00"),
+        (datetime.timedelta(days=45, seconds=3723), "45 days, 1:02:03"),
+        (datetime.timedelta(seconds=-0.5), "-1 day, 23:59:59.500000"),
+        (datetime.timedelta.max, "999999999 days, 23:59:59.999999"),
+        (datetime.timedelta.min, "-999999999 days, 0:00:00"),
+    ],
+)
+def test_deserialize_timedelta_round_trips(value: datetime.timedelta, serialized: str):
+    """A serialized timedelta is rebuilt to the same value.
+
+    Args:
+        value: The timedelta.
+        serialized: Its serialized form.
+    """
+    assert serializers.serialize(value) == serialized
+    assert serializers._deserialize_timedelta(serialized) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "2 hours",
+        "2:00",
+        "2:0:00",
+        "1 day 2:00:00",
+        "2:00:00.5",
+        " 2:00:00",
+        "PT2H",
+        "0:99:00",
+        "0:60:00",
+        "0:00:60",
+        "24:00:00",
+        "99:99:99",
+        "02:00:00",
+        "2:00:00.000000",
+        "1 days, 0:00:00",
+        "2 day, 0:00:00",
+        "0 days, 2:00:00",
+        "-0 days, 2:00:00",
+        "1000000000 days, 0:00:00",
+        "-1000000000 days, 0:00:00",
+        "1" + "0" * 400 + " days, 0:00:00",
+        "1" + "0" * 5000 + " days, 0:00:00",
+        "\uff12:\uff10\uff10:\uff10\uff10",
+        "\u0662:\u0660\u0660:\u0660\u0660",
+    ],
+)
+def test_deserialize_timedelta_rejects_other_formats(value: str):
+    """Only the output of str(timedelta) is accepted.
+
+    Args:
+        value: A string in another format.
+    """
+    with pytest.raises(ValueError) as exc_info:
+        serializers._deserialize_timedelta(value)
+    assert str(exc_info.value) == f"Invalid timedelta format: {value!r}"
