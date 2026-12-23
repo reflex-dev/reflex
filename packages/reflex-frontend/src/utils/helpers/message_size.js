@@ -9,7 +9,7 @@
  */
 
 // Set on an event the encoder did not send because it is too large, to
-// `{ size, max }`.
+// `{ size, unit, max }`.
 export const EVENT_TOO_LARGE = Symbol("reflex.event_too_large");
 
 /**
@@ -37,15 +37,24 @@ export const frameSize = (frame, transport) => {
  * binary attachments.
  * @param transport The transport that carries it.
  * @returns The size of its largest websocket frame, or of the polling request
- * body that carries all of it, in the units frameSize uses.
+ * body that carries all of it, and its unit: "characters" when the largest
+ * websocket frame is the text, "bytes" otherwise.
  */
 export const messageSize = ([text, ...attachments], transport) => {
   // The Engine.IO message type ("4") prefixes the text.
-  const size = 1 + frameSize(text, transport);
+  const textSize = 1 + frameSize(text, transport);
   const bytes = attachments.map((data) => data.byteLength ?? data.size);
-  return transport === "websocket"
-    ? Math.max(size, ...bytes)
-    : bytes.reduce((total, n) => total + 2 + 4 * Math.ceil(n / 3), size);
+  if (transport !== "websocket") {
+    const size = bytes.reduce(
+      (total, n) => total + 2 + 4 * Math.ceil(n / 3),
+      textSize,
+    );
+    return { size, unit: "bytes" };
+  }
+  const largest = Math.max(0, ...bytes);
+  return largest > textSize
+    ? { size: largest, unit: "bytes" }
+    : { size: textSize, unit: "characters" };
 };
 
 /**
@@ -78,11 +87,11 @@ export const limitEventSize = (socket) => {
     ) {
       return encoded;
     }
-    const size = messageSize(encoded, transport);
+    const { size, unit } = messageSize(encoded, transport);
     if (size <= max) {
       return encoded;
     }
-    packet.data[1][EVENT_TOO_LARGE] = { size, max };
+    packet.data[1][EVENT_TOO_LARGE] = { size, unit, max };
     return [];
   };
 };

@@ -67,6 +67,17 @@ end
 return 0
 """
 
+# A retry after a lost reply already owns the lock. Refresh its full TTL
+# without a second round trip or changing another owner's expiration.
+_ACQUIRE_LOCK_SCRIPT = """
+local owner = redis.call("get", KEYS[1])
+if owner and owner ~= ARGV[1] then
+    return 0
+end
+redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+return 1
+"""
+
 # Counts the instances in a lock's contender set (KEYS[1]) other than ARGV[1].
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
@@ -1000,7 +1011,7 @@ class StateManagerRedis(StateManager):
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
         return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
 
-    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool | None:
+    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
         """Try to get a redis lock for a token.
 
         Args:
@@ -1010,15 +1021,11 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        # With `nx=True` and no `get=True`, SET replies with True or None.
-        return cast(
-            "bool | None",
-            await self.redis.set(
-                lock_key,
-                lock_id,
-                px=self.lock_expiration,
-                nx=True,  # only set if it doesn't exist
-            ),
+        acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+        return bool(
+            await acquire(
+                _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+            )
         )
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
@@ -1038,20 +1045,31 @@ class StateManagerRedis(StateManager):
         Args:
             message: The redis message.
         """
-        # Opportunistic lock contention notification.
-        token = message["channel"].split(b":", 1)[1][: -len(b"_lock_waiters")].decode()
-        if (
-            message["data"] == b"sadd"
-            and (state_lock := self._cached_states_locks.get(token)) is not None
-        ):
-            # Cancel the lease break task to force a lock reacquisition.
+        if message["data"] != b"sadd":
+            return
+        lock_key = message["channel"].split(b":", 1)[1].removesuffix(b"_waiters")
+        token = lock_key.removesuffix(b"_lock").decode()
+        lease_task = await self._get_local_lease(token)
+        if lease_task is None:
+            # A creator holds this lock between counting contenders and
+            # publishing its lease. A repeated SADD won't notify us again.
+            if (state_lock := self._cached_states_locks.get(token)) is None:
+                return
             async with state_lock:
-                if (lease_task := await self._get_local_lease(token)) is not None:
-                    lease_task.cancel()
-                    if self._debug_enabled:
-                        logger.debug(
-                            f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
-                        )
+                lease_task = await self._get_local_lease(token)
+        # Keep cached edits running while Redis checks for other instances.
+        if lease_task is None or not await self._n_lock_contenders(lock_key):
+            return
+        if (state_lock := self._cached_states_locks.get(token)) is None:
+            return
+        async with state_lock:
+            # The contention notice may predate the current lease.
+            if await self._get_local_lease(token) is lease_task:
+                lease_task.cancel()
+                if self._debug_enabled:
+                    logger.debug(
+                        f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
+                    )
 
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""
@@ -1225,8 +1243,8 @@ class StateManagerRedis(StateManager):
     async def _register_lock_contender(self, lock_key: bytes) -> None:
         """Register this instance as a contender for a lock for one lock expiration.
 
-        Adding it to the contenders breaks the lock holder's lease; registering
-        it again while it is still a contender does not.
+        Adding it to the contenders breaks a lease another instance holds on the
+        lock; registering it again while it is still a contender does not.
 
         Args:
             lock_key: The redis key for the lock.

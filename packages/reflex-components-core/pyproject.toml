@@ -24,6 +24,9 @@ dependencies = [
     "typing_extensions >= 4.0.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
