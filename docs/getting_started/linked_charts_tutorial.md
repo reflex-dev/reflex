@@ -11,10 +11,10 @@ This is cross-filtering through Python state. XY also supports browser-side axis
 
 ## Install and configure XY
 
-Start with a blank project using the [installation guide](/docs/getting-started/installation/). This example uses Python 3.11 or newer and the XY 0.0.7 Reflex integration:
+Start with a blank project using the [installation guide](/docs/getting-started/installation/). This example uses Python 3.11 or newer and the XY 0.0.10 Reflex integration:
 
 ```bash
-uv add "xy[reflex]==0.0.7"
+uv add "xy[reflex]==0.0.10"
 ```
 
 Register the XY plugin in `rxconfig.py`. Keep your app's existing name and other plugins:
@@ -186,6 +186,37 @@ def linked_charts():
         width="100%",
         spacing="4",
     )
+```
+
+```python test
+def test_box_select_filters_chart_and_table(page, demo):
+    count = demo.get_by_text(re.compile(r"^Visible records: \d+$"))
+    expect(count).to_have_text("Visible records: 4", timeout=30000)
+    rows = demo.get_by_role("row")
+    expect(rows).to_have_count(5)
+    # Drag a box over the points at 2 and 4 hours.
+    box = demo.get_by_role("region", name="Interactive chart").first.bounding_box()
+    page.mouse.move(box["x"] + 70, box["y"] + 230)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 300, box["y"] + 60, steps=10)
+    page.mouse.up()
+    expect(count).to_have_text("Visible records: 2")
+    bars = demo.get_by_role("region", name="Interactive chart").last
+    expect(bars.get_by_text(re.compile(r"^order-"))).to_have_text([
+        "order-a",
+        "order-b",
+    ])
+    expect(rows.get_by_role("cell")).to_have_text([
+        "order-a",
+        "2",
+        "120",
+        "order-b",
+        "4",
+        "180",
+    ])
+    demo.get_by_role("button", name="Reset selection").click()
+    expect(count).to_have_text("Visible records: 4")
+    expect(rows).to_have_count(5)
 ```
 
 Add these lines at the end of the module, then run `uv run reflex run`:

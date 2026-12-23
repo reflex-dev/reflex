@@ -10,22 +10,49 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from hashlib import md5
 from pathlib import Path
 from typing import Any, Generic, cast
+from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from typing_extensions import Unpack, override
 
 from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
     _default_token_expiration,
+    _dev_hot_reload_active,
+    _drop_cached_var_values,
     _release_state_tree,
+    _save_after_failure,
 )
-from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex.state import BaseState
 from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
+
+    Writing in place with ``Path.write_bytes()`` truncates the existing file
+    first, which can wipe committed state if the process crashes mid-write.
+    There is no fsync: ``reflex run`` clears the states directory on start, so
+    a file only has to survive a crash of the process, not of the machine.
+
+    Args:
+        target: Destination file path.
+        data: Serialized bytes to persist.
+    """
+    tmp_path = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        with tmp_path.open("xb") as tmp_file:
+            tmp_file.write(data)
+        tmp_path.replace(target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @dataclasses.dataclass
@@ -81,6 +108,7 @@ def _populate_substates(
     state: BaseState,
     root_state: BaseState,
     stored: Mapping[type[BaseState], BaseState | None],
+    drop_cached_vars: bool,
 ) -> None:
     """Swap the stored substates into a freshly instantiated tree, recursively.
 
@@ -88,6 +116,7 @@ def _populate_substates(
         state: The state whose substates to populate.
         root_state: The root state of the tree holding the fresh instances.
         stored: The stored state of each class, None where nothing is stored.
+        drop_cached_vars: Whether stored states drop their cached var values.
     """
     for substate in state.get_substates():
         fresh_instance = root_state._get_state_from_cache(substate)
@@ -95,11 +124,13 @@ def _populate_substates(
         if instance is not None:
             # Ensure all substates exist, even if they weren't serialized previously.
             instance.substates = fresh_instance.substates
+            if drop_cached_vars:
+                _drop_cached_var_values(instance)
         else:
             instance = fresh_instance
         state.substates[substate.get_name()] = instance
         instance.parent_state = state
-        _populate_substates(instance, root_state, stored)
+        _populate_substates(instance, root_state, stored, drop_cached_vars)
 
 
 @dataclasses.dataclass
@@ -136,12 +167,23 @@ class StateManagerDisk(StateManager):
     _write_debounce_seconds: float = dataclasses.field(
         default_factory=lambda: state_manager_disk_debounce().total_seconds()
     )
+    # Whether states read from disk drop their cached var values.
+    _drop_stale_cached_vars: bool = dataclasses.field(
+        default_factory=_dev_hot_reload_active, init=False
+    )
+
+    # Earliest time.monotonic() at which a state file on disk can expire.
+    _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
+    # Token expiration used to compute _next_disk_purge.
+    _disk_purge_token_expiration: int = dataclasses.field(default=0, init=False)
 
     def __post_init__(self):
         """Create a new state manager."""
         path_ops.mkdir(self.states_directory)
 
-        self._purge_expired_states()
+        self._disk_purge_token_expiration, self._next_disk_purge = (
+            self._purge_expired_states()
+        )
 
     @functools.cached_property
     def states_directory(self) -> Path:
@@ -155,20 +197,51 @@ class StateManagerDisk(StateManager):
         """
         return prerequisites.get_states_dir().absolute()
 
-    def _purge_expired_states(self):
-        """Purge expired states from the disk."""
+    def _purge_expired_states(self) -> tuple[int, float]:
+        """Purge expired files and find the next possible disk expiration.
+
+        Returns:
+            The lifetime used and the monotonic time of the next possible
+            expiration, capped at one token lifetime from the scan's start so
+            newly created files are covered too.
+        """
+        token_expiration = self.token_expiration
+        scan_started = time.monotonic()
+        now = time.time()
+        next_expiration = now + token_expiration
         for path in path_ops.ls(self.states_directory):
-            # check path is a pickle file
-            if path.suffix != ".pkl":
+            # Check path is a state pickle file or an abandoned atomic-write temp file.
+            if path.suffix not in {".pkl", ".tmp"}:
                 continue
 
-            # load last edited field from file
-            last_edited = path.stat().st_mtime
+            try:
+                last_edited = path.stat().st_mtime
+                if time.time() - last_edited > token_expiration:
+                    path.unlink(missing_ok=True)
+                else:
+                    next_expiration = min(
+                        next_expiration, last_edited + token_expiration
+                    )
+            except FileNotFoundError:
+                continue
+        return token_expiration, scan_started + next_expiration - now
 
-            # check if the file is older than the token expiration time
-            if time.time() - last_edited > self.token_expiration:
-                # remove the file
-                path.unlink()
+    async def _maybe_purge_expired_states(self):
+        """Scan disk only when a file may expire or the token expiration changed.
+
+        Writes do not invalidate the deadline: a file written after a scan
+        started expires after the scan's cap of one token lifetime. The
+        deadline is monotonic, so moving the wall clock back cannot defer it.
+        """
+        if (
+            time.monotonic() < self._next_disk_purge
+            and self.token_expiration == self._disk_purge_token_expiration
+        ):
+            return
+        (
+            self._disk_purge_token_expiration,
+            self._next_disk_purge,
+        ) = await run_in_thread(self._purge_expired_states)
 
     def token_path(self, token: StateToken) -> Path:
         """Get the path for a token.
@@ -245,7 +318,7 @@ class StateManagerDisk(StateManager):
         """
         substate_classes = _state_tree_classes(type(state))[1:]
         stored = await self._load_states(token, substate_classes)
-        _populate_substates(state, root_state, stored)
+        _populate_substates(state, root_state, stored, self._drop_stale_cached_vars)
 
     @override
     async def get_state(
@@ -284,7 +357,11 @@ class StateManagerDisk(StateManager):
             else:
                 # Ensure all substates exist, even if they were not serialized previously.
                 root_state.substates = fresh_root_state.substates
-            _populate_substates(root_state, root_state, stored)
+                if self._drop_stale_cached_vars:
+                    _drop_cached_var_values(root_state)
+            _populate_substates(
+                root_state, root_state, stored, self._drop_stale_cached_vars
+            )
             # The disk reads yield to the event loop, so a concurrent get_state or
             # modify_state may have cached this state meanwhile; keep that one.
             return cast(TOKEN_TYPE, self.states.setdefault(token.cache_key, root_state))
@@ -310,13 +387,16 @@ class StateManagerDisk(StateManager):
 
                 def _write() -> None:
                     try:
-                        token_path.write_bytes(pickle_state)
+                        _atomic_write_bytes(token_path, pickle_state)
                     except FileNotFoundError:
                         # The states directory was removed at runtime.
                         self.states_directory.mkdir(parents=True, exist_ok=True)
-                        token_path.write_bytes(pickle_state)
+                        _atomic_write_bytes(token_path, pickle_state)
 
                 await run_in_thread(_write)
+                # The disk manager reuses this instance without deserializing it.
+                if isinstance(substate, BaseState):
+                    substate._was_persisted = True
 
         if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
             for substate_substate in substate.substates.values():
@@ -409,9 +489,9 @@ class StateManagerDisk(StateManager):
                         and not self._is_locked(token)
                     ):
                         self._purge_token(token)
-                await run_in_thread(self._purge_expired_states)
+                await self._maybe_purge_expired_states()
                 await self._process_write_queue_delay()
-            except asyncio.CancelledError:  # noqa: PERF203
+            except asyncio.CancelledError:
                 await self._flush_write_queue()
                 raise
             except Exception as e:
@@ -493,6 +573,8 @@ class StateManagerDisk(StateManager):
     ) -> AsyncIterator[TOKEN_TYPE]:
         """Modify the state for a token while holding exclusive lock.
 
+        Saves the state also when the handler raises or is cancelled.
+
         Args:
             token: The token to modify the state for.
             context: The state modification context.
@@ -510,7 +592,12 @@ class StateManagerDisk(StateManager):
 
         async with self._states_locks[lock_key]:
             state = await self.get_state(token)
-            yield state
+            try:
+                yield state
+            except (Exception, asyncio.CancelledError):
+                # A handler may already have yielded these writes to the client.
+                await _save_after_failure(self.set_state(token, state, **context))
+                raise
             await self.set_state(token, state, **context)
 
     async def close(self):

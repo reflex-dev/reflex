@@ -5,18 +5,27 @@ from __future__ import annotations
 import copy
 import dataclasses
 import inspect
+from collections import defaultdict
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, TypeVar, cast
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeAlias, TypeVar, cast
 
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.context.base import BaseContext
-from reflex_base.utils.imports import ParsedImportDict, collapse_imports, merge_imports
+from reflex_base.utils.imports import (
+    ParsedImportDict,
+    _accumulate,
+    collapse_imports,
+    merge_imports,
+    merge_parsed_imports,
+)
 from reflex_base.vars import VarData
 
 from .base import HookOrder, Plugin
 
 if TYPE_CHECKING:
     from reflex.app import App, ComponentCallable
+    from reflex_base.utils.imports import ImportVar
 
     PageComponent: TypeAlias = Component | ComponentCallable
 else:
@@ -582,6 +591,8 @@ class CompilerHooks:
 class PageContext(BaseContext):
     """Mutable compilation state for a single page."""
 
+    _get_usage: ClassVar[str | None] = "during page compilation"
+
     name: str
     route: str
     root_component: BaseComponent
@@ -596,13 +607,29 @@ class PageContext(BaseContext):
     frontend_imports: ParsedImportDict = dataclasses.field(default_factory=dict)
     output_path: str | None = None
     output_code: str | None = None
+    # Set by the incremental renderer when all template inputs can be hashed.
+    render_digest: str | None = None
     source_module: str | None = None
+    # Source files read while evaluating this page, when a recorder is installed.
+    source_files: set[str] = dataclasses.field(default_factory=set)
+    # The page's unique-name generator state after evaluation, resumed for its
+    # render so its generated names never depend on other pages.
+    unique_name_state: Any = None
+    # The auto-memo components this page's output imports, by registry key
+    # (filled by ``MemoizeStatefulPlugin``).
+    memo_uses: dict[tuple[str, str | None], Any] = dataclasses.field(
+        default_factory=dict
+    )
     # Stack of ``id(component)`` for components whose subtree is
     # memoize-suppressed. Populated by ``MemoizeStatefulPlugin`` when it
     # encounters a ``MemoizationLeaf``-style snapshot boundary and popped on
     # the matching ``leave_component``. Non-empty iff we are inside such a
     # subtree.
     memoize_suppressor_stack: list[int] = dataclasses.field(default_factory=list)
+    # Local client state names used by this page's body, including the parts
+    # the memoize plugin moved into their own modules; the page scope claims
+    # them so the outermost user owns the slot.
+    client_state_names: set[str] = dataclasses.field(default_factory=set)
     # Maps both the user-owned original's ``id()`` and the clone's ``id()`` to
     # the page-local clone. Lets the walker and plugins rebind children, style,
     # or event_triggers on a page-local copy without mutating a user-owned
@@ -661,6 +688,8 @@ class PageContext(BaseContext):
 class CompileContext(BaseContext):
     """Mutable compilation state for an entire compile run."""
 
+    _get_usage: ClassVar[str | None] = "during compilation"
+
     app: App | None = None
     pages: Sequence[PageDefinition]
     hooks: CompilerHooks = dataclasses.field(default_factory=CompilerHooks)
@@ -669,24 +698,33 @@ class CompileContext(BaseContext):
     app_wrap_components: dict[tuple[int, str], Component] = dataclasses.field(
         default_factory=dict
     )
-    stateful_routes: dict[str, None] = dataclasses.field(default_factory=dict)
+    # Routes whose evaluation defined new state classes, mapped to the full
+    # names of the states each page defined.
+    stateful_routes: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # Auto-memoize wrapper tags seen during the tree walk (populated by
     # ``MemoizeStatefulPlugin``).
     memoize_wrappers: dict[str, None] = dataclasses.field(default_factory=dict)
+    # Reused pages need their wrappers to survive rewrites of sibling pages.
+    separate_page_memos: bool = False
     # Compiler-generated memo definitions for auto-memoized stateful wrappers.
-    # Keyed by ``(tag, source_module)`` so identical-rendering subtrees from
-    # different user modules each get their own entry and emit into the right
-    # mirrored memo file. Stored as ``Any`` to avoid an import cycle with
-    # ``reflex_base.components.memo``.
+    # Only incremental builds share a content-addressed (tag, None) file. Wrappers
+    # scoped to a user memo body retain the owner module. Any avoids a
+    # circular import with reflex_base.components.memo.
     auto_memo_components: dict[tuple[str, str | None], Any] = dataclasses.field(
         default_factory=dict
     )
+    # The auto memo tags the app root imports, including those a page also
+    # uses (filled when the app root is built).
+    app_root_memo_keys: set[str] = dataclasses.field(default_factory=set)
 
     def compile(
         self,
         *,
         evaluate_progress: Callable[[], None] | None = None,
         render_progress: Callable[[], None] | None = None,
+        render_page: Callable[[PageContext], tuple[str, str]] | None = None,
+        page_source_recorder: Callable[[], AbstractContextManager[set[str]]]
+        | None = None,
         **kwargs: Any,
     ) -> dict[str, PageContext]:
         """Compile all configured pages through the plugin pipeline.
@@ -694,6 +732,8 @@ class CompileContext(BaseContext):
         Args:
             evaluate_progress: Callback invoked after each page evaluation.
             render_progress: Callback invoked after each page render.
+            render_page: Optional renderer for a collected page context.
+            page_source_recorder: Optional dependency recorder for this compile only.
             kwargs: Additional compiler-specific context.
 
         Returns:
@@ -701,24 +741,62 @@ class CompileContext(BaseContext):
         """
         from reflex.compiler import compiler
         from reflex.state import all_base_state_classes
+        from reflex_base.components.memo import registration_owner
+        from reflex_base.vars.base import (
+            names_before_first_compile,
+            restore_unique_variable_name_state,
+            seed_unique_variable_names,
+            unique_names_seeded,
+            unique_variable_name_state,
+        )
 
+        # The names drawn before the compile (at import, in the serving
+        # process) stay taken: whatever draws names after the pages must not
+        # repeat them.
+        names_before = names_before_first_compile()
+        seeded = unique_names_seeded()
         self.ensure_context_attached()
         self.compiled_pages.clear()
-        self.all_imports.clear()
+        # Keep the aggregate available to later plugin hooks without copying
+        # every earlier page's imports on each iteration.
+        all_imports: defaultdict[str, list[ImportVar]] = defaultdict(list)
+        seen: dict[str, set[ImportVar]] = {}
+        self.all_imports = all_imports
         self.app_wrap_components.clear()
         self.stateful_routes.clear()
         self.memoize_wrappers.clear()
         self.auto_memo_components.clear()
+        self.app_root_memo_keys.clear()
 
+        if render_page is None:
+            render_page = compiler.compile_page_from_context
         for page in self.pages:
             page_fn = page.component
             n_states_before = len(all_base_state_classes)
-            page_ctx = self.hooks.eval_page(
-                page_fn,
-                page=page,
-                compile_context=self,
-                **kwargs,
-            )
+            # Names generated for a page are a function of the page alone, so
+            # recompiling any subset of pages reproduces them (see
+            # ``seed_unique_variable_names``).
+            seed_unique_variable_names(page.route)
+            # Memos registered while this page evaluates (e.g. from modules
+            # imported inside the page function) are owned by this route.
+            with registration_owner(page.route):
+                if page_source_recorder is not None:
+                    with page_source_recorder() as read_set:
+                        page_ctx = self.hooks.eval_page(
+                            page_fn,
+                            page=page,
+                            compile_context=self,
+                            **kwargs,
+                        )
+                    if page_ctx is not None:
+                        page_ctx.source_files = read_set
+                else:
+                    page_ctx = self.hooks.eval_page(
+                        page_fn,
+                        page=page,
+                        compile_context=self,
+                        **kwargs,
+                    )
             if page_ctx is None:
                 page_name = getattr(page_fn, "__name__", repr(page_fn))
                 msg = (
@@ -731,8 +809,15 @@ class CompileContext(BaseContext):
                 raise RuntimeError(msg)
 
             if len(all_base_state_classes) > n_states_before:
-                self.stateful_routes[page.route] = None
+                # Record which states this page defined (registration order is
+                # insertion order), so the compile cache can fingerprint the
+                # page's contribution to the contexts file.
+                self.stateful_routes[page.route] = list(all_base_state_classes)[
+                    n_states_before:
+                ]
 
+            if seeded:
+                page_ctx.unique_name_state = unique_variable_name_state()
             self.compiled_pages[page_ctx.route] = page_ctx
 
             if evaluate_progress is not None:
@@ -743,6 +828,9 @@ class CompileContext(BaseContext):
             self.compiled_pages.values(),
             strict=True,
         ):
+            if seeded:
+                restore_unique_variable_name_state(page_ctx.unique_name_state)
+                page_ctx.unique_name_state = None
             with page_ctx:
                 page_ctx.root_component = self.hooks.compile_component(
                     page_ctx.root_component,
@@ -755,20 +843,53 @@ class CompileContext(BaseContext):
                     compile_context=self,
                     **kwargs,
                 )
-
-            page_ctx.frontend_imports = page_ctx.merged_imports(collapse=True)
-            self.all_imports = merge_imports(
-                self.all_imports, page_ctx.frontend_imports
-            )
+            page_ctx.frontend_imports = page_ctx.merged_imports()
+            for lib, fields in page_ctx.frontend_imports.items():
+                _accumulate(all_imports, seen, lib, fields)
             self.app_wrap_components.update(page_ctx.app_wrap_components)
-            page_ctx.output_path, page_ctx.output_code = (
-                compiler.compile_page_from_context(page_ctx)
-            )
+            page_ctx.output_path, page_ctx.output_code = render_page(page_ctx)
 
             if render_progress is not None:
                 render_progress()
 
+        # Whatever compiles after the pages (app root, memo modules) starts
+        # from the same state on every compile, and never repeats a name the
+        # process drew before the pages.
+        seed_unique_variable_names("app", reserved=names_before)
         return self.compiled_pages
+
+    def absorb(self, other: CompileContext, pages: Sequence[PageDefinition]) -> None:
+        """Adopt the pages another context compiled, so none is compiled twice.
+
+        Merges the other context's per-page results and app-wide accumulations
+        into this one and orders the compiled pages by ``pages``, which becomes
+        this context's page list.
+
+        Args:
+            other: A context that compiled a disjoint set of pages.
+            pages: The complete page list, in compile order.
+        """
+        compiled = {**self.compiled_pages, **other.compiled_pages}
+        self.pages = pages
+        self.compiled_pages = {page.route: compiled[page.route] for page in pages}
+        self.all_imports = merge_parsed_imports(
+            *(page.frontend_imports for page in self.compiled_pages.values())
+        )
+        # Visit memo bodies in page order, including client-state declarations
+        # that were lifted out of a page into an automatic memo.
+        self.app_wrap_components = {}
+        self.auto_memo_components = {}
+        for page_ctx in self.compiled_pages.values():
+            self.app_wrap_components.update(page_ctx.app_wrap_components)
+            self.auto_memo_components.update(page_ctx.memo_uses)
+        # In page order, like a compile that evaluated every page.
+        stateful_routes = {**self.stateful_routes, **other.stateful_routes}
+        self.stateful_routes = {
+            page.route: stateful_routes[page.route]
+            for page in pages
+            if page.route in stateful_routes
+        }
+        self.memoize_wrappers.update(other.memoize_wrappers)
 
 
 __all__ = [

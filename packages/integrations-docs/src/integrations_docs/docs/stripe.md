@@ -1,39 +1,25 @@
 ---
-description: Connect your apps to Stripe to accept payments, manage subscriptions, and handle billing securely.
+tags: Data Infrastructure
+description: Read Stripe customers and subscriptions or add payments to an app.
 ---
-# Stripe Integration
 
-The **Stripe Integration** allows your app to use [Stripe](https://stripe.com/) to power secure payments, subscriptions, and billing workflows. Once connected, you can process transactions, manage customers, and trigger payment flows directly from your app.
+# Stripe
 
-## What You Can Do
+Read Stripe customers and subscriptions or add payments to an app. Use test data while you build.
 
-With Stripe, your app can:
-- **Accept one-time payments** or set up **recurring subscriptions**.  
-- **Manage customers**, payment methods, and invoices.  
-- Handle **refunds, payment confirmations**, and notifications.  
-- Automate billing flows and webhook-based actions.  
-- Build secure, PCI-compliant checkout experiences with ease.
+## Connect Stripe
 
-## Step 1: Obtain a Stripe API Key
+1. Open [Stripe API keys](https://dashboard.stripe.com/apikeys) in test mode. Create a restricted key (`rk_test_`) with read access to **Customers** for this example. If you need a test secret key (`sk_test_`), keep it on the server. A publishable key cannot authenticate server requests.
+2. In your project, open **Data & integrations → Explore → Stripe**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection.
 
-1. Go to your [Stripe Dashboard](https://dashboard.stripe.com/).  
-2. Navigate to **Developers → API Keys**.  
-3. Copy your **Secret Key** (or create a restricted key for added security).
+## Check the connection
 
-   * **Example:** `sk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+Open **Threads** in the same project and ask the agent to use the saved connection. Keep the credential out of the prompt.
 
-> 💡 Use test keys in development environments and live keys in production.
+```text prompt
+List the last five Stripe test customers and show their IDs. Do not create customers or charge anyone.
+```
 
-## Step 2: Configure the Integration in Your App
-
-1. Go to **Integrations → Add Stripe** in your app settings.  
-2. Paste your **Stripe API Key** in the input field.  
-3. Click **Connect** to validate and save your integration.
-
-Once connected, your app can process payments and manage billing directly from workflows and UI actions.
-
-## Step 3: Notes
-
-* **Keep your API key secure:** Never expose your Stripe key in client-side code.  
-* **Use environment-specific keys:** Test keys for staging, live keys for production.  
-* **Secure transactions:** All payment processing is handled through Stripe’s PCI-compliant infrastructure.  
+Compare one ID in the reply with the same customer in the Stripe test dashboard. If the list is empty, check that the test customer and the key belong to the same account and mode.

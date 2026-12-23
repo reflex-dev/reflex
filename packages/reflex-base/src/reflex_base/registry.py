@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Any
-
-from typing_extensions import Self
+from typing import TYPE_CHECKING, Any, Self
 
 from reflex_base.context.base import BaseContext
 from reflex_base.utils.exceptions import ReflexRuntimeError, StateValueError
@@ -18,6 +16,7 @@ if TYPE_CHECKING:
     from reflex_base.components.memo import _MemoBodyAnalysis
     from reflex_base.config import Config
     from reflex_base.event import EventChain, EventHandler
+    from reflex_base.state.node import StateNode
     from reflex_base.utils.types import ArgsSpec
     from reflex_base.vars.base import Var
 
@@ -34,6 +33,7 @@ def _default_bundled_libraries() -> list[str]:
         "react",
         "@emotion/react",
         f"$/{constants.Dirs.CONTEXTS_PATH}",
+        f"$/{constants.Dirs.UTILS}/context-registry",
         f"$/{constants.Dirs.STATE_PATH}",
     ]
 
@@ -273,7 +273,7 @@ class RegistrationContext(BaseContext):
         return handler
 
     def get_substates(
-        self, base_state_cls: type[BaseState] | str
+        self, base_state_cls: type[StateNode] | str
     ) -> set[type[BaseState]]:
         """Get the substates for a base state class.
 

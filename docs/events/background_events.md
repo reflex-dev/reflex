@@ -29,6 +29,13 @@ This also applies to mutable values nested inside `self.router`, including legac
 `self.router.page.params`. A reference obtained inside the context block cannot
 be mutated after leaving it.
 
+The same holds for any state kept past the event that loaded it, like one
+captured by a callback, or one returned by `get_state` in a background task
+outside of the block: it can be read, but it is read-only until entered with
+`async with`, which reloads it and holds the lock for the event it belongs to.
+Entering `self` also makes the states the task got from `self.get_state` before
+the block writable, with their current values.
+
 In the following example, the `my_task` event handler is decorated with
 `@rx.event(background=True)` and increments the `counter` variable every half second, as
 long as certain conditions are met. While it is running, the UI remains
@@ -108,6 +115,19 @@ def background_task_example():
     )
 ```
 
+```python test
+def test_background_task_counts_to_max(demo):
+    count = demo.get_by_role("heading")
+    expect(count).to_have_text("0 /")
+    demo.get_by_role("textbox").fill("3")
+    demo.get_by_role("button", name="Start").click()
+    expect(demo.get_by_role("button", name="Stop")).to_be_visible()
+    expect(count).to_have_text("3 /")
+    expect(demo.get_by_role("button", name="Start")).to_be_visible()
+    demo.get_by_role("button", name="Reset").click()
+    expect(count).to_have_text("0 /")
+```
+
 ## Passing Mutable Values to Helpers
 
 A helper that only receives a mutable state value can enter that value as an
@@ -142,11 +162,17 @@ safely identified after concurrent state changes, so using those values as
 async context managers raises `RuntimeError`. Enter `async with self` and
 retrieve the current list item again while holding the state lock instead.
 
-## Terminating Background Tasks on Page Close or Navigation
+## Stopping background tasks on disconnect
 
-Sometimes, background tasks may continue running even after the user navigates away from the page or closes the browser tab. To handle such cases, you can check if the websocket associated with the state is disconnected and terminate the background task when necessary.
+A background task can outlive the WebSocket that started it. Use
+`rx.get_token_manager().when_token_disconnects(client_token)` to stop work
+when the token disconnects. To watch a single socket instead, use
+`when_session_disconnects(sid)`. Both methods return an `asyncio.Event` that
+is already set if the client is offline.
 
-The solution involves checking if the client_token is still valid in the app.event_namespace.token_to_sid mapping. If the session is lost (e.g., the user navigates away or closes the page), the background task will stop.
+A temporary network loss can disconnect the socket and stop the task.
+Reconnecting with the same token does not reset an existing event. In this
+example, click the button again to start a new task after reconnecting.
 
 ```python
 import asyncio
@@ -156,22 +182,39 @@ import reflex as rx
 class State(rx.State):
     @rx.event(background=True)
     async def loop_function(self):
-        while True:
-            if self.router.session.client_token not in app.event_namespace.token_to_sid:
-                print(
-                    "WebSocket connection closed or user navigated away. Stopping background task."
-                )
-                break
-
+        disconnected = rx.get_token_manager().when_token_disconnects(
+            self.router.session.client_token
+        )
+        while not disconnected.is_set():
             print("Running background task...")
-            await asyncio.sleep(2)
+            try:
+                await asyncio.wait_for(disconnected.wait(), timeout=2)
+            except TimeoutError:
+                continue
 
 
-@rx.page(on_load=State.loop_function)
+@rx.page()
 def index():
-    return rx.text(
-        "Hello, this page will manage background tasks and stop them when the page is closed or navigated away."
-    )
+    return rx.button("Start background task", on_click=State.loop_function)
+```
+
+If your task only needs to release a resource, wait on the event directly.
+
+```python
+class SetupState(rx.State):
+    @rx.event(background=True)
+    async def expensive_setup(self):
+        resource = await open_expensive_resource()
+        disconnected = rx.get_token_manager().when_token_disconnects(
+            self.router.session.client_token
+        )
+        await disconnected.wait()
+        await resource.close()
+```
+
+```md alert info
+# These methods report the connections of the backend instance that runs the task.
+With several backend instances sharing Redis, a client that reconnects to another instance reads as disconnected here.
 ```
 
 ## Task Lifecycle
@@ -195,4 +238,7 @@ Background tasks mostly work like normal `EventHandler` methods, with certain ex
 - Background tasks must be `async` functions.
 - Background tasks cannot modify the state outside of an `async with self` context block.
 - Background tasks may read the state outside of an `async with self` context block, but the value may be stale.
+- An `rx.SharedState` linked to a shared token, and every substate of it, is the exception: `await self.get_state(...)` raises `ImmutableStateError` for it outside of `async with self`, so get it inside the block.
+- Calling another event handler as a method of `self`, including one inherited from a parent state, runs it on the same state, so do it inside `async with self` when it modifies the state.
+- Awaiting an event handler through its state class, like `await State.increment()`, works in a background task. Outside `async with self` the event is queued and awaited, so it takes the lock on its own. Inside `async with self` a regular handler runs right away on the locked state, but a background handler raises `EventHandlerTypeError`; `yield` it instead. See [Awaiting Event Handlers](/docs/events/chaining-events/#awaiting-event-handlers).
 - Background tasks may not be directly called from other event handlers or background tasks. Instead use `yield` or `return` to trigger the background task.

@@ -17,9 +17,9 @@ name: Release from changelog
 # @@PRERELEASE_PREFIX@@* or @@HOTFIX_PREFIX@@** (the Dispatch release workflow
 # materializes alphas on @@PRERELEASE_PREFIX@@* branches).
 #
-# Lockstep packages that pin their siblings exactly publish strictly after
-# every other package in the batch; detect fails closed if a lockstep
-# invariant is broken.
+# Lockstep packages that pin their siblings exactly publish in a second leg,
+# after the rest of the batch, and only once the siblings they pin are tagged;
+# detect fails closed if a lockstep invariant is broken.
 #
 # workflow_dispatch exists so the Dispatch release workflow can trigger a
 # check on a branch it just pushed (pushes made with GITHUB_TOKEN do not fire
@@ -49,12 +49,12 @@ jobs:
       last_packages: ${{ steps.detect.outputs.last_packages }}
       any_last: ${{ steps.detect.outputs.any_last }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: true
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 @@UV_SETUP_WITH@@
       - id: detect
         env:

@@ -12,8 +12,18 @@ instance of a component, rather than existing globally in the app. A Component S
 [Event Handlers](/docs/events/events-overview/),
 and is useful for creating reusable components which operate independently of each other.
 
+Use `ComponentState` when several explicitly created instances of one reusable widget need independent mutable State.
+For page or workflow data, prefer a feature-owned class that directly inherits from `rx.State`. For reusable UI that
+does not need independent mutable State, prefer a component function that accepts values and event handlers.
+
+See [Scaling State](/docs/state-structure/scaling-state/#componentstate-owns-a-component-instance) for the complete
+decision guide and the recommended pattern for dynamic collections.
+
 ```md alert warning
 # ComponentState cannot be used inside `rx.foreach()` as it will only create one state instance for all elements in the loop. Each iteration of the foreach will share the same state, which may lead to unexpected behavior.
+
+Keep the selected item, editing identifier, or draft values in the owning page or feature State when rendering a
+dynamic collection. Render each item with a stateless component function.
 ```
 
 ## Using ComponentState
@@ -55,13 +65,22 @@ def multiple_counters():
     )
 ```
 
+```python test
+def test_counters_have_independent_state(demo):
+    counts = demo.get_by_text(re.compile(r"^-?\d+$"))
+    expect(counts).to_have_text(["0", "0", "0"])
+    demo.get_by_role("button", name="Increment").nth(1).click()
+    demo.get_by_role("button", name="Decrement").nth(2).click()
+    expect(counts).to_have_text(["0", "1", "-1"])
+```
+
 The vars and event handlers defined on the `ReusableCounter`
 class are treated similarly to a normal State class, but will be scoped to the component instance. Each time a
 `reusable_counter` is created, a new state class for that instance of the component is also created.
 
 The `get_component` classmethod is used to define the UI for the component and link it up to the State, which
 is accessed via the `cls` argument. Other states may also be referenced by the returned component, but
-`cls` will always be the instance of the `ComponentState` that is unique to the component being returned.
+`cls` is the newly created state class unique to the component being returned.
 
 ## Passing Props
 
@@ -70,7 +89,7 @@ Similar to a normal Component, the `ComponentState.create` classmethod accepts t
 These arguments may be used to customize the component, either by applying defaults or
 passing props to certain subcomponents.
 
-```python eval
+```python eval notest
 rx.divider()
 ```
 
@@ -108,8 +127,7 @@ class EditableText(rx.ComponentState):
         # Set the initial value of the State var.
         initial_value = props.pop("initial_value", None)
         if initial_value is not None:
-            # Update the pydantic model to use the initial value as default.
-            cls.__fields__["text"].default = initial_value
+            cls.__fields__["text"].set_default(initial_value)
 
         # Form elements for editing, saving and reverting the text.
         edit_controls = rx.hstack(
@@ -154,14 +172,53 @@ editable_text = EditableText.create
 def editable_text_example():
     return rx.vstack(
         editable_text(),
-        editable_text(initial_value="Edit me!", color="blue"),
+        editable_text(initial_value="Edit me!", color="var(--blue-11)"),
         editable_text(
             initial_value="Reflex is fun", font_family="monospace", width="100%"
         ),
     )
 ```
 
-```python eval
+```python test
+def test_editable_text_saves_and_reverts(demo):
+    demo.get_by_text("Click to edit").click()
+    demo.get_by_role("textbox").fill("Saved text")
+    demo.get_by_role("button").nth(1).click()
+    expect(demo.get_by_text("Saved text", exact=True)).to_be_visible()
+    demo.get_by_text("Edit me!").click()
+    demo.get_by_role("textbox").fill("Discarded")
+    demo.get_by_role("button").nth(0).click()
+    expect(demo.get_by_text("Edit me!", exact=True)).to_be_visible()
+    expect(demo.get_by_text("Reflex is fun", exact=True)).to_be_visible()
+```
+
+Calling `cls.__fields__["text"].set_default` in `get_component` sets the default for
+that component's new state class, which owns a copy of each field: other
+components keep their own defaults. Resetting the component's state restores the
+configured default. Assigning `cls.text` itself raises `TypeError`, because
+`cls.text` is the var the UI references; see
+[Changing Defaults](/docs/vars/base-vars/#changing-defaults).
+
+A browser storage var declared with a `name`, such as
+`rx.LocalStorage("light", name="theme")`, stores every component's value under
+that one key, so the components overwrite each other's stored value. To persist a
+value per component, give each component its own storage value in
+`get_component`, here named by a `key` prop that identifies the component, or
+leave `name` unset so each component state gets its own key:
+
+```python
+class ThemeToggle(rx.ComponentState):
+    theme: str = rx.LocalStorage("light", name="theme")
+
+    @classmethod
+    def get_component(cls, key: str, initial: str = "light", **props):
+        cls.__fields__["theme"].set_default(
+            rx.LocalStorage(initial, name=f"theme_{key}")
+        )
+        return rx.text(cls.theme, **props)
+```
+
+```python eval notest
 rx.divider()
 ```
 
@@ -191,6 +248,16 @@ def editable_text_with_global_state():
     )
 ```
 
+```python test
+def test_editable_text_uses_global_state(demo):
+    expect(demo.get_by_text("GLOBAL STATE TEXT", exact=True)).to_be_visible()
+    demo.get_by_text("Global state text", exact=True).click()
+    demo.get_by_role("textbox").fill("shared value")
+    demo.get_by_role("textbox").press("Enter")
+    expect(demo.get_by_text("shared value", exact=True)).to_be_visible()
+    expect(demo.get_by_text("SHARED VALUE", exact=True)).to_be_visible()
+```
+
 ## Accessing the State
 
 The underlying state class of a `ComponentState` is accessible via the `.State` attribute. To use it,
@@ -212,7 +279,17 @@ def counter_sum():
     )
 ```
 
-```python eval
+```python test
+def test_total_sums_both_counters(demo):
+    total = demo.get_by_text(re.compile(r"^Total:"))
+    expect(total).to_have_text("Total: 0")
+    demo.get_by_role("button", name="Increment").first.click()
+    demo.get_by_role("button", name="Increment").last.click()
+    demo.get_by_role("button", name="Increment").last.click()
+    expect(total).to_have_text("Total: 3")
+```
+
+```python eval notest
 rx.divider()
 ```
 
@@ -240,4 +317,20 @@ def extended_counter():
             ),
         ),
     )
+```
+
+```python test
+def test_external_buttons_drive_counter_state(demo):
+    count = demo.get_by_text(re.compile(r"^-?\d+$"))
+    buttons = demo.get_by_role("button")
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text("1")
+    demo.get_by_role("button", name="Double").click()
+    expect(count).to_have_text("2")
+    demo.get_by_role("button", name="Triple").click()
+    expect(count).to_have_text("6")
+    buttons.nth(3).click()
+    expect(count).to_have_text("7")
+    buttons.nth(2).click()
+    expect(count).to_have_text("0")
 ```

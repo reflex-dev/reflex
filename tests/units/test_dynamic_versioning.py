@@ -10,15 +10,11 @@ the workspace. ``bump = true`` derives ``0.9.10.post2.devN`` there instead, and
 ``0.9.13.devN`` after a final ``0.9.12``, so ``>= <next>.dev0`` always works.
 """
 
-import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    tomllib = pytest.importorskip("tomli", reason="requires tomli on Python < 3.11")
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,3 +76,21 @@ def test_dynamic_versioning_bumps(project: Path):
         "under [tool.uv-dynamic-versioning], or a post-release tag leaves no "
         "satisfiable *.dev floor on the package"
     )
+
+
+# reflex-enterprise, which docs/app depends on, requires ``reflex[db] >= 0.9.6``.
+REFLEX_ENTERPRISE_REFLEX_FLOOR = Version("0.9.6")
+
+
+def test_tagless_checkout_resolves():
+    """A checkout without tags builds reflex at a version reflex-enterprise accepts.
+
+    Without ``strict``, dunamai numbers a tagless checkout (such as Dependabot's
+    shallow clone) ``0.0.1.devN``, which fails reflex-enterprise's floor on reflex,
+    so ``uv lock`` cannot resolve the workspace there.
+    """
+    config = _load(REPO_ROOT)["tool"]["uv-dynamic-versioning"]
+    fallback = Version(config["fallback-version"])
+    assert config.get("strict") is True
+    assert fallback.is_devrelease
+    assert fallback >= REFLEX_ENTERPRISE_REFLEX_FLOOR

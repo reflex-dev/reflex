@@ -18,6 +18,10 @@ inputs:
     description: "Whether to run uv sync on current dir"
     required: false
     default: false
+  install-bun:
+    description: "Install the pinned Bun binary for Linux x64 glibc app harness runners"
+    required: false
+    default: false
   working-directory:
     description: "Directory to run uv sync from. Defaults to the repo root."
     required: false
@@ -31,7 +35,7 @@ runs:
   using: "composite"
   steps:
     - name: Install UV
-      uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         python-version: ${{ inputs.python-version }}
         enable-cache: true
@@ -40,7 +44,7 @@ runs:
         cache-dependency-glob: "uv.lock"
         working-directory: ${{ inputs.working-directory }}
     - name: Setup Node
-      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
     - name: Install Dependencies
@@ -48,7 +52,16 @@ runs:
       run: uv sync
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      env:
-        # Concurrent sdist builds (e.g. numpy/pandas on cp315) can hold the
-        # uv cache lock longer than the default 300s.
-        UV_LOCK_TIMEOUT: "900"
+    # Lock the platform binary directly so npm verifies its integrity without
+    # running the bun wrapper's postinstall or its fallback downloader.
+    - name: Install pinned Bun from npm
+      if: inputs.install-bun == 'true'
+      working-directory: ${{ inputs.working-directory }}
+      shell: bash
+      run: |
+        version=$(uv run --frozen python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
+        npm ci --prefix "$GITHUB_ACTION_PATH/bun" --ignore-scripts --no-audit --no-fund
+        bin="$GITHUB_ACTION_PATH/bun/node_modules/@oven/bun-linux-x64/bin"
+        test "$("$bin/bun" --version)" = "$version"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"

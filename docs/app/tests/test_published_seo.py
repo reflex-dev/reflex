@@ -1,6 +1,7 @@
 """Validate URL metadata in the actual production build, not only its inputs."""
 
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -116,6 +117,8 @@ def test_generated_sitemap_and_page_urls_share_public_origin():
         assert len(markdown.read_text().split()) > 20, markdown
         for href in metadata.links:
             target = urlsplit(urljoin(url, href))
+            if target.netloc == urlsplit(base).netloc:
+                assert not target.path.startswith("/docs/docs/"), (path, href)
             if (
                 target.netloc == urlsplit(base).netloc
                 and target.path + "/" in canonical_paths
@@ -142,3 +145,111 @@ def test_reference_html_stays_within_payload_budget(route, budget):
     """Catch accidental reintroduction of repeated inherited API tables."""
     page = WEB / "build/client/docs" / route / "index.html"
     assert page.stat().st_size < budget, (route, page.stat().st_size, budget)
+
+
+class PageSections(HTMLParser):
+    """Collect the navbar tabs and sidebar categories a page marks as current."""
+
+    def __init__(self, html: str):
+        super().__init__()
+        self.tabs = []
+        self.mobile_tabs = []
+        self.categories = []
+        self.current_links = []
+        self._label = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        """Note current navbar links and sidebar categories."""
+        attrs = dict(attrs)
+        if tag != "a":
+            return
+        classes = (attrs.get("class") or "").split()
+        current = attrs.get("aria-current")
+        if current == "page" and "docs-navbar-link" in classes:
+            self._label = self.tabs
+        elif current == "page" and "docs-navbar-mobile-link" in classes:
+            self._label = self.mobile_tabs
+        elif current == "page":
+            self.current_links.append(attrs["href"])
+        elif current == "true" and (label := attrs.get("aria-label", "")).startswith(
+            "Navigate to "
+        ):
+            self.categories.append(label.removeprefix("Navigate to "))
+
+    def handle_data(self, data):
+        """Record the text of a current navbar link."""
+        if self._label is not None and data.strip():
+            self._label.append(data.strip())
+            self._label = None
+
+
+@pytest.mark.xfail(
+    not SITEMAP.is_file(),
+    reason="Build the docs before validating prerendered navigation.",
+    run=False,
+)
+@pytest.mark.parametrize(
+    ("route", "tab", "categories"),
+    [
+        ("", "Overview", []),
+        ("platform", "Platform", ["Platform"]),
+        ("platform/first-thread", "Platform", ["Platform"]),
+        ("ai/organization/overview", "Platform", ["Administration"]),
+        ("ai/integrations/okta", "Platform", ["Integrations"]),
+        ("ai/integrations/mcp-overview", "Platform", ["Platform"]),
+        ("getting-started/introduction", "Framework", ["Framework"]),
+        ("wrapping-react/library-and-tags", "Framework", ["Framework"]),
+        ("library/forms/button", "Framework", ["Components"]),
+        ("changelog/reflex-hosting-cli", "Framework", ["API Reference"]),
+        ("enterprise/overview", "Framework", ["Enterprise"]),
+        ("hosting/deploy-quick-start", "Platform", ["Platform"]),
+    ],
+)
+def test_prerendered_pages_mark_their_section(route, tab, categories):
+    """Served HTML marks each page's section before any JavaScript runs.
+
+    Regression test: every page's HTML marked the Framework tab, and substring
+    route matching gave library-and-tags the Components sidebar.
+    """
+    page = PageSections((WEB / "build/client/docs" / route / "index.html").read_text())
+    assert (page.tabs, page.mobile_tabs, page.categories) == ([tab], [tab], categories)
+    if tab == "Platform":
+        assert page.current_links == [f"/docs/{route}/"]
+
+
+@pytest.mark.xfail(
+    not SITEMAP.is_file(),
+    reason="Build the docs before comparing the agent exports.",
+    run=False,
+)
+def test_agent_exports_match_every_published_page():
+    """Each indexed summary leads to the same article in all three formats."""
+    root = WEB / "build/client/docs"
+    index = (root / "llms.txt").read_text()
+    full = (root / "llms-full.txt").read_text()
+    parts = re.split(r"^# [^\n]+\nSource: (.+)\n\n", full, flags=re.MULTILINE)
+    sections = dict(zip(parts[1::2], parts[2::2], strict=True))
+    entries = re.findall(r"^- \[.+?\]\(([^)]+\.md)\): (.+)$", index, flags=re.MULTILINE)
+    expected = {
+        urlsplit(node.text).path.rstrip("/") + ".md"
+        if urlsplit(node.text).path != "/docs/"
+        else "/docs/index.md"
+        for node in ElementTree.parse(SITEMAP).iter()
+        if node.tag.endswith("loc") and node.text
+    }
+    assert {urlsplit(url).path for url, _ in entries} == expected
+    assert len(entries) == len(expected)
+    for url, description in entries:
+        assert description.strip(), url
+        path = root / urlsplit(url).path.removeprefix("/docs/")
+        page = path.read_text()
+        assert (path.with_suffix("") / ".md").read_text() == page, url
+        _, heading, article = page.split("\n", 2)
+        assert heading == "", url
+        title, _, body = article.partition("\n")
+        assert title.startswith("# "), url
+        assert body.strip() == sections[url].strip(), url
+        assert (
+            re.findall(r"^`{3,}(?:md |python |text prompt).*", body, re.MULTILINE) == []
+        ), url

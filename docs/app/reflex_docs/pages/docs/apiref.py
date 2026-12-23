@@ -1,3 +1,4 @@
+import importlib
 import inspect
 from functools import partial
 
@@ -61,21 +62,55 @@ env_var_prefixes = {rx.Config: "REFLEX_"}
 
 from .env_vars import env_vars_doc
 
+
+def _public_name(cls: type) -> str:
+    """Return the name users reach a class by, such as ``rx.State``.
+
+    Search matches the identifier users type, so API reference titles lead
+    with it, like component titles do.
+
+    Args:
+        cls: A documented class.
+
+    Returns:
+        The ``rx`` or ``rx.event`` attribute path, or the bare class name.
+    """
+    for namespace, prefix in ((rx, "rx"), (rx.event, "rx.event")):
+        if getattr(namespace, cls.__name__, None) is cls:
+            return f"{prefix}.{cls.__name__}"
+    return cls.__name__
+
+
+def _class_reference(
+    module: str, name: str, env_var_prefix: str | None
+) -> tuple[list[tuple[int, str]], rx.Component]:
+    """Resolve a documented class during evaluation so the compiler tracks its module.
+
+    Args:
+        module: The defining module's import name.
+        name: The top-level class name.
+        env_var_prefix: Prefix for the class's environment variable overrides.
+
+    Returns:
+        The reference table of contents and rendered documentation.
+    """
+    cls = getattr(importlib.import_module(module), name)
+    return generate_class_reference(cls, env_var_prefix=env_var_prefix)
+
+
 pages = []
-for module in modules:
-    name = module.__name__.lower()
-    docs = partial(
-        generate_class_reference, module, env_var_prefix=env_var_prefixes.get(module)
-    )
-    title = module.__name__
+for cls in modules:
+    title = cls.__name__
+    docs = partial(_class_reference, cls.__module__, title, env_var_prefixes.get(cls))
     page_data = docpage(
-        f"/api-reference/{name}/", title, source_path=inspect.getsourcefile(module)
+        f"/api-reference/{title.lower()}/",
+        title,
+        source_path=inspect.getsourcefile(cls),
     )(docs)
     # Keep the short sidebar/nav label (e.g. "App"), but emit a descriptive HTML
-    # <title> for SEO. Use the real class name (e.g. "ComponentState") so it
-    # reads as a proper API symbol.
+    # <title> that leads with the public name (e.g. "rx.State") for search.
     page_data.title = title
-    page_data.seo_title = f"{module.__name__} API Reference · Reflex Docs"
+    page_data.seo_title = f"{_public_name(cls)} API Reference · Reflex Docs"
     pages.append(page_data)
 
 pages.append(env_vars_doc)

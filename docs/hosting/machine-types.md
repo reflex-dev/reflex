@@ -1,28 +1,23 @@
-```python exec
-import reflex as rx
-```
-
 # Machine Types
 
 Machine types define the CPU and RAM allocated to each app instance.
 
-## Change the machine type in Reflex Build
+## Change the machine type
 
-1. Open **Deployments** and select the app.
-2. Open **Settings > Scale**.
-3. Review the current CPU, RAM, and machine type.
-4. Select **Change VM**, choose a machine type, and review the change before confirming.
+Open **Apps** and select the app.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/settings_scale.webp",
-    alt="Scale settings with the current and available VM types",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+- For an app built in a thread, open **Production**. In **Live now**, select **Change** beside **Machine**.
+- For a CLI deployment, open **Settings → Scale** and select **Change VM**.
 
-**Persistent Machine** is visible on this page but is currently marked **Coming soon**.
+Compare the CPU and memory options, choose a machine type, and confirm with **Change VM**. Check the updated resource values and open the app to verify that it responds.
+
+````md guide-frame
+![Settings → Scale for a CLI deployment with Persistent Machine and Change VM.](/docs/platform-guides/scale.png)
+
+Compare the CPU and memory shown here with the resources your app needs.
+````
+
+**Keep running when idle** prevents the app from sleeping between visits. In the CLI deployment's scale settings, this control is labeled **Persistent Machine**. For a Google Cloud Run deployment, the minimum instance count can keep instances running even when this setting is off.
 
 ## Use machine types from the CLI
 

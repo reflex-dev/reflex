@@ -23,6 +23,18 @@ Pyplot (`reflex-pyplot`) lets you render any [Matplotlib](https://matplotlib.org
 
 `matplotlib.pyplot` is a collection of functions that make Matplotlib behave like MATLAB: each call (`plt.plot`, `plt.scatter`, `plt.bar`, and so on) builds up a figure by adding lines, bars, labels, or legends. In a normal script you would finish with `plt.show()` to open a window. In a Reflex app you instead pass the `Figure` object to the `pyplot` component, which serves it to the frontend and re-renders it whenever your state changes.
 
+## Why use Matplotlib in a web app?
+
+Matplotlib is the most widely used plotting library in Python, with millions of users in scientific computing, data science, and machine learning. If you already have matplotlib code from Jupyter notebooks, research scripts, or data pipelines, you can reuse it directly in a Reflex web app without rewriting it for a different charting library. Common use cases include:
+
+- **Data science dashboards** — Turn notebook prototypes into shareable web apps with interactive controls
+- **Scientific reports** — Display publication-quality figures with LaTeX labels and custom styling
+- **Machine learning monitoring** — Plot training metrics, confusion matrices, and feature distributions
+- **Financial analysis** — Render time series and portfolio performance charts
+- **Engineering tools** — Visualize simulation results, sensor data, and system performance
+
+For declarative business charts like bar, line, and pie charts, consider using Reflex's built-in [Recharts components](/docs/library/graphing/charts/) instead. For interactive 3D plots and scientific visualizations, see the [Plotly component](/docs/library/graphing/other-charts/plotly/).
+
 ## Installation
 
 Install the `reflex-pyplot` package using pip.
@@ -66,6 +78,15 @@ def pyplot_simple_example():
         bg_color="#ffffff",
         width="100%",
     )
+```
+
+```python test
+def test_contour_plot_renders_as_image(demo):
+    plot = demo.get_by_role(
+        "img", name="Filled contour plot of a two-dimensional function"
+    )
+    expect(plot).to_be_visible()
+    expect(plot).to_have_attribute("src", re.compile(r"^data:image/"))
 ```
 
 ```md alert info
@@ -112,6 +133,13 @@ def pyplot_line_example():
     )
 ```
 
+```python test
+def test_line_plot_renders_as_image(demo):
+    plot = demo.get_by_role("img", name="Sine and cosine curves from zero to ten")
+    expect(plot).to_be_visible()
+    expect(plot).to_have_attribute("src", re.compile(r"^data:image/"))
+```
+
 ## Bar Chart
 
 The same pattern works for a Matplotlib bar chart — call `ax.bar()` with your categories and values, then render the figure with `pyplot`.
@@ -148,9 +176,18 @@ def pyplot_bar_example():
     )
 ```
 
+```python test
+def test_bar_chart_renders_as_image(demo):
+    plot = demo.get_by_role(
+        "img", name="Fruit inventory: apples 23, oranges 17, bananas 35, pears 29"
+    )
+    expect(plot).to_be_visible()
+    expect(plot).to_have_attribute("src", re.compile(r"^data:image/"))
+```
+
 ## Stateful Example
 
-Lets create a scatter plot of random data. We'll also allow the user to randomize the data and change the number of points.
+Let's create a scatter plot of random data. We'll also allow the user to randomize the data and change the number of points.
 
 In this example, we'll use a `color_mode_cond` to display the plot in both light and dark mode. We need to do this manually here because the colors are determined by the matplotlib chart and not the theme.
 
@@ -192,13 +229,26 @@ def create_plot(theme: str, plot_data: tuple, scale: list):
 
 class PyplotState(rx.State):
     num_points: int = 25
-    plot_data: tuple = tuple(np.random.rand(2, 25) for _ in range(2))
-    scale: list = [random.uniform(0, 100) for _ in range(25)]
+    # Generated when the demo mounts, so the figures are not computed up front.
+    plot_data: tuple = ()
+    scale: list = []
+
+    def _generate(self):
+        """Generate both scatter series and marker sizes for the current point count."""
+        self.plot_data = tuple(np.random.rand(2, self.num_points) for _ in range(2))
+        self.scale = [random.uniform(0, 100) for _ in range(self.num_points)]
+
+    @rx.event
+    def load(self):
+        """Generate data on the first mount and reuse it on later mounts."""
+        # Not temporal: on_mount can fire before the websocket connects, and
+        # temporal events sent while disconnected are dropped.
+        if not self.plot_data:
+            self._generate()
 
     @rx.event(temporal=True, throttle=500)
     def randomize(self):
-        self.plot_data = tuple(np.random.rand(2, self.num_points) for _ in range(2))
-        self.scale = [random.uniform(0, 100) for _ in range(self.num_points)]
+        self._generate()
 
     @rx.event(temporal=True, throttle=500)
     def set_num_points(self, num_points: list[int | float]):
@@ -207,11 +257,17 @@ class PyplotState(rx.State):
 
     @rx.var
     def fig_light(self) -> Figure:
+        if not self.plot_data:
+            # Placeholder until the demo mounts and generates data.
+            return Figure(figsize=(0.01, 0.01))
         fig = create_plot("light", self.plot_data, self.scale)
         return fig
 
     @rx.var
     def fig_dark(self) -> Figure:
+        if not self.plot_data:
+            # Placeholder until the demo mounts and generates data.
+            return Figure(figsize=(0.01, 0.01))
         fig = create_plot("dark", self.plot_data, self.scale)
         return fig
 
@@ -260,7 +316,20 @@ def pyplot_example():
         align_items="center",
         height="100%",
         width="100%",
+        on_mount=PyplotState.load,
     )
+```
+
+```python test
+def test_randomize_and_slider_redraw_the_plot(demo):
+    plot = demo.get_by_role("img", name="Scatter plot of the current randomized points")
+    expect(plot).to_have_attribute("src", re.compile(r"^data:image/"))
+    original = plot.get_attribute("src")
+    demo.get_by_role("button", name="Randomize").click()
+    expect(plot).not_to_have_attribute("src", original)
+    randomized = plot.get_attribute("src")
+    demo.get_by_role("slider").press("End")
+    expect(plot).not_to_have_attribute("src", randomized)
 ```
 
 ## Common Questions

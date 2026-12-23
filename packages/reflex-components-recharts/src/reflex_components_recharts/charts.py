@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, ClassVar, TypedDict, get_args, get_origin, get_type_hints
+from typing import (
+    Any,
+    ClassVar,
+    NotRequired,
+    TypedDict,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.memo import memo
@@ -13,7 +21,6 @@ from reflex_base.constants.colors import Color
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.vars.base import Var
 from reflex_base.vars.object import RestProp
-from typing_extensions import NotRequired
 
 from reflex_components_recharts.general import ResponsiveContainer
 
@@ -347,11 +354,11 @@ class RadarChart(ChartBase):
     )
 
     cx: Var[int | str] = field(
-        doc='The The x-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of width. Number | Percentage. Default: "50%"'
+        doc='The x-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of width. Number | Percentage. Default: "50%"'
     )
 
     cy: Var[int | str] = field(
-        doc='The The y-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of height. Number | Percentage. Default: "50%"'
+        doc='The y-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of height. Number | Percentage. Default: "50%"'
     )
 
     start_angle: Var[int] = field(
@@ -413,11 +420,11 @@ class RadialBarChart(ChartBase):
     )
 
     cx: Var[int | str] = field(
-        doc='The The x-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of width. Number | Percentage. Default: "50%"'
+        doc='The x-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of width. Number | Percentage. Default: "50%"'
     )
 
     cy: Var[int | str] = field(
-        doc='The The y-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of height. Number | Percentage. Default: "50%"'
+        doc='The y-coordinate of center. If set a percentage, the final value is obtained by multiplying the percentage of height. Number | Percentage. Default: "50%"'
     )
 
     start_angle: Var[int] = field(

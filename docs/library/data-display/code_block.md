@@ -10,7 +10,7 @@ import reflex as rx
 # Code Block
 
 The Code Block component can be used to display code easily within a website.
-Put in a multiline string with the correct spacing and specify and language to show the desired code.
+Put in a multiline string with the correct spacing and specify a language to show the desired code.
 
 ```python demo
 rx.code_block(
@@ -22,6 +22,16 @@ rx.code_block(
     language="python",
     show_line_numbers=True,
 )
+```
+
+```python test
+def test_code_block_with_line_numbers(demo):
+    code = demo.locator("pre code")
+    expect(code).to_have_class("language-python")
+    expect(code.locator(".linenumber")).to_have_text(["1", "2", "3", "4", "5"])
+    expect(code).to_have_text(
+        "1def fib(n):\n2    if n <= 1:\n3        return n\n4    else:\n5        return(fib(n-1) + fib(n-2))"
+    )
 ```
 
 ## Themes
@@ -36,6 +46,14 @@ rx.code_block(
 )
 ```
 
+```python test
+def test_code_block_dracula_theme(demo):
+    pre = demo.locator("pre")
+    expect(pre).to_have_text('print("Hello, world!")')
+    # Dracula's background color.
+    expect(pre).to_have_css("background-color", "rgb(40, 42, 54)")
+```
+
 To pick a theme that responds to the global color mode, pass `rx.color_mode_cond` with the desired light and dark variants:
 
 ```python demo
@@ -47,4 +65,12 @@ rx.code_block(
         dark=rx.code_block.themes.one_dark,
     ),
 )
+```
+
+```python test
+def test_code_block_color_mode_theme(demo):
+    pre = demo.locator("pre")
+    expect(pre).to_have_text('print("Hello, world!")')
+    # one_light's background color.
+    expect(pre).to_have_css("background-color", "rgb(250, 250, 250)")
 ```

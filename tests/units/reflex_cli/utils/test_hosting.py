@@ -3,15 +3,34 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import sys
 import uuid
+from collections.abc import Callable
+from pathlib import Path
 from unittest.mock import MagicMock, mock_open
+from urllib.parse import parse_qs, urlsplit
 
 import click
 import pytest
 from pytest_mock import MockerFixture, MockFixture
 from reflex_base.utils.log import SUCCESS
-from reflex_build_sdk.types import DeploymentReport, GcpConnection, GcpStatus
+from reflex_build_sdk import (
+    APIConnectionError,
+    APIResponseValidationError,
+    APITimeoutError,
+    DeploymentTimeoutError,
+    LoginDeniedError,
+)
+from reflex_build_sdk._sync.resources.deployments import Deployments
+from reflex_build_sdk.transports import Request
+from reflex_build_sdk.types import (
+    DeploymentReport,
+    GcpConnection,
+    GcpStatus,
+    LoginRequest,
+)
 from reflex_cli import constants
+from reflex_cli.utils import hosting
 from reflex_cli.utils.exceptions import TokenAccessDeniedError, TokenValidationError
 from reflex_cli.utils.hosting import (
     _WATCH_UNREACHABLE_GRACE,
@@ -46,9 +65,115 @@ from reflex_cli.utils.hosting import (
     watch_deployment_status,
 )
 
+from tests.units.reflex_build_sdk.conftest import MockAPI, MockTransport, reply
 from tests.units.reflex_cli.sdk import api_error, fake_client
 
 _client = fake_client
+
+
+def test_upload_client_uses_sdk_default_transport(mocker: MockerFixture):
+    """The upload client's retry wrapper preserves SDK transport selection.
+
+    Args:
+        mocker: The pytest-mock fixture.
+    """
+    transport = MagicMock()
+    default_transport = mocker.patch(
+        "reflex_cli.utils.hosting.default_transport",
+        return_value=transport,
+        create=True,
+    )
+
+    with hosting.upload_client(_client()):
+        default_transport.assert_called_once_with()
+        transport.close.assert_not_called()
+
+    transport.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("base_path", ["", "/proxy", "/nested/proxy/"])
+@pytest.mark.parametrize("refusal_code", ["app_busy", "app_scaling"])
+def test_upload_client_retries_submission_without_uploading_again(
+    mocker: MockerFixture, tmp_path: Path, base_path: str, refusal_code: str
+):
+    """Scaling retries reuse the uploaded build and close their HTTP transport.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        tmp_path: The directory for the build archives.
+        base_path: The backend URL's optional path prefix.
+        refusal_code: The server's legacy or dedicated scaling refusal code.
+    """
+    mocker.patch.object(
+        constants.Hosting, "HOSTING_SERVICE", f"https://build.example{base_path}"
+    )
+    deployments_path = f"{base_path.rstrip('/')}/api/v1/deployments"
+    mock_api = MockAPI()
+    transport = MockTransport(mock_api)
+    mocker.patch("reflex_cli.utils.hosting.default_transport", return_value=transport)
+    sleep = mocker.patch("time.sleep")
+    client = _client()
+    client.api.token = "test-token"
+    deployment_id = str(uuid.UUID(int=41))
+    archives = [tmp_path / name for name in ("backend.zip", "frontend.zip")]
+    for archive in archives:
+        archive.write_bytes(b"build")
+        mock_api.add("PUT", f"/{archive.name}", reply(200))
+    mock_api.add(
+        "POST",
+        f"{deployments_path}/reserve",
+        reply(
+            200,
+            json={
+                "deployment_id": deployment_id,
+                "backend": {
+                    "url": "https://storage.example/backend.zip",
+                    "headers": {},
+                },
+                "frontend": {
+                    "url": "https://storage.example/frontend.zip",
+                    "headers": {},
+                },
+                "expires_in": 1800,
+            },
+        ),
+    )
+    mock_api.add(
+        "POST",
+        deployments_path,
+        reply(
+            409,
+            headers={"x-reflex-error-code": refusal_code},
+            json={
+                "detail": (
+                    "the app is currently being scaled; wait for the scale to finish, then deploy again"
+                    if refusal_code == "app_busy"
+                    else "Scaling is underway. Please retry later."
+                )
+            },
+        ),
+        reply(201, json=deployment_id),
+    )
+
+    with hosting.upload_client(client) as uploader:
+        result = uploader.deployments.create(
+            uuid.UUID(int=51), backend=archives[0], frontend=archives[1]
+        )
+
+    assert str(result) == deployment_id
+    paths = [urlsplit(request.url).path for request in mock_api.requests]
+    assert paths.count(f"{deployments_path}/reserve") == 1
+    assert paths.count("/backend.zip") == paths.count("/frontend.zip") == 1
+    submits = mock_api.requests[-2:]
+    assert paths[-2:] == [deployments_path] * 2
+    assert [request.method for request in submits] == ["POST"] * 2
+    assert submits[0].url == submits[1].url
+    assert submits[0].headers["X-Request-ID"] == submits[1].headers["X-Request-ID"]
+    assert submits[0].content == submits[1].content
+    assert isinstance(submits[0].content, bytes)
+    assert parse_qs(submits[0].content.decode())["stored_build_id"] == [deployment_id]
+    sleep.assert_called_once_with(15)
+    assert mock_api.closed
 
 
 @pytest.mark.parametrize(
@@ -529,9 +654,11 @@ def test_rejected_token_in_non_interactive_mode_does_not_prompt(
     assert exc_info.value.exit_code == 1
     browser.assert_not_called()
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-    assert errors == [
+    assert len(errors) == 1
+    assert errors[0].startswith(
         f"The access token from the {source.value} was rejected: access denied (auth request id: req-1)"
-    ]
+    )
+    assert "reflex login" in errors[0]
 
 
 def test_rejected_config_token_in_non_interactive_mode_is_removed(
@@ -586,7 +713,7 @@ def test_unvalidated_token_in_non_interactive_mode_is_not_called_rejected(
     browser.assert_not_called()
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert errors == [
-        "Unable to validate the access token from the config file: server error (auth request id: req-2)"
+        "Unable to validate the access token from the config file: server error (auth request id: req-2). Please try again later."
     ]
 
 
@@ -825,6 +952,122 @@ def test_set_instance_bounds_error(status_code: int, detail: str):
     assert detail in result
 
 
+def test_set_instance_bounds_preserves_scaling_refusal():
+    """The deploy retry receives the typed refusal, including its request id."""
+    client = _client()
+    error = api_error(
+        409,
+        "the app is being scaled; change instance bounds after it finishes",
+        code="instance_bounds_scale_conflict",
+        method="POST",
+        path="apps/app-1/instance_bounds",
+    )
+    client.api.apps.set_instance_bounds.side_effect = error
+
+    with pytest.raises(type(error)) as raised:
+        set_instance_bounds("app-1", client, min_instances=2)
+
+    assert raised.value is error
+    client.api.apps.set_instance_bounds.assert_called_once()
+
+
+@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
+def test_set_instance_bounds_preserves_server_errors(
+    status_code: int, caplog: pytest.LogCaptureFixture
+):
+    """A server error cannot confirm whether the bounds write took effect.
+
+    Args:
+        status_code: The server error returned after the write.
+        caplog: The captured log messages.
+    """
+    client = _client()
+    error = api_error(
+        status_code,
+        "unavailable",
+        method="POST",
+        path="apps/app-1/instance_bounds",
+    )
+    client.api.apps.set_instance_bounds.side_effect = error
+
+    with pytest.raises(type(error)) as raised:
+        set_instance_bounds("app-1", client, min_instances=2)
+
+    assert raised.value is error
+    client.api.apps.set_instance_bounds.assert_called_once()
+    assert any(
+        record.levelno == logging.WARNING
+        and "may or may not have been applied" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.parametrize("error_type", [APIConnectionError, APITimeoutError])
+def test_set_instance_bounds_preserves_uncertain_outcomes(
+    error_type: type[APIConnectionError],
+):
+    """A write without a usable answer must reach the deploy's uncertainty guard.
+
+    Args:
+        error_type: The SDK failure that leaves the write's result unknown.
+    """
+    client = _client()
+    response = api_error(200, "invalid response").response
+    error = error_type("lost response", request=response.request)
+    client.api.apps.set_instance_bounds.side_effect = error
+
+    with pytest.raises(error_type) as raised:
+        set_instance_bounds("app-1", client, min_instances=2)
+
+    assert raised.value is error
+    client.api.apps.set_instance_bounds.assert_called_once()
+
+
+@pytest.mark.parametrize("during_write", [False, True])
+def test_set_instance_bounds_warns_about_undecodable_success(
+    during_write: bool, caplog: pytest.LogCaptureFixture
+):
+    """An undecodable write response still carries the server's success status.
+
+    Args:
+        during_write: Whether decoding failed after the write or preliminary read.
+        caplog: The captured log messages.
+    """
+    client = _client()
+    client.api.apps.get.return_value.name = "my-app"
+    response = api_error(
+        200,
+        "invalid response",
+        method="POST" if during_write else "GET",
+        path="apps/app-1/instance_bounds" if during_write else "apps/app-1",
+    ).response
+    error = APIResponseValidationError("invalid response", response=response)
+    operation = (
+        client.api.apps.set_instance_bounds if during_write else client.api.apps.get
+    )
+    operation.side_effect = error
+
+    with pytest.raises(APIResponseValidationError) as raised:
+        set_instance_bounds("app-1", client, min_instances=2)
+
+    assert raised.value is error
+    assert client.api.apps.set_instance_bounds.call_count == int(during_write)
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    if during_write:
+        assert len(warnings) == 1
+        assert "server reported success" in warnings[0]
+        assert "response could not be decoded" in warnings[0]
+        assert "bounds may have changed" in warnings[0]
+        assert "my-app" in warnings[0]
+        assert "may or may not have been applied" not in warnings[0]
+    else:
+        assert not warnings
+
+
 def test_validate_token_names_the_product_it_logs_in_through(
     mocker: MockerFixture,
 ):
@@ -890,6 +1133,149 @@ def test_validate_token_with_retries_access_denied_reports_request_id(
     assert get_auth_request_id() in errors[-1]
 
 
+@pytest.mark.parametrize(
+    ("status_code", "retryable"),
+    [
+        (400, False),
+        (404, False),
+        (422, False),
+        (408, True),
+        (429, True),
+        (500, True),
+        (503, True),
+    ],
+)
+def test_validate_reports_the_status_of_a_refused_request(
+    status_code: int, retryable: bool
+):
+    """A refused validation request reports its status and whether to retry.
+
+    Args:
+        status_code: The status the API answered with.
+        retryable: Whether trying again later may help.
+    """
+    client = _client()
+    client.api.auth.me.side_effect = api_error(
+        status_code, "Malformed authentication request"
+    )
+
+    with pytest.raises(TokenValidationError) as exc_info:
+        hosting._validate("fictional-token", client.api)
+
+    assert not isinstance(exc_info.value, TokenAccessDeniedError)
+    assert str(exc_info.value) == f"HTTP {status_code}"
+    assert exc_info.value.retryable is retryable
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_validate_does_not_call_a_rejected_token_retryable(status_code: int):
+    """A token the control plane refused is not worth trying again.
+
+    Args:
+        status_code: The status the API answered with.
+    """
+    client = _client()
+    client.api.auth.me.side_effect = api_error(status_code, "denied")
+
+    with pytest.raises(TokenAccessDeniedError) as exc_info:
+        hosting._validate("fictional-token", client.api)
+
+    assert exc_info.value.retryable is False
+    assert isinstance(exc_info.value, TokenValidationError)
+
+
+def test_token_access_denied_error_is_never_retryable():
+    """The error is not retryable however it is built."""
+    assert TokenAccessDeniedError("access denied").retryable is False
+    assert TokenAccessDeniedError("access denied", "req-1").retryable is False
+    assert TokenValidationError("server error").retryable is True
+
+
+@pytest.mark.parametrize("error", [APIConnectionError, APITimeoutError])
+def test_validate_retries_connection_failures(error: type[APIConnectionError]):
+    """A request that never got an answer is worth trying again.
+
+    Args:
+        error: The connection failure the SDK raises.
+    """
+    client = _client()
+    client.api.auth.me.side_effect = error("no answer", request=MagicMock())
+
+    with pytest.raises(TokenValidationError) as exc_info:
+        hosting._validate("fictional-token", client.api)
+
+    assert exc_info.value.retryable is True
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "Invalid token fictional-token-abc123",
+        "Authorization: Bearer fictional-token-abc123 was malformed",
+        "fictional%2Dtoken%2Dabc123",
+        "fictional\\u002dtoken\\u002dabc123",
+        "fictional-\ntoken-abc123",
+        "Basic ZmljdGlvbmFsOnBhc3M= api_key=other-credential-xyz password=hunter2",
+        "x" * 5000,
+    ],
+)
+def test_validate_does_not_surface_the_api_detail(
+    caplog: pytest.LogCaptureFixture, detail: str
+):
+    """The API's explanation, which may echo the request, is never shown or logged.
+
+    Args:
+        caplog: Pytest log capture fixture.
+        detail: An explanation that echoes what the request carried.
+    """
+    caplog.set_level(logging.DEBUG)
+    client = _client()
+    client.api.auth.me.side_effect = api_error(400, detail)
+
+    with pytest.raises(TokenValidationError) as exc_info:
+        hosting._validate("fictional-token-abc123", client.api)
+
+    assert str(exc_info.value) == "HTTP 400"
+    for record in caplog.records:
+        message = record.getMessage()
+        assert detail[:20] not in message
+        assert "abc123" not in message
+        assert "other-credential-xyz" not in message
+        assert "hunter2" not in message
+
+
+@pytest.mark.parametrize(
+    ("status_code", "advises_retry"), [(400, False), (429, True), (503, True)]
+)
+def test_non_interactive_validation_failure_advises_retry_only_when_it_may_help(
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    status_code: int,
+    advises_retry: bool,
+):
+    """Only a failure worth trying again is told to try again later.
+
+    Args:
+        mocker: Pytest mocker fixture.
+        caplog: Pytest log capture fixture.
+        status_code: The status the API answered with.
+        advises_retry: Whether the report suggests trying again.
+    """
+    client = _client()
+    client.api.auth.me.side_effect = api_error(status_code, "Malformed request")
+    mocker.patch("reflex_cli.utils.hosting.new_client", return_value=client.api)
+    delete = mocker.patch("reflex_cli.utils.hosting.delete_token_from_config")
+
+    with pytest.raises(click.exceptions.Exit):
+        get_authenticated_client(token="fictional-token", interactive=False)
+
+    delete.assert_not_called()
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert f"HTTP {status_code} (auth request id:" in errors[0]
+    assert ("Please try again later." in errors[0]) is advises_retry
+
+
 def test_validate_token_failure_carries_request_id_on_exception(
     mocker: MockerFixture,
 ):
@@ -935,7 +1321,7 @@ def test_deployment_status_failed(status: str, failed: bool):
 def test_as_json_document_renders_ids_and_timestamps_as_strings():
     """A document keeps the shape it had when response bodies were printed."""
     connection = _connection("prod", 1)
-    when = datetime.datetime(2026, 7, 1, tzinfo=datetime.timezone.utc)
+    when = datetime.datetime(2026, 7, 1, tzinfo=datetime.UTC)
 
     assert as_json_document(connection) == {
         "id": str(uuid.UUID(int=1)),
@@ -1406,7 +1792,7 @@ def test_as_json_document_keeps_the_keys_the_api_sent():
         pause_reason=None,
         reflex_version="1.2.3",
         python_version="3.12",
-        created_at=datetime.datetime(2026, 7, 1, tzinfo=datetime.timezone.utc),
+        created_at=datetime.datetime(2026, 7, 1, tzinfo=datetime.UTC),
         regions=[],
         vm_type_name="c1m1",
         vm_type_cpu=1.0,
@@ -1425,6 +1811,28 @@ def test_as_json_document_keeps_the_keys_the_api_sent():
     assert document["timestamp"] == "2026-07-01T00:00:00+00:00"
 
 
+class _WatchClock:
+    """A fake monotonic clock for the deployment watch, advanced by its sleeps."""
+
+    def __init__(self, mocker: MockerFixture):
+        """Patch the watch's clock and sleep with this clock.
+
+        Args:
+            mocker: Pytest mocker fixture.
+        """
+        self.now = 0.0
+        mocker.patch("reflex_cli.utils.hosting.monotonic", side_effect=lambda: self.now)
+        mocker.patch("reflex_cli.utils.hosting.time.sleep", side_effect=self.advance)
+
+    def advance(self, seconds: float) -> None:
+        """Let time pass, as a sleep or a long-running wait does.
+
+        Args:
+            seconds: How long passes.
+        """
+        self.now += seconds
+
+
 def test_watch_hands_back_a_control_plane_that_stays_unreachable(
     mocker: MockerFixture, caplog: pytest.LogCaptureFixture
 ):
@@ -1437,13 +1845,7 @@ def test_watch_hands_back_a_control_plane_that_stays_unreachable(
     from reflex_build_sdk import APIConnectionError
     from reflex_build_sdk.transports import Request
 
-    mocker.patch("reflex_cli.utils.hosting.time.sleep")
-    # Past the grace period on the second look, so the watch gives up rather
-    # than spinning against a control plane that is not coming back.
-    mocker.patch(
-        "reflex_cli.utils.hosting.monotonic",
-        side_effect=[0.0, _WATCH_UNREACHABLE_GRACE.total_seconds() + 1],
-    )
+    clock = _WatchClock(mocker)
     request = Request(method="GET", url="https://build.reflex.dev", headers={})
     deployment = uuid.UUID(int=5)
     client = _client()
@@ -1455,7 +1857,342 @@ def test_watch_hands_back_a_control_plane_that_stays_unreachable(
         watch_deployment_status(str(deployment), client).outcome
         is WatchOutcome.UNFINISHED
     )
-    assert client.api.deployments.wait.call_count == 2
+    # The watch gives up once the grace period has passed, rather than spinning
+    # against a control plane that is not coming back.
+    assert clock.now == _WATCH_UNREACHABLE_GRACE.total_seconds()
     warnings = _log_messages(caplog, logging.WARNING)
     assert "lost contact" in warnings[0]
     assert f"apps status {deployment} --watch" in warnings[-1]
+
+
+def test_watch_grace_restarts_after_the_service_answers(mocker: MockerFixture):
+    """Each outage gets its own grace period once a status has come through.
+
+    A watch that reconnected and kept streaming for longer than the grace
+    period must not give up on the very next blip, counting from the first.
+
+    Args:
+        mocker: Pytest mocker fixture.
+    """
+    clock = _WatchClock(mocker)
+    request = Request(method="GET", url="https://build.reflex.dev", headers={})
+    attempts = iter([
+        APIConnectionError("dropped", request=request),
+        APIConnectionError("dropped later", request=request),
+    ])
+
+    def wait(deployment_id: str, *, on_status: Callable[[str], None], **_kwargs):
+        """Drop the connection twice, with a new status between the drops.
+
+        Args:
+            deployment_id: The deployment being watched.
+            on_status: The watch's status callback.
+
+        Returns:
+            The deployment's report, once both drops are over.
+
+        Raises:
+            APIConnectionError: For each drop.
+        """
+        error = next(attempts, None)
+        if error is None:
+            return _watch_report()
+        if str(error) == "dropped later":
+            on_status("building")
+            # The second outage starts well past the grace period of the first.
+            clock.advance(_WATCH_UNREACHABLE_GRACE.total_seconds() + 10)
+        raise error
+
+    client = _client()
+    client.api.deployments.wait.side_effect = wait
+
+    assert (
+        watch_deployment_status(str(uuid.UUID(int=5)), client).outcome
+        is WatchOutcome.SUCCEEDED
+    )
+    assert client.api.deployments.wait.call_count == 3
+
+
+def test_watch_grace_runs_out_when_only_the_same_status_gets_through(
+    mocker: MockerFixture,
+):
+    """A status repeated by each retry does not restart the grace period.
+
+    Every ``wait()`` call reports the current status first, so a report fetch
+    that keeps failing after it would otherwise retry forever.
+
+    Args:
+        mocker: Pytest mocker fixture.
+    """
+    clock = _WatchClock(mocker)
+    request = Request(method="GET", url="https://build.reflex.dev", headers={})
+
+    def wait(deployment_id: str, *, on_status: Callable[[str], None], **_kwargs):
+        """Report the same status, then fail the report fetch half a minute in.
+
+        Args:
+            deployment_id: The deployment being watched.
+            on_status: The watch's status callback.
+
+        Raises:
+            APITimeoutError: On every call, as the report fetch times out.
+        """
+        on_status("building")
+        clock.advance(30)
+        msg = "report timed out"
+        raise APITimeoutError(msg, request=request)
+
+    client = _client()
+    client.api.deployments.wait.side_effect = wait
+
+    assert (
+        watch_deployment_status(str(uuid.UUID(int=5)), client).outcome
+        is WatchOutcome.UNFINISHED
+    )
+    # It gave up within one grace period of the first failure.
+    assert clock.now < 2 * _WATCH_UNREACHABLE_GRACE.total_seconds()
+
+
+def test_watch_grace_restarts_after_a_window_that_runs_out(mocker: MockerFixture):
+    """A wait window that runs out with the build in progress ends the outage.
+
+    A build can report the same status for a long time. The watch waits in
+    windows of one grace period; one that times out had every request in it
+    answered, so the next blip gets a grace period of its own.
+
+    Args:
+        mocker: Pytest mocker fixture.
+    """
+    clock = _WatchClock(mocker)
+    request = Request(method="GET", url="https://build.reflex.dev", headers={})
+    attempts = iter(range(4))
+
+    def wait(
+        deployment_id: str,
+        *,
+        on_status: Callable[[str], None],
+        timeout: float,
+        **_kwargs,
+    ):
+        """Drop, answer for a whole window, then drop again, all on one status.
+
+        Args:
+            deployment_id: The deployment being watched.
+            on_status: The watch's status callback.
+            timeout: The length of the wait window.
+
+        Returns:
+            The deployment's report, on the fourth attempt.
+
+        Raises:
+            APIConnectionError: On the first and third attempts.
+            DeploymentTimeoutError: When the second attempt's window runs out.
+        """
+        attempt = next(attempts)
+        on_status("building")
+        if attempt == 0:
+            msg = "dropped"
+            raise APIConnectionError(msg, request=request)
+        if attempt == 1:
+            clock.advance(timeout)
+            msg = "still in progress"
+            raise DeploymentTimeoutError(msg)
+        if attempt == 2:
+            msg = "dropped again"
+            raise APIConnectionError(msg, request=request)
+        return _watch_report()
+
+    client = _client()
+    client.api.deployments.wait.side_effect = wait
+    client.api.deployments.report.return_value = _watch_report("Pending")
+
+    assert (
+        watch_deployment_status(str(uuid.UUID(int=5)), client).outcome
+        is WatchOutcome.SUCCEEDED
+    )
+    assert client.api.deployments.wait.call_count == 4
+
+
+@pytest.mark.parametrize(
+    ("recorded", "outcome"),
+    [("Failed", WatchOutcome.FAILED), ("AwaitingApproval", WatchOutcome.SUCCEEDED)],
+)
+def test_watch_reads_the_report_slow_polls_never_reach(
+    recorded: str, outcome: WatchOutcome, mocker: MockerFixture
+):
+    """A window that runs out reads the report, which slow polls never reach.
+
+    The SDK reads the report only every 15 polls, counted per ``wait()``.
+    Status requests taking 25 s each end a five-minute window after 12, so a
+    state the deployment recorded under an unchanged message is only seen if
+    the watch reads the report itself. This runs the SDK's own wait loop.
+
+    Args:
+        recorded: The status the deployment's report records.
+        outcome: How the watch should end.
+        mocker: Pytest mocker fixture.
+    """
+    clock = _WatchClock(mocker)
+    mocker.patch(
+        "reflex_build_sdk._sync.resources.deployments.monotonic",
+        side_effect=lambda: clock.now,
+    )
+
+    class SlowDeployments:
+        """The SDK's real wait loop over a service with slow status requests."""
+
+        wait = Deployments.wait
+
+        def __init__(self):
+            """Start counting status requests."""
+            self.status_calls = 0
+
+        def status(self, deployment_id: str) -> str:
+            """Answer a status request, slowly.
+
+            Args:
+                deployment_id: The deployment.
+
+            Returns:
+                An unchanged, non-final message, until a watch that never read
+                the report gives up waiting for it and is told it went live.
+            """
+            self.status_calls += 1
+            clock.advance(25)
+            if self.status_calls < 100:
+                return "building"
+            return "Deployment completed successfully! app running at https://x"
+
+        def report(self, deployment_id: str) -> DeploymentReport:
+            """Read the deployment's report.
+
+            Args:
+                deployment_id: The deployment.
+
+            Returns:
+                The report, with the recorded status.
+            """
+            return _watch_report(recorded)
+
+    client = _client()
+    client.api.deployments = SlowDeployments()
+
+    result = watch_deployment_status(str(uuid.UUID(int=5)), client)
+
+    assert result.outcome is outcome
+    assert result.status == recorded
+
+
+def test_watch_grace_runs_out_however_long_a_failing_attempt_ran(
+    mocker: MockerFixture,
+):
+    """A failed attempt never ends the outage, however long it ran first.
+
+    Only a window that runs out, or a new status, shows the service answering;
+    a report fetch that keeps failing after slow polls must still end the watch.
+
+    Args:
+        mocker: Pytest mocker fixture.
+    """
+    clock = _WatchClock(mocker)
+    request = Request(method="GET", url="https://build.reflex.dev", headers={})
+    calls = iter(range(10))
+
+    def wait(deployment_id: str, *, on_status: Callable[[str], None], **_kwargs):
+        """Poll the same status slowly past the grace period, then fail the report.
+
+        Args:
+            deployment_id: The deployment being watched.
+            on_status: The watch's status callback.
+
+        Returns:
+            The deployment's report, if the watch retries ten times.
+
+        Raises:
+            APITimeoutError: Otherwise, as the report fetch times out.
+        """
+        if next(calls, None) is None:
+            return _watch_report()
+        on_status("building")
+        clock.advance(_WATCH_UNREACHABLE_GRACE.total_seconds() + 30)
+        msg = "report timed out"
+        raise APITimeoutError(msg, request=request)
+
+    client = _client()
+    client.api.deployments.wait.side_effect = wait
+
+    assert (
+        watch_deployment_status(str(uuid.UUID(int=5)), client).outcome
+        is WatchOutcome.UNFINISHED
+    )
+    assert client.api.deployments.wait.call_count == 2
+
+
+def test_generate_config_without_pyyaml_raises(
+    mocker: MockFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """A missing PyYAML stops before authenticating, and is not reported as None.
+
+    Args:
+        mocker: Pytest mocker fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    get_client = mocker.patch("reflex_cli.utils.hosting.get_authenticated_client")
+
+    with pytest.raises(click.exceptions.Exit) as exc_info:
+        hosting.generate_config(interactive=False)
+
+    assert exc_info.value.exit_code == 1
+    get_client.assert_not_called()
+
+
+def test_generate_config_with_existing_file_returns_none(
+    mocker: MockFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An existing cloud.yml is left alone and reported as nothing written.
+
+    Args:
+        mocker: Pytest mocker fixture.
+        tmp_path: A temporary directory standing in for the app root.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "cloud.yml").write_text("name: existing\n")
+    get_client = mocker.patch("reflex_cli.utils.hosting.get_authenticated_client")
+
+    assert hosting.generate_config(interactive=False) is None
+    assert (tmp_path / "cloud.yml").read_text() == "name: existing\n"
+    get_client.assert_not_called()
+
+
+def test_a_browser_login_prints_the_code_the_approval_page_asks_for(
+    mocker: MockerFixture,
+):
+    """The code is what lets the person approving tell this login from another.
+
+    Args:
+        mocker: Pytest mocker fixture.
+    """
+    client = mocker.MagicMock()
+    client.__enter__.return_value = client
+    client.auth.begin_login.return_value = LoginRequest(
+        request_id="0" * 32,
+        url="https://build.example.com/cli/login?request_id=" + "0" * 32,
+        code="NKDN-PR3Q",
+    )
+    mocker.patch("reflex_cli.utils.hosting.new_client", return_value=client)
+    mocker.patch("reflex_cli.utils.hosting.webbrowser.open", return_value=True)
+    mocker.patch("reflex_cli.utils.console.ask")
+    mocker.patch(
+        "reflex_cli.utils.hosting.fetch_token", side_effect=LoginDeniedError("denied")
+    )
+    printed = mocker.patch("reflex_cli.utils.console.print")
+
+    assert hosting._authenticate_on_browser() == ("", None)
+
+    printed.assert_any_call(
+        "Your login code is NKDN-PR3Q. Enter it on that page to approve this login, "
+        "and approve only a code shown here.",
+        markup=False,
+    )

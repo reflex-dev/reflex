@@ -1,196 +1,86 @@
-```python exec
-import reflex as rx
-```
-
 # Cloud Config File
+
+Save deployment options in `cloud.yml` so teammates and CI jobs target the same app and project. The file applies to managed deployments with `reflex deploy`, including [connected Google Cloud projects](/docs/hosting/cloud-providers/).
 
 ## Create `cloud.yml`
 
-Run:
+Sign in with `reflex login` and run the following command in your app directory.
 
 ```bash
 reflex cloud config
 ```
 
-The command creates `cloud.yml`, which defines how Reflex Cloud should deploy the app.
+Reflex looks for an app matching the directory name. If it finds one, it can prefill the name, app ID, project ID, and description. Otherwise it starts with the directory name. Check the values before deploying. The command leaves an existing `cloud.yml` untouched.
 
 ## File structure
 
-Every field is optional:
+This example deploys an app to a Reflex-managed region. Replace the project ID with the value from **Project settings → General**. Keep the environment file outside source control.
 
 ```yaml
-# Basic deployment settings
-name: my-app-prod                    # Optional: defaults to project folder name
-description: 'Production deployment' # Optional: empty by default
-projectname: my-client-project          # Optional: defaults to personal project
-
-# Infrastructure settings
-regions:                            # Optional: defaults to sjc: 1
-  sjc: 1                           # San Jose (# of machines)
-  lhr: 2                           # London (# of machines)
-vmtype: c2m2                       # Optional: defaults to c1m1
-
-# Custom domain and environment
-hostname: myapp                    # Optional: myapp.reflex.dev
-envfile: .env.production           # Optional: defaults to .env
-
-# Google Cloud (Enterprise, requires a connected GCP account)
-provider: gcp                      # Optional: defaults to reflex-cloud
-gcp_connection: eu-prod            # Optional: omit to keep the app's current connection
-full_deploy: true                  # Optional: omit to leave the app's hosting mode unchanged
-
-# Additional dependencies
-packages:                          # Optional: empty by default
-  - procps
+name: order-tracker
+project: 12345678-1234-1234-1234-1234567890ab
+description: 'Production deployment'
+regions:
+  sjc: 1
+vmtype: c2m2
+envfile: .env.production
 ```
+
+````md guide-callout tip
+### Choose which configuration file to use
+
+You can also store the settings in `pyproject.toml` under `[tool.reflex-cloud]`. The CLI checks `cloud.yml` first. Use `reflex deploy --config PATH` to select a specific YAML file.
+````
 
 ## Options reference
 
-```python demo-only
-rx.table.root(
-    rx.table.header(
-        rx.table.row(
-            rx.table.column_header_cell(
-                rx.text("Option", size="1", weight="bold", color=rx.color("slate", 11))
-            ),
-            rx.table.column_header_cell(
-                rx.text("Type", size="1", weight="bold", color=rx.color("slate", 11))
-            ),
-            rx.table.column_header_cell(
-                rx.text("Default", size="1", weight="bold", color=rx.color("slate", 11))
-            ),
-            rx.table.column_header_cell(
-                rx.text(
-                    "Description", size="1", weight="bold", color=rx.color("slate", 11)
-                )
-            ),
-            align="center",
-        )
-    ),
-    rx.table.body(*[
-        rx.table.row(
-            rx.table.cell(rx.text(option, class_name="text-sm")),
-            rx.table.cell(rx.text(type_, class_name="text-sm")),
-            rx.table.cell(rx.text(default, class_name="text-sm")),
-            rx.table.cell(
-                rx.link(description, href=link, class_name="text-sm")
-                if link
-                else rx.text(description, size="1", weight="regular")
-            ),
-            align="center",
-        )
-        for option, type_, default, description, link in [
-            (
-                "name",
-                "string",
-                "folder name",
-                "Deployment identifier in dashboard",
-                None,
-            ),
-            ("description", "string", "empty", "Description of deployment", None),
-            (
-                "regions",
-                "object",
-                "sjc: 1",
-                "Region deployment mapping",
-                "/hosting/regions/",
-            ),
-            (
-                "vmtype",
-                "string",
-                "c1m1",
-                "Virtual machine specifications",
-                "/hosting/machine-types/",
-            ),
-            ("hostname", "string", "null", "Custom subdomain", None),
-            (
-                "envfile",
-                "string",
-                ".env",
-                "Environment variables file path",
-                "/hosting/secrets-environment-vars/",
-            ),
-            ("project", "uuid", "null", "Project uuid", None),
-            ("projectname", "string", "null", "Project name", None),
-            ("packages", "array", "empty", "Additional system packages", None),
-            ("include_db", "boolean", "false", "Include local sqlite", None),
-            ("strategy", "string", "auto", "Deployment strategy", None),
-            (
-                "provider",
-                "string",
-                "reflex-cloud",
-                "Where the app deploys: reflex-cloud or gcp",
-                None,
-            ),
-            (
-                "gcp_connection",
-                "string",
-                "unset",
-                "Connected GCP account to deploy through (see below)",
-                None,
-            ),
-            (
-                "full_deploy",
-                "boolean",
-                "unset",
-                "Serve the frontend from the GCP container (see below)",
-                None,
-            ),
-        ]
-    ]),
-    variant="ghost",
-    size="2",
-    width="100%",
-    max_width="800px",
-)
-```
+| Option | Purpose |
+| --- | --- |
+| `name` | App name. Use a recognizable name for each app in a project. |
+| `appid` | ID of an existing app. Use this to select an exact deployment target. |
+| `project` | Reflex project ID. |
+| `description` | Note to display in the deployment history. |
+| `regions` | Mapping of [region codes](/docs/hosting/regions/) for Reflex-managed hosting. |
+| `vmtype` | [Machine type](/docs/hosting/machine-types/) for each instance. |
+| `hostname` | App hostname. On the first Google Cloud deployment, a compatible hostname also names the Cloud Run service. |
+| `envfile` | Local [environment file](/docs/hosting/secrets-environment-vars/) to load when deploying. |
+| `packages` | Additional system packages for the app. |
+| `include_db` | Include the local SQLite database. Defaults to `false`. |
+| `strategy` | How to roll out the new version. |
+| `provider` | Hosting provider, either `reflex-cloud` or `gcp`. |
+| `gcp_connection` | Name of a Google Cloud connection in this organization. |
+| `full_deploy` | Serve the frontend from Cloud Run alongside the backend. |
 
 ## Configuration details
 
 ### Projects
 
-Organize deployments using projects:
-
-```yaml
-projectname: client-alpha    # Groups related deployments
-```
-
-You can also specify a project uuid instead of name:
-```yaml
-project: 12345678-1234-1234-1234-1234567890ab
-```
-
-Copy the project ID from the project's settings in Reflex Build.
+Use the **Reflex project ID** to distinguish projects with similar names. For an existing app, check that its `appid` belongs to the chosen project. To select a project by name from the CLI, pass `reflex deploy --project-name client-alpha`.
 
 ### Apt Packages
 
-Install additional system packages your application requires. Package names are based on the apt package manager:
+List any additional system packages the app requires. Use package names recognized by `apt`.
 
 ```yaml
 packages:
-  - procps=2.0.32-1  # Version pinning is optional
-  - imagemagick 
-  - ffmpeg      
+  - procps
+  - imagemagick
+  - ffmpeg
 ```
 
 ### Include SQLite
 
-Include local sqlite database:
+To include a local SQLite database for an example app, set the following option.
 
 ```yaml
 include_db: true
 ```
 
-This database is not persistent and is lost when the app restarts. Use a database service for production data.
+The bundled database is temporary. Use a separate database service for data that must survive a restart or deployment.
 
 ### Strategy
 
-Deployment strategy:
-Available strategies:
-- `immediate`: [Default] Deploy immediately
-- `rolling`: Deploy in a rolling manner
-- `bluegreen`: Deploy in a blue-green manner
-- `canary`: Deploy in a canary manner, boot as single machine verify its health and then restart the rest.
+Use `immediate` to deploy at once, `rolling` to replace instances in stages, `bluegreen` to switch between two versions, or `canary` to check an initial instance before replacing the rest. If you omit the setting, Reflex uses the app's last strategy or `immediate` for a new app.
 
 ```yaml
 strategy: immediate
@@ -198,56 +88,35 @@ strategy: immediate
 
 ### Google Cloud
 
-Deploy to a Google Cloud account connected to your organization instead of
-Reflex Cloud. Requires the Enterprise tier and a GCP account connected under
-Organization → Cloud Providers.
+For an Enterprise organization with a [connected Google Cloud project](/docs/ai/organization/cloud-providers/), set `provider` to `gcp`. Choose a connection from **Organization settings → Cloud providers** or run `reflex cloud providers connections` to list names.
 
 ```yaml
 provider: gcp
-```
-
-An organization can connect more than one GCP account. Name which one an app
-deploys through:
-
-```yaml
 gcp_connection: eu-prod
 ```
 
-Run `reflex cloud providers connections` to list the connections available to
-you, with the project, region and runtime service account of each.
+Omitting `gcp_connection` keeps an existing app on its current connection. The first deployment uses the organization's default unless you choose another. After deployment, [switch providers](/docs/hosting/cloud-providers/#switching-providers) before moving the app to a different connection.
 
-Leaving `gcp_connection` unset keeps the app on the connection it already uses.
-An app that has never deployed to GCP has no connection yet, so for that first
-deploy the unset value means your organization's default connection — which is
-why the options table above lists no fixed default. A connection can only be
-changed before the app has been deployed; afterwards, switch providers instead
-so the old project is torn down properly.
-
-Two settings are ignored on this target: `regions` (the region comes from the
-connected account) and `hostname`. `vmtype` is honored — it maps onto Cloud Run
-CPU and memory limits.
+The connection supplies the region, so the CLI ignores `regions`. The `vmtype` sets CPU and memory limits for each Cloud Run instance. On the first deployment to Google Cloud, a valid `hostname` also becomes the Cloud Run service name. Use up to 49 lowercase letters, digits, and hyphens, starting with a letter and ending with a letter or digit. If the name is unusable, Reflex generates one from the app name.
 
 ### Full deploy
 
-By default a GCP-deployed app serves its frontend from Reflex's CDN. In full
-deploy mode the frontend is bundled into the GCP container and served on the
-same origin as the backend, so the whole app runs in your cloud account:
+By default, Reflex serves the frontend from its CDN. To serve both the frontend and backend from Cloud Run on the same origin, enable `full_deploy`.
 
 ```yaml
+provider: gcp
 full_deploy: true
 ```
 
-GCP only, Enterprise tier, and incompatible with a custom domain or multiple
-environments. Leaving `full_deploy` unset leaves the app's hosting mode
-unchanged — it is deliberately three-valued, so a config file that never
-mentions it does not switch an app out of full deploy. Changing the mode stops
-a running app so the next deploy brings it back up in the new one, and its
-earlier deployments stop being rollback targets: they were built for the mode
-it left.
+This mode requires a connected Google Cloud project and is incompatible with custom domains and multiple deployment environments. Omit `full_deploy` to preserve the current hosting mode or set it to `false` to return to the CDN.
+
+**Changing hosting mode stops the running app.** Redeploy to bring it back online. Earlier images built for the previous mode cannot be used for rollback in the new mode.
 
 ## Multi-Environment Setup
 
-**Development (`cloud-dev.yml`):**
+Use separate files when you want **separate apps** for development, staging, and production. To promote a single build through multiple stages of the same app, see [Deployment Environments](/docs/ai/app-lifecycle/deployment-environments/).
+
+**Development (`cloud-dev.yml`)**
 ```yaml
 name: myapp-dev
 description: 'Development environment'
@@ -255,7 +124,7 @@ vmtype: c1m1
 envfile: .env.development
 ```
 
-**Staging (`cloud-staging.yml`):**
+**Staging (`cloud-staging.yml`)**
 ```yaml
 name: myapp-staging
 description: 'Staging environment'
@@ -265,19 +134,19 @@ vmtype: c2m2
 envfile: .env.staging
 ```
 
-**Production (`cloud-prod.yml`):**
+**Production (`cloud-prod.yml`)**
 ```yaml
 name: myapp-production
 description: 'Production environment'
 regions:
-  sjc: 2
+  sjc: 1
   lhr: 1
 vmtype: c4m4
 hostname: myapp
 envfile: .env.production
 ```
 
-Deploy with specific configuration files:
+Select the file for the app you intend to deploy.
 
 ```bash
 # Use default cloud.yml

@@ -8,7 +8,8 @@ import importlib
 import logging
 import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,8 @@ from typing import (
     get_origin,
     get_type_hints,
 )
+
+from typing_extensions import TypeForm
 
 from reflex_base import constants
 from reflex_base.constants.base import LogLevel
@@ -294,25 +297,51 @@ def interpret_plugin_env(value: str, field_name: str) -> Plugin:
         )
 
 
-def interpret_enum_env(value: str, field_type: GenericType, field_name: str) -> Any:
+_EnumT = TypeVar("_EnumT", bound=enum.Enum)
+
+
+def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) -> _EnumT:
     """Interpret an enum environment variable value.
+
+    A member's value matches first, then a value that is not a string in the
+    form ``EnvVar.set`` writes it, such as ``1`` for an ``IntEnum`` member.
+    Failing those, a member's name matches, exactly or else ignoring case if
+    that names only one member.
 
     Args:
         value: The environment variable value.
-        field_type: The field type.
+        field_type: The enum type.
         field_name: The field name.
 
     Returns:
-        The interpreted value.
+        The matching member.
 
     Raises:
-        EnvironmentVarValueError: If the value is invalid.
+        EnvironmentVarValueError: If the value is invalid or matches the names
+            of several members ignoring case.
     """
     try:
         return field_type(value)
     except ValueError as ve:
+        value_error = ve
+    members = field_type.__members__
+    for member in members.values():
+        if _serialize_env_value(member.value) == value:
+            return member
+    if (member := members.get(value)) is not None:
+        return member
+    folded = value.casefold()
+    names = [name for name in members if name.casefold() == folded]
+    matches = [members[name] for name in names]
+    # Aliases of one member are no ambiguity. Compared by identity, since the
+    # members of an enum with an unhashable mixin type cannot go in a set.
+    if matches and all(match is matches[0] for match in matches):
+        return matches[0]
+    if matches:
+        msg = f"Ambiguous enum value: {value!r} for {field_name} matches {', '.join(names)} ignoring case"
+    else:
         msg = f"Invalid enum value: {value!r} for {field_name}"
-        raise EnvironmentVarValueError(msg) from ve
+    raise EnvironmentVarValueError(msg) from value_error
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
@@ -324,6 +353,69 @@ class SequenceOptions:
 
 
 DEFAULT_SEQUENCE_OPTIONS = SequenceOptions()
+
+
+def _get_sequence_delimiter(
+    field_type: GenericType, options: SequenceOptions = DEFAULT_SEQUENCE_OPTIONS
+) -> str:
+    """Get the delimiter of a sequence environment variable.
+
+    A colon is part of an absolute Windows path, so a sequence of paths without
+    options of its own is separated by ``os.pathsep``, like ``REFLEX_ENV_FILE``.
+
+    Args:
+        field_type: The sequence type.
+        options: The options of the sequence.
+
+    Returns:
+        The delimiter.
+    """
+    if options is DEFAULT_SEQUENCE_OPTIONS and get_args(field_type) == (Path,):
+        return os.pathsep
+    return options.delimiter
+
+
+def _get_sequence_options(annotated_metadata: Sequence[Any]) -> SequenceOptions:
+    """Get the sequence options from the metadata of an Annotated type.
+
+    Args:
+        annotated_metadata: The metadata of the Annotated type.
+
+    Returns:
+        The first SequenceOptions in the metadata, otherwise the default options.
+    """
+    for arg in annotated_metadata:
+        if isinstance(arg, SequenceOptions):
+            return arg
+    return DEFAULT_SEQUENCE_OPTIONS
+
+
+# A colon, unless it follows the drive letter that starts a path and precedes a slash.
+_COLON_OUTSIDE_DRIVE = re.compile(r"(?<!^[A-Za-z])(?<!:[A-Za-z]):|:(?![\\/])")
+
+
+def _split_sequence(
+    value: str, field_type: GenericType, options: SequenceOptions
+) -> list[str]:
+    """Split the value of a sequence environment variable into its items.
+
+    Path lists were separated by a colon on every platform before they followed
+    ``os.pathsep``. Where the two differ, a value without ``os.pathsep`` is
+    still split on the colons that are not part of a drive, so ``data:lib``
+    keeps working on Windows.
+
+    Args:
+        value: The environment variable value.
+        field_type: The sequence type.
+        options: The options of the sequence.
+
+    Returns:
+        The items of the sequence.
+    """
+    delimiter = _get_sequence_delimiter(field_type, options)
+    if delimiter != options.delimiter and delimiter not in value:
+        return _COLON_OUTSIDE_DRIVE.split(value)
+    return value.split(delimiter)
 
 
 def interpret_env_var_value(
@@ -358,7 +450,7 @@ def interpret_env_var_value(
         for arg in (union_types := get_args(field_type)):
             try:
                 return interpret_env_var_value(value, arg, field_name)
-            except (ValueError, EnvironmentVarValueError) as e:  # noqa: PERF203
+            except (ValueError, EnvironmentVarValueError) as e:
                 errors.append(e)
         msg = f"Could not interpret {value!r} for {field_name} as any of {union_types}: {errors}"
         raise EnvironmentVarValueError(msg)
@@ -421,14 +513,9 @@ def interpret_env_var_value(
                     continue
         msg = f"Invalid literal value: {value!r} for {field_name}, expected one of {literal_values}"
         raise EnvironmentVarValueError(msg)
-    # If the field was Annotated with SequenceOptions, extract the options
-    sequence_options = DEFAULT_SEQUENCE_OPTIONS
-    for arg in annotated_metadata:
-        if isinstance(arg, SequenceOptions):
-            sequence_options = arg
-            break
     if get_origin(field_type) in (list, Sequence):
-        items = value.split(sequence_options.delimiter)
+        sequence_options = _get_sequence_options(annotated_metadata)
+        items = _split_sequence(value, field_type, sequence_options)
         if sequence_options.strip:
             items = [item.strip() for item in items]
         return [
@@ -467,7 +554,7 @@ def _on_env_var_set(name: str, callback: Callable[[], object]) -> None:
 def _serialize_env_value(value: Any) -> str:
     """Render a value in the form :func:`interpret_env_var_value` reads back.
 
-    Only durations need help: ``str(timedelta)`` is ``0:01:30``, and past a day or
+    Serialize enum members by value. For durations, ``str(timedelta)`` is ``0:01:30``, and past a day or
     below zero it is ``1 day, 0:00:30`` / ``-1 day, 23:58:30``, none of which the
     interpreter accepts.
 
@@ -477,6 +564,8 @@ def _serialize_env_value(value: Any) -> str:
     Returns:
         The rendered value.
     """
+    if isinstance(value, enum.Enum):
+        value = value.value
     if isinstance(value, timedelta):
         # Not `total_seconds()`: it is a float, which drops microseconds on large
         # durations and renders small ones in scientific notation.
@@ -487,14 +576,47 @@ def _serialize_env_value(value: Any) -> str:
     return str(value)
 
 
+def _serialize_env_item(
+    value: Any, field_name: str, options: SequenceOptions | None = None
+) -> str:
+    """Prefer the serialized value and fall back to an unambiguous enum name.
+
+    Args:
+        value: A scalar setting or one item of a sequence.
+        field_name: The environment variable being written.
+        options: Delimiter and whitespace rules for a sequence item.
+
+    Returns:
+        Text that the enum parser resolves to the original member.
+
+    Raises:
+        EnvironmentVarValueError: If neither representation preserves the member.
+    """
+    raw = _serialize_env_value(value)
+    if not isinstance(value, enum.Enum):
+        return raw
+    for candidate in (raw, value.name):
+        if not candidate or not candidate.strip():
+            continue
+        if options and (
+            options.delimiter in candidate
+            or (options.strip and candidate != candidate.strip())
+        ):
+            continue
+        if interpret_enum_env(candidate, type(value), field_name) is value:
+            return candidate
+    msg = f"Cannot serialize {type(value).__name__}.{value.name} for {field_name} without changing its value"
+    raise EnvironmentVarValueError(msg)
+
+
 class EnvVar(Generic[T]):
     """Environment variable."""
 
     name: str
     default: Any
-    type_: T
+    type_: TypeForm[T]
 
-    def __init__(self, name: str, default: Any, type_: T) -> None:
+    def __init__(self, name: str, default: Any, type_: TypeForm[T]) -> None:
         """Initialize the environment variable.
 
         Args:
@@ -554,15 +676,54 @@ class EnvVar(Generic[T]):
             value: The value to set.
         """
         if value is None:
+            str_value = None
+        else:
+            if isinstance(value, list):
+                field_type = value_inside_optional(self.type_)
+                annotated_metadata: tuple[Any, ...] = ()
+                if get_origin(field_type) is Annotated:
+                    annotated_args = get_args(field_type)
+                    annotated_metadata = annotated_args[1:]
+                    field_type = annotated_args[0]
+                options = _get_sequence_options(annotated_metadata)
+                str_value = _get_sequence_delimiter(field_type, options).join(
+                    _serialize_env_item(v, self.name, options) for v in value
+                )
+            else:
+                str_value = _serialize_env_item(value, self.name)
+        self._set_raw(str_value)
+
+    @contextmanager
+    def override(self, value: T | None) -> Iterator[None]:
+        """Set the environment variable for the duration of a ``with`` block.
+
+        The value is written like ``set`` writes it, so None unsets the variable.
+        On exit the variable gets back its previous raw value, or is unset again,
+        even when the block raises.
+
+        Args:
+            value: The value to set.
+
+        Yields:
+            None.
+        """
+        previous = os.environ.get(self.name)
+        try:
+            self.set(value)
+            yield
+        finally:
+            self._set_raw(previous)
+
+    def _set_raw(self, value: str | None) -> None:
+        """Write the raw environment variable value and run its set callbacks.
+
+        Args:
+            value: The raw value to write. None unsets the variable.
+        """
+        if value is None:
             _ = os.environ.pop(self.name, None)
         else:
-            if isinstance(value, enum.Enum):
-                value = value.value
-            if isinstance(value, list):
-                str_value = ":".join(_serialize_env_value(v) for v in value)
-            else:
-                str_value = _serialize_env_value(value)
-            os.environ[self.name] = str_value
+            os.environ[self.name] = value
         for callback in _SET_CALLBACKS.get(self.name, ()):
             callback()
 
@@ -675,6 +836,12 @@ class EnvironmentVariables:
     # Whether to use the system installed bun. If set to false, bun will be bundled with the app.
     REFLEX_USE_SYSTEM_BUN: EnvVar[bool] = env_var(False)
 
+    # Whether to write the lockfiles of a frontend install back to the app's
+    # reflex.lock/ directory. They are always read from it. Disable when the app
+    # runs from a checkout that must stay unchanged, e.g. under a test harness.
+    # Generated lockfiles stay in .web and can be reused across compiles.
+    REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
+
     # The working directory for the frontend directory.
     REFLEX_WEB_WORKDIR: EnvVar[Path] = env_var(Path(constants.Dirs.WEB))
 
@@ -716,10 +883,10 @@ class EnvironmentVariables:
     # The timeout for acquiring a connection from the pool.
     SQLALCHEMY_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=30))
 
-    # Cap on connections in each redis client's pool; unset means unbounded. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
-    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int | None] = env_var(None)
+    # Cap on connections in each redis client's pool. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
+    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int] = env_var(50)
 
-    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached.
+    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached. Left unset, it is at most half of redis_lock_expiration.
     REFLEX_REDIS_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=2))
 
     # Whether to ignore the redis config error. Some redis servers only allow out-of-band configuration.
@@ -728,8 +895,22 @@ class EnvironmentVariables:
     # Whether to skip purging the web directory in dev mode.
     REFLEX_PERSIST_WEB_DIR: EnvVar[bool] = env_var(False)
 
-    # This env var stores the execution mode of the app
+    # The execution mode of the app. `reflex run` and `reflex export` set it from
+    # their `--env` option, so do not set it yourself.
     REFLEX_ENV_MODE: EnvVar[constants.Env] = env_var(constants.Env.DEV)
+
+    # App secret keys, newest first, separated by commas. `reflex run` generates
+    # one when unset; set it for any other launch, so all workers share keys.
+    REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)
+
+    # The key Reflex generated because REFLEX_SECRET_KEY is not set.
+    # Workers inherit it; an environment file cannot replace it.
+    REFLEX_GENERATED_SECRET_KEY: EnvVar[str | None] = env_var(None, internal=True)
+
+    # Rollout mode for session-bound client tokens.
+    REFLEX_SESSION_TOKEN_MODE: EnvVar[Literal["off", "warn", "enforce"]] = env_var(
+        "enforce"
+    )
 
     # Whether to keep React's development-build owner-stack capture in dev mode.
     # Reflex disables it by default because the per-element Error() capture
@@ -751,6 +932,23 @@ class EnvironmentVariables:
 
     # If this env var is set to "yes", App.compile will be a no-op
     REFLEX_SKIP_COMPILE: EnvVar[bool] = env_var(False, internal=True)
+
+    # Experimental: incremental compile cache. A fresh compile process (e.g. a
+    # reflex-run hot-reload worker) reuses each page's compiled output from an
+    # on-disk manifest and recompiles only the pages whose source changed.
+    # See reflex/compiler/disk_cache.py and reflex/compiler/page_cache.py.
+    REFLEX_COMPILE_CACHE: EnvVar[bool] = env_var(False)
+
+    # Set only in the compile daemon's own process (and its forked children):
+    # marks the process that owns .web while a daemon runs, so backend reload
+    # workers of the same `reflex run` skip frontend compilation.
+    REFLEX_COMPILE_DAEMON: EnvVar[bool] = env_var(False, internal=True)
+
+    # Set by the compile daemon for its compile children: a file the child
+    # appends its telemetry events to instead of sending them, which the
+    # daemon sends once the child exited (a forked child must not start the
+    # telemetry thread, nor touch macOS's proxy lookup after fork).
+    REFLEX_TELEMETRY_SPOOL: EnvVar[Path | None] = env_var(None, internal=True)
 
     # Inherited by uvicorn/granian reload workers so the backend can distinguish
     # dev reload-capable worker boots from other backend starts. Never set in prod.
@@ -774,13 +972,13 @@ class EnvironmentVariables:
     # The maximum size of the reflex state in kilobytes.
     REFLEX_STATE_SIZE_LIMIT: EnvVar[int] = env_var(1000)
 
-    # Additional paths to include in the hot reload. Separated by a colon.
+    # Additional paths to include in the hot reload. Separated by os.pathsep; a colon also separates paths where os.pathsep is absent from the value.
     REFLEX_HOT_RELOAD_INCLUDE_PATHS: EnvVar[list[Path]] = env_var([])
 
-    # Paths to exclude from the hot reload. Takes precedence over include paths. Separated by a colon.
+    # Paths to exclude from the hot reload. Takes precedence over include paths. Separated like the include paths.
     REFLEX_HOT_RELOAD_EXCLUDE_PATHS: EnvVar[list[Path]] = env_var([])
 
-    # Paths to override in the hot reload. Takes precedence over include and exclude paths. Separated by a colon.
+    # Paths to override in the hot reload. Takes precedence over include and exclude paths. Separated like the include paths.
     REFLEX_HOT_RELOAD_OVERRIDE_PATHS: EnvVar[list[Path]] = env_var([])
 
     # Enables different behavior for when the backend would do a cold start if it was inactive.
@@ -790,9 +988,6 @@ class EnvironmentVariables:
     REFLEX_BACKEND_COLD_START_TIMEOUT: EnvVar[timedelta] = env_var(
         timedelta(seconds=10)
     )
-
-    # Used by flexgen to enumerate the pages.
-    REFLEX_ADD_ALL_ROUTES_ENDPOINT: EnvVar[bool] = env_var(False)
 
     # The address to bind the HTTP client to. You can set this to "::" to enable IPv6.
     REFLEX_HTTP_CLIENT_BIND_ADDRESS: EnvVar[str | None] = env_var(None)
@@ -814,6 +1009,13 @@ class EnvironmentVariables:
 
     # Whether to run Granian in a spawn process. This enables Reflex to pick up on environment variable changes between hot reloads.
     REFLEX_STRICT_HOT_RELOAD: EnvVar[bool] = env_var(False)
+
+    # The multiprocessing start method for production backend workers. Unset means "fork" wherever
+    # the interpreter itself defaults to a fork-based method (Linux), so workers share the app
+    # preloaded by the supervisor. Set to "spawn" for apps that are not fork-safe.
+    REFLEX_BACKEND_START_METHOD: EnvVar[
+        Literal["fork", "spawn", "forkserver"] | None
+    ] = env_var(None)
 
     # The path to the reflex log file. If not set, the log file will be stored in the reflex user directory.
     REFLEX_LOG_FILE: EnvVar[Path | None] = env_var(None)

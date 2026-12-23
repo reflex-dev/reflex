@@ -23,6 +23,9 @@ def set_env_json():
         **{endpoint.name: endpoint.get_url() for endpoint in constants.Endpoint},
         "TRANSPORT": config.transport,
         "TEST_MODE": is_in_app_harness(),
+        # The socket subprotocol; reflex.json is not bundled, as it holds the
+        # project hash and the last run time, which change every build.
+        "REFLEX_VERSION": constants.Reflex.VERSION,
     }
     for plugin in config.plugins:
         contribution = plugin.update_env_json()
@@ -32,6 +35,45 @@ def set_env_json():
         str(prerequisites.get_web_dir() / constants.Dirs.ENV_JSON),
         env,
     )
+
+
+def _zip_compress_type(component_name: constants.ComponentName, file: Path) -> int:
+    """Select compression suitable for one archive entry.
+
+    Args:
+        component_name: The archive being created.
+        file: The source file being archived.
+
+    Returns:
+        The ZIP compression type for the file.
+    """
+    if component_name == constants.ComponentName.FRONTEND and file.suffix in {
+        ".gz",
+        ".br",
+        ".zst",
+    }:
+        return zipfile.ZIP_STORED
+    return zipfile.ZIP_DEFLATED
+
+
+def _is_excluded_archive_path(
+    path: Path, excluded_file_ids: set[tuple[int, int]]
+) -> bool:
+    """Check whether an archive path has an excluded file identity.
+
+    Skips the stat call when nothing is excluded.
+
+    Args:
+        path: The path being considered for the archive.
+        excluded_file_ids: Device and inode pairs that must be excluded.
+
+    Returns:
+        Whether the path refers to an excluded file or directory.
+    """
+    if not excluded_file_ids:
+        return False
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
 
 def _zip(
@@ -62,6 +104,12 @@ def _zip(
     root_directory = Path(root_directory).resolve()
     directory_names_to_exclude = directory_names_to_exclude or set()
     files_to_exclude = files_to_exclude or set()
+    excluded_file_ids = set()
+    for excluded_file in files_to_exclude:
+        if excluded_file.exists():
+            stat = excluded_file.stat()
+            excluded_file_ids.add((stat.st_dev, stat.st_ino))
+
     files_to_zip: list[Path] = []
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
@@ -74,10 +122,8 @@ def _zip(
             subdirectory_name
             for subdirectory_name in subdirectories_names
             if subdirectory_name not in directory_names_to_exclude
-            and not any(
-                (directory_path / subdirectory_name).samefile(exclude)
-                for exclude in files_to_exclude
-                if exclude.exists()
+            and not _is_excluded_archive_path(
+                directory_path / subdirectory_name, excluded_file_ids
             )
             and not subdirectory_name.startswith(".")
             and (
@@ -95,10 +141,8 @@ def _zip(
         files_to_zip += [
             directory_path / subfile_name
             for subfile_name in subfiles_names
-            if not any(
-                (directory_path / subfile_name).samefile(excluded_file)
-                for excluded_file in files_to_exclude
-                if excluded_file.exists()
+            if not _is_excluded_archive_path(
+                directory_path / subfile_name, excluded_file_ids
             )
         ]
     if globs_to_include:
@@ -106,7 +150,7 @@ def _zip(
             files_to_zip += [
                 file
                 for file in root_directory.glob(glob)
-                if file.name not in files_to_exclude
+                if not _is_excluded_archive_path(file, excluded_file_ids)
             ]
     # Create a progress bar for zipping the component.
     progress = console.progress()
@@ -118,7 +162,11 @@ def _zip(
         for file in files_to_zip:
             logger.debug(f"{target}: {file}", extra={"progress": progress})
             progress.advance(task)
-            zipf.write(file, Path(file).relative_to(root_directory))
+            zipf.write(
+                file,
+                file.relative_to(root_directory),
+                compress_type=_zip_compress_type(component_name, file),
+            )
 
 
 def zip_app(
@@ -137,11 +185,13 @@ def zip_app(
         include_db_file: Whether to include the database file.
         backend_excluded_dirs: A tuple of files or directories to exclude from the backend zip.  Defaults to ().
     """
-    zip_dest_dir = zip_dest_dir or Path.cwd()
-    zip_dest_dir = Path(zip_dest_dir)
+    zip_dest_dir = Path(zip_dest_dir or Path.cwd())
+    zip_dest_dir.mkdir(parents=True, exist_ok=True)
+    # The backend zip archives the app directory, which may hold zip_dest_dir.
     files_to_exclude = {
-        Path(constants.ComponentName.FRONTEND.zip()).resolve(),
-        Path(constants.ComponentName.BACKEND.zip()).resolve(),
+        (directory / component_name.zip()).resolve()
+        for directory in (Path.cwd(), zip_dest_dir)
+        for component_name in constants.ComponentName
     }
 
     if frontend:

@@ -6,6 +6,7 @@ import dataclasses
 import decimal
 import json
 import math
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, overload
 
@@ -22,6 +23,7 @@ from reflex_base.utils.types import safe_issubclass, unionize
 
 from .base import (
     CustomVarOperationReturn,
+    LiteralNoneVar,
     LiteralVar,
     Var,
     VarData,
@@ -38,6 +40,7 @@ NUMBER_T = TypeVarExt(
 
 if TYPE_CHECKING:
     from .sequence import ArrayVar
+    from .set import SetVar
 
 
 def raise_unsupported_operand_types(
@@ -131,7 +134,7 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
     def __mul__(self, other: number_types | boolean_types) -> NumberVar: ...
 
     @overload
-    def __mul__(self, other: list | tuple | set | ArrayVar) -> ArrayVar: ...
+    def __mul__(self, other: list | tuple | set | ArrayVar | SetVar) -> ArrayVar: ...
 
     def __mul__(self, other: Any):
         """Multiply two numbers.
@@ -143,9 +146,10 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
             The number multiplication operation.
         """
         from .sequence import ArrayVar, LiteralArrayVar
+        from .set import SetVar
 
-        if isinstance(other, (list, tuple, ArrayVar)):
-            if isinstance(other, ArrayVar):
+        if isinstance(other, (list, tuple, ArrayVar, SetVar)):
+            if isinstance(other, (ArrayVar, SetVar)):
                 return other * self
             return LiteralArrayVar.create(other) * self
 
@@ -158,7 +162,7 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
     def __rmul__(self, other: number_types | boolean_types) -> NumberVar: ...
 
     @overload
-    def __rmul__(self, other: list | tuple | set | ArrayVar) -> ArrayVar: ...
+    def __rmul__(self, other: list | tuple | set | ArrayVar | SetVar) -> ArrayVar: ...
 
     def __rmul__(self, other: Any):
         """Multiply two numbers.
@@ -170,9 +174,10 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
             The number multiplication operation.
         """
         from .sequence import ArrayVar, LiteralArrayVar
+        from .set import SetVar
 
-        if isinstance(other, (list, tuple, ArrayVar)):
-            if isinstance(other, ArrayVar):
+        if isinstance(other, (list, tuple, ArrayVar, SetVar)):
+            if isinstance(other, (ArrayVar, SetVar)):
                 return other * self
             return LiteralArrayVar.create(other) * self
 
@@ -317,19 +322,21 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
         """
         return self
 
-    def __round__(self, ndigits: int | NumberVar = 0) -> NumberVar:
+    def __round__(self, ndigits: int | NumberVar | None = None) -> NumberVar:
         """Round the number.
 
         Args:
-            ndigits: The number of digits to round.
+            ndigits: Decimal places to retain. Omit to round to an integer.
 
         Returns:
             The number round operation.
         """
+        if ndigits is None:
+            return number_round_operation(+self)
         if not isinstance(ndigits, NUMBER_TYPES):
             raise_unsupported_operand_types("round", (type(self), type(ndigits)))
 
-        return number_round_operation(self, +ndigits)
+        return number_round_operation(+self, +ndigits)
 
     def __ceil__(self):
         """Ceil the number.
@@ -633,8 +640,42 @@ def number_floor_division_operation(lhs: NumberVar, rhs: NumberVar):
     return f"Math.floor({lhs!s} / {rhs!s})"
 
 
-@binary_number_operation
-def number_modulo_operation(lhs: NumberVar, rhs: NumberVar):
+_PY_MOD_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyMod")],
+}
+
+
+@var_operation
+def _number_modulo_operation(lhs: NumberVar, rhs: NumberVar):
+    """Modulo two numbers with Python semantics.
+
+    A float operand selects Python's float rule for a zero result (`-0.0` for a
+    negative divisor); an int result is never `-0`. Python's Decimal `%` keeps
+    the dividend's sign (`Decimal(-7) % 3` is -1), which plain `%` computes.
+
+    Args:
+        lhs: The first number.
+        rhs: The second number.
+
+    Returns:
+        The number modulo operation.
+    """
+    var_type = unionize(lhs._var_type, rhs._var_type)
+    if safe_issubclass(lhs._var_type, decimal.Decimal) or safe_issubclass(
+        rhs._var_type, decimal.Decimal
+    ):
+        return var_operation_return(
+            js_expression=f"({lhs!s} % {rhs!s})", var_type=var_type
+        )
+    float_flag = ", true" if lhs._is_strict_float() or rhs._is_strict_float() else ""
+    return var_operation_return(
+        js_expression=f"pyMod({lhs!s}, {rhs!s}{float_flag})",
+        var_type=var_type,
+        var_data=VarData(imports=_PY_MOD_IMPORT),
+    )
+
+
+def number_modulo_operation(lhs: number_types, rhs: number_types) -> NumberVar:
     """Modulo two numbers.
 
     Args:
@@ -644,7 +685,10 @@ def number_modulo_operation(lhs: NumberVar, rhs: NumberVar):
     Returns:
         The number modulo operation.
     """
-    return f"({lhs!s} % {rhs!s})"
+    return _number_modulo_operation(lhs, rhs)  # pyright: ignore [reportReturnType, reportArgumentType]
+
+
+_STARTS_WITH_UNARY_OPERATOR = re.compile(r"[-+!~]|(?:typeof|void|delete|await)\b")
 
 
 @binary_number_operation
@@ -658,28 +702,36 @@ def number_exponent_operation(lhs: NumberVar, rhs: NumberVar):
     Returns:
         The number exponent operation.
     """
-    return f"({lhs!s} ** {rhs!s})"
+    base = str(lhs)
+    # JavaScript rejects a unary expression as the base of `**` (`-2 ** 2` is a
+    # SyntaxError), so a negative literal or a negated var must be parenthesized.
+    if _STARTS_WITH_UNARY_OPERATOR.match(base):
+        base = f"({base})"
+    return f"({base} ** {rhs!s})"
+
+
+_PY_ROUND_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRound")],
+}
 
 
 @var_operation
-def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
+def number_round_operation(value: NumberVar, ndigits: NumberVar | int | None = None):
     """Round the number.
 
     Args:
         value: The number.
-        ndigits: The number of digits.
+        ndigits: Decimal places to retain. None rounds to an integer.
 
     Returns:
         The number round operation.
     """
-    if (isinstance(ndigits, LiteralNumberVar) and ndigits._var_value == 0) or (
-        isinstance(ndigits, int) and ndigits == 0
-    ):
-        return var_operation_return(
-            js_expression=f"Math.round({value!s})", var_type=int
-        )
+    omitted = ndigits is None or isinstance(ndigits, LiteralNoneVar)
+    ndigits_js = 0 if omitted else ndigits
     return var_operation_return(
-        js_expression=f"(+{value!s}.toFixed({ndigits!s}))", var_type=float
+        js_expression=f"pyRound({value!s}, {ndigits_js!s})",
+        var_type=int if omitted else value._var_type,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 

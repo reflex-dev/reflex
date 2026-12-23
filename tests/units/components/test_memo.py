@@ -24,9 +24,9 @@ from reflex_base.components.memo import (
     _analyze_params,
     _LazyBody,
     _MemoCallBinding,
-    _strip_optional,
     component_hash,
     memo_tag,
+    registration_owner,
 )
 from reflex_base.event import EventChain, EventHandler, no_args_event_spec
 from reflex_base.registry import RegistrationContext
@@ -610,6 +610,64 @@ def test_memo_component_rejects_structural_base_fields_without_rest():
             struct_card(title="hi", **{prop: "x"})
 
 
+@pytest.mark.parametrize(
+    "annotation",
+    [rx.Var[str], rx.RestProp, rx.EventHandler[rx.event.no_args_event_spec]],
+)
+def test_memo_component_rejects_key_param(annotation: Any):
+    """A component memo cannot declare a parameter named ``key``.
+
+    React consumes ``key`` before props reach the component, so the compiled
+    body would always read ``undefined`` for it.
+    """
+
+    def item(key: Any) -> rx.Component:
+        return rx.text("x")
+
+    item.__annotations__["key"] = annotation
+
+    with pytest.raises(TypeError) as exc_info:
+        rx.memo(item)
+
+    assert str(exc_info.value) == (
+        "`item` cannot declare a parameter named `key`: React reserves `key` "
+        "and never passes it to the component as a prop, so the memo body "
+        "would always read it as undefined. Rename the parameter (for example "
+        "`item_id`). To key the memo under `rx.foreach`, declare an "
+        "`rx.RestProp` and pass `key=` at the call site."
+    )
+
+
+def test_memo_component_rejects_normalized_key_param():
+    """A trailing underscore disappears when Reflex builds the React prop name."""
+
+    def item(key_: rx.Var[str]) -> rx.Component:
+        return rx.text(key_)
+
+    with pytest.raises(TypeError) as exc_info:
+        rx.memo(item)
+
+    assert str(exc_info.value) == (
+        "`item` cannot declare a parameter named `key_`: React reserves `key` "
+        "and never passes it to the component as a prop, so the memo body "
+        "would always read it as undefined. Rename the parameter (for example "
+        "`item_id`). To key the memo under `rx.foreach`, declare an "
+        "`rx.RestProp` and pass `key=` at the call site."
+    )
+
+
+def test_var_memo_accepts_key_param():
+    """A var-returning memo compiles to a plain JS function, so ``key`` is fine."""
+
+    @rx.memo
+    def lookup(key: rx.Var[str]) -> rx.Var[str]:
+        return key
+
+    definition = MEMOS["lookup", __name__]
+    assert isinstance(definition, MemoFunctionDefinition)
+    assert str(definition.function) == "((key) => key)"
+
+
 def test_analyze_params_strict_mode_rejects_bare_type():
     """Strict callers (``defaulted_params=None``) must still reject bare types."""
 
@@ -1162,9 +1220,7 @@ def test_compile_memo_components_falls_back_when_no_source_module():
     )
 
     files, _ = compiler.compile_memo_components((legacy_definition,))
-    exp_path = compiler._memo_component_file_path(
-        compiler_utils.get_memo_components_dir(), "LegacyMemo"
-    )
+    exp_path = compiler_utils.get_memo_component_path("LegacyMemo")
     assert any(path == exp_path for path, _ in files)
 
 
@@ -1339,9 +1395,7 @@ def test_component_memo_wrapper_none_in_unmirrored_module():
     )
 
     files, _ = compiler.compile_memo_components((definition,))
-    exp_path = compiler._memo_component_file_path(
-        compiler_utils.get_memo_components_dir(), "BareSingle"
-    )
+    exp_path = compiler_utils.get_memo_component_path("BareSingle")
     single_code = next(code for path, code in files if path == exp_path)
     assert "export const BareSingle = ((" in single_code
     assert " = memo(" not in single_code
@@ -1674,41 +1728,6 @@ def test_component_memo_rejects_event_handler_with_default():
             event: rx.EventHandler[rx.event.passthrough_event_spec(str)] = None,  # pyright: ignore[reportArgumentType]
         ) -> rx.Component:
             return rx.button("hi")
-
-
-def test_strip_optional_unwraps_none_union():
-    """`_strip_optional` collapses a ``X | None`` union to ``X``; any other
-    annotation passes through unchanged.
-    """
-    assert _strip_optional(int | None) is int
-    var = rx.Var[str]
-    assert _strip_optional(var) is var
-
-
-def test_analyze_params_unwraps_optional_event_handler_default(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Regression: on Python 3.10 ``get_type_hints`` rewrites ``event: EH = None``
-    to ``Optional[EH]``. With that shim active, ``_analyze_params`` must still see
-    the ``EventHandler`` underneath and reject the default (it silently passed on
-    3.10 before the fix, since ``Optional[...]`` is not recognized as an EH).
-
-    Force the shim on so this exercises the path on every Python version, not
-    only the <=3.10 interpreters that actually wrap the annotation.
-    """
-    monkeypatch.setattr(
-        "reflex_base.components.memo._GET_TYPE_HINTS_WRAPS_NONE_DEFAULT", True
-    )
-
-    def fn(event=None) -> rx.Component:
-        return rx.button("hi")
-
-    # Python <=3.10 wraps a ``= None`` param into a union with ``None`` (its
-    # ``get_type_hints`` adds ``Optional``); the ``EventHandler`` underneath
-    # must still be recognized so the default is rejected.
-    wrapped_hints = {"event": EventHandler | None}
-    with pytest.raises(TypeError, match="default"):
-        _analyze_params(fn, for_component=True, hints=wrapped_hints)
 
 
 def test_component_memo_rejects_event_handler_named_children():
@@ -2044,6 +2063,35 @@ def test_self_referencing_var_memo():
 
     invoked = recursive_count(n=Var(_js_expr="three", _var_type=int))
     assert "recursive_count" in str(invoked)
+
+
+def test_registration_owner_tags_definitions():
+    """Registrations inside ``registration_owner`` record the owning route.
+
+    A memo registered while a page evaluates belongs to that page; a
+    re-registration outside any owner scope re-tags it as import-owned.
+    """
+
+    def _definition():
+        return next(
+            d
+            for (_, module), d in MEMOS.items()
+            if module == __name__ and d.python_name == "owned_badge"
+        )
+
+    with registration_owner("/owner-route"):
+
+        @rx.memo
+        def owned_badge(text: str) -> Component:
+            return rx.el.span(text)
+
+    assert _definition().owner_route == "/owner-route"
+
+    @rx.memo
+    def owned_badge(text: str) -> Component:
+        return rx.el.span(text)
+
+    assert _definition().owner_route is None
 
 
 class _AppWrapProbe(Component):

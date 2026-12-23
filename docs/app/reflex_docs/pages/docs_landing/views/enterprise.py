@@ -1,38 +1,38 @@
 import reflex as rx
 
 from reflex_docs.pages.docs import enterprise as enterprise_page
-from reflex_docs.pages.docs_landing.views.link_item import faded_borders, link_item
+from reflex_docs.pages.docs_landing.views.layout import SECTION, section_heading
+from reflex_docs.pages.docs_landing.views.link_item import link_item
 
 
 def enterprise_section() -> rx.Component:
     return rx.el.section(
-        rx.el.div(
-            rx.el.h2(
-                "Enterprise",
-                class_name="text-foreground text-3xl font-medium",
-            ),
-            rx.el.p(
-                "Learn how to build enterprise-ready applications with Reflex.",
-                class_name="text-muted-foreground text-sm font-[475]",
-            ),
-            class_name="flex flex-col gap-4",
+        section_heading(
+            "Enterprise",
+            "Add sign-in and access controls to your app, or explore advanced components for working with data.",
         ),
         rx.el.div(
-            faded_borders(),
+            link_item(
+                "ShieldUserIcon",
+                "Authentication",
+                "Set up sign-in and control who can access your app.",
+                enterprise_page.auth.overview.path,
+            ),
             link_item(
                 "MenuSquareIcon",
-                "Components",
-                "Explore reusable enterprise-grade Reflex UI components designed for scalability, security, and efficient development in complex business environments.",
+                "AG Grid",
+                "Build a table with sorting, filtering, and pagination in Python.",
                 enterprise_page.ag_grid.index.path,
+                has_padding_left=True,
             ),
             link_item(
                 "SquareLockPasswordIcon",
-                "Extensible Auth",
-                "Implement flexible and secure authentication and authorization systems tailored for enterprise requirements, with support for SSO, OAuth, and advanced access controls.",
+                "Enterprise Overview",
+                "Explore enterprise components, authentication, and access controls.",
                 enterprise_page.overview.path,
                 has_padding_left=True,
             ),
-            class_name="grid grid-cols-1 lg:grid-cols-2 border-t border-border-subtle relative",
+            class_name="grid grid-cols-1 gap-4 lg:grid-cols-3",
         ),
-        class_name="flex flex-col gap-10 max-lg:text-center relative max-w-[90rem] px-4 min-[55rem]:px-8 lg:px-12 mx-auto w-full justify-start lg:mb-24 mb-10 overflow-hidden",
+        class_name=f"{SECTION} border-t border-border-subtle",
     )

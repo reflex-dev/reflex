@@ -1,3 +1,50 @@
+## v0.2.4 (2026-12-17)
+
+### Miscellaneous
+
+- Update generated release workflows to use the latest stable SHA-pinned checkout, uv setup and artifact actions. ([#7427](https://github.com/reflex-dev/reflex/issues/7427))
+
+
+## v0.2.3 (2026-12-09)
+
+### Features
+
+- Add `[tool.reflex-release.extra-source-dirs]`, which maps a package to directories outside it that it also ships. A change under one counts as a change to that package and requires a news fragment there. ([#7794](https://github.com/reflex-dev/reflex/issues/7794))
+
+### Bug Fixes
+
+- The issue links of a changelog entry that ends in a code block no longer land on its closing fence line. ([#7923](https://github.com/reflex-dev/reflex/issues/7923))
+
+
+## v0.2.2 (2026-11-11)
+
+### Miscellaneous
+
+- Generated release workflows now default to uv 0.13.6 and Python 3.14.10, which reject the compromised eMudhra intermediate CA certificates. ([#7661](https://github.com/reflex-dev/reflex/issues/7661))
+
+
+## v0.2.1 (2026-10-26)
+
+### Miscellaneous
+
+- Allow towncrier 26. ([#7645](https://github.com/reflex-dev/reflex/issues/7645))
+
+
+## v0.2.0 (2026-10-08)
+
+### Breaking Changes
+
+- Require Python 3.11 or newer; Python 3.10 is no longer supported. ([#7449](https://github.com/reflex-dev/reflex/issues/7449))
+
+### Features
+
+- Let the early members of a `publish-last` lockstep group release on their own. A `publish-last` member reuses a sibling tag at its version when one exists, and its exact pins are checked against the declared requirement at plan time. ([#7464](https://github.com/reflex-dev/reflex/issues/7464))
+
+### Bug Fixes
+
+- Dispatch release forms keep their per-package checkboxes up to 24 packages, rather than falling back to a free-text field past 19. `workflow_dispatch` has accepted 25 inputs since December 2025. ([#7288](https://github.com/reflex-dev/reflex/issues/7288))
+
+
 ## v0.1.1 (2026-09-11)
 
 ### Bug Fixes

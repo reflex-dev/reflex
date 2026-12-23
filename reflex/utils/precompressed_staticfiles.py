@@ -10,10 +10,11 @@ from functools import lru_cache
 from mimetypes import guess_type
 from os import PathLike
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import anyio.to_thread
 from starlette.datastructures import Headers
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
@@ -188,6 +189,9 @@ class PrecompressedStaticFiles(StaticFiles):
         which Starlette builds with a bare FileResponse, and which is served
         with status 200 when the path matches one of the app's routes.
 
+        The trailing-slash redirect for a directory is made relative, so it
+        does not depend on the Host header.
+
         Args:
             path: The requested relative file path.
             scope: The ASGI request scope.
@@ -196,6 +200,18 @@ class PrecompressedStaticFiles(StaticFiles):
             The resolved static response for the request.
         """
         response = await super().get_response(path, scope)
+        if isinstance(response, RedirectResponse):
+            # Starlette builds the trailing-slash redirect from the Host header,
+            # which a proxy may have rewritten. A relative Location keeps the
+            # browser on the origin it requested; collapsing leading slashes
+            # keeps it from reading as a protocol-relative URL.
+            location = urlsplit(response.headers["location"])
+            response.headers["location"] = (
+                "/"
+                + location.path.lstrip("/")
+                + (f"?{location.query}" if location.query else "")
+            )
+            return response
         if not isinstance(response, FileResponse) or response.stat_result is None:
             return response
         status_code = response.status_code

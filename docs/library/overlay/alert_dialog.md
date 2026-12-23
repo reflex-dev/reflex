@@ -105,6 +105,16 @@ rx.alert_dialog.root(
 )
 ```
 
+```python test
+def test_alert_dialog_opens_and_cancels(demo, page):
+    demo.get_by_role("button", name="Revoke access").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Revoke access")
+    expect(dialog.get_by_text("Are you sure? This application")).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+```
+
 This example has a different color scheme and the `cancel` and `action` buttons are right aligned.
 
 ```python demo
@@ -132,6 +142,15 @@ rx.alert_dialog.root(
         style={"max_width": 450},
     ),
 )
+```
+
+```python test
+def test_alert_dialog_action_closes(demo, page):
+    demo.get_by_role("button", name="Revoke access").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Revoke access")
+    dialog.get_by_role("button", name="Revoke access").click()
+    expect(dialog).to_be_hidden()
 ```
 
 Use the `inset` component to align content flush with the sides of the dialog.
@@ -188,6 +207,20 @@ rx.alert_dialog.root(
 )
 ```
 
+```python test
+def test_alert_dialog_inset_table(demo, page):
+    demo.get_by_role("button", name="Delete Users").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Delete Users")
+    expect(dialog.get_by_role("row")).to_have_count(3)
+    expect(dialog.get_by_role("rowheader")).to_have_text([
+        "Danilo Rosa",
+        "Zahra Ambessa",
+    ])
+    dialog.get_by_role("button", name="Delete users").click()
+    expect(dialog).to_be_hidden()
+```
+
 ## Events when the Alert Dialog opens or closes
 
 The `on_open_change` event is called when the `open` state of the dialog changes. It is used in conjunction with the `open` prop.
@@ -240,6 +273,21 @@ def alert_dialog():
     )
 ```
 
+```python test
+def test_alert_dialog_on_open_change_counts(demo, page):
+    # The open modal hides the page from the accessibility tree.
+    count = demo.get_by_role("heading", include_hidden=True).first
+    is_open = demo.get_by_role("heading", include_hidden=True).last
+    expect(count).to_have_text("Number of times alert dialog opened or closed: 0")
+    expect(is_open).to_have_text("Alert Dialog open: false")
+    demo.get_by_role("button", name="Revoke access").click()
+    expect(count).to_have_text("Number of times alert dialog opened or closed: 1")
+    expect(is_open).to_have_text("Alert Dialog open: true")
+    page.get_by_role("alertdialog").get_by_role("button", name="Cancel").click()
+    expect(count).to_have_text("Number of times alert dialog opened or closed: 2")
+    expect(is_open).to_have_text("Alert Dialog open: false")
+```
+
 ## Controlling Alert Dialog with State
 
 This example shows how to control whether the dialog is open or not with state. This is an easy way to show the dialog without needing to use the `rx.alert_dialog.trigger`.
@@ -283,43 +331,39 @@ def alert_dialog2():
     )
 ```
 
-## Form Submission to a Database from an Alert Dialog
+```python test
+def test_alert_dialog_controlled_by_state(demo, page):
+    demo.get_by_role("button", name="Button to Open the Dialog").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Revoke access")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    demo.get_by_role("button", name="Button to Open the Dialog").click()
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Revoke access").click()
+    expect(dialog).to_be_hidden()
+```
 
-This example adds new users to a database from an alert dialog using a form.
+## Form Submission from an Alert Dialog
 
-1. It defines a User1 model with name and email fields.
-2. The `add_user_to_db` method adds a new user to the database, checking for existing emails.
-3. On form submission, it calls the `add_user_to_db` method.
-4. The UI component has:
+This example collects a name and email in an alert dialog and shows a toast when the form is submitted. To store the submission, follow [Queries](/docs/database/queries/) inside the event handler.
+
+The UI has:
 
 - A button to open an alert dialog
 - An alert dialog containing a form to add a new user
 - Input fields for name and email
 - Submit and Cancel buttons
 
+The Submit button has `type="submit"` and is wrapped in `rx.alert_dialog.action`, so it submits the form and then closes the alert dialog. If the form fails validation, it is not submitted and the alert dialog stays open. To prevent submission, put `rx.prevent_default` on the button or its close control. A parent click handler runs after submission.
+
 ```python demo exec
-class User1(rx.Model, table=True):
-    """The user model."""
-
-    name: str
-    email: str
-
-
 class State(rx.State):
-    current_user: User1 = User1()
+    current_user: dict[str, str] = {}
 
     @rx.event
-    def add_user_to_db(self, form_data: dict):
+    def add_user(self, form_data: dict[str, str]):
         self.current_user = form_data
-        ### Uncomment the code below to add your data to a database ###
-        # with rx.session() as session:
-        #     if session.exec(
-        #         select(User1).where(user.email == self.current_user["email"])
-        #     ).first():
-        #         return rx.window_alert("User with this email already exists")
-        #     session.add(User1(**self.current_user))
-        #     session.commit()
-
         return rx.toast.info(
             f"User {self.current_user['name']} has been added.", position="bottom-right"
         )
@@ -342,12 +386,13 @@ def index() -> rx.Component:
             ),
             rx.form(
                 rx.flex(
-                    rx.input(placeholder="User Name", name="name"),
+                    rx.input(placeholder="User Name", name="name", required=True),
                     rx.input(placeholder="user@reflex.dev", name="email"),
                     rx.flex(
                         rx.alert_dialog.cancel(
                             rx.button(
                                 "Cancel",
+                                type="button",
                                 variant="soft",
                                 color_scheme="gray",
                             ),
@@ -361,10 +406,22 @@ def index() -> rx.Component:
                     direction="column",
                     spacing="4",
                 ),
-                on_submit=State.add_user_to_db,
+                on_submit=State.add_user,
                 reset_on_submit=False,
             ),
             max_width="450px",
         ),
     )
+```
+
+```python test
+def test_alert_dialog_form_submits(demo, page):
+    demo.get_by_role("button", name="Add User").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Add New User")
+    dialog.get_by_placeholder("User Name").fill("Ada")
+    dialog.get_by_placeholder("user@reflex.dev").fill("ada@example.com")
+    dialog.get_by_role("button", name="Submit").click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("User Ada has been added.")).to_be_visible()
 ```

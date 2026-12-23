@@ -10,6 +10,8 @@ Reflex provides utility functions to help with common tasks in your applications
 
 The `run_in_thread` function allows you to run a **non-async** function in a separate thread, which is useful for preventing long-running operations from blocking the UI event queue.
 
+The function runs in a copy of the caller's context. Called inside an event handler, or inside `async with self` in a background task, it can read and write the state that the event holds the lock on. A function started another way, such as with `loop.run_in_executor`, a `ThreadPoolExecutor` or `threading.Thread`, can only read the state. The lock orders events, not the threads one event starts: functions that run in parallel, such as several `rx.run_in_thread` calls under one `asyncio.gather`, must not write the same state, or updates can be lost.
+
 ```python
 async def run_in_thread(func: Callable) -> Any
 ```
@@ -132,6 +134,21 @@ def run_in_thread_example():
         align_items="start",
         spacing="4",
     )
+```
+
+```python test
+def test_run_in_thread_tasks(demo):
+    expect(demo.get_by_role("heading")).to_have_text("run_in_thread Example")
+    demo.get_by_role("button", name="Run Quick Task").click()
+    expect(demo.get_by_text("Complete", exact=True)).to_be_visible()
+    expect(
+        demo.get_by_text("Quick task completed successfully!", exact=True)
+    ).to_be_visible()
+    demo.get_by_role("button", name="Run Slow Task (exceeds timeout)").click()
+    expect(demo.get_by_text("Timeout", exact=True)).to_be_visible()
+    expect(
+        demo.get_by_text("Task timed out after 1 second!", exact=True)
+    ).to_be_visible()
 ```
 
 ### When to Use run_in_thread

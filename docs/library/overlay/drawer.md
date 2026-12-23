@@ -6,6 +6,7 @@ components:
   - rx.drawer.portal
   - rx.drawer.content
   - rx.drawer.close
+meta_description: "Build slide-out panels and sidebars in Python with Reflex. rx.drawer creates accessible drawers from any screen edge, with state control and overlays."
 
 only_low_level:
   - True
@@ -56,6 +57,15 @@ rx.drawer.root(
     ),
     direction="left",
 )
+```
+
+```python test
+def test_drawer_opens_and_closes(demo, page):
+    demo.get_by_role("button", name="Open Drawer").click()
+    drawer = page.get_by_role("dialog")
+    expect(drawer).to_be_visible()
+    drawer.get_by_role("button", name="Close").click()
+    expect(drawer).to_be_hidden()
 ```
 
 ## Sidebar Menu with a Drawer and State
@@ -114,4 +124,15 @@ def drawer_sidebar():
             height="400px",
         ),
     )
+```
+
+```python test
+def test_drawer_sidebar_links(demo, page):
+    expect(demo.get_by_role("heading")).to_have_text(["Test1", "Test2"])
+    demo.get_by_role("button", name="Open Drawer").click()
+    drawer = page.get_by_role("dialog")
+    expect(drawer.get_by_role("link")).to_have_text(["Link 1", "Link 2"])
+    drawer.get_by_role("link", name="Link 2").click()
+    expect(drawer).to_be_hidden()
+    expect(page).to_have_url(re.compile(r"#test2$"))
 ```

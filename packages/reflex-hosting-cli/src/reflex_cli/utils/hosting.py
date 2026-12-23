@@ -32,9 +32,11 @@ import click
 from reflex_build_sdk import (
     APIConnectionError,
     APIError,
+    APIResponseValidationError,
     APIStatusError,
     AuthenticationError,
     DeploymentFailedError,
+    DeploymentTimeoutError,
     LoginDeniedError,
     LoginTimeoutError,
     MissingTokenError,
@@ -43,13 +45,19 @@ from reflex_build_sdk import (
     ReflexBuildError,
 )
 from reflex_build_sdk._decode import json_key
-from reflex_build_sdk._deploy import status_message_outcome
+from reflex_build_sdk._deploy import report_outcome, status_message_outcome
+from reflex_build_sdk.transports import default_transport
 from reflex_build_sdk.types import DeploymentReport, LoginRequest, Me
 
 import reflex_cli.constants as constants
 from reflex_cli.core.config import Config, RegionOption
 from reflex_cli.utils import console, log
 from reflex_cli.utils.dependency import is_valid_url
+from reflex_cli.utils.deploy import (
+    _DeploymentRetryTransport,
+    _is_scaling_conflict,
+    _retry_scaling_conflicts,
+)
 from reflex_cli.utils.exceptions import (
     ResponseError,
     ScaleAppError,
@@ -465,8 +473,8 @@ def get_existing_access_token_with_source() -> tuple[str, TokenSource]:
     return "", TokenSource.NONE
 
 
-def rejected_token_message(source: TokenSource, err: TokenValidationError) -> str:
-    """Describe a token the control plane would not validate.
+def rejected_token_message(source: TokenSource, err: TokenAccessDeniedError) -> str:
+    """Describe a rejected token and how to replace it for its source.
 
     Args:
         source: Where the token was loaded from.
@@ -475,9 +483,44 @@ def rejected_token_message(source: TokenSource, err: TokenValidationError) -> st
     Returns:
         The message to report.
     """
+    if source is TokenSource.ENVIRONMENT:
+        recovery = (
+            "Replace REFLEX_ACCESS_TOKEN with a valid token, or unset it and run "
+            "`reflex login` to authenticate."
+        )
+    elif source is TokenSource.OPTION:
+        recovery = (
+            "Replace the --token value with a valid token, or omit --token and run "
+            "`reflex login` to authenticate."
+        )
+    else:
+        recovery = "Run `reflex login` to authenticate."
     return (
         f"The access token from the {source.value} was rejected: {err} "
-        f"(auth request id: {err.request_id})"
+        f"(auth request id: {err.request_id}). {recovery}"
+    )
+
+
+def _token_validation_failure_message(
+    source: TokenSource, err: TokenValidationError
+) -> str:
+    """Describe a validation failure, suggesting a retry only if one may help.
+
+    Args:
+        source: Where the token was loaded from.
+        err: The validation error.
+
+    Returns:
+        The message to report.
+    """
+    if not err.retryable:
+        return (
+            f"Unable to validate the access token from the {source.value}: "
+            f"{err} (auth request id: {err.request_id})."
+        )
+    return (
+        f"Unable to validate the access token from the {source.value}: "
+        f"{err} (auth request id: {err.request_id}). Please try again later."
     )
 
 
@@ -720,6 +763,26 @@ def new_client(token: str | None = None) -> ReflexBuild:
     )
 
 
+def _is_retryable_status(status_code: int) -> bool:
+    """Tell whether a refused request may succeed if sent again later.
+
+    Args:
+        status_code: The status the control plane answered with.
+
+    Returns:
+        True for a timeout, a throttled request or a server error.
+    """
+    return (
+        status_code
+        in (
+            HTTPStatus.REQUEST_TIMEOUT,
+            HTTPStatus.TOO_EARLY,
+            HTTPStatus.TOO_MANY_REQUESTS,
+        )
+        or status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
+    )
+
+
 def _validate(token: str, api: ReflexBuild | None = None) -> Me:
     """Ask the control plane who an access token authenticates as.
 
@@ -733,7 +796,9 @@ def _validate(token: str, api: ReflexBuild | None = None) -> Me:
     Raises:
         TokenAccessDeniedError: If the token was refused.
         TokenValidationError: If the answer could not be had -- a timeout, a
-            failed request, a server error. These are worth trying again.
+            failed request, a server error, or a request the control plane
+            refused. Only the first kinds are worth trying again, as
+            ``retryable`` says.
 
     """
     global _last_auth_request_id
@@ -749,10 +814,16 @@ def _validate(token: str, api: ReflexBuild | None = None) -> Me:
                 raise TokenAccessDeniedError(
                     "access denied", request_id=ex.request_id
                 ) from ex
+            retryable = _is_retryable_status(ex.status_code)
+            # The API's explanation is not shown or logged: it may echo the
+            # request, including the token.
+            message = f"HTTP {ex.status_code}"
             logger.debug(
-                f"Unable to validate the token due to: {ex} (request id: {ex.request_id})"
+                f"Unable to validate the token due to: {message} (request id: {ex.request_id})"
             )
-            raise TokenValidationError("server error", request_id=ex.request_id) from ex
+            raise TokenValidationError(
+                message, request_id=ex.request_id, retryable=retryable
+            ) from ex
         except APIError as ex:
             _last_auth_request_id = ex.request_id
             logger.debug(
@@ -784,7 +855,8 @@ def identity_as_dict(me: Me) -> dict[str, Any]:
     }
 
 
-def upload_client(client: AuthenticatedClient) -> ReflexBuild:
+@contextlib.contextmanager
+def upload_client(client: AuthenticatedClient) -> Iterator[ReflexBuild]:
     """Build a client whose timeouts suit pushing a build's archives.
 
     The SDK's defaults are sized for API calls. An archive is not one: it is
@@ -794,15 +866,25 @@ def upload_client(client: AuthenticatedClient) -> ReflexBuild:
     Args:
         client: The authenticated client the deploy is running under.
 
-    Returns:
-        A client to submit the deployment with. The caller closes it.
+    Yields:
+        A client that retries confirmed scaling refusals without reuploading.
 
     """
-    return ReflexBuild(
-        token=client.token,
-        base_url=constants.Hosting.HOSTING_SERVICE,
-        timeout=UPLOAD_IO_TIMEOUT.total_seconds(),
-    )
+    base_url = constants.Hosting.HOSTING_SERVICE.rstrip("/")
+    with (
+        contextlib.closing(
+            _DeploymentRetryTransport(
+                default_transport(), url=f"{base_url}/api/v1/deployments"
+            )
+        ) as transport,
+        ReflexBuild(
+            token=client.token,
+            base_url=base_url,
+            timeout=UPLOAD_IO_TIMEOUT.total_seconds(),
+            transport=transport,
+        ) as uploader,
+    ):
+        yield uploader
 
 
 def validate_token(token: str) -> dict[str, Any]:
@@ -920,10 +1002,7 @@ def get_authenticated_client(
             raise click.exceptions.Exit(1) from err
         except TokenValidationError as err:
             api.close()
-            logger.error(
-                f"Unable to validate the access token from the {source.value}: "
-                f"{err} (auth request id: {err.request_id})"
-            )
+            logger.error(_token_validation_failure_message(source, err))
             raise click.exceptions.Exit(1) from err
         return AuthenticatedClient(api, me)
 
@@ -1209,11 +1288,27 @@ def find_gcp_connection(
     return None
 
 
+def _warn_unconfirmed_instance_bounds(app_name: str) -> None:
+    """Warn when a bounds write may have committed without acknowledgement.
+
+    Args:
+        app_name: The app whose instance bounds were being updated.
+    """
+    logger.warning(
+        f"Could not confirm the instance bounds of "
+        f"'{app_name}'; they may or may not have been applied. "
+        "Check the app in the Reflex Cloud dashboard before relying "
+        "on its scaling."
+    )
+
+
 def set_instance_bounds(
     app_id: str,
     client: AuthenticatedClient,
     min_instances: int | None = None,
     max_instances: int | None = None,
+    *,
+    retry_scaling: bool = False,
 ) -> str | None:
     """Set the autoscaling instance bounds on an app.
 
@@ -1227,23 +1322,74 @@ def set_instance_bounds(
         client: The authenticated client.
         min_instances: The minimum number of instances to keep running.
         max_instances: The maximum number of instances to scale out to.
+        retry_scaling: Whether to retry confirmed scaling refusals, up to eight
+            attempts with a 15-second wait between attempts.
 
     Returns:
         None on success, or a ``"set instance bounds failed: ..."`` string on
-        error (validation, unsupported platform, or a scale already running).
+        a non-retryable refusal (validation or unsupported platform).
+
+    Raises:
+        APIStatusError: If scaling refused the write or a server error left its
+            outcome unknown.
+        APIConnectionError: If contact is lost while reading or updating bounds.
+        APIResponseValidationError: If the response could not be decoded.
 
     """
-    try:
+    bounds_url = f"{client.api.base_url}/api/v1/apps/{app_id}/instance_bounds"
+    scaling_code = "instance_bounds_scale_conflict"
+
+    def update_bounds() -> None:
+        """Update the requested bounds, preserving the latest unspecified bound."""
         current = client.api.apps.get(app_id)
-        client.api.apps.set_instance_bounds(
-            app_id,
-            min_instances=current.min_instances
-            if min_instances is None
-            else min_instances,
-            max_instances=current.max_instances
-            if max_instances is None
-            else max_instances,
-        )
+        try:
+            client.api.apps.set_instance_bounds(
+                app_id,
+                min_instances=current.min_instances
+                if min_instances is None
+                else min_instances,
+                max_instances=current.max_instances
+                if max_instances is None
+                else max_instances,
+            )
+        except MissingTokenError:
+            raise
+        except APIResponseValidationError:
+            logger.warning(
+                f"The server reported success setting the instance bounds of "
+                f"'{current.name}', but its response could not be decoded. "
+                "The bounds may have changed even though this deploy stopped. "
+                "Check the app in the Reflex Cloud dashboard before relying "
+                "on its scaling."
+            )
+            raise
+        except APIStatusError as ex:
+            if ex.status_code >= 500:
+                _warn_unconfirmed_instance_bounds(current.name)
+            raise
+        except BaseException:
+            _warn_unconfirmed_instance_bounds(current.name)
+            raise
+
+    try:
+        if retry_scaling:
+            _retry_scaling_conflicts(
+                update_bounds,
+                url=bounds_url,
+                code=scaling_code,
+                action="the instance bounds update",
+                attempts=8,
+            )
+        else:
+            update_bounds()
+    except (APIConnectionError, APIResponseValidationError):
+        raise
+    except APIStatusError as ex:
+        if ex.status_code >= 500 or _is_scaling_conflict(
+            ex, url=bounds_url, code=scaling_code
+        ):
+            raise
+        return f"set instance bounds failed: {error_message(ex)}"
     except ReflexBuildError as ex:
         return f"set instance bounds failed: {error_message(ex)}"
     return None
@@ -1532,15 +1678,25 @@ def watch_deployment_status(
         return WatchResult(WatchOutcome.FAILED, "")
 
     last_status = ""
+    # When the deployment service stopped answering; None while it answers.
+    unreachable_since: float | None = None
 
     def note(message: str) -> None:
-        """Record and report a status the deployment reached.
+        """Record and report a new status the deployment reached.
+
+        A new status ends any outage, so the next one is given a grace period
+        of its own. A repeated one does not, and is not reported again: every
+        wait reports the current status first, even one whose report fetch
+        then fails.
 
         Args:
             message: The status message.
 
         """
-        nonlocal last_status
+        nonlocal last_status, unreachable_since
+        if message == last_status:
+            return
+        unreachable_since = None
         last_status = message
         logger.info(message)
 
@@ -1577,11 +1733,42 @@ def watch_deployment_status(
         )
         return WatchResult(WatchOutcome.UNFINISHED, last_status)
 
+    def wait_window() -> DeploymentReport | None:
+        """Wait up to one grace period for the deployment to settle.
+
+        A single endless wait could never show the service answering; a window
+        that runs out with the deployment in progress had every request in it
+        answered.
+
+        Returns:
+            The report of a deployment that settled, or None when the window
+            ran out with it still in progress.
+
+        Raises:
+            DeploymentFailedError: If the deployment failed.
+        """
+        try:
+            return client.api.deployments.wait(
+                deployment_id,
+                timeout=_WATCH_UNREACHABLE_GRACE.total_seconds(),
+                on_status=note,
+            )
+        except DeploymentTimeoutError:
+            pass
+        # The SDK reads the report only every so many polls, counted per wait,
+        # so status requests slow enough to end each window first would never
+        # reach it. Read it here, settling it as the SDK does: a recorded
+        # success only counts once the status message says so.
+        report = client.api.deployments.report(deployment_id)
+        recorded = report_outcome(report.status)
+        if recorded == "failed":
+            raise DeploymentFailedError(uuid.UUID(deployment_id), report)
+        return report if recorded == "awaiting_approval" else None
+
     with console.status("listening to status updates!"):
-        unreachable_since = None
         while True:
             try:
-                report = client.api.deployments.wait(deployment_id, on_status=note)
+                report = wait_window()
             except DeploymentFailedError as ex:
                 _report_deployment_failure(deployment_id, ex.report, str(ex))
                 return WatchResult(WatchOutcome.FAILED, narrated(ex.report.status))
@@ -1607,6 +1794,10 @@ def watch_deployment_status(
                 continue
             except ReflexBuildError as ex:
                 return stopped_following(error_message(ex))
+            if report is None:
+                # The service answered throughout, so any outage is over.
+                unreachable_since = None
+                continue
             break
     if report.status == "AwaitingApproval":
         logger.log(
@@ -1678,6 +1869,11 @@ def _authenticate_on_browser() -> tuple[str, Me | None]:
         console.print(
             f"Opening {login.url} ... By connecting your account, you agree to "
             "Reflex Cloud [Terms of Service] and [Privacy Policy].",
+            markup=False,
+        )
+        console.print(
+            f"Your login code is {login.code}. Enter it on that page to approve "
+            "this login, and approve only a code shown here.",
             markup=False,
         )
 
@@ -1783,16 +1979,17 @@ def generate_config(interactive: bool = True, token: str | None = None) -> Path 
         token: An existing authentication token to use instead of interactive auth.
 
     Returns:
-        The path of the config file written, or None if none was.
+        The path of the config file written, or None if a cloud.yml already exists.
 
     Raises:
-        click.exceptions.Exit: If authentication fails or user cancels operation.
+        Exit: If PyYAML is not installed, authentication fails or user cancels operation.
     """
     try:
         import yaml
     except ImportError:
         logger.error("Please install PyYAML to use this command: pip install pyyaml")
-        return None
+        # A failure, not "nothing to write": None would read as success to a caller.
+        raise click.exceptions.Exit(1) from None
 
     config_path = Path("cloud.yml")
     if config_path.exists():
