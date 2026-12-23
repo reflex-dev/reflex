@@ -1,0 +1,15 @@
+.web/
+.states/
+__pycache__/
+*.py[cod]
+*.db
+reflex.lock/
+requirements.txt
+assets/external/
+backend.zip
+frontend.zip
+logs/
+shots/*
+!shots/.gitkeep
+apps/app3m/
+apps/app3c/
