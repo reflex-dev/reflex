@@ -911,6 +911,47 @@ async def test_get_state_reads_while_the_default_executor_is_busy(
 
 
 @pytest.mark.asyncio
+async def test_close_stops_the_reader_threads(tmp_path: Path, monkeypatch, token: str):
+    """close() ends the threads that read state files, and a later read still works.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class ClosedReaderState(BaseState):
+        num: int = 0
+
+    def reader_threads() -> set[threading.Thread]:
+        return {
+            thread
+            for thread in threading.enumerate()
+            if thread.name.startswith("reflex-disk-state")
+        }
+
+    bs_token = BaseStateToken(ident=token, cls=ClosedReaderState)
+    before = reader_threads()
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 1
+    started = reader_threads() - before
+    assert len(started) == 1
+
+    await state_manager.close()
+    for thread in started:
+        await asyncio.to_thread(thread.join, 5)
+    assert [thread.is_alive() for thread in started] == [False]
+
+    state_manager.states.clear()
+    stored = await state_manager.get_state(bs_token)
+    assert isinstance(stored, ClosedReaderState)
+    assert stored.num == 1
+    await state_manager.close()
+
+
+@pytest.mark.asyncio
 async def test_set_state_recreates_a_removed_states_directory(
     tmp_path: Path, monkeypatch, token: str
 ):
