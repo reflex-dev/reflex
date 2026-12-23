@@ -45,6 +45,9 @@ import { uploadFiles } from "$/utils/helpers/upload";
 // the server-provided scripts runScript evaluates can call them too.
 export { getClientState, setClientState };
 
+// What `ArrayVar.contains` compiles to, exported for the same reason.
+export { pyArrayContains } from "$/utils/helpers/array";
+
 // Endpoint URLs.
 const EVENTURL = env.EVENT;
 
