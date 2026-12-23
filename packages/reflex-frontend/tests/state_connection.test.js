@@ -308,14 +308,7 @@ const mountConnectedLoop = async () => {
   return loop;
 };
 
-test.each([
-  ["a pointer press", () => window.dispatchEvent(new Event("pointerdown"))],
-  ["a key press", () => window.dispatchEvent(new Event("keydown"))],
-  [
-    "the page becoming visible",
-    () => document.dispatchEvent(new Event("visibilitychange")),
-  ],
-])("an event added after beforeunload waits until %s shows the page stayed", async (_name, stay) => {
+test("queued input cannot resume a leaving page before it becomes visible again", async () => {
   const loop = await mountConnectedLoop();
   const { socket } = loop;
 
@@ -329,7 +322,10 @@ test.each([
   expect(socket.connect).not.toHaveBeenCalled();
 
   // A download, a 204 or a declined beforeunload prompt keeps the page.
-  stay();
+  window.dispatchEvent(new Event("pointerdown"));
+  window.dispatchEvent(new KeyboardEvent("keydown", { repeat: true }));
+  expect(socket.connect).not.toHaveBeenCalled();
+  document.dispatchEvent(new Event("visibilitychange"));
   expect(socket.connect).toHaveBeenCalledTimes(1);
   socket.connected = true;
   await act(async () => socket.trigger("connect"));
@@ -337,7 +333,7 @@ test.each([
   await loop.unmount();
 });
 
-test("a page still there 10 s after beforeunload sends the events that waited", async () => {
+test("a page still there 1 s after beforeunload sends the events that waited", async () => {
   const loop = await mountConnectedLoop();
   const { socket } = loop;
   vi.useFakeTimers();
@@ -346,7 +342,7 @@ test("a page still there 10 s after beforeunload sends the events that waited", 
     await act(async () => {
       loop.addEvents([stateful]);
     });
-    await act(async () => vi.advanceTimersByTime(9999));
+    await act(async () => vi.advanceTimersByTime(999));
     expect(socket.connect).not.toHaveBeenCalled();
 
     await act(async () => vi.advanceTimersByTime(1));
@@ -355,6 +351,37 @@ test("a page still there 10 s after beforeunload sends the events that waited", 
     vi.useRealTimers();
   }
   await loop.unmount();
+});
+
+test("pagehide cancels the fallback even when events are queued", async () => {
+  const loop = await mountConnectedLoop();
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    window.dispatchEvent(new Event("pagehide"));
+    await act(async () => {
+      loop.addEvents([stateful]);
+      vi.advanceTimersByTime(2000);
+    });
+    expect(loop.socket.connect).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    await loop.unmount();
+  }
+});
+
+test("a canceled unload resumes an interrupted initial session", async () => {
+  const loop = await mountConnectedLoop();
+  vi.useFakeTimers();
+  try {
+    loop.socket.waitingForInitialSession = true;
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(loop.socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    await loop.unmount();
+  }
 });
 
 test("a page still there after beforeunload stays offline without an event to send", async () => {
@@ -389,9 +416,9 @@ test("an unmounted event loop is not reconnected by input or the end of the hold
     const removed = vi.spyOn(window, "removeEventListener");
     await loop.unmount();
 
-    // Released with the socket, not at the next input or after 10 s.
+    // Released with the socket, not at the next input or after the grace period.
     expect(removed.mock.calls.map(([type]) => type)).toEqual(
-      expect.arrayContaining(["pointerdown", "keydown"]),
+      expect.arrayContaining(["beforeunload", "pagehide"]),
     );
     expect(vi.getTimerCount()).toBe(0);
     window.dispatchEvent(new Event("pointerdown"));
@@ -425,7 +452,7 @@ test("a first connection still in progress at beforeunload is cancelled until th
   });
   expect(socket.connect).toHaveBeenCalledTimes(1);
 
-  window.dispatchEvent(new Event("pointerdown"));
+  document.dispatchEvent(new Event("visibilitychange"));
   expect(socket.connect).toHaveBeenCalledTimes(2);
 
   // A socket that never connected reports no disconnect to remove them.
@@ -449,7 +476,7 @@ test("a retry waiting for its backoff at beforeunload waits for the hold, then c
     await act(async () => socket.trigger("connect_error", new Error("down")));
 
     window.dispatchEvent(new Event("beforeunload"));
-    await act(async () => vi.advanceTimersByTime(9999));
+    await act(async () => vi.advanceTimersByTime(999));
     expect(socket.connect).toHaveBeenCalledTimes(1);
 
     // The page wanted a connection before the hold, so it connects at its end.
@@ -499,7 +526,7 @@ test("a page left while its connection waits for the session lock does not conne
     // Kept, the lock would keep every other new tab from connecting.
     expect(released).toBe(true);
 
-    window.dispatchEvent(new Event("pointerdown"));
+    document.dispatchEvent(new Event("visibilitychange"));
     expect(request).toHaveBeenCalledTimes(2);
     await act(async () => {
       grants[1]();

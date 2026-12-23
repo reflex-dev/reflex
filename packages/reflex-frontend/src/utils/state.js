@@ -79,10 +79,9 @@ const ERROR_TYPE_DISPATCH_MISSING = "dispatch_function_missing";
 const ERROR_TYPE_STATE_UPDATE = "state_update_processing_error";
 const ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
 
-// How long a page waits after beforeunload before it takes itself as staying
-// when nothing else shows it: the document a navigation leaves lives until the
-// next one commits, and a reconnect meanwhile hydrates the route being left.
-const UNLOAD_HOLD_MS = 10000;
+// A canceled navigation, a download or a 204 can leave the page alive
+// without a visibility event. Allow queued work to resume after a short grace.
+const UNLOAD_HOLD_MS = 1000;
 
 // These hostnames indicate that the backend and frontend are reachable via the same domain.
 // They are compared with URL.hostname, which gives an IPv6 address in brackets
@@ -1819,6 +1818,7 @@ export const connect = async (
   // is reported instead of sent. The page stays offline until browser storage
   // shrinks and it reloads: wait_connect stays set, so reconnect() does not
   // rebuild the hydrate.
+  let hydrateTooLarge = false;
   const { encoder } = socket.current.io;
   const encode = encoder.encode.bind(encoder);
   encoder.encode = (packet) => {
@@ -1836,6 +1836,7 @@ export const connect = async (
       const error = new Error(
         `Hydration payload (${size} ${unit}) exceeds the server limit (${engine._maxPayload} ${unit}). Reduce browser storage data and reload.`,
       );
+      hydrateTooLarge = true;
       error.code = ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE;
       console.error(error.message);
       setConnectErrors((errors) => [...errors.slice(-9), error]);
@@ -1859,6 +1860,7 @@ export const connect = async (
       socket.current &&
       !socket.current.connected &&
       !socket.current.wait_connect &&
+      !hydrateTooLarge &&
       !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
@@ -1934,50 +1936,37 @@ export const connect = async (
     }
   }
 
-  // Input after beforeunload: the navigation kept the page (a download, a 204,
-  // a beforeunload prompt the user declined).
-  function pageKept() {
-    endUnloadHold();
-    socket.current.leavingPage = false;
-    if (!socket.current.connected) {
-      socket.current.reconnect();
-    }
-  }
-
   let unloadHoldTimer;
-  // Whether the page was connecting when the hold began.
   let connectAfterHold = false;
   function endUnloadHold() {
     window.clearTimeout(unloadHoldTimer);
     connectAfterHold = false;
-    window.removeEventListener("pointerdown", pageKept, true);
-    window.removeEventListener("keydown", pageKept, true);
   }
 
-  // Registered while the socket is connected or attempting to connect.
-  const disconnectTrigger = (event) => {
-    if (!socket.current) {
-      return;
+  function resumeAfterHold() {
+    if (socket.current !== currentSocket || !currentSocket.leavingPage) return;
+    if (document.visibilityState !== "visible") return;
+    const reconnect =
+      connectAfterHold ||
+      currentSocket.waitingForInitialSession ||
+      event_queue.length > 0;
+    endUnloadHold();
+    currentSocket.leavingPage = false;
+    if (reconnect && !currentSocket.connected) {
+      currentSocket.reconnect();
     }
-    // The page lives until the next one commits, and its intervals and
-    // effects still add events. Reconnecting for them would hydrate the
-    // route being left and run its on_load handlers again, as would an
-    // attempt in progress, waiting for the session lock or for its retry,
-    // so they wait until the page shows that the navigation kept it.
-    socket.current.leavingPage = true;
-    window.addEventListener("pointerdown", pageKept, true);
-    window.addEventListener("keydown", pageKept, true);
+  }
+
+  const disconnectTrigger = () => {
+    if (socket.current !== currentSocket || hydrateTooLarge) return;
+    currentSocket.leavingPage = true;
+    // A double click or repeating key can reach the departing document.
+    // Do not let input end the hold. Start the grace period in a new task
+    // so time spent inside the browser's unload prompt does not count.
     window.clearTimeout(unloadHoldTimer);
     unloadHoldTimer = window.setTimeout(() => {
-      // As after any deliberate disconnect, only an event reconnects a page
-      // that was connected.
-      const reconnect = connectAfterHold || isStateful();
-      endUnloadHold();
-      socket.current.leavingPage = false;
-      if (reconnect && !socket.current.connected) {
-        socket.current.reconnect();
-      }
-    }, UNLOAD_HOLD_MS);
+      unloadHoldTimer = window.setTimeout(resumeAfterHold, UNLOAD_HOLD_MS);
+    }, 0);
     if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
       socket.current.disconnect();
@@ -1994,6 +1983,9 @@ export const connect = async (
   };
 
   const pagehideHandler = (event) => {
+    // A committed navigation must not be undone by the fallback timer.
+    endUnloadHold();
+    currentSocket.leavingPage = true;
     if (!socket.current?.connected) {
       return;
     }
@@ -2101,7 +2093,9 @@ export const connect = async (
     const try_reconnect =
       reason !== "io server disconnect" && reason !== "io client disconnect";
     window.removeEventListener("beforeunload", disconnectTrigger);
-    window.removeEventListener("pagehide", pagehideHandler);
+    if (!currentSocket.leavingPage) {
+      window.removeEventListener("pagehide", pagehideHandler);
+    }
     if (try_reconnect) {
       // Attempt to reconnect transient non-intentional disconnects.
       socket.current.reconnect();
