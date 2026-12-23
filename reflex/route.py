@@ -155,6 +155,9 @@ def route_specificity(keyworded_route: str) -> tuple[int, int, int]:
 def get_route_regex(keyworded_route: str) -> re.Pattern:
     """Get the regex pattern for a route with keywords.
 
+    ``get_router`` no longer matches with these patterns, but they remain the
+    definition its trie is tested against.
+
     Args:
         keyworded_route: The route with keywords.
 
@@ -300,11 +303,12 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         routes: A list of routes to match against.
 
     Returns:
-        A function that takes a path and returns the first matching route,
-        or None if no match is found.
+        A function that takes a path and returns the best-ranked matching
+        route, or None if no route matches.
 
     Raises:
-        ValueError: If a catch-all segment is not the last segment of a route.
+        ValueError: If a ``[[...splat]]`` segment is not the last segment of a
+            route.
     """
     keyworded_routes = {
         replace_brackets_with_keywords(route): route for route in routes
@@ -316,7 +320,7 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
     no_rank = len(ranked_routes)
     root = _RouteNode(no_rank)
     index_rank = no_rank
-    for rank, (keyworded_route, _) in enumerate(ranked_routes):
+    for rank, (keyworded_route, route) in enumerate(ranked_routes):
         if keyworded_route == constants.PageNames.INDEX_ROUTE:
             # The index route matches the root path only.
             index_rank = min(index_rank, rank)
@@ -324,10 +328,11 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         node = root
         node.min_rank = min(node.min_rank, rank)
         *parts, last = keyworded_route.split("/")
-        for part in parts:
-            if part == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:
-                msg = f"Catchall pattern `{constants.RouteRegex.SPLAT_CATCHALL}` must be at the end of the route."
+        for part, original in zip(parts, route.split("/"), strict=False):
+            if original == constants.RouteRegex.SPLAT_CATCHALL:
+                msg = f"Catchall pattern `{original}` must be at the end of the route."
                 raise ValueError(msg)
+            # A static segment spelled like the catch-all keyword is a literal here.
             node = node.child(part, no_rank)
             node.min_rank = min(node.min_rank, rank)
         if last == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:
@@ -357,11 +362,12 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         if path == "index":
             path = ""
         best = index_rank if not path else no_rank
-        segments = path.split("/")
+        # Folding case leaves "/" and newlines alone, so fold the path once.
+        segments = _fold_case(path).split("/")
         catchall_from = 0
         if "\n" in path:
             catchall_from = max(i for i, s in enumerate(segments) if "\n" in s) + 1
-        best = _match(root, [_fold_case(s) for s in segments], 0, catchall_from, best)
+        best = _match(root, segments, 0, catchall_from, best)
         return ranked_routes[best][1] if best < no_rank else None
 
     return get_route

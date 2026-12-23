@@ -1,7 +1,5 @@
 """Benchmarks for route construction and matching."""
 
-import re
-
 import pytest
 from pytest_codspeed import BenchmarkFixture
 
@@ -82,20 +80,12 @@ def test_route_matching(count: int, benchmark: BenchmarkFixture):
 
 @pytest.mark.parametrize("count", [10, 100, 1000])
 def test_route_table_construction(count: int, benchmark: BenchmarkFixture):
-    """Benchmark cold regex construction and route ordering.
-
-    ``re.purge()`` runs in per-round setup so every measured round compiles
-    the route patterns instead of hitting the ``re`` module's pattern cache.
+    """Benchmark ranking the routes and building the route trie.
 
     Args:
         count: Number of routes.
         benchmark: The CodSpeed benchmark fixture.
     """
     routes = _routes(count)
-
-    def purge_regex_cache():
-        """Clear the ``re`` module cache so each round compiles cold."""
-        re.purge()
-
-    router = benchmark.pedantic(lambda: get_router(routes), setup=purge_regex_cache)
+    router = benchmark(lambda: get_router(routes))
     assert router("/posts/reflex") == "posts/[slug]"

@@ -267,6 +267,11 @@ ROUTE_POOL: tuple[str, ...] = (
     "shop/[[cat]]/[[sub]]",
     "a/[b]/[c]",
     "a/[[b]]/[[...splat]]",
+    # Static segments spelled like the keywords replace_brackets_with_keywords
+    # writes, which verify_route_validity accepts as slugs.
+    "posts/__SINGLE_SEGMENT__",
+    "a/__DOUBLE_SEGMENT__",
+    "docs/__DOUBLE_CATCHALL_SEGMENT__",
 )
 SEGMENT_POOL: tuple[str, ...] = (
     "",
@@ -291,6 +296,9 @@ SEGMENT_POOL: tuple[str, ...] = (
     "\N{KELVIN SIGN}it",  # lowercases to an ASCII k outside ASCII folding
     "\N{LATIN SMALL LETTER E WITH ACUTE}",
     "a\nb",
+    "__SINGLE_SEGMENT__",
+    "__DOUBLE_SEGMENT__",
+    "__DOUBLE_CATCHALL_SEGMENT__",
 )
 
 
@@ -364,3 +372,18 @@ def test_get_router_rejects_catchall_before_the_last_segment():
         match=r"^Catchall pattern `\[\[\.\.\.splat\]\]` must be at the end of the route\.$",
     ):
         get_router(["docs/[[...splat]]/edit"])
+
+
+def test_get_router_keeps_a_static_segment_spelled_like_the_catchall_keyword():
+    """A page whose static segment is the catch-all keyword still resolves.
+
+    ``verify_route_validity`` accepts the segment as a slug, so the router must
+    not reject the route the app registered.
+    """
+    route = "docs/__DOUBLE_CATCHALL_SEGMENT__/edit"
+    verify_route_validity(route)
+    router = get_router(["index", route])
+    assert router("/docs/__DOUBLE_CATCHALL_SEGMENT__/edit") == route
+    assert router("/docs/__double_catchall_segment__/edit/") == route
+    assert router("/docs/a/edit") is None
+    assert router("/") == "index"
