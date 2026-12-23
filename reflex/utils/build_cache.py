@@ -17,6 +17,7 @@ from typing import Protocol
 from reflex_base import constants
 from reflex_base.constants.base import Javascript
 from reflex_base.environment import environment
+from reflex_base.utils import console
 from typing_extensions import Buffer
 
 from reflex.utils import path_ops
@@ -26,7 +27,9 @@ logger = logging.getLogger(__name__)
 
 _CACHE_DIR = "reflex.build-cache"
 _INPUT_KEY = "input"
+_INPUTS_KEY = "inputs"
 _OUTPUT_KEY = "output"
+_ENVIRONMENT_INPUT = "environment"
 _GENERATED_ROOT_ENTRIES = {
     _CACHE_DIR,
     constants.Dirs.BUILD_DIR,
@@ -46,13 +49,39 @@ _VERSION_CHECK_PREFIXES = (
     "last_version_check_datetime_",
     "last_version_check_attempt_datetime_",
 )
-_IGNORED_BUILD_ENVIRONMENT_KEYS = {
+# Variables the stock build never reads, so they identify a session rather than
+# a build: Reflex's own switches, backend secrets, and the shell, terminal, SSH,
+# service-manager and CI-run identity. Values a custom build may embed, such as a
+# commit or build number, stay tracked.
+_IGNORED_BUILD_ENVIRONMENT_KEYS = frozenset({
+    "REFLEX_FRONTEND_BUILD_CACHE",
+    "REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV",
     "REFLEX_LOGLEVEL",
-    "SHLVL",
-    # Backend session secrets never reach the frontend build.
     "REFLEX_SECRET_KEY",
     "__REFLEX_GENERATED_SECRET_KEY",
-}
+    "_",
+    "OLDPWD",
+    "SHLVL",
+    "HOSTNAME",
+    "WINDOWID",
+    "SSH_AGENT_PID",
+    "SSH_AUTH_SOCK",
+    "SSH_CLIENT",
+    "SSH_CONNECTION",
+    "SSH_TTY",
+    "TERM_SESSION_ID",
+    "ITERM_SESSION_ID",
+    "TMUX",
+    "TMUX_PANE",
+    "STY",
+    "GPG_TTY",
+    "XDG_SESSION_ID",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "GITHUB_RUN_ID",
+    "GITHUB_RUN_ATTEMPT",
+})
 
 
 class _Digest(Protocol):
@@ -255,28 +284,36 @@ def _tree_digest(root: Path, *, inputs: bool = False) -> str:
     return digest.hexdigest()
 
 
-def _build_environment() -> list[tuple[str, str]]:
-    """Return the effective build environment, excluding documented non-inputs.
+def _build_environment() -> dict[str, str]:
+    """Fingerprint the effective build environment, excluding documented non-inputs.
 
     Returns:
-        Sorted environment key-value pairs passed to the frontend build.
+        A digest of each tracked variable's value, by name. The snapshot keeps
+        this mapping to name what changed on a miss, so it never holds a value.
     """
-    return sorted(
-        (key, value)
+    ignored = _IGNORED_BUILD_ENVIRONMENT_KEYS
+    if custom := environment.REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV.get():
+        ignored = ignored.union(name.strip() for name in custom.split(","))
+    return {
+        key: hashlib.sha256(
+            f"{key}={value}".encode(errors="surrogateescape")
+        ).hexdigest()[:16]
         for key, value in frontend_env(os.environ).items()
-        if key not in _IGNORED_BUILD_ENVIRONMENT_KEYS
-    )
+        if key not in ignored
+    }
 
 
-def _input_digest(web_dir: Path, command: Sequence[str | Path]) -> str:
-    """Fingerprint local build inputs and the executing runtime.
+def _input_fingerprint(
+    web_dir: Path, command: Sequence[str | Path]
+) -> dict[str, object]:
+    """Fingerprint local build inputs and the executing runtime, by input.
 
     Args:
         web_dir: Resolved frontend working directory.
         command: Production export command.
 
     Returns:
-        A digest suitable for comparing builds on this machine.
+        JSON-compatible fingerprints of the build inputs on this machine.
 
     Raises:
         OSError: Installed dependencies or a runtime are missing.
@@ -292,24 +329,63 @@ def _input_digest(web_dir: Path, command: Sequence[str | Path]) -> str:
     for runtime in sorted(runtime_paths):
         path = Path(shutil.which(runtime) or runtime).resolve(strict=True)
         info = path.stat()
-        runtimes.append((
+        # Lists, like the snapshot's JSON, so a reloaded fingerprint compares equal.
+        runtimes.append([
             str(path),
             info.st_dev,
             info.st_ino,
             info.st_size,
             info.st_mtime_ns,
             info.st_ctime_ns,
-        ))
-    payload = [
-        4,  # Discard snapshots that omitted custom build environment inputs.
-        str(web_dir),
-        constants.Reflex.VERSION,
-        [str(arg) for arg in command],
-        runtimes,
-        _build_environment(),
-        _tree_digest(web_dir, inputs=True),
-    ]
-    return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+        ])
+    return {
+        "workspace": str(web_dir),
+        "reflex": constants.Reflex.VERSION,
+        "command": [str(arg) for arg in command],
+        "runtimes": runtimes,
+        _ENVIRONMENT_INPUT: _build_environment(),
+        "sources": _tree_digest(web_dir, inputs=True),
+    }
+
+
+def _fingerprint_key(fingerprint: dict[str, object]) -> str:
+    """Reduce an input fingerprint to the key a snapshot is published under.
+
+    Args:
+        fingerprint: The build input fingerprints.
+
+    Returns:
+        A digest suitable for comparing builds on this machine.
+    """
+    return hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+
+
+def _changed_inputs(previous: object, current: dict[str, object]) -> list[str]:
+    """Name the inputs that differ between a snapshot and the current build.
+
+    Args:
+        previous: The fingerprints recorded with the snapshot.
+        current: The current build's fingerprints.
+
+    Returns:
+        Changed input names, with the variables behind an environment change.
+    """
+    if not isinstance(previous, dict):
+        return ["snapshot format"]
+    changed = []
+    for name, value in current.items():
+        before = previous.get(name)
+        if before == value:
+            continue
+        if isinstance(before, dict) and isinstance(value, dict):
+            variables = sorted(
+                key
+                for key in before.keys() | value.keys()
+                if before.get(key) != value.get(key)
+            )
+            name = f"{name} ({', '.join(variables)})"
+        changed.append(name)
+    return changed
 
 
 class _FrontendBuildCache:
@@ -329,7 +405,8 @@ class _FrontendBuildCache:
         for abandoned in self.directory.glob("pending-*"):
             shutil.rmtree(abandoned, ignore_errors=True)
         self.current = self.directory / "current"
-        self.key = _input_digest(web_dir, command)
+        self.inputs = _input_fingerprint(web_dir, command)
+        self.key = _fingerprint_key(self.inputs)
         self.pending: Path | None = None
 
     def restore(self) -> bool:
@@ -343,13 +420,23 @@ class _FrontendBuildCache:
             if self.current.is_symlink() or snapshot.is_symlink():
                 return False
             metadata = json.loads((self.current / "metadata.json").read_text())
-            if metadata != {_INPUT_KEY: self.key, _OUTPUT_KEY: _tree_digest(snapshot)}:
+            if not isinstance(metadata, dict):
+                return False
+            if metadata.get(_INPUT_KEY) != self.key:
+                changed = _changed_inputs(metadata.get(_INPUTS_KEY), self.inputs)
+                logger.info(
+                    f"Not reusing the cached frontend build: {', '.join(changed)} changed."
+                )
+                return False
+            if metadata.get(_OUTPUT_KEY) != _tree_digest(snapshot):
+                logger.info("Not reusing the cached frontend build: it is damaged.")
                 return False
             _remove_cache_entry(self.web_dir / constants.Dirs.BUILD_DIR)
             shutil.copytree(snapshot, self.web_dir / constants.Dirs.BUILD_DIR)
         except (OSError, ValueError):
             return False
-        logger.info("Reusing cached production frontend build.")
+        # Visible at the CLI's default level, which hides info during an export.
+        console.print("Reusing cached production frontend build.")
         return True
 
     def capture(self) -> None:
@@ -367,13 +454,14 @@ class _FrontendBuildCache:
             (self.pending / "metadata.json").write_text(
                 json.dumps({
                     _INPUT_KEY: self.key,
+                    _INPUTS_KEY: self.inputs,
                     _OUTPUT_KEY: output_digest,
                 })
             )
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             self.close()
-            logger.debug(
-                "Could not snapshot frontend output; continuing without caching."
+            logger.warning(
+                f"Could not snapshot the frontend build; continuing without caching: {error}"
             )
 
     def commit(self) -> None:
@@ -381,14 +469,17 @@ class _FrontendBuildCache:
         if self.pending is None:
             return
         try:
-            if _input_digest(self.web_dir, self.command) != self.key:
+            if _input_fingerprint(self.web_dir, self.command) != self.inputs:
+                logger.warning(
+                    "Not caching the frontend build: its inputs changed while it ran."
+                )
                 return
             _remove_cache_entry(self.current)
             self.pending.replace(self.current)
             self.pending = None
-        except (OSError, ValueError):
-            logger.debug(
-                "Could not publish frontend cache; continuing without caching."
+        except (OSError, ValueError) as error:
+            logger.warning(
+                f"Could not publish the frontend build cache; continuing without caching: {error}"
             )
 
     def close(self) -> None:
@@ -412,8 +503,7 @@ def frontend_build_cache(
         A cache handle, or None when disabled, when the workspace lock could not
         be taken, or when local inputs cannot be tracked.
     """
-    with path_ops.file_lock(web_dir) as lock:
-        web_dir = lock.path
+    with path_ops.file_lock(web_dir) as web_dir:
         directory = web_dir / _CACHE_DIR
         enabled = (
             environment.REFLEX_FRONTEND_BUILD_CACHE.get() and not constants.IS_WINDOWS
@@ -424,17 +514,17 @@ def frontend_build_cache(
                 # A forced fresh build must not leave an older reusable snapshot,
                 # with or without the lock: losing one can never reuse bad output.
                 _remove_cache_entry(directory)
-            elif not lock.acquired:
+            elif not path_ops.holds_lock(web_dir):
                 # Restore, capture, publication and cleanup all assume that no
                 # other build is touching the workspace.
-                logger.debug(
-                    "Frontend cache skipped: the workspace lock is unavailable."
+                logger.warning(
+                    "Frontend build cache skipped: the workspace lock is unavailable."
                 )
             elif not directory.is_symlink():
                 cache = _FrontendBuildCache(web_dir, command)
-        except (OSError, ValueError):
-            logger.debug(
-                "Frontend cache unavailable; running a fresh production build."
+        except (OSError, ValueError) as error:
+            logger.warning(
+                f"Frontend build cache unavailable; running a fresh production build: {error}"
             )
         try:
             yield cache

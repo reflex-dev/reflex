@@ -740,13 +740,16 @@ def test_file_lock_serializes_processes_and_reenters_in_thread(tmp_path: Path):
     assert child.exitcode == 0
 
 
-def test_file_lock_reports_whether_the_lock_is_held(
+def test_holds_lock_reports_whether_the_lock_is_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """The handle says whether the OS lock is held, and nested blocks inherit it."""
+    """holds_lock is true only inside a block that took the lock, nested or not."""
+    assert not path_ops.holds_lock(tmp_path)
     with path_ops.file_lock(tmp_path) as outer, path_ops.file_lock(tmp_path) as inner:
-        assert outer == path_ops.FileLockHandle(tmp_path.resolve(), True)
-        assert inner.acquired
+        assert outer == inner == tmp_path.resolve()
+        assert path_ops.holds_lock(tmp_path)
+        assert not path_ops.holds_lock(tmp_path / "other")
+    assert not path_ops.holds_lock(tmp_path)
 
     def lock_file(*args):
         """Simulate an unavailable OS lock."""
@@ -756,9 +759,9 @@ def test_file_lock_reports_whether_the_lock_is_held(
         monkeypatch.setattr(msvcrt, "locking", lock_file)
     else:
         monkeypatch.setattr(fcntl, "flock", lock_file)
-    with path_ops.file_lock(tmp_path) as outer, path_ops.file_lock(tmp_path) as inner:
-        assert outer == path_ops.FileLockHandle(tmp_path.resolve(), False)
-        assert not inner.acquired
+    with path_ops.file_lock(tmp_path) as outer, path_ops.file_lock(tmp_path):
+        assert outer == tmp_path.resolve()
+        assert not path_ops.holds_lock(tmp_path)
     assert path_ops._held_locks.paths == {}
 
 

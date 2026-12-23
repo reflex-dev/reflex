@@ -17,7 +17,6 @@ import threading
 import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import NamedTuple
 
 from reflex_base.config import get_config
 from reflex_base.environment import environment
@@ -289,16 +288,6 @@ def _lock_descriptor(descriptor: int) -> None:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
 
 
-class FileLockHandle(NamedTuple):
-    """What ``file_lock`` yields while its block runs."""
-
-    path: Path
-    """The resolved target path."""
-
-    acquired: bool
-    """Whether this thread holds the OS lock, directly or through an outer block."""
-
-
 #: The errors with which a non-blocking lock reports another holder.
 _LOCK_CONTENTION_ERRNOS = frozenset({
     errno.EACCES,
@@ -391,7 +380,7 @@ def is_locked(path: Path) -> bool:
 
 
 @contextlib.contextmanager
-def file_lock(path: str | Path) -> Iterator[FileLockHandle]:
+def file_lock(path: str | Path) -> Iterator[Path]:
     """Lock a file or directory across processes, or proceed unlocked if unavailable.
 
     The lock is a sidecar in Reflex's per-user data directory, so it never
@@ -403,17 +392,17 @@ def file_lock(path: str | Path) -> Iterator[FileLockHandle]:
         path: The file or directory to lock.
 
     Yields:
-        The resolved target path and whether the lock is held. Callers must still
-        write atomically because read-only lock directories and unsupported locks
-        use an unlocked fallback; work that needs exclusive access checks
-        ``acquired`` and skips itself without it.
+        The resolved target path. Callers must still write atomically because
+        read-only lock directories and unsupported locks use an unlocked
+        fallback; work that needs exclusive access asks ``holds_lock`` and skips
+        itself without it.
     """
     target = Path(path).resolve()
     held: dict[Path, bool] | None = getattr(_held_locks, "paths", None)
     if held is None:
         held = _held_locks.paths = {}
     if target in held:
-        yield FileLockHandle(target, held[target])
+        yield target
         return
     owner_pid = os.getpid()
     lock_fd = None
@@ -429,7 +418,7 @@ def file_lock(path: str | Path) -> Iterator[FileLockHandle]:
         except OSError as error:
             logger.debug(f"Cannot lock {target}; proceeding unlocked: {error}")
         held[target] = locked
-        yield FileLockHandle(target, locked)
+        yield target
     finally:
         # A forked child leaving an inherited block owns neither the lock nor
         # the descriptor; its parent releases both.
@@ -476,6 +465,20 @@ def _write_json_file(file_path: Path, value: object) -> None:
         raise
 
 
+def holds_lock(path: str | Path) -> bool:
+    """Whether the current thread holds the OS lock on ``path``.
+
+    Args:
+        path: The file or directory passed to ``file_lock``.
+
+    Returns:
+        True inside a ``file_lock`` block that took the lock, directly or through
+        an outer block; False outside one or when the lock fell back to unlocked.
+    """
+    held: dict[Path, bool] | None = getattr(_held_locks, "paths", None)
+    return bool(held) and held.get(Path(path).resolve(), False)
+
+
 def update_json_file(file_path: str | Path, update_dict: dict[str, object]) -> None:
     """Update the contents of a json file.
 
@@ -483,8 +486,7 @@ def update_json_file(file_path: str | Path, update_dict: dict[str, object]) -> N
         file_path: the path to the JSON file.
         update_dict: object to update json.
     """
-    with file_lock(file_path) as lock:
-        fp = lock.path
+    with file_lock(file_path) as fp:
         fp.parent.mkdir(parents=True, exist_ok=True)
         # An absent or empty file represents an empty JSON object.
         json_object: dict[str, object] = {}

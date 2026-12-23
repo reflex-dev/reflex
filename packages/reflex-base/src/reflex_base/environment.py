@@ -831,6 +831,10 @@ class EnvironmentVariables:
     # External/time-dependent build inputs require a forced fresh build.
     REFLEX_FRONTEND_BUILD_CACHE: EnvVar[bool] = env_var(False)
 
+    # Comma-separated environment variables the frontend build cache does not
+    # count as build inputs, on top of its built-in list of session variables.
+    REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV: EnvVar[str | None] = env_var(None)
+
     # The npm registry to use.
     NPM_CONFIG_REGISTRY: EnvVar[str | None] = env_var(None)
 

@@ -215,9 +215,12 @@ REFLEX_FRONTEND_BUILD_CACHE=true reflex deploy
 ```
 
 The same option works with `reflex export` and production-mode `reflex run`.
-It is disabled by default. On a cache hit, Reflex restores the pristine JavaScript
+It is disabled by default. On a cache hit, Reflex prints
+`Reusing cached production frontend build.`, restores the pristine JavaScript
 build, then runs post-build plugins, fallback generation, compression, and frontend
 path processing again. Python compilation and the normal dependency checks still run.
+Only the most recent build is kept: alternating between two configurations from one
+checkout, such as a staging and a production `api_url`, rebuilds every time.
 
 Enable this option only when build output is determined by the tracked local inputs.
 Prerendering, Vite plugins, and custom export scripts can read remote data, the clock,
@@ -225,18 +228,30 @@ or files outside `.web`; changes to those inputs require a fresh build. Source a
 asset fingerprints cover file content, path, and mode but not modification times or
 other filesystem metadata, so a custom build that reads those must also keep caching
 disabled. When the workspace lock described below cannot be taken, the cache is
-bypassed and a fresh build runs. Run with
+bypassed with a warning and a fresh build runs. Run with
 `REFLEX_FRONTEND_BUILD_CACHE=false` to force one and discard the previous snapshot,
 or remove `.web/reflex.build-cache`. Re-enabling the option then populates a new cache.
 
 The cache checks generated frontend source, assets and configuration within `.web`,
-the effective build environment (including custom variables read by export scripts),
-runtime identity, and installed dependency file metadata. Only `REFLEX_LOGLEVEL`
-and the shell nesting level `SHLVL` are excluded from the environment fingerprint.
-Custom builds that use either excluded variable as an input should keep caching disabled.
-It also verifies snapshot file contents before restoring them. Use it on a local
+the build environment, runtime identity, and installed dependency file metadata.
+Every environment variable counts as a build input, including custom variables read
+by export scripts, except the ones that identify a session rather than a build:
+Reflex's own cache and log-level switches, the backend secret key, and the shell,
+terminal, SSH, service-manager and CI-run variables (`SHLVL`, `OLDPWD`, `HOSTNAME`,
+`SSH_CLIENT`, `SSH_AUTH_SOCK`, `TERM_SESSION_ID`, `TMUX`, `INVOCATION_ID`,
+`GITHUB_RUN_ID` and the like). Name further variables your build does not read in
+`REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV`, comma-separated, so changing them does not
+force a rebuild; a custom build that reads an excluded variable should keep caching
+disabled. On a miss against an existing snapshot, `--loglevel info` names the inputs
+that changed, down to the environment variables. The snapshot records a digest of
+each tracked variable's value, never the value itself.
+The cache also verifies snapshot file contents before restoring them. Use it on a local
 macOS or Linux filesystem that reports file modification and change timestamps
 reliably; the cache is bypassed on Windows and when links lead outside tracked inputs.
+Installed dependencies are identified by file metadata, so reinstalling `node_modules`,
+or a package manager that hard-links package files from a shared cache (bun's default
+on Linux), forces a rebuild. The cache serves repeated builds on one machine from one
+install; build output baked into an image or shared across machines is out of scope.
 
 Generated build output, `.react-router`, the dependency-install cache marker, and
 the top-level `node_modules/.vite`, `.vite-temp`, and `.cache` directories are

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import multiprocessing
 import os
 import signal
@@ -17,6 +18,12 @@ from reflex.compiler import utils as compiler_utils
 from reflex.plugins import Plugin
 from reflex.utils import build, build_cache
 from reflex.utils import export as export_utils
+
+# The cache is disabled on Windows, where these builds would pass without
+# exercising it; test_windows_never_caches covers that path on every platform.
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="Frontend build cache is disabled on Windows"
+)
 
 
 @pytest.fixture
@@ -74,7 +81,6 @@ def cached_build(
     return web, config, process
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
 def test_unchanged_build_reuses_pristine_output(cached_build, mocker: MockerFixture):
     """Reuse Vite output while executing post-build work on every invocation."""
     web, config, process = cached_build
@@ -98,7 +104,6 @@ def test_unchanged_build_reuses_pristine_output(cached_build, mocker: MockerFixt
     assert compress.call_count == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
 def test_telemetry_timestamps_do_not_invalidate_build(cached_build):
     """Private run and per-package version timestamps do not affect build output."""
     web, _, process = cached_build
@@ -134,6 +139,16 @@ def test_changed_build_inputs_rebuild(cached_build, name: str):
     assert process.call_count == 2
 
 
+def test_windows_never_caches(cached_build, monkeypatch):
+    """Windows runs a fresh build every time and keeps no snapshot."""
+    web, _, process = cached_build
+    monkeypatch.setattr(build_cache.constants, "IS_WINDOWS", True)
+    build.build()
+    build.build()
+    assert process.call_count == 2
+    assert not (web / "reflex.build-cache").exists()
+
+
 def test_dependency_edit_with_restored_mtime_rebuilds(cached_build):
     """POSIX ctime detects same-length dependency edits even if mtime is restored."""
     web, _, process = cached_build
@@ -146,8 +161,9 @@ def test_dependency_edit_with_restored_mtime_rebuilds(cached_build):
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
-def test_unavailable_lock_bypasses_cache(cached_build, monkeypatch, tmp_path: Path):
+def test_unavailable_lock_bypasses_cache(
+    cached_build, monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
     """Without the workspace lock, no snapshot is restored, captured, or published."""
     web, _, process = cached_build
     build.build()
@@ -156,9 +172,13 @@ def test_unavailable_lock_bypasses_cache(cached_build, monkeypatch, tmp_path: Pa
     # A regular file cannot contain the lock directory, so the lock falls back.
     monkeypatch.setenv("REFLEX_DIR", str(tmp_path / "runtime"))
     (web / "app/page.js").write_text("changed")
-    build.build()
-    build.build()
+    with caplog.at_level(logging.WARNING, logger=build_cache.logger.name):
+        build.build()
+        build.build()
     assert process.call_count == 3
+    assert [record.getMessage() for record in caplog.records] == [
+        "Frontend build cache skipped: the workspace lock is unavailable."
+    ] * 2
     assert (web / "build/client/index.html").read_text() == "changed"
     assert (
         sorted(path.name for path in (web / "reflex.build-cache").iterdir())
@@ -166,7 +186,6 @@ def test_unavailable_lock_bypasses_cache(cached_build, monkeypatch, tmp_path: Pa
     )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
 def test_disabled_cache_discards_snapshot_without_lock(
     cached_build, monkeypatch, tmp_path: Path
 ):
@@ -201,9 +220,6 @@ def test_build_environment_change_rebuilds(cached_build, monkeypatch):
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(
-    os.name == "nt", reason="Frontend build cache is disabled on Windows"
-)
 @pytest.mark.parametrize("name", ["APP_RELEASE", "CI", "npm_config_custom"])
 def test_custom_build_environment_changes_refresh_output(
     cached_build, monkeypatch, name
@@ -250,9 +266,6 @@ def test_effective_frontend_environment_is_fingerprinted(cached_build, monkeypat
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(
-    os.name == "nt", reason="Frontend build cache is disabled on Windows"
-)
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -260,12 +273,17 @@ def test_effective_frontend_environment_is_fingerprinted(cached_build, monkeypat
         ("REFLEX_LOGLEVEL", "debug"),
         ("REFLEX_SECRET_KEY", "b" * 64),
         ("__REFLEX_GENERATED_SECRET_KEY", "c" * 64),
+        ("REFLEX_FRONTEND_BUILD_CACHE", "1"),
+        ("SSH_CLIENT", "198.51.100.7 51234 22"),
+        ("TERM_SESSION_ID", "w0t1p0"),
+        ("HOSTNAME", "build-container"),
+        ("GITHUB_RUN_ID", "123456789"),
     ],
 )
 def test_non_build_environment_change_reuses_cache(
     cached_build, monkeypatch, name, value
 ):
-    """Shell, logging and backend-secret values do not invalidate a build."""
+    """Reflex switches, secrets and session identity do not invalidate a build."""
     _, _, process = cached_build
     build.build()
     monkeypatch.setenv(name, value)
@@ -273,9 +291,65 @@ def test_non_build_environment_change_reuses_cache(
     assert process.call_count == 1
 
 
-@pytest.mark.skipif(
-    os.name == "nt", reason="Frontend build cache is disabled on Windows"
-)
+def test_user_ignored_environment_variables_reuse_cache(cached_build, monkeypatch):
+    """Variables named in REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV are not inputs."""
+    _, _, process = cached_build
+    monkeypatch.setenv(
+        "REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV", "APP_RELEASE, BUILD_ID"
+    )
+    monkeypatch.setenv("APP_RELEASE", "first")
+    build.build()
+    monkeypatch.setenv("APP_RELEASE", "second")
+    monkeypatch.setenv("BUILD_ID", "7")
+    build.build()
+    assert process.call_count == 1
+    monkeypatch.setenv("GIT_SHA", "abc123")
+    build.build()
+    assert process.call_count == 2
+
+
+def test_miss_names_changed_inputs(
+    cached_build, monkeypatch, caplog: pytest.LogCaptureFixture
+):
+    """A miss against an existing snapshot says which inputs changed."""
+    web, _, process = cached_build
+    monkeypatch.setenv("APP_RELEASE", "first")
+    build.build()
+    monkeypatch.setenv("APP_RELEASE", "second")
+    monkeypatch.setenv("CI", "true")
+    (web / "app/page.js").write_text("changed")
+    with caplog.at_level(logging.INFO, logger=build_cache.logger.name):
+        build.build()
+    assert process.call_count == 2
+    assert [record.getMessage() for record in caplog.records] == [
+        (
+            "Not reusing the cached frontend build: environment (APP_RELEASE, CI), "
+            "sources changed."
+        )
+    ]
+
+
+def test_snapshot_metadata_omits_environment_values(cached_build, monkeypatch):
+    """The snapshot names tracked variables without recording their values."""
+    web, _, _ = cached_build
+    monkeypatch.setenv("APP_RELEASE", "release-value-1")
+    build.build()
+    metadata = (web / "reflex.build-cache/current/metadata.json").read_text()
+    assert "release-value-1" not in metadata
+    assert "APP_RELEASE" in json.loads(metadata)["inputs"]["environment"]
+
+
+def test_hit_is_printed_at_every_log_level(cached_build, mocker: MockerFixture):
+    """A hit is reported through the console, which the export log level does not hide."""
+    _, _, process = cached_build
+    printed = mocker.patch.object(build_cache.console, "print")
+    build.build()
+    assert printed.call_count == 0
+    build.build()
+    assert process.call_count == 1
+    printed.assert_called_once_with("Reusing cached production frontend build.")
+
+
 @pytest.mark.parametrize(
     "name",
     [compiler_utils._ASSET_MANIFEST_FILENAME, disk_cache._MANIFEST_FILE],
@@ -321,14 +395,14 @@ def test_failed_post_build_is_retried(cached_build):
             raise RuntimeError(msg)
 
     config.plugins = [FailingPlugin()]
-    with pytest.raises(RuntimeError, match="plugin failed"):
+    with pytest.raises(RuntimeError) as error:
         build.build()
+    assert str(error.value) == "plugin failed"
     config.plugins = []
     build.build()
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache and fork require POSIX")
 def test_snapshot_of_killed_build_is_discarded(cached_build):
     """A build killed before publishing cannot leave its snapshot behind for good."""
     web, config, process = cached_build
@@ -357,7 +431,6 @@ def test_snapshot_of_killed_build_is_discarded(cached_build):
     assert [path.name for path in cache.iterdir()] == ["current"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
 def test_generated_dependency_caches_do_not_invalidate(cached_build):
     """Vite's transient dependency caches are excluded from tracked inputs."""
     web, _, process = cached_build
@@ -377,9 +450,6 @@ def test_damaged_snapshot_rebuilds(cached_build, mutation: str):
     web, _, process = cached_build
     build.build()
     current = web / "reflex.build-cache/current"
-    if os.name == "nt":
-        assert not current.exists()
-        return
     bundle = current / "build/client/bundle.js"
     if mutation == "missing":
         bundle.unlink()
@@ -415,7 +485,6 @@ def test_input_changed_during_build_is_not_cached(cached_build):
     assert (web / "build/client/index.html").read_text() == "changed during build"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Requires symlinks")
 @pytest.mark.parametrize("directory", ["app", "node_modules"])
 def test_external_symlink_bypasses_cache(cached_build, tmp_path: Path, directory: str):
     """Untracked external source or dependency targets force normal builds."""
@@ -428,7 +497,6 @@ def test_external_symlink_bypasses_cache(cached_build, tmp_path: Path, directory
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Requires symlinks")
 def test_external_redirect_between_internal_sources_rebuilds(cached_build, tmp_path):
     """Resolve intermediate links again before reusing their internal target's output."""
     web, _, process = cached_build
@@ -454,7 +522,6 @@ def test_external_redirect_between_internal_sources_rebuilds(cached_build, tmp_p
     assert (web / "build/client/index.html").read_text() == "second"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Requires symlinks")
 def test_internal_dependency_symlink_is_tracked(cached_build):
     """Normal package executable links remain cacheable and their targets are tracked."""
     web, _, process = cached_build
@@ -485,7 +552,6 @@ def test_source_file_membership_invalidates(cached_build, mutation: str):
     assert process.call_count == 2
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache uses POSIX change timestamps")
 def test_deleted_processed_output_restores_snapshot(cached_build):
     """The pristine snapshot can restore output deleted after a successful build."""
     web, _, process = cached_build
@@ -496,7 +562,6 @@ def test_deleted_processed_output_restores_snapshot(cached_build):
     assert (web / "build/client/index.html").read_text() == "original"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Requires symlinks")
 def test_link_into_ignored_dependency_cache_bypasses(cached_build):
     """A link cannot turn an excluded transient file into an untracked input."""
     web, _, process = cached_build
@@ -511,7 +576,6 @@ def test_link_into_ignored_dependency_cache_bypasses(cached_build):
     assert not (web / "reflex.build-cache/current").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Requires POSIX symlinks and modes")
 @pytest.mark.parametrize("entry", ["directory", "current"])
 def test_cache_symlink_never_changes_external_target(
     cached_build, tmp_path, monkeypatch, entry
@@ -534,7 +598,6 @@ def test_cache_symlink_never_changes_external_target(
     assert (external / "keep").read_text() == "keep"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache and flock require POSIX")
 @pytest.mark.parametrize("cache_modes", [(True, True), (True, False), (False, True)])
 def test_overlapping_builds_serialize(cached_build, cache_modes, mocker):
     """Another process cannot replace Vite output before capture and publication."""
@@ -603,7 +666,6 @@ def test_overlapping_builds_serialize(cached_build, cache_modes, mocker):
         assert not (web / "reflex.build-cache/current").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Cache and flock require POSIX")
 @pytest.mark.parametrize("second_cache_enabled", [True, False])
 def test_overlapping_exports_preserve_inputs_through_zip(
     cached_build, tmp_path, mocker, second_cache_enabled
