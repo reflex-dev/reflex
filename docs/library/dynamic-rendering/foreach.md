@@ -14,11 +14,11 @@ This is useful for dynamically rendering a list of items defined in a state.
 ```python demo exec
 class ForeachState(rx.State):
     colors: list[str] = [
-        "#E5484D",
-        "#12A594",
+        "#CE2C31",
+        "#008573",
         "#3E63DD",
         "#AD5700",
-        "#F76B15",
+        "#CC4E00",
         "#8E4EC6",
     ]
 
@@ -48,6 +48,19 @@ def foreach_example():
     )
 ```
 
+```python test
+def test_foreach_renders_each_color(demo):
+    labels = demo.locator(".rt-Text")
+    colors = ["#CE2C31", "#008573", "#3E63DD", "#AD5700", "#CC4E00", "#8E4EC6"]
+    expect(labels).to_have_text(colors)
+    expect(labels.first.locator("..")).to_have_css(
+        "background-color", "rgb(206, 44, 49)"
+    )
+    expect(labels.last.locator("..")).to_have_css(
+        "background-color", "rgb(142, 78, 198)"
+    )
+```
+
 The function can also take an index as a second argument.
 
 ```python demo exec
@@ -61,6 +74,15 @@ def foreach_example_index():
             ForeachState.colors, lambda color, index: colored_box_index(color, index)
         ),
         columns="2",
+    )
+```
+
+```python test
+def test_foreach_with_index(demo):
+    labels = demo.locator(".rt-Text")
+    expect(labels).to_have_text(["0", "1", "2", "3", "4", "5"])
+    expect(labels.first.locator("..")).to_have_css(
+        "background-color", "rgb(206, 44, 49)"
     )
 ```
 
@@ -89,6 +111,14 @@ def display_row(row: rx.Var[list[str]]):
 
 def nested_foreach_example():
     return rx.vstack(rx.foreach(NestedForeachState.numbers, display_row))
+```
+
+```python test
+def test_foreach_nested_lists(demo):
+    rows = demo.locator(".rt-Flex.rt-r-fd-row")
+    expect(rows).to_have_count(3)
+    for i, row in enumerate([["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]):
+        expect(rows.nth(i).locator("> div")).to_have_text(row)
 ```
 
 Below is a more complex example of foreach within a todo list.
@@ -164,6 +194,23 @@ def todo_example():
     )
 ```
 
+```python test
+def test_foreach_todo_list(demo):
+    expect(demo.get_by_role("heading")).to_have_text("Todos")
+    items = demo.get_by_role("listitem")
+    expect(items.locator("p")).to_have_text(["Write Code", "Sleep", "Have Fun"])
+    demo.get_by_placeholder("Add a todo...").fill("Learn Reflex")
+    demo.get_by_role("button", name="Add").click()
+    expect(items.locator("p")).to_have_text([
+        "Write Code",
+        "Sleep",
+        "Have Fun",
+        "Learn Reflex",
+    ])
+    items.filter(has_text="Sleep").get_by_role("button", name="Done").click()
+    expect(items.locator("p")).to_have_text(["Write Code", "Have Fun", "Learn Reflex"])
+```
+
 ## Keys
 
 By default, `rx.foreach` keys each rendered item by its index, so React matches the rendered components to items by position.
@@ -178,11 +225,13 @@ Reflex warns at compile time when an item keyed by its index has lifecycle event
 
 Items in a dictionary are passed to the render function as key-value pairs.
 When iterating over a dict, keys are coerced to strings in the `foreach` callback, even when the Python dictionary uses another key type.
-Using the color example, we can slightly modify the code to use dicts as shown below.
+
+The browser lists keys that are JavaScript array indices first, in ascending order, followed by other keys in insertion order.
+To preserve insertion order, build a list of pairs in Python with `list(color_chart.items())` and store it in state.
 
 ```python demo exec
 class SimpleDictForeachState(rx.State):
-    color_chart: dict[int, str] = {1: "#3E63DD", 2: "#E5484D", 3: "#12A594"}
+    color_chart: dict[int, str] = {3: "#008573", 1: "#3E63DD", 2: "#CE2C31"}
 
 
 def display_color(color: rx.Var[tuple[str, str]]):
@@ -196,15 +245,27 @@ def foreach_dict_example():
     )
 ```
 
+```python test
+def test_foreach_dict(demo):
+    labels = demo.locator(".rt-Text")
+    expect(labels).to_have_text(["1", "2", "3"])
+    for i, rgb in enumerate([
+        "rgb(62, 99, 221)",
+        "rgb(206, 44, 49)",
+        "rgb(0, 133, 115)",
+    ]):
+        expect(labels.nth(i).locator("..")).to_have_css("background-color", rgb)
+```
+
 Now let's show a more complex example with dicts using the color example.
 This example groups related hex colors in a dictionary and renders both the keys and values as swatches:
 
 ```python demo exec
 class ComplexDictForeachState(rx.State):
     color_chart: dict[str, list[str]] = {
-        "#8E4EC6": ["#E5484D", "#3E63DD"],
-        "#F76B15": ["#AD5700", "#E5484D"],
-        "#12A594": ["#3E63DD", "#AD5700"],
+        "#8E4EC6": ["#CE2C31", "#3E63DD"],
+        "#CC4E00": ["#AD5700", "#CE2C31"],
+        "#008573": ["#3E63DD", "#AD5700"],
     }
 
 
@@ -228,6 +289,21 @@ def foreach_complex_dict_example():
         columns="3",
         spacing="4",
     )
+```
+
+```python test
+def test_foreach_complex_dict(demo):
+    expect(demo.locator(".rt-Text")).to_have_text([
+        "#8E4EC6",
+        "#CE2C31",
+        "#3E63DD",
+        "#CC4E00",
+        "#AD5700",
+        "#CE2C31",
+        "#008573",
+        "#3E63DD",
+        "#AD5700",
+    ])
 ```
 
 ## API Reference

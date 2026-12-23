@@ -240,6 +240,9 @@ def _format_default(value: Any, *, is_factory: bool) -> str | None:
     if callable(value):
         name = getattr(value, "__qualname__", "") or getattr(value, "__name__", "")
         return None if not name or "<" in name else name
+    # The "argument omitted" sentinel's repr carries a memory address too.
+    if value is dataclasses.MISSING:
+        return "MISSING"
     return repr(value)
 
 

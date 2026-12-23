@@ -17,16 +17,19 @@ import pytest
 import pytest_asyncio
 from reflex_base.constants import Env
 from reflex_base.environment import environment
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
+    RedisPubSubMessage,
     StateManagerRedis,
+    _CachedStateLock,
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
-from reflex.istate.manager.token import BaseStateToken
+from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis, real_redis
@@ -71,6 +74,35 @@ class RedisAppObjectState(BaseState):
     """A root state holding an instance of an app-defined class."""
 
     _value: Any = None
+
+
+class StorageRoot(BaseState):
+    """The root of a tree whose substates each hold a browser storage var."""
+
+
+class CookieStorageState(StorageRoot):
+    """A substate holding a cookie."""
+
+    value: str = Cookie("")
+
+
+class LocalStorageState(StorageRoot):
+    """A substate holding a localStorage var."""
+
+    value: str = LocalStorage("")
+
+
+class CartStorageState(StorageRoot):
+    """A storage preference and persisted data sharing one expiry."""
+
+    sort: str = LocalStorage("")
+    items: int = 0
+
+
+class SessionStorageState(StorageRoot):
+    """A substate holding a sessionStorage var."""
+
+    value: str = SessionStorage("")
 
 
 @pytest.mark.asyncio
@@ -119,6 +151,37 @@ async def test_get_state_reuses_populated_tree_without_reading():
     await manager.close()
 
 
+@pytest.mark.asyncio
+async def test_get_state_keeps_a_state_attached_while_it_was_reading():
+    """A state another task attached during the read is not replaced by the one read.
+
+    A background task can call ``get_state`` without the lock, on a tree it
+    shares with the other tasks of its process. A task that holds the lock can
+    attach the same state, and write to it, before the read returns.
+    """
+    redis = mock_redis()
+    manager = StateManagerRedis(redis=redis)
+    token = BaseStateToken(ident="racing-read", cls=TreeFirst)
+    root = TreeRoot(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+
+    def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
+        attached.parent_state = root
+        root.substates[TreeFirst.get_name()] = attached
+        attached.first_value = 1
+        return [stale._serialize()]
+
+    redis.mget = AsyncMock(side_effect=read_while_another_task_attaches)
+
+    state = await manager.get_state(token, top_level=False, for_state_instance=root)
+
+    assert state is attached
+    assert root.substates == {TreeFirst.get_name(): attached}
+    assert attached.first_value == 1
+    await manager.close()
+
+
 @pytest.fixture
 def root_state() -> type[RedisTestState]:
 
@@ -143,11 +206,13 @@ async def _subscribed(state_manager: StateManagerRedis) -> StateManagerRedis:
 @pytest_asyncio.fixture(loop_scope="function")
 async def state_manager_redis(
     root_state: type[RedisTestState],
+    request: pytest.FixtureRequest,
 ) -> AsyncGenerator[StateManagerRedis]:
     """Get a StateManagerRedis with a real or mocked redis client.
 
     Args:
         root_state: The root state class.
+        request: Fixtures used by this test.
 
     Yields:
         The StateManagerRedis.
@@ -161,11 +226,15 @@ async def state_manager_redis(
         with contextlib.suppress(TimeoutError, asyncio.TimeoutError):
             await state_manager._ensure_lock_task_subscribed()
         test_start = time.monotonic()
-        yield state_manager
-        # None of the tests should have triggered a lock expiration.
-        assert (time.monotonic() - test_start) * 1000 < state_manager.lock_expiration
-
-    await state_manager.close()
+        try:
+            yield state_manager
+            # Short leases deliberately expire or renew during the test. Their
+            # fixture restores the default lifetime before this teardown runs.
+            if "short_lock_expiration" not in request.fixturenames:
+                elapsed_ms = (time.monotonic() - test_start) * 1000
+                assert elapsed_ms < state_manager.lock_expiration
+        finally:
+            await state_manager.close()
 
 
 @pytest_asyncio.fixture(loop_scope="function")
@@ -212,8 +281,8 @@ def event_log(state_manager_redis: StateManagerRedis) -> list[dict[str, Any]]:
 def event_log_on_update(state_manager_redis: StateManagerRedis) -> asyncio.Event:
     """Get the event for new event records being added to the redis event log.
 
-    Test is responsible for calling `.clear` before an operation when it needs
-    to detect a new event added afterward.
+    Wait for the events an operation causes with ``_wait_for_keyspace_events``:
+    the next event to arrive may not be the one a test expects.
 
     Args:
         state_manager_redis: The StateManagerRedis.
@@ -222,6 +291,58 @@ def event_log_on_update(state_manager_redis: StateManagerRedis) -> asyncio.Event
         The event that is set when new events are added to the redis event log.
     """
     return state_manager_redis.redis._internals["event_log_on_update"]  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _count_keyspace_events(
+    event_log: list[dict[str, Any]], key_suffix: bytes, operation: bytes
+) -> int:
+    """Count the logged keyspace events of an operation on matching keys.
+
+    Args:
+        event_log: The redis event log.
+        key_suffix: The end of the keys to count events of.
+        operation: The operation, such as ``b"set"`` or ``b"del"``.
+
+    Returns:
+        The number of matching events.
+    """
+    return sum(
+        1
+        for ev in event_log
+        if ev["channel"].endswith(key_suffix) and ev["data"] == operation
+    )
+
+
+async def _wait_for_keyspace_events(
+    event_log: list[dict[str, Any]],
+    event_log_on_update: asyncio.Event,
+    key_suffix: bytes,
+    operation: bytes,
+    count: int,
+) -> int:
+    """Wait until the event log holds a number of events of an operation.
+
+    A real redis delivers keyspace events on a connection of their own, so the
+    next logged event may be any of those an operation causes, not the one a
+    test expects.
+
+    Args:
+        event_log: The redis event log.
+        event_log_on_update: The event set when the event log grows.
+        key_suffix: The end of the keys to count events of.
+        operation: The operation, such as ``b"set"`` or ``b"del"``.
+        count: The number of events to wait for.
+
+    Returns:
+        The number of matching events, which may exceed count.
+    """
+    async with asyncio.timeout(5):
+        while (
+            logged := _count_keyspace_events(event_log, key_suffix, operation)
+        ) < count:
+            event_log_on_update.clear()
+            await event_log_on_update.wait()
+    return logged
 
 
 @pytest.mark.asyncio
@@ -517,8 +638,6 @@ async def test_modify_oplock(
     state_manager_2._debug_enabled = True
     state_manager_2._oplock_enabled = True
 
-    event_log_on_update.clear()
-
     # Initial modify should set count to 1
     async with state_manager_redis.modify_state(
         BaseStateToken(ident=token, cls=root_state),
@@ -533,14 +652,11 @@ async def test_modify_oplock(
     # The state should not be locked
     state_lock_1 = state_manager_redis._cached_states_locks.get(token)
     assert state_lock_1 is not None
-    assert not state_lock_1.locked()
+    assert not state_lock_1.lock.locked()
 
-    await event_log_on_update.wait()
-    lock_events_before = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"set"
-    ])
+    lock_events_before = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, b"lock", b"set", 1
+    )
     assert lock_events_before == 1
 
     # The second modify should NOT trigger another redis lock
@@ -548,85 +664,143 @@ async def test_modify_oplock(
         BaseStateToken(ident=token, cls=root_state),
     ) as new_state:
         new_state.count = 2
-        assert state_lock_1.locked()
+        assert state_lock_1.lock.locked()
 
-    lock_events_after = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"set"
-    ])
+    lock_events_after = _count_keyspace_events(event_log, b"lock", b"set")
 
     assert lock_events_before == lock_events_after
 
     # Contend the lock from another state manager
-    event_log_on_update.clear()
     async with state_manager_2.modify_state(
         BaseStateToken(ident=token, cls=root_state),
     ) as new_state:
         new_state.count = 3
         state_lock_2 = state_manager_2._cached_states_locks.get(token)
         assert state_lock_2 is not None
-        assert state_lock_2.locked()
+        assert state_lock_2.lock.locked()
 
     # The second manager should be holding the lease now
     lease_task_2 = state_manager_2._local_leases.get(token)
     assert lease_task_2 is not None
     assert not lease_task_2.done()
-    assert not state_lock_2.locked()
+    assert not state_lock_2.lock.locked()
 
     # Lease task 1 should be cancelled by the time we have modified the state
     assert lease_task_1.done()
     assert lease_task_1.cancelled()
     assert token not in state_manager_redis._local_leases
     assert token not in state_manager_redis._cached_states
+    assert token not in state_manager_redis._cached_states_locks
 
     # There should have been another redis lock taken.
-    await event_log_on_update.wait()
-    lock_events_after_2 = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"set"
-    ])
+    lock_events_after_2 = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, b"lock", b"set", lock_events_after + 1
+    )
     assert lock_events_after_2 == lock_events_after + 1
 
     # And there should have been a lock release.
-    unlock_events = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"del"
-    ])
+    unlock_events = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, b"lock", b"del", 1
+    )
     assert unlock_events == 1
 
     # And a single token set.
-    token_set_events = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(root_state.get_full_name().encode())
-        and ev["data"] == b"set"
-    ])
+    state_key_suffix = root_state.get_full_name().encode()
+    token_set_events = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, state_key_suffix, b"set", 1
+    )
     assert token_set_events == 1
 
     # Now close the contender to release its lease.
-    event_log_on_update.clear()
     await state_manager_2.close()
-    await event_log_on_update.wait()
+    assert token not in state_manager_2._cached_states_locks
 
     # Both locks should have been released.
-    unlock_events = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"del"
-    ])
+    unlock_events = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, b"lock", b"del", 2
+    )
     assert unlock_events == 2
 
     # And both tokens should have been set.
-    token_set_events = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(root_state.get_full_name().encode())
-        and ev["data"] == b"set"
-    ])
+    token_set_events = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, state_key_suffix, b"set", 2
+    )
     assert token_set_events == 2
+
+
+async def test_oplock_prunes_idle_state_locks(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Each lease expiry flushes its state and discards the idle local lock.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = 1
+    await _subscribed(state_manager_redis)
+
+    for index in range(1, 21):
+        token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = index
+            lease_task = state_manager_redis._local_leases[token.lock_key]
+            assert token.lock_key in state_manager_redis._cached_states_locks
+        await lease_task
+
+        persisted_state = await state_manager_redis.get_state(token)
+        assert isinstance(persisted_state, root_state)
+        assert persisted_state.count == index
+
+    assert state_manager_redis._local_leases == {}
+    assert state_manager_redis._cached_states == {}
+    assert state_manager_redis._cached_states_locks == {}
+
+
+@pytest.mark.asyncio
+async def test_cached_state_lock_stays_registered_while_used():
+    """Keep a lock registered through a cancelled waiter and a release, until its last user exits."""
+    manager = StateManagerRedis(redis=mock_redis())
+    lock_key = "queued-users"
+    state_lock = _CachedStateLock(manager, lock_key)
+    manager._cached_states_locks[lock_key] = state_lock
+    holder_entered = asyncio.Event()
+    release_holder = asyncio.Event()
+    entered: list[str] = []
+    registered_after_release: dict[str, _CachedStateLock] = {}
+
+    async def use(name: str) -> None:
+        async with state_lock:
+            entered.append(name)
+            if name == "holder":
+                holder_entered.set()
+                await release_holder.wait()
+        if name == "holder":
+            # The release woke the queued user, which has not taken the lock yet.
+            registered_after_release.update(manager._cached_states_locks)
+
+    holder = asyncio.create_task(use("holder"))
+    await holder_entered.wait()
+    cancelled = asyncio.create_task(use("cancelled"))
+    queued = asyncio.create_task(use("queued"))
+    await asyncio.sleep(0)
+    assert state_lock.users == 3
+
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert state_lock.users == 2
+
+    release_holder.set()
+    await holder
+    assert registered_after_release == {lock_key: state_lock}
+
+    await queued
+    assert entered == ["holder", "queued"]
+    assert manager._cached_states_locks == {}
+    await manager.close()
 
 
 async def test_oplock_contention_queue(
@@ -726,11 +900,89 @@ async def test_oplock_contention_queue(
     assert lock_events == 2
 
 
+async def test_oplock_late_own_waiter_keeps_lease(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    root_state: type[RedisTestState],
+    event_log: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A waiter that queues behind its own instance's lease does not break it.
+
+    Its first lock attempt can return only after another modification of its
+    instance took the lock and a lease, as when it waits for a new connection.
+    Registering then announces its instance as a contender to that instance.
+
+    Args:
+        state_manager_redis: Reads the state as another instance would.
+        other_state_manager: Creates the instance that modifies the state.
+        root_state: The root state class.
+        event_log: The redis event log.
+        monkeypatch: Hooks the contention handler of the modifying instance.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    contention_handled = asyncio.Event()
+    handle_lock_contention = StateManagerRedis._handle_lock_contention
+
+    async def handle_and_signal(
+        manager: StateManagerRedis, message: RedisPubSubMessage
+    ) -> None:
+        await handle_lock_contention(manager, message)
+        if message["data"] == b"sadd":
+            contention_handled.set()
+
+    # Before the manager subscribes, which binds its handlers.
+    monkeypatch.setattr(StateManagerRedis, "_handle_lock_contention", handle_and_signal)
+    state_manager = await other_state_manager()
+    state_manager._oplock_enabled = True
+
+    first_done = asyncio.Event()
+    try_get_lock = state_manager._try_get_lock
+    late_attempts = 0
+
+    async def late_try_get_lock(lock_key: bytes, lock_id: bytes) -> bool | None:
+        nonlocal late_attempts
+        if asyncio.current_task() is late_task:
+            late_attempts += 1
+            if late_attempts == 1:
+                await first_done.wait()
+            elif late_attempts == 2:
+                # Registered as a contender: let the instance see it first.
+                await contention_handled.wait()
+        return await try_get_lock(lock_key, lock_id)
+
+    monkeypatch.setattr(state_manager, "_try_get_lock", late_try_get_lock)
+
+    async def modify(done: asyncio.Event | None = None):
+        async with state_manager.modify_state(token) as state:
+            assert isinstance(state, root_state)
+            state.count += 1
+        if done is not None:
+            done.set()
+
+    late_task = asyncio.create_task(modify())
+    await modify(first_done)
+    await late_task
+
+    interim_state = await state_manager_redis.get_state(token)
+    assert isinstance(interim_state, root_state)
+    assert interim_state.count == 0
+    assert late_attempts == 2
+
+    await state_manager.close()
+
+    final_state = await state_manager_redis.get_state(token)
+    assert isinstance(final_state, root_state)
+    assert final_state.count == 2
+    assert _count_keyspace_events(event_log, b"_lock", b"set") == 1
+
+
 async def test_oplock_contention_no_lease(
     state_manager_redis: StateManagerRedis,
     other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
     root_state: type[RedisTestState],
     event_log: list[dict[str, Any]],
+    event_log_on_update: asyncio.Event,
 ):
     """Test the oplock contention queue, when no waiters can share.
 
@@ -739,8 +991,9 @@ async def test_oplock_contention_no_lease(
         other_state_manager: Creates the managers of other app instances.
         root_state: The root state class.
         event_log: The redis event log.
+        event_log_on_update: The event set when the event log grows.
     """
-    token = str(uuid.uuid4())
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
 
     state_manager_redis._debug_enabled = True
     state_manager_redis._oplock_enabled = True
@@ -754,73 +1007,39 @@ async def test_oplock_contention_no_lease(
     state_manager_3._debug_enabled = True
     state_manager_3._oplock_enabled = True
 
-    modify_started = asyncio.Event()
-    modify_2_started = asyncio.Event()
-    modify_1_continue = asyncio.Event()
-    modify_2_continue = asyncio.Event()
+    leased_contenders: list[StateManagerRedis] = []
 
-    async def modify_1():
-        async with state_manager_redis.modify_state(
-            BaseStateToken(ident=token, cls=root_state),
-        ) as new_state:
-            assert isinstance(new_state, root_state)
-            new_state.count += 1
-            modify_started.set()
-            await modify_1_continue.wait()
+    async def modify_contender(manager: StateManagerRedis) -> None:
+        async with manager.modify_state(token) as state:
+            assert isinstance(state, root_state)
+            if token.lock_key in manager._local_leases:
+                leased_contenders.append(manager)
+            state.count += 1
 
-    async def modify_2():
-        await modify_started.wait()
-        modify_2_started.set()
-        async with state_manager_2.modify_state(
-            BaseStateToken(ident=token, cls=root_state),
-        ) as new_state:
-            assert isinstance(new_state, root_state)
-            new_state.count += 1
-            await modify_2_continue.wait()
+    async with (
+        asyncio.TaskGroup() as contenders,
+        state_manager_redis.modify_state(token) as state,
+    ):
+        assert isinstance(state, root_state)
+        assert token.lock_key in state_manager_redis._local_leases
+        state.count += 1
+        contenders.create_task(modify_contender(state_manager_2))
+        contenders.create_task(modify_contender(state_manager_3))
+        assert (
+            await _wait_for_keyspace_events(
+                event_log, event_log_on_update, b"_lock_waiters", b"sadd", 2
+            )
+            == 2
+        )
 
-    async def modify_3():
-        await modify_started.wait()
-        modify_2_started.set()
-        async with state_manager_3.modify_state(
-            BaseStateToken(ident=token, cls=root_state),
-        ) as new_state:
-            assert isinstance(new_state, root_state)
-            new_state.count += 1
-            await modify_2_continue.wait()
-
-    task_1 = asyncio.create_task(modify_1())
-    task_2 = asyncio.create_task(modify_2())
-    task_3 = asyncio.create_task(modify_3())
-
-    await modify_2_started.wait()
-
-    # Let modify 1 complete
-    modify_1_continue.set()
-
-    # Let modify 2 complete
-    modify_2_continue.set()
-
-    await task_1
-    await task_2
-    await task_3
-
-    # First task should have always gotten a lease
-    assert token in state_manager_redis._cached_states_locks
-
-    # The 2nd or 3rd modify should have _never_ got a lease due to contention
-    if token not in state_manager_2._cached_states_locks:
-        assert await state_manager_3._get_local_lease(token) is not None
-    elif token not in state_manager_3._cached_states_locks:
-        assert await state_manager_2._get_local_lease(token) is not None
-    else:
-        pytest.fail("One of the contending state managers should not have a lease.")
+    # The first contender makes a single update while the other is waiting.
+    assert len(leased_contenders) == 1
+    assert await leased_contenders[0]._get_local_lease(token.lock_key) is not None
 
     await state_manager_2.close()
     await state_manager_3.close()
 
-    final_state = await state_manager_2.get_state(
-        BaseStateToken(ident=token, cls=root_state)
-    )
+    final_state = await state_manager_2.get_state(token)
     assert isinstance(final_state, root_state)
     assert final_state.count == 3
 
@@ -1026,6 +1245,7 @@ async def test_oplock_immediate_cancel(
     await asyncio.gather(*state_manager_redis._lease_cleanups)
 
     assert await state_manager_redis._get_local_lease(token) is None
+    assert token not in state_manager_redis._cached_states_locks
     assert (
         await state_manager_redis.redis.get(state_manager_redis._lock_key(state_token))
         is None
@@ -1144,7 +1364,7 @@ async def test_oplock_hold_oplock_after_cancel(
     await asyncio.sleep(short_lock_expiration / 1000 * 0.5)
     state_lock = state_manager_redis._cached_states_locks.get(token)
     assert state_lock is not None
-    assert state_lock.locked()
+    assert state_lock.lock.locked()
     lease_task = await state_manager_redis._get_local_lease(token)
     assert lease_task is not None
     assert not lease_task.done()
@@ -1164,7 +1384,6 @@ async def test_oplock_hold_oplock_after_cancel(
         await lease_task
 
     # Modify the state again, this should get a new lock and lease
-    event_log_on_update.clear()
     async with state_manager_redis.modify_state(
         BaseStateToken(ident=token, cls=root_state),
     ) as new_state:
@@ -1172,12 +1391,9 @@ async def test_oplock_hold_oplock_after_cancel(
         new_state.count += 1
 
     # There should have been two redis lock acquisitions.
-    await event_log_on_update.wait()
-    lock_events = len([
-        ev
-        for ev in event_log
-        if ev["channel"].endswith(b"lock") and ev["data"] == b"set"
-    ])
+    lock_events = await _wait_for_keyspace_events(
+        event_log, event_log_on_update, b"lock", b"set", 2
+    )
     assert lock_events == 2
 
     await state_manager_redis.close()
@@ -1232,6 +1448,49 @@ async def test_set_state_saves_tree_in_one_round_trip(
     saved = await state_manager_redis.get_state(token)
     assert isinstance(saved, root_state)
     assert saved.count == 1
+
+
+async def test_reset_client_storage_writes_only_the_states_it_changes(
+    state_manager_redis: StateManagerRedis,
+):
+    """Hydrating a token writes only the states whose browser storage vars it reset.
+
+    A state holding its defaults stays untouched, so it is neither written again
+    nor created for a token that never stored it.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+    """
+    state_manager_redis._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    redis = state_manager_redis.redis
+    keys = [
+        token._state_key(state_cls)
+        for state_cls in (
+            StorageRoot,
+            CookieStorageState,
+            LocalStorageState,
+            SessionStorageState,
+        )
+    ]
+    local_key = token._state_key(LocalStorageState)
+
+    # A value the browser cleared since, which the next hydrate has to reset.
+    async with state_manager_redis.modify_state(token) as root:
+        (await root.get_state(LocalStorageState)).value = "dark"
+    stored = dict(zip(keys, await redis.mget(keys), strict=True))
+    assert [key for key, data in stored.items() if data] == [local_key]
+
+    async with state_manager_redis.modify_state(token) as root:
+        root._reset_client_storage()
+
+    stored = dict(zip(keys, await redis.mget(keys), strict=True))
+    assert [key for key, data in stored.items() if data] == [local_key]
+    local_state = await state_manager_redis.get_state(
+        BaseStateToken(ident=token.ident, cls=LocalStorageState), top_level=False
+    )
+    assert isinstance(local_state, LocalStorageState)
+    assert local_state.value == ""
 
 
 async def test_set_state_discards_writes_when_lock_changes_hands(
@@ -1661,6 +1920,7 @@ async def test_oplock_lease_reports_its_failure_once(
         loop.set_exception_handler(previous_handler)
 
     assert reported == [LeaseError]
+    assert token.lock_key not in state_manager_redis._cached_states_locks
 
 
 @pytest.mark.asyncio
@@ -2601,3 +2861,224 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target_ident", "unrelated_ident"),
+    [
+        ("room:1", "1"),
+        ("a:b:c", "c"),
+        ("user:abc:session", "session"),
+    ],
+)
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
+    target_ident: str,
+    unrelated_ident: str,
+) -> None:
+    """Contention notifications must parse token idents containing ':' without truncation."""
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+
+    target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
+
+    target_lease = asyncio.create_task(asyncio.sleep(60))
+    unrelated_lease = asyncio.create_task(asyncio.sleep(60))
+    try:
+        for token, lease in (
+            (target_token, target_lease),
+            (unrelated_token, unrelated_lease),
+        ):
+            manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+                manager=manager,
+                lock_key=token.lock_key,
+            )
+            manager._local_leases[token.lock_key] = lease
+        # Another instance waits for the target's lock.
+        await manager.redis.sadd(
+            f"{target_token.lock_key}_lock_waiters".encode(), "other-instance"
+        )
+
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
+            "data": b"sadd",
+        })
+        await asyncio.sleep(0)
+
+        assert target_lease.cancelled()
+        assert not unrelated_lease.cancelled()
+    finally:
+        for lease in (target_lease, unrelated_lease):
+            if not lease.done():
+                lease.cancel()
+        await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
+        await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_hydrate_renews_existing_cart_without_creating_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """An unchanged preference must not let an active cart expire.
+
+    Args:
+        state_manager_redis: Redis manager with per-substate expiration.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    key = token._state_key(CartStorageState)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+    assert await manager.redis.get(key) is None
+    async with manager.modify_state(token) as root:
+        (await root.get_state(CartStorageState)).items = 3
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        cart = await root.get_state(CartStorageState)
+        assert cart.items == 3
+        assert not cart.dirty_vars
+        assert [name for name, _ in manager._collect_state_writes(token, root)] == [key]
+
+
+@pytest.mark.parametrize(
+    ("other_instances", "broken"), [((), False), (("other-instance",), True)]
+)
+async def test_lock_contention_from_other_instances_breaks_the_lease(
+    other_instances: tuple[str, ...], broken: bool
+):
+    """A contender breaks the lease only if it is another instance.
+
+    This instance's own waiter can register after the lease began, when it
+    looked for the lease before; the lease serves it.
+
+    Args:
+        other_instances: The other instances waiting for the lock.
+        broken: Whether the lease is broken.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    lease = asyncio.create_task(asyncio.Event().wait())
+    manager._local_leases["token"] = lease
+    manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+    for instance_id in (manager._instance_id, *other_instances):
+        await manager.redis.sadd(b"token_lock_waiters", instance_id)
+    try:
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": b"__keyspace@0__:token_lock_waiters",
+            "data": b"sadd",
+        })
+
+        assert bool(lease.cancelling()) is broken
+    finally:
+        manager._local_leases.clear()
+        lease.cancel()
+        await manager.close()
+
+
+async def test_lock_contention_does_not_block_cached_edits_or_break_a_new_lease(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Redis can reply after another lease has taken over the same token.
+
+    Args:
+        monkeypatch: Simulates a lease change during the Redis round trip.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    original = asyncio.create_task(asyncio.Event().wait())
+    replacement = asyncio.create_task(asyncio.Event().wait())
+    manager._local_leases["token"] = original
+    lock = manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+
+    async def count_contenders(lock_key: bytes) -> int:
+        assert lock_key == b"token_lock"
+        assert not lock.lock.locked()
+        async with lock:
+            manager._local_leases["token"] = replacement
+        return 1
+
+    monkeypatch.setattr(manager, "_n_lock_contenders", count_contenders)
+    try:
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": b"__keyspace@0__:token_lock_waiters",
+            "data": b"sadd",
+        })
+        assert manager._local_leases["token"] is replacement
+        assert not replacement.cancelling()
+    finally:
+        original.cancel()
+        replacement.cancel()
+        await asyncio.gather(original, replacement, return_exceptions=True)
+        await manager.close()
+
+
+@pytest.mark.parametrize("remote", [True, False])
+async def test_contention_during_lease_creation(remote: bool):
+    """A waiter can arrive after the contender count but before lease registration.
+
+    Args:
+        remote: Whether the waiter belongs to another instance.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    lock = manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+    await manager.redis.sadd(
+        b"token_lock_waiters", "other" if remote else manager._instance_id
+    )
+    lease = asyncio.create_task(asyncio.Event().wait())
+    try:
+        async with lock:
+            notice = asyncio.create_task(
+                manager._handle_lock_contention({
+                    "type": "pmessage",
+                    "pattern": b"__keyspace@0__:*_lock_waiters",
+                    "channel": b"__keyspace@0__:token_lock_waiters",
+                    "data": b"sadd",
+                })
+            )
+            await asyncio.sleep(0)
+            manager._local_leases["token"] = lease
+        await notice
+        assert bool(lease.cancelling()) is remote
+    finally:
+        lease.cancel()
+        await asyncio.gather(lease, return_exceptions=True)
+        await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_repeated_hydration_does_not_persist_unused_cart(
+    state_manager_redis: StateManagerRedis,
+):
+    """Reading defaults into a snapshot must not create a cart on reconnect.
+
+    Args:
+        state_manager_redis: Manager reusing the same tree during a lease.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    manager.oplock_hold_time_ms = 100
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
+    async with manager.modify_state(token) as root:
+        root._reset_client_storage()
+        root._clean()
+        root.dict()
+        lease = manager._local_leases[token.lock_key]
+
+    async with manager.modify_state(token) as reused:
+        assert reused is root
+        reused._reset_client_storage()
+        reused._clean()
+        reused.dict()
+
+    await lease
+    assert await manager.redis.get(token._state_key(CartStorageState)) is None

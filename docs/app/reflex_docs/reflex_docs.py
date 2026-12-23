@@ -5,7 +5,8 @@ import os
 import sys
 from collections.abc import Callable
 from copy import deepcopy
-from functools import cache, partial, wraps
+from dataclasses import dataclass
+from functools import cached_property, partial, wraps
 
 import reflex as rx
 import reflex_enterprise as rxe
@@ -20,6 +21,8 @@ from reflex_site_shared.meta.meta import (
     to_cdn_image_url,
 )
 
+from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
+from reflex_docs.cookie_consent import CookieBanner, consent_head
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -29,6 +32,22 @@ from reflex_docs.whitelist import _check_whitelisted_path
 # higher and the prod build fails with EMFILE error.
 WINDOWS_MAX_ROUTES = int(os.environ.get("REFLEX_WEB_WINDOWS_MAX_ROUTES", "100"))
 LLMS_TXT_PATH = "/llms.txt"
+
+
+@dataclass
+class _PageTemplate:
+    """Fingerprint the factory and keep its mutable result out of the registration."""
+
+    component: Callable[[], rx.Component]
+
+    @cached_property
+    def pristine(self) -> rx.Component:
+        """Instantiate the demo states once per registration.
+
+        Returns:
+            The original tree to copy for each compiler or plugin.
+        """
+        return self.component()
 
 
 def _stable_page_factory(
@@ -42,7 +61,7 @@ def _stable_page_factory(
     Returns:
         A factory yielding independent copies of the pristine component tree.
     """
-    build_once = cache(component)
+    template = _PageTemplate(component)
 
     @wraps(component)
     def page() -> rx.Component:
@@ -51,7 +70,7 @@ def _stable_page_factory(
         Returns:
             A fresh component tree retaining the original state classes.
         """
-        return deepcopy(build_once())
+        return deepcopy(template.pristine)
 
     return page
 
@@ -79,7 +98,7 @@ app = rxe.App(
         "/docs-header-theme.css",
         "/docs-overlays-theme.css",
     ],
-    app_wraps={},
+    app_wraps={(0, "CookieBanner"): lambda _: rx.fragment(CookieBanner.create())},
     theme=rx.theme(
         _llms_txt_directive(),
         has_background=True,
@@ -87,7 +106,7 @@ app = rxe.App(
         accent_color="violet",
     ),
     head_components=[
-        *get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR"),
+        *consent_head(*get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR")),
         *favicons_links(),
         rx.el.meta(
             name="referrer",
@@ -201,10 +220,9 @@ for route in routes:
             )
         meta.append({"name": "theme-color", "content": route.background_color})
 
-        # Reflex's compiler always renders exactly one og:image from add_page's
-        # `image` kwarg (defaulting to the favicon). Pass the real preview as
-        # `image` and drop og:image from the meta list, so the page has a single
-        # og:image (the preview) rather than the favicon default + the preview.
+        # Reflex's compiler renders the og:image from add_page's `image` kwarg.
+        # Pass the real preview as `image` and drop og:image from the meta list,
+        # so the page has a single og:image (the preview).
         meta = [
             m
             for m in meta
@@ -254,13 +272,28 @@ redirects.extend([
     ("/ai-builder/features/ide/", "/ai/features/editor-modes/"),
     ("/ai/features/customization/", "/ai/features/design-systems/"),
     ("/ai-builder/features/customization/", "/ai/features/design-systems/"),
-    ("/hosting/adding-members/", "/hosting/project-members/"),
-    ("/hosting/projects/", "/hosting/project-members/"),
+    # Build with AI and Cloud merged into the Platform section.
+    ("/overview/", "/platform/"),
+    ("/ai/", "/platform/"),
+    ("/ai-builder/", "/platform/"),
+    ("/hosting/overview/", "/platform/"),
+    ("/ai/features/security-scanner/", "/hosting/security-scan/"),
+    ("/ai-builder/features/security-scanner/", "/hosting/security-scan/"),
+    ("/hosting/project-members/", "/ai/organization/project-access/"),
+    ("/hosting/adding-members/", "/ai/organization/project-access/"),
+    ("/hosting/projects/", "/ai/organization/project-access/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
+    ("/substates/overview/", "/state-structure/overview/"),
+    ("/substates/component-state/", "/state-structure/component-state/"),
     ("/custom-components/", "/wrapping-react/overview/"),
     ("/custom-components/overview/", "/wrapping-react/overview/"),
     ("/custom-components/command-reference/", "/wrapping-react/overview/"),
     ("/custom-components/prerequisites-for-publishing/", "/wrapping-react/overview/"),
+    # Changelog pages that are no longer published point at the changelog index.
+    *(
+        (f"/changelog/{package}/", "/changelog/")
+        for package in sorted(UNPUBLISHED_CHANGELOGS)
+    ),
 ])
 
 

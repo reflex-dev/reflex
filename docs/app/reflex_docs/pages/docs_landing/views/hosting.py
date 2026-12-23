@@ -8,33 +8,34 @@ from reflex_docs.pages.docs_landing.views.link_item import link_item
 def hosting_section() -> rx.Component:
     return rx.el.section(
         section_heading(
-            "Cloud", "Learn how to host your applications with Reflex Hosting."
+            "Deploy",
+            "Publish your app on Reflex, configure its environment, and monitor it after launch.",
         ),
         rx.el.div(
             link_item(
                 "CloudServerIcon",
                 "Deployment",
-                "Step-by-step instructions to deploy your Reflex application to the cloud, including configuration and setup guides.",
+                "Deploy a Python app from the command line and get its public URL.",
                 hosting_page.deploy_quick_start.path,
             ),
             link_item(
                 "LockKeyIcon",
                 "Secret Management",
-                "How to securely manage sensitive environment variables, API keys, and secrets in Reflex Hosting.",
+                "Set environment variables and store API keys outside your code.",
                 hosting_page.secrets_environment_vars.path,
                 has_padding_left=True,
             ),
             link_item(
                 "EyeIcon",
                 "Observability",
-                "Monitor your application's health, view logs, and gain insights using Reflex Hosting's integrated observability tools.",
+                "Inspect runtime logs to diagnose errors in a deployed app.",
                 hosting_page.logs.path,
             ),
             link_item(
                 "CodeIcon",
-                "Custom Headers and Advanced Options",
-                "Configure custom HTTP headers, set caching policies, and explore advanced hosting settings for your Reflex app.",
-                hosting_page.deploy_quick_start.path,
+                "Custom Domains",
+                "Point a domain you own at your app and verify its DNS records.",
+                hosting_page.custom_domains.path,
                 has_padding_left=True,
             ),
             class_name="grid grid-cols-1 gap-4 lg:grid-cols-2",

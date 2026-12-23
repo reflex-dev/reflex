@@ -512,9 +512,11 @@ async def _run_state_pipeline(
         await asyncio.sleep(0)
         trace.record(transaction, "emit_finished")
 
-    processor._root_context = dataclasses.replace(  # pyright: ignore [reportPrivateUsage]
-        processor._root_context,  # pyright: ignore [reportPrivateUsage]
-        emit_delta_impl=emit_delta,
+    processor._set_root_context(  # pyright: ignore [reportPrivateUsage]
+        dataclasses.replace(
+            processor._root_context,  # pyright: ignore [reportPrivateUsage]
+            emit_delta_impl=emit_delta,
+        )
     )
     event = Event.from_event_type(handler())[0]
     event = dataclasses.replace(event, router_data={"path": "/", "query": {}})

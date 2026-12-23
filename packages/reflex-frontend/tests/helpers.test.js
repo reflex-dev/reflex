@@ -17,6 +17,7 @@ import {
   pySetUnion,
 } from "$/utils/helpers/set";
 import throttle from "$/utils/helpers/throttle";
+import { uploadFiles } from "$/utils/helpers/upload";
 
 describe("range", () => {
   test.each([
@@ -171,5 +172,75 @@ describe("timers", () => {
   test("throttle keeps names apart", () => {
     expect(throttle("throttle-a", 100)).toBe(true);
     expect(throttle("throttle-b", 100)).toBe(true);
+  });
+});
+
+describe("uploadFiles", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("reports the backend url the upload is sent to", async () => {
+    /** @type {{ open: unknown[], headers: [string, string][] }} */
+    const sent = { open: [], headers: [] };
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        status = 200;
+        statusText = "OK";
+        responseText = "";
+        upload = {};
+        /** @param {unknown[]} args */
+        open(...args) {
+          sent.open = args;
+        }
+        /**
+         * @param {string} name
+         * @param {string} value
+         */
+        setRequestHeader(name, value) {
+          sent.headers.push([name, value]);
+        }
+        send() {
+          /** @type {any} */ (this).onload();
+        }
+      },
+    );
+    // A deployment that serves the backend under a path on the page's host.
+    /** @param {string} url */
+    const getBackendURL = (url) =>
+      new URL(
+        url.replace("http://localhost:8000", "https://app.example.com/api"),
+      );
+
+    const result = await uploadFiles(
+      "state.upload_handler",
+      [],
+      "upload1",
+      undefined,
+      undefined,
+      undefined,
+      { connected: true, _callbacks: { $event: [] } },
+      {},
+      getBackendURL,
+      () => "client-token",
+      undefined,
+      false,
+    );
+
+    expect(result).toEqual({
+      data: "",
+      status: 200,
+      statusText: "OK",
+      headers: { get: expect.any(Function) },
+    });
+    expect(sent).toEqual({
+      open: ["POST", new URL("https://app.example.com/api/_upload")],
+      headers: [
+        ["Reflex-Client-Token", "client-token"],
+        ["Reflex-Event-Handler", "state.upload_handler"],
+        ["Reflex-Backend-Url", "https://app.example.com/api/"],
+      ],
+    });
   });
 });

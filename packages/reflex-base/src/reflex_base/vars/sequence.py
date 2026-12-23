@@ -11,13 +11,22 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    TypeVar,
+    cast,
+    get_args,
+    overload,
+)
 
 from typing_extensions import TypeVar as TypingExtensionsTypeVar
 
 from reflex_base import constants
 from reflex_base.constants.base import REFLEX_VAR_OPENING_TAG, Dirs
-from reflex_base.utils import console, types
+from reflex_base.utils import console, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.utils.types import GenericType, get_origin, unionize
@@ -26,6 +35,7 @@ from .base import (
     CachedVarOperation,
     CustomVarOperationReturn,
     LiteralVar,
+    ToOperation,
     Var,
     VarData,
     _global_vars,
@@ -37,6 +47,7 @@ from .base import (
 )
 from .number import (
     _IS_TRUE_IMPORT,
+    _PY_ROUND_IMPORT,
     BooleanVar,
     LiteralNumberVar,
     NumberVar,
@@ -285,7 +296,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         Args:
             first_endpoint: The end of the range if second_endpoint is not provided, otherwise the start of the range.
             second_endpoint: The end of the range.
-            step: The step of the range.
+            step: The step of the range. Omitted and zero steps use 1.
 
         Returns:
             The range of numbers.
@@ -305,7 +316,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
             start = first_endpoint
             end = second_endpoint
 
-        return array_range_operation(start, end, step or 1)
+        return array_range_operation(start, end, 1 if step is None else step)
 
     @overload
     def contains(self, other: Any) -> BooleanVar: ...
@@ -771,11 +782,18 @@ class LiteralArrayVar(
         Returns:
             The var.
         """
+        if _var_type is None:
+            _var_type = figure_out_type(value)
+        # Compiled output embeds the literal; a set's order varies with the
+        # hash seed, so it is sorted once here, not on the delta path.
+        elements: Any = (
+            serializers.sorted_set(value) if isinstance(value, set) else value
+        )
         return LiteralArrayVar(
             _js_expr="",
-            _var_type=figure_out_type(value) if _var_type is None else _var_type,
+            _var_type=_var_type,
             _var_data=_var_data,
-            _var_value=value,
+            _var_value=elements,
         )
 
 
@@ -784,6 +802,18 @@ STRING_TYPE = TypingExtensionsTypeVar("STRING_TYPE", default=str, covariant=True
 
 class StringVar(Var[STRING_TYPE], python_types=str):
     """Base class for immutable string vars."""
+
+    def _or_empty(self) -> StringVar[Any]:
+        """View an optional string as an empty string while it holds None.
+
+        Returns:
+            The string, guarded against None if its type allows None.
+        """
+        var_type = self._var_type
+        # Most strings are plain ``str``: skip the union check for them.
+        if var_type is str or not types.is_optional(var_type):
+            return self
+        return string_or_empty_operation(self)
 
     def __add__(self, other: StringVar | str) -> ConcatVarOperation:
         """Concatenate two strings.
@@ -827,7 +857,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(self), type(other)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     def __rmul__(self, other: NumberVar | int) -> StringVar:
         """Multiply the sequence by a number or an integer.
@@ -843,7 +873,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(other), type(self)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     @overload
     def __getitem__(self, i: slice) -> StringVar: ...
@@ -884,7 +914,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string lower operation.
         """
-        return string_lower_operation(self)
+        return string_lower_operation(self._or_empty())
 
     def lstrip(self, chars: StringVar | str | None = None) -> StringVar:
         """Left strip the string.
@@ -898,7 +928,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("lstrip", (type(self), type(chars)))
 
-        return string_lstrip_operation(self, chars)
+        return string_lstrip_operation(self._or_empty(), chars)
 
     def upper(self) -> StringVar:
         """Convert the string to uppercase.
@@ -906,15 +936,18 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string upper operation.
         """
-        return string_upper_operation(self)
+        return string_upper_operation(self._or_empty())
 
     def title(self) -> StringVar:
-        """Convert the string to title case.
+        """Convert the string to title case, as Python's str.title does.
+
+        A word starts after any character that is not cased, such as a hyphen or
+        a digit. The character data comes from the browser's Unicode version.
 
         Returns:
             The string title operation.
         """
-        return string_title_operation(self)
+        return string_title_operation(self._or_empty())
 
     def capitalize(self) -> StringVar:
         """Capitalize the string.
@@ -922,7 +955,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string capitalize operation.
         """
-        return string_capitalize_operation(self)
+        return string_capitalize_operation(self._or_empty())
 
     def strip(self, chars: StringVar | str | None = None) -> StringVar:
         """Strip the string.
@@ -936,7 +969,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("strip", (type(self), type(chars)))
 
-        return string_strip_operation(self, chars)
+        return string_strip_operation(self._or_empty(), chars)
 
     def reversed(self) -> StringVar:
         """Reverse the string.
@@ -958,7 +991,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("rstrip", (type(self), type(chars)))
 
-        return string_rstrip_operation(self, chars)
+        return string_rstrip_operation(self._or_empty(), chars)
 
     def contains(
         self, other: StringVar | str, field: StringVar | str | None = None
@@ -978,13 +1011,18 @@ class StringVar(Var[STRING_TYPE], python_types=str):
             if not isinstance(field, (StringVar, str)):
                 raise_unsupported_operand_types("contains", (type(self), type(field)))
             return string_contains_field_operation(self, other, field)
-        return string_contains_operation(self, other)
+        return string_contains_operation(self._or_empty(), other)
 
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
 
+        With no separator, or an empty one, this splits into individual
+        characters. That differs from Python's ``str.split()``, which splits
+        on whitespace. Pass a separator such as ``" "`` to split into words.
+
         Args:
-            separator: The separator.
+            separator: The separator. Defaults to ``""``, which splits into
+                individual characters.
 
         Returns:
             The string split operation.
@@ -1004,7 +1042,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(prefix, (StringVar, str)):
             raise_unsupported_operand_types("startswith", (type(self), type(prefix)))
-        return string_starts_with_operation(self, prefix)
+        return string_starts_with_operation(self._or_empty(), prefix)
 
     def endswith(self, suffix: StringVar | str) -> BooleanVar:
         """Check if the string ends with a suffix.
@@ -1017,7 +1055,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(suffix, (StringVar, str)):
             raise_unsupported_operand_types("endswith", (type(self), type(suffix)))
-        return string_ends_with_operation(self, suffix)
+        return string_ends_with_operation(self._or_empty(), suffix)
 
     def __lt__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is less than another string.
@@ -1100,7 +1138,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(new_value, (StringVar, str)):
             raise_unsupported_operand_types("replace", (type(self), type(new_value)))
 
-        return string_replace_operation(self, search_value, new_value)
+        return string_replace_operation(self._or_empty(), search_value, new_value)
 
 
 @var_operation
@@ -1160,6 +1198,22 @@ def string_ge_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
 
 
 @var_operation
+def string_or_empty_operation(string: Var) -> CustomVarOperationReturn[str]:
+    """View an optional string as an empty string while it holds None.
+
+    Args:
+        string: The optional string.
+
+    Returns:
+        The guarded string operation, typed without None.
+    """
+    return var_operation_return(
+        js_expression=f'({string!s} ?? "")',
+        var_type=types.value_inside_optional(string._var_type),
+    )
+
+
+@var_operation
 def string_lower_operation(string: StringVar[Any]):
     """Convert a string to lowercase.
 
@@ -1187,7 +1241,7 @@ def string_upper_operation(string: StringVar[Any]):
 
 @var_operation
 def string_title_operation(string: StringVar[Any]):
-    """Convert a string to title case.
+    """Convert a string to title case, as Python's str.title does.
 
     Args:
         string: The string to convert.
@@ -1196,14 +1250,15 @@ def string_title_operation(string: StringVar[Any]):
         The title case string.
     """
     return var_operation_return(
-        js_expression=f"{string!s}.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')",
+        js_expression=f"pyTitle({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_TITLE_IMPORT),
     )
 
 
 @var_operation
 def string_capitalize_operation(string: StringVar[Any]):
-    """Capitalize a string.
+    """Capitalize a string, as Python's str.capitalize does.
 
     Args:
         string: The string to capitalize.
@@ -1212,8 +1267,9 @@ def string_capitalize_operation(string: StringVar[Any]):
         The capitalized string.
     """
     return var_operation_return(
-        js_expression=f"(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({string!s}))",
+        js_expression=f"pyCapitalize({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_CAPITALIZE_IMPORT),
     )
 
 
@@ -1227,6 +1283,13 @@ _PY_LSTRIP_IMPORT: ImportDict = {
 
 _PY_RSTRIP_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRstrip")],
+}
+
+_PY_TITLE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
+}
+_PY_CAPITALIZE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyCapitalize")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
@@ -1505,8 +1568,11 @@ def string_replace_operation(
     Returns:
         The string replace operation.
     """
+    # Given a string, replaceAll expands patterns such as `$&` and `$$` in it. The
+    # result of a replacer function is inserted as is; the new value is evaluated
+    # once and the replacer returns it for every match.
     return var_operation_return(
-        js_expression=f"{string!s}.replaceAll({search_value!s}, {new_value!s})",
+        js_expression=f"{string!s}.replaceAll({search_value!s}, ((value) => () => value)({new_value!s}))",
         var_type=str,
     )
 
@@ -1542,9 +1608,14 @@ def get_decimal_string_operation(
     Returns:
         The decimal string of the number.
     """
+    # toLocaleString rounds half away from zero on the shortest decimal form, so
+    # 0.125 and 1.005 would show as 0.13 and 1.01. pyRound rounds them as Python's
+    # format does, leaving toLocaleString to pad and group. The call is optional
+    # because pyRound returns undefined for a missing value.
     return var_operation_return(
-        js_expression=f"({value!s}.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
         var_type=str,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 
@@ -1761,6 +1832,123 @@ class ConcatVarOperation(CachedVarOperation, StringVar[str]):
         )
 
 
+@dataclasses.dataclass(
+    eq=False,
+    frozen=True,
+    slots=True,
+)
+class BackendEndpointVar(StringVar[str]):
+    """The url of a backend endpoint, as the page reaches the backend.
+
+    The frontend computes it with ``getBackendURL``, which swaps a loopback
+    ``api_url`` host for the page's own. The backend resolves it against the
+    backend url the page reported, so a url argument of a frontend event a
+    handler returns (see ``BackendUrlVar``) carries the url the browser would
+    have computed.
+    """
+
+    _endpoint: constants.Endpoint = dataclasses.field(default=constants.Endpoint.PING)
+
+    @classmethod
+    def create(cls, endpoint: constants.Endpoint) -> BackendEndpointVar:
+        """Create the url var of a backend endpoint.
+
+        Args:
+            endpoint: The endpoint.
+
+        Returns:
+            The var.
+        """
+        return cls(
+            _js_expr=f"getBackendURL(env.{endpoint.name})",
+            _var_type=str,
+            _var_data=VarData(
+                imports={
+                    f"$/{Dirs.STATE_PATH}": "getBackendURL",
+                    "$/env.json": ImportVar(tag="env", is_default=True),
+                }
+            ),
+            _endpoint=endpoint,
+        )
+
+    def _decode(self) -> str:
+        """Resolve the endpoint url for the page of the event being processed.
+
+        Returns:
+            The endpoint under the backend url the page reported, or the
+            configured endpoint url without one.
+        """
+        # Import here to avoid circular imports.
+        from reflex_base.event.context import EventContext
+
+        try:
+            backend_url = EventContext.get().router_data.get(
+                constants.RouteVar.BACKEND_URL
+            )
+        except LookupError:
+            backend_url = None
+        if not backend_url:
+            return self._endpoint.get_url()
+        url = backend_url + self._endpoint.value
+        if self._endpoint is constants.Endpoint.EVENT:
+            # The reported url is http(s); the event endpoint is a websocket.
+            return "ws" + url.removeprefix("http")
+        return url
+
+
+@dataclasses.dataclass(
+    eq=False,
+    frozen=True,
+    slots=True,
+)
+class BackendUrlVar(ToOperation, StringVar[str]):
+    """A url argument of a frontend event, resolved by the backend when it can be.
+
+    It compiles to the url it wraps. Decoded for an event a handler returns,
+    a url built from string literals and ``BackendEndpointVar`` becomes the
+    absolute url; any other url decodes as the var it wraps.
+    """
+
+    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))
+
+    _default_var_type: ClassVar[GenericType] = str
+
+    def _decode(self) -> Any:
+        """Decode the url for an event a backend handler returns.
+
+        Returns:
+            The resolved url, or the wrapped var's decoded value.
+        """
+        if (value := _backend_string(self._original)) is not None:
+            return value
+        return self._original._decode()
+
+
+def _backend_string(var: Var) -> str | None:
+    """Get the string a var builds when the backend can compute it.
+
+    Args:
+        var: The var.
+
+    Returns:
+        The string, or None when the var depends on frontend values.
+    """
+    if isinstance(var, LiteralStringVar):
+        return var._var_value
+    if isinstance(var, ToOperation):
+        return _backend_string(var._original)
+    if isinstance(var, BackendEndpointVar):
+        return var._decode()
+    if isinstance(var, ConcatVarOperation):
+        parts = []
+        for part in var._var_value:
+            if (value := _backend_string(part)) is None:
+                return None
+            parts.append(value)
+        return "".join(parts)
+    return None
+
+
 @var_operation
 def string_split_operation(string: StringVar[Any], sep: StringVar | str = ""):
     """Split a string.
@@ -1773,13 +1961,14 @@ def string_split_operation(string: StringVar[Any], sep: StringVar | str = ""):
         The split string. An empty separator splits by code points.
     """
     if not isinstance(sep, LiteralStringVar):
-        js_expression = f"pyStrSplit({string!s}, {sep!s})"
+        js_expression = f"pyStrSplit({string._or_empty()!s}, {sep!s})"
         var_data = VarData(imports=_PY_STR_SPLIT_IMPORT)
     elif sep._var_value == "":
+        # pyStrChars reads null as an empty string itself.
         js_expression = f"pyStrChars({string!s})"
         var_data = VarData(imports=_PY_STR_CHARS_IMPORT)
     else:
-        js_expression = f"{string!s}.split({sep!s})"
+        js_expression = f"{string._or_empty()!s}.split({sep!s})"
         var_data = None
     return var_operation_return(
         js_expression=js_expression, var_type=list[str], var_data=var_data
@@ -2166,7 +2355,7 @@ def array_range_operation(
         The range of numbers.
     """
     return var_operation_return(
-        js_expression=f"Array.from({{ length: Math.ceil(({stop!s} - {start!s}) / {step!s}) }}, (_, i) => {start!s} + i * {step!s})",
+        js_expression=f"Array.from({{ length: Math.ceil(({stop!s} - {start!s}) / ({step!s} || 1)) }}, (_, i) => {start!s} + i * ({step!s} || 1))",
         var_type=list[int],
     )
 

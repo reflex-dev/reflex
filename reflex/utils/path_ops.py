@@ -186,30 +186,6 @@ def ls(path: str | Path) -> list[Path]:
     return list(Path(path).iterdir())
 
 
-def ln(src: str | Path, dest: str | Path, overwrite: bool = False) -> bool:
-    """Create a symbolic link.
-
-    Args:
-        src: The path to the file or directory.
-        dest: The path to the destination.
-        overwrite: Whether to overwrite the destination.
-
-    Returns:
-        Whether the link was successful.
-    """
-    src, dest = Path(src), Path(dest)
-    if src == dest:
-        return False
-    if not overwrite and (dest.exists() or dest.is_symlink()):
-        return False
-    if src.is_dir():
-        rm(dest)
-        src.symlink_to(dest, target_is_directory=True)
-    else:
-        src.symlink_to(dest)
-    return True
-
-
 def which(program: str | Path) -> Path | None:
     """Find the path to an executable.
 
@@ -309,6 +285,97 @@ def _lock_descriptor(descriptor: int) -> None:
                 return
     else:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
+
+
+#: The errors with which a non-blocking lock reports another holder.
+_LOCK_CONTENTION_ERRNOS = frozenset({
+    errno.EACCES,
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    errno.EDEADLK,
+})
+
+
+def _try_lock_descriptor(descriptor: int) -> bool:
+    """Take the OS's exclusive lock on a lock file without waiting.
+
+    Args:
+        descriptor: The open lock file descriptor.
+
+    Returns:
+        Whether the lock was taken.
+
+    Raises:
+        OSError: When the file system cannot lock files.
+    """
+    try:
+        if sys.platform == "win32":
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        if error.errno in _LOCK_CONTENTION_ERRNOS:
+            return False
+        raise
+    return True
+
+
+def try_lock(path: Path) -> int | None:
+    """Take the OS's exclusive lock on ``path`` without waiting.
+
+    The OS releases the lock when its last descriptor closes, including when
+    the holder is killed, so a held lock always names a live owner. A pid file
+    cannot: its process may be gone, or its pid reused by another process.
+
+    Args:
+        path: The lock file, created if missing.
+
+    Returns:
+        The descriptor holding the lock (closing it releases the lock), or None
+        when another holder has it.
+
+    Raises:
+        OSError: When the file system cannot lock files.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        if _try_lock_descriptor(descriptor):
+            return descriptor
+    except OSError:
+        os.close(descriptor)
+        raise
+    os.close(descriptor)
+    return None
+
+
+def is_locked(path: Path) -> bool:
+    """Whether another descriptor holds the OS lock on ``path``.
+
+    Args:
+        path: The lock file.
+
+    Returns:
+        True while a holder has the lock; False when it is free, the file
+        does not exist, or the file system cannot lock files (so nothing can
+        hold it).
+    """
+    try:
+        descriptor = os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            if not _try_lock_descriptor(descriptor):
+                return True
+        except OSError:
+            return False
+        if sys.platform == "win32":
+            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        return False
+    finally:
+        # Closing releases a POSIX probe's lock.
+        os.close(descriptor)
 
 
 @contextlib.contextmanager
@@ -474,10 +541,25 @@ def update_directory_tree(
         if item.is_dir():
             # Recursively copy subdirectories
             update_directory_tree(item, dest_item, on_copy=on_copy)
-        elif item.is_file() and (
-            not dest_item.exists() or item.stat().st_mtime > dest_item.stat().st_mtime
+        elif (
+            item.is_file()
+            and copy_file_if_newer(item, dest_item)
+            and on_copy is not None
         ):
-            # Copy file if it doesn't exist in the destination or is older than the source
-            shutil.copy2(item, dest_item)
-            if on_copy is not None:
-                on_copy(dest_item)
+            on_copy(dest_item)
+
+
+def copy_file_if_newer(src: Path, dest: Path) -> bool:
+    """Copy a file unless the destination exists and is not older than the source.
+
+    Args:
+        src: The file to copy.
+        dest: The destination file.
+
+    Returns:
+        Whether the file was copied.
+    """
+    if dest.exists() and src.stat().st_mtime <= dest.stat().st_mtime:
+        return False
+    shutil.copy2(src, dest)
+    return True

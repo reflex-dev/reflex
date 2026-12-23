@@ -30,7 +30,13 @@ def _load_routes() -> list[tuple[str, re.Pattern[str]]]:
     ]
 
 
-ROUTES = _load_routes()
+# The routes the API serves but leaves out of its spec: those a running app sends
+# its users' feedback to.
+UNDOCUMENTED_ROUTES = [
+    ("POST", re.compile(r"^/api/v2/apps/[^/]+/feedback$")),
+    ("POST", re.compile(r"^/api/v2/apps/[^/]+/feedback/[^/]+/complete$")),
+]
+ROUTES = _load_routes() + UNDOCUMENTED_ROUTES
 API_HOST = "build.reflex.dev"
 
 Handler = Callable[[Request], Response]
@@ -120,10 +126,15 @@ class MockAPI:
         self.requests.append(request)
         url = urlsplit(request.url)
         path = url.path
-        # Requests to other hosts, such as signed storage uploads, are not API routes.
-        assert url.netloc != API_HOST or any(
-            method == request.method and pattern.match(path)
-            for method, pattern in ROUTES
+        # Requests to other hosts, such as signed storage uploads, are not API routes,
+        # nor are the OpenID Connect provider's, which the API's spec leaves out.
+        assert (
+            url.netloc != API_HOST
+            or path.startswith("/oidc/")
+            or any(
+                method == request.method and pattern.match(path)
+                for method, pattern in ROUTES
+            )
         ), f"{request.method} {path} is not a route in openapi.json"
         handlers = self.handlers[request.method, path]
         handler = handlers.pop(0) if len(handlers) > 1 else handlers[0]

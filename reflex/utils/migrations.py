@@ -332,11 +332,16 @@ def _raised_in_env_py(error: Exception) -> bool:
         True if the innermost frame in the script directory is env.py's, or
         env.py failed to compile, which leaves only its file name.
     """
-    scripts = script_directory()
+    # alembic.ini may name the directory relative to the cwd, while traceback
+    # file names are absolute.
+    scripts = script_directory().resolve()
     paths = [frame.filename for frame in traceback.extract_tb(error.__traceback__)]
     if isinstance(error, SyntaxError) and error.filename:
         paths.append(error.filename)
     for path in map(Path, reversed(paths)):
+        # alembic loads revisions by their real path and env.py by the configured
+        # one, so resolve the directory but keep a symlinked env.py's own name.
+        path = path.parent.resolve() / path.name
         if path.is_relative_to(scripts):
             return path == scripts / "env.py"
     return False

@@ -10,8 +10,10 @@ from collections.abc import AsyncIterator
 from hashlib import md5
 from pathlib import Path
 from typing import Any, Generic, cast
+from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from typing_extensions import Unpack, override
 
 from reflex.istate.manager import (
@@ -21,13 +23,36 @@ from reflex.istate.manager import (
     _dev_hot_reload_active,
     _drop_cached_var_values,
     _release_state_tree,
+    _save_after_failure,
 )
-from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex.state import BaseState
 from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
+
+    Writing in place with ``Path.write_bytes()`` truncates the existing file
+    first, which can wipe committed state if the process crashes mid-write.
+    There is no fsync: ``reflex run`` clears the states directory on start, so
+    a file only has to survive a crash of the process, not of the machine.
+
+    Args:
+        target: Destination file path.
+        data: Serialized bytes to persist.
+    """
+    tmp_path = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        with tmp_path.open("xb") as tmp_file:
+            tmp_file.write(data)
+        tmp_path.replace(target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @dataclasses.dataclass
@@ -141,19 +166,20 @@ class StateManagerDisk(StateManager):
         now = time.time()
         next_expiration = now + token_expiration
         for path in path_ops.ls(self.states_directory):
-            # check path is a pickle file
-            if path.suffix != ".pkl":
+            # Check path is a state pickle file or an abandoned atomic-write temp file.
+            if path.suffix not in {".pkl", ".tmp"}:
                 continue
 
-            # load last edited field from file
-            last_edited = path.stat().st_mtime
-
-            # check if the file is older than the token expiration time
-            if time.time() - last_edited > token_expiration:
-                # remove the file
-                path.unlink()
-            else:
-                next_expiration = min(next_expiration, last_edited + token_expiration)
+            try:
+                last_edited = path.stat().st_mtime
+                if time.time() - last_edited > token_expiration:
+                    path.unlink(missing_ok=True)
+                else:
+                    next_expiration = min(
+                        next_expiration, last_edited + token_expiration
+                    )
+            except FileNotFoundError:
+                continue
         return token_expiration, scan_started + next_expiration - now
 
     async def _maybe_purge_expired_states(self):
@@ -295,8 +321,13 @@ class StateManagerDisk(StateManager):
                 if not self.states_directory.exists():
                     self.states_directory.mkdir(parents=True, exist_ok=True)
                 await run_in_thread(
-                    lambda: self.token_path(substate_token).write_bytes(pickle_state),
+                    lambda: _atomic_write_bytes(
+                        self.token_path(substate_token), pickle_state
+                    ),
                 )
+                # The disk manager reuses this instance without deserializing it.
+                if isinstance(substate, BaseState):
+                    substate._was_persisted = True
 
         if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
             for substate_substate in substate.substates.values():
@@ -473,6 +504,8 @@ class StateManagerDisk(StateManager):
     ) -> AsyncIterator[TOKEN_TYPE]:
         """Modify the state for a token while holding exclusive lock.
 
+        Saves the state also when the handler raises or is cancelled.
+
         Args:
             token: The token to modify the state for.
             context: The state modification context.
@@ -490,7 +523,12 @@ class StateManagerDisk(StateManager):
 
         async with self._states_locks[lock_key]:
             state = await self.get_state(token)
-            yield state
+            try:
+                yield state
+            except (Exception, asyncio.CancelledError):
+                # A handler may already have yielded these writes to the client.
+                await _save_after_failure(self.set_state(token, state, **context))
+                raise
             await self.set_state(token, state, **context)
 
     async def close(self):

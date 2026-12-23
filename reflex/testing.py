@@ -7,6 +7,7 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import gc
 import inspect
 import logging
 import os
@@ -140,6 +141,7 @@ class AppHarness:
     backend: uvicorn.Server | None = None
     _frontends: list[WebDriver] = dataclasses.field(default_factory=list)
     _registry_token: contextvars.Token[RegistrationContext] | None = None
+    _froze_heap: bool = False
     _base_registration_context: ClassVar[RegistrationContext] | None = None
 
     @classmethod
@@ -396,9 +398,8 @@ class AppHarness:
         with chdir(self.app_path):
             config = get_config()
             print("Polling for servers...")  # for pytest diagnosis #noqa: T201
-            config.api_url = "http://{}:{}".format(
-                *self._poll_for_servers(timeout=30).getsockname(),
-            )
+            # Match the dev frontend's hostname so browser cookies are same-site.
+            config.api_url = f"http://localhost:{self._poll_for_servers(timeout=30).getsockname()[1]}"
             print("Building frontend...")  # for pytest diagnosis #noqa: T201
             reflex.utils.build.setup_frontend(self.app_path)
 
@@ -456,13 +457,39 @@ class AppHarness:
     def start(self) -> Self:
         """Start the backend in a new thread and dev frontend as a separate process.
 
+        If a step fails, whatever the earlier steps started is stopped: a failure
+        in ``__enter__`` never reaches ``__exit__``. Once the app is up, the heap
+        is frozen until ``stop()``, unless something else has frozen objects
+        already: the ``gc.unfreeze()`` in ``stop()`` would thaw those too.
+
         Returns:
             self
         """
-        self._initialize_app()
-        self._start_backend()
-        self._start_frontend()
-        self._wait_frontend()
+        # A URL left by a previous run would pass for the new frontend being up.
+        self.frontend_url = None
+        try:
+            self._initialize_app()
+            self._start_backend()
+            self._start_frontend()
+            self._wait_frontend()
+            # The app lives until stop(): full collections skip it instead of walking
+            # it, which stalls the backend's event loop in a large app.
+            if not gc.get_freeze_count():
+                # Collect first, so the startup's garbage is freed rather than frozen.
+                gc.collect()
+                # Flag first: an interrupt in between leaves stop() unfreezing an
+                # empty freeze, not a freeze that nothing thaws.
+                self._froze_heap = True
+                gc.freeze()
+        except BaseException as start_error:
+            try:
+                self.stop()
+            except Exception as stop_error:
+                # The startup failure is the one to report.
+                start_error.add_note(
+                    f"Stopping the harness after it failed to start also failed: {stop_error!r}"
+                )
+            raise
         return self
 
     @staticmethod
@@ -491,7 +518,20 @@ class AppHarness:
         return self.start()
 
     def stop(self) -> None:
-        """Stop the frontend and backend servers."""
+        """Stop the frontend and backend servers.
+
+        Safe to call more than once, and after a ``start()`` that failed part
+        way: only what is still running is stopped, and the heap is unfrozen only
+        once after the ``start()`` that froze it.
+
+        Raises:
+            ExceptionGroup: If a browser failed to quit, once everything else is
+                stopped.
+        """
+        # First, so the collector can free this app even if a step below raises.
+        if self._froze_heap:
+            self._froze_heap = False
+            gc.unfreeze()
         try:
             import psutil
         except ImportError as exc:
@@ -502,25 +542,43 @@ class AppHarness:
             raise ImportError(msg) from exc
 
         # Quit browsers first to avoid any lingering events being sent during shutdown.
+        # A browser that already crashed can fail to quit; the rest of the teardown
+        # still runs, and the errors are raised once it is done.
+        quit_errors = []
         for driver in self._frontends:
-            driver.quit()
+            try:
+                driver.quit()
+            except Exception as exc:
+                quit_errors.append(exc)
+        self._frontends.clear()
 
-        self._reload_state_module()
+        # Only a harness that registered an app of its own has states to forget;
+        # otherwise they would be the caller's.
         if self._registry_token is not None:
+            self._reload_state_module()
             RegistrationContext.reset(self._registry_token)
+            self._registry_token = None
 
         if self.backend is not None:
             self.backend.should_exit = True
-        if self.frontend_process is not None:
+        # A reaped process has a returncode: it was stopped already.
+        if (
+            self.frontend_process is not None
+            and self.frontend_process.returncode is None
+        ):
             # https://stackoverflow.com/a/70565806
-            frontend_children = psutil.Process(self.frontend_process.pid).children(
-                recursive=True,
-            )
+            try:
+                frontend_children = psutil.Process(self.frontend_process.pid).children(
+                    recursive=True
+                )
+            except psutil.NoSuchProcess:
+                # It exited on its own, e.g. the frontend failed to start.
+                frontend_children = []
             if sys.platform == "win32":
                 self.frontend_process.terminate()
             else:
-                pgrp = os.getpgid(self.frontend_process.pid)
-                os.killpg(pgrp, signal.SIGTERM)
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(os.getpgid(self.frontend_process.pid), signal.SIGTERM)
             # kill any remaining child processes
             for child in frontend_children:
                 # It's okay if the process is already gone.
@@ -537,6 +595,9 @@ class AppHarness:
             self.backend_thread.join()
         if self.frontend_output_thread is not None:
             self.frontend_output_thread.join()
+        if quit_errors:
+            msg = "Quitting the browsers of the harness failed"
+            raise ExceptionGroup(msg, quit_errors)
 
     def __exit__(self, *excinfo) -> None:
         """Contextmanager protocol for `stop()`.
@@ -918,7 +979,12 @@ class AppHarnessProd(AppHarness):
         ) + config.prepend_frontend_path("/")
         config.deploy_url = self.frontend_url
 
-    def _start_backend(self):
+    def _start_backend(self, port: int = 0):
+        """Start a production backend with its worker settings on the requested port.
+
+        Args:
+            port: Backend port, or zero to choose an available port.
+        """
         if self.app_asgi is None:
             msg = "App was not initialized."
             raise RuntimeError(msg)
@@ -928,7 +994,7 @@ class AppHarnessProd(AppHarness):
             uvicorn.Config(
                 app=self.app_asgi,
                 host="127.0.0.1",
-                port=0,
+                port=port,
                 workers=reflex.utils.processes.get_num_workers(),
             ),
         )
@@ -957,6 +1023,8 @@ class AppHarnessProd(AppHarness):
         """Stop the frontend and backend servers."""
         if self.frontend_server is not None:
             self.frontend_server.should_exit = True
-        super().stop()
-        if self.frontend_thread is not None:
-            self.frontend_thread.join()
+        try:
+            super().stop()
+        finally:
+            if self.frontend_thread is not None:
+                self.frontend_thread.join()

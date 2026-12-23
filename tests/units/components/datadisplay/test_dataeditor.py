@@ -1,16 +1,22 @@
 import json
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import pandas as pd
 import pytest
+from reflex_base.compiler.templates import _merge_state_hooks
 from reflex_base.constants import Templates
+from reflex_base.constants.state import FIELD_MARKER
+from reflex_base.event import EventChain
+from reflex_base.utils.format import format_state_name
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.function import FunctionStringVar
 from reflex_base.vars.sequence import ArrayVar
-from reflex_components_dataeditor.dataeditor import DataEditor
+from reflex_components_dataeditor.dataeditor import DataEditor, GridSelection
 
+import reflex as rx
 from reflex.state import BaseState
 
 _TEMPLATE_PATH = Templates.Dirs.WEB_TEMPLATE / "utils/helpers/dataeditor.js"
@@ -87,7 +93,7 @@ def _set_prop(editor: DataEditor, name: str) -> Var:
 
 
 def _hooks(editor: DataEditor) -> list[str]:
-    """Collect the hooks the grid renders.
+    """Collect the hooks the grid renders, one state hook per state.
 
     Args:
         editor: The grid component.
@@ -95,7 +101,7 @@ def _hooks(editor: DataEditor) -> list[str]:
     Returns:
         The hooks, in order.
     """
-    return list(editor._get_all_hooks())
+    return list(_merge_state_hooks(editor._get_all_hooks()))
 
 
 def _react_imports(editor: DataEditor) -> set[str]:
@@ -147,6 +153,150 @@ def test_dataeditor_imports_image_overlay_stylesheet():
         "@glideapps/glide-data-grid/dist/index.css",
         "react-responsive-carousel/lib/styles/carousel.min.css",
     ]
+
+
+def _border_expression(editor: DataEditor) -> str:
+    """Run the generated border hook in isolation.
+
+    Args:
+        editor: The grid component.
+
+    Returns:
+        An expression evaluating the memoized border prop.
+    """
+    name = _prop(editor, "verticalBorder")
+    (hook,) = [
+        hook for hook in _hooks(editor) if hook.startswith(f"const {name} = useMemo(")
+    ]
+    return f"(() => {{ const useMemo = (compute) => compute(); {hook}; return {name}; }})()"
+
+
+def test_dataeditor_vertical_border_any():
+    """Reuse the adapter until the input mapping changes."""
+    editor = _create(vertical_border=Var(_js_expr="borders", _var_type=Any))
+    name = _prop(editor, "verticalBorder")
+    (hook,) = [
+        hook for hook in _hooks(editor) if hook.startswith(f"const {name} = useMemo(")
+    ]
+    assert _run_node(
+        f"""
+let last, result;
+function useMemo(compute, [dep]) {{
+  if (dep !== last) {{
+    last = dep;
+    result = compute();
+  }}
+  return result;
+}}
+function render(borders) {{ {hook}; return {name}; }}
+const borders = {{ 0: false }};
+const first = render(borders);
+console.log(JSON.stringify([first(0), first === render(borders), render({{0:true}})(0)]));
+"""
+    ) == [False, True, True]
+
+
+def test_dataeditor_vertical_border_mapping():
+    """Compile a per-column vertical border mapping to Glide's callback."""
+    editor = _create(vertical_border={0: False, 2: True})
+    callback = _border_expression(editor)
+
+    assert _run_node(
+        f"const callback = {callback}; "
+        "console.log(JSON.stringify([callback(0), callback(1), callback(2)]));"
+    ) == [False, True, True]
+
+
+def test_dataeditor_vertical_border_boolean_remains_unchanged():
+    """Keep the boolean form that toggles borders for every column."""
+    editor = _create(vertical_border=False)
+
+    assert _prop(editor, "verticalBorder") == "false"
+
+
+def test_dataeditor_vertical_border_callback_remains_unchanged():
+    """Forward an existing frontend callback directly to Glide."""
+    editor = _create(vertical_border=FunctionStringVar.create("verticalBorder"))
+
+    assert (
+        _run_node(
+            f"const verticalBorder = () => true; console.log({_border_expression(editor)} === verticalBorder);"
+        )
+        is True
+    )
+
+
+def test_dataeditor_vertical_border_state_mapping_uses_callback():
+    """Read a state-backed mapping from Glide's per-column callback."""
+    editor = _create(
+        vertical_border=Var(_js_expr="verticalBorders", _var_type=dict[int, bool])
+    )
+
+    callback = _border_expression(editor)
+    assert _run_node(
+        "const verticalBorders = { 0: false }; "
+        f"const callback = {callback}; "
+        "console.log(JSON.stringify([callback(0), callback(1)]));"
+    ) == [False, True]
+
+
+def test_dataeditor_vertical_border_mapping_contains_state_values():
+    """Compile nested state values and keep their state subscription."""
+
+    class GridState(BaseState):
+        show_border: bool = False
+
+    editor = _create(vertical_border={0: GridState.show_border})
+
+    state_context = format_state_name(GridState.get_full_name())
+    assert (
+        f'const {state_context} = useStateContext("{GridState.get_full_name()}", '
+        f'["show_border{FIELD_MARKER}"])'
+    ) in _hooks(editor)
+    state_values = json.dumps({"show_border" + FIELD_MARKER: False})
+    callback = _border_expression(editor)
+    assert _run_node(
+        f"const {state_context} = {state_values}; const callback = {callback}; "
+        "console.log(JSON.stringify([callback(0), callback(1)]));"
+    ) == [False, True]
+
+
+@pytest.mark.parametrize("use_callback", [False, True], ids=["boolean", "callback"])
+def test_dataeditor_conditional_vertical_border(use_callback: bool):
+    """Adapt the mapping branch and pass through Glide's native prop types.
+
+    Args:
+        use_callback: Whether the other branch uses a callback in place of a boolean.
+    """
+
+    class GridState(BaseState):
+        per_column: bool = False
+
+    native_border = (
+        Var(_js_expr="nativeBorder", _var_type=Callable[[int], bool])
+        if use_callback
+        else True
+    )
+    border = rx.cond(GridState.per_column, {0: False}, native_border)
+    editor = _create(vertical_border=border)
+
+    state_context = format_state_name(GridState.get_full_name())
+    rendered = _border_expression(editor)
+    assert _run_node(
+        f"""
+const nativeBorder = (col) => col === 0;
+function resolveBorder(perColumn) {{
+  const {state_context} = {{ {json.dumps("per_column" + FIELD_MARKER)}: perColumn }};
+  return {rendered};
+}}
+const mappedBorder = resolveBorder(true);
+const native = resolveBorder(false);
+console.log(JSON.stringify([
+  [mappedBorder(0), mappedBorder(1)],
+  typeof native === "function" ? [native === nativeBorder, native(1)] : native,
+]));
+"""
+    ) == [[False, True], [True, False] if use_callback else True]
 
 
 def test_dataeditor_template_formats_image_cells():
@@ -299,8 +449,12 @@ def test_dataeditor_reactive_columns():
     assert re.fullmatch(r"columns_\w+", columns)
     state_var_data = cast(Var, GridState.columns)._get_all_var_data()
     assert state_var_data is not None
+    state_name = GridState.get_full_name()
     assert _hooks(editor) == [
-        *state_var_data.hooks,
+        (
+            f"const {format_state_name(state_name)} = useStateContext("
+            f'"{state_name}", ["data{FIELD_MARKER}", "columns{FIELD_MARKER}"])'
+        ),
         (
             f"const {columns} = useMemo(() => ({GridState.columns!s}).map("
             '(col) => typeof col === "string" ? { title: col, id: col.toLowerCase(), type: "str" } '
@@ -441,3 +595,94 @@ console.log(JSON.stringify([
         _text_cell("bob@example.com"),
         {"kind": "loading"},
     ]
+
+
+def _on_delete_chain(handler: Any) -> EventChain | Var:
+    """Bind a delete handler to the on_delete trigger as a prebuilt chain.
+
+    Args:
+        handler: The event handler.
+
+    Returns:
+        The event chain.
+    """
+    return EventChain.create(
+        handler, args_spec=DataEditor.get_event_triggers()["on_delete"], key="on_delete"
+    )
+
+
+@pytest.mark.parametrize(
+    ("make_on_delete", "calls"),
+    [
+        pytest.param(lambda handler: handler, 1, id="handler"),
+        pytest.param(lambda handler: [handler, handler], 2, id="list"),
+        pytest.param(_on_delete_chain, 1, id="EventChain"),
+        pytest.param(
+            lambda handler: LiteralVar.create(_on_delete_chain(handler)),
+            1,
+            id="LiteralEventChainVar",
+        ),
+        pytest.param(
+            lambda handler: Var(_js_expr="onDeleteCallback", _var_type=EventChain),
+            1,
+            id="EventChain-var",
+        ),
+    ],
+)
+def test_dataeditor_on_delete_lets_the_grid_delete(make_on_delete, calls: int):
+    """The onDelete callback queues the event and returns true for Glide.
+
+    Glide reads the return value of onDelete synchronously and treats any value
+    other than a boolean or undefined, such as the promise that addEvents
+    returns, as the selection to delete.
+
+    Args:
+        make_on_delete: Builds the on_delete value from the delete handler.
+        calls: How many times the handler is queued.
+    """
+
+    class DeleteState(BaseState):
+        @rx.event
+        def delete(self, selection: GridSelection):
+            pass
+
+    editor = _create(
+        columns=["Name"],
+        data=[["Alice"]],
+        on_delete=make_on_delete(DeleteState.delete),
+    )
+    name = f"{DeleteState.get_full_name()}.delete"
+    selection = {
+        "current": {
+            "cell": [0, 1],
+            "range": {"x": 0, "y": 1, "width": 1, "height": 1},
+            "rangeStack": [],
+        },
+        "columns": {"items": []},
+        "rows": {"items": []},
+    }
+    test_script = f"""
+const queued = [];
+const ReflexEvent = (name, payload) => ({{ name, payload }});
+const addEvents = (events, args) => {{
+  queued.push({{ events, args }});
+  return Promise.resolve();
+}};
+// The JS callback that the EventChain-typed Var names.
+const onDeleteCallback = (selection) =>
+  addEvents([ReflexEvent("{name}", {{ selection }})], [selection], {{}});
+const onDelete = {_prop(editor, "onDelete")};
+const selection = {json.dumps(selection)};
+console.log(JSON.stringify({{ result: onDelete(selection), queued }}));
+"""
+
+    assert _run_node(test_script) == {
+        "result": True,
+        "queued": [
+            {
+                "events": [{"name": name, "payload": {"selection": selection}}],
+                "args": [selection],
+            }
+        ]
+        * calls,
+    }

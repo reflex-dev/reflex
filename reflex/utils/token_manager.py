@@ -13,12 +13,19 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from reflex_base.registry import RegistrationContext
+from reflex_base.utils.exceptions import ReflexRuntimeError
+
 from reflex.istate.manager.redis import enable_keyspace_notifications
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
+
+# Seconds after the lost and found subscriber starts that connects wait for
+# redis to confirm its subscription before going ahead without it.
+LOST_AND_FOUND_SUBSCRIBE_TIMEOUT = 5
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -31,6 +38,29 @@ def _get_new_token() -> str:
         A new UUID4 token string.
     """
     return str(uuid.uuid4())
+
+
+def _disconnect_event(
+    events: dict[str, asyncio.Event], key: str, connected: bool
+) -> asyncio.Event:
+    """Get the disconnect event of a token or sid, creating it on first use.
+
+    Args:
+        events: The stored disconnect events.
+        key: The client token or sid to watch.
+        connected: Whether key is connected to this instance.
+
+    Returns:
+        The stored event, or a new event that is already set when key is not
+        connected.
+    """
+    if not connected:
+        event = asyncio.Event()
+        event.set()
+        return event
+    if (event := events.get(key)) is None:
+        event = events[key] = asyncio.Event()
+    return event
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -60,6 +90,9 @@ class TokenManager(ABC):
         self.token_to_socket: dict[str, SocketRecord] = {}
         # Keep a mapping between socket ID and client token.
         self.sid_to_token: dict[str, str] = {}
+        # One disconnect event per connected token or sid, shared by its watchers.
+        self._token_disconnect_events: dict[str, asyncio.Event] = {}
+        self._sid_disconnect_events: dict[str, asyncio.Event] = {}
 
     def _reset_instance_id(self) -> None:
         """Assign a fresh socket-owner identity when a server worker starts."""
@@ -97,12 +130,15 @@ class TokenManager(ABC):
         return token in self.token_to_socket
 
     @abstractmethod
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -143,6 +179,88 @@ class TokenManager(ABC):
         for token, sid in token_sid_pairs:
             await self.disconnect_token(token, sid)
 
+    def _notify_disconnect(self, token: str, sid: str) -> None:
+        """Wake the watchers of a socket that left this instance.
+
+        The session's event is always set. The token's event is set only when
+        the token has no socket left on this instance, so the disconnect of a
+        stale sid does not end the watch of the token's current socket.
+
+        Args:
+            token: The client token.
+            sid: The Socket.IO session ID.
+        """
+        if (
+            self._local_sid(token) is None
+            and (event := self._token_disconnect_events.pop(token, None)) is not None
+        ):
+            event.set()
+        if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
+            event.set()
+
+    def _local_sid(self, token: str) -> str | None:
+        """Get the sid of a token's socket when it is connected to this instance.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The sid, or None if the token has no socket here. A record cached
+            from another instance counts as none: only this instance's own
+            disconnects remove its records and wake its watchers.
+        """
+        record = self.token_to_socket.get(token)
+        if record is not None and record.instance_id == self.instance_id:
+            return record.sid
+        return None
+
+    def _local_token(self, sid: str) -> str | None:
+        """Get the client token of a socket connected to this instance.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Returns:
+            The client token, or None if the sid is not a socket here.
+        """
+        token = self.sid_to_token.get(sid)
+        if token is not None and self._local_sid(token) == sid:
+            return token
+        return None
+
+    def when_session_disconnects(self, sid: str) -> asyncio.Event:
+        """Get the event that is set when a session disconnects from this instance.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Returns:
+            The event shared by every watcher of the session, already set if
+            the session is not connected to this instance.
+        """
+        return _disconnect_event(
+            self._sid_disconnect_events, sid, self._local_token(sid) is not None
+        )
+
+    def when_token_disconnects(self, client_token: str) -> asyncio.Event:
+        """Get the event that is set when a token disconnects from this instance.
+
+        An event that is set stays set: when the client reconnects with the
+        same token, call this again to watch the new connection.
+
+        Args:
+            client_token: The client token.
+
+        Returns:
+            The event shared by every watcher of the token, already set if the
+            token is not connected to this instance.
+        """
+        return _disconnect_event(
+            self._token_disconnect_events,
+            client_token,
+            self._local_sid(client_token) is not None,
+        )
+
     @abstractmethod
     async def close(self) -> None:
         """Release any resources held by the token manager."""
@@ -155,12 +273,15 @@ class LocalTokenManager(TokenManager):
         """Initialize the local token manager."""
         super().__init__()
 
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -169,7 +290,7 @@ class LocalTokenManager(TokenManager):
         if (
             socket_record := self.token_to_socket.get(token)
         ) is not None and sid != socket_record.sid:
-            new_token = _get_new_token()
+            new_token = token_factory()
             self.token_to_socket[new_token] = SocketRecord(
                 instance_id=self.instance_id, sid=sid
             )
@@ -190,9 +311,12 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        # Clean up both mappings
-        self.token_to_socket.pop(token, None)
+        if (
+            record := self.token_to_socket.get(token)
+        ) is not None and record.sid == sid:
+            del self.token_to_socket[token]
         self.sid_to_token.pop(sid, None)
+        self._notify_disconnect(token, sid)
 
     async def close(self) -> None:
         """Release any resources held by the token manager (no-op)."""
@@ -227,6 +351,9 @@ class RedisTokenManager(LocalTokenManager):
         # Pub/sub tasks for handling sockets owned by other instances.
         self._socket_record_task: asyncio.Task | None = None
         self._lost_and_found_task: asyncio.Task | None = None
+        self._lost_and_found_subscribed = asyncio.Event()
+        # Event loop time until which connects wait for the subscription.
+        self._lost_and_found_wait_deadline = 0.0
 
     def _get_redis_key(self, token: str) -> str:
         """Get Redis key for token mapping.
@@ -312,12 +439,15 @@ class RedisTokenManager(LocalTokenManager):
             suppress_exceptions=[Exception],
         )
 
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -338,12 +468,14 @@ class RedisTokenManager(LocalTokenManager):
             token_exists_in_redis = await self.redis.exists(redis_key)
         except Exception as e:
             logger.error(f"Redis error checking token existence: {e}")
-            return await super().link_token_to_sid(token, sid)
+            return await super().link_token_to_sid(
+                token, sid, token_factory=token_factory
+            )
 
         new_token = None
         if token_exists_in_redis:
             # Duplicate exists somewhere - generate new token
-            token = new_token = _get_new_token()
+            token = new_token = token_factory()
 
         # Store in local dicts
         socket_record = self.token_to_socket[token] = SocketRecord(
@@ -426,14 +558,25 @@ class RedisTokenManager(LocalTokenManager):
         Args:
             emit_update: The function to emit state updates.
         """
+        # Every attempt, including a retry after a failure, gets connects to
+        # wait for its subscription.
+        self._lost_and_found_wait_deadline = (
+            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+        )
         async with self.redis.pubsub() as pubsub:
             await pubsub.psubscribe(
                 f"channel:{self._get_lost_and_found_key(self.instance_id)}"
             )
-            async for message in pubsub.listen():
-                if message["type"] == "pmessage":
-                    record = pickle.loads(message["data"])
-                    await emit_update(record.update, record.token)
+            try:
+                # Messages are only delivered once redis confirms the subscription.
+                async for message in pubsub.listen():
+                    if message["type"] == "pmessage":
+                        record = pickle.loads(message["data"])
+                        await emit_update(record.update, record.token)
+                    elif message["type"] == "psubscribe":
+                        self._lost_and_found_subscribed.set()
+            finally:
+                self._lost_and_found_subscribed.clear()
 
     def ensure_lost_and_found_task(
         self,
@@ -451,6 +594,47 @@ class RedisTokenManager(LocalTokenManager):
             suppress_exceptions=[Exception],
             emit_update=emit_update,
         )
+
+    async def ensure_lost_and_found_subscribed(
+        self,
+        emit_update: Callable[[StateUpdate, str], Coroutine[None, None, None]],
+    ) -> None:
+        """Ensure the lost and found subscriber task runs and is subscribed.
+
+        Redis drops a delta another instance publishes before the subscription
+        is confirmed, so a connect waits for it before storing the socket record
+        that sends other instances' deltas here. Connects wait only until
+        ``LOST_AND_FOUND_SUBSCRIBE_TIMEOUT`` seconds after the current
+        subscription attempt started, so a redis that cannot confirm it does
+        not stall every connect.
+
+        Args:
+            emit_update: The function to emit state updates.
+        """
+        if self._lost_and_found_subscribed.is_set():
+            return
+        loop = asyncio.get_running_loop()
+        if self._lost_and_found_task is None or self._lost_and_found_task.done():
+            self.ensure_lost_and_found_task(emit_update)
+            self._lost_and_found_wait_deadline = (
+                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+            )
+        waited = False
+        while not self._lost_and_found_subscribed.is_set():
+            # Re-read each time: a timeout can fire up to a clock tick early,
+            # and a new subscription attempt moves the deadline.
+            if (remaining := self._lost_and_found_wait_deadline - loop.time()) <= 0:
+                if waited:
+                    logger.warning(
+                        "Redis did not confirm the lost and found subscription in "
+                        "time; updates from other instances may be lost until it does."
+                    )
+                return
+            waited = True
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._lost_and_found_subscribed.wait(), timeout=remaining
+                )
 
     async def _get_token_owner(self, token: str, refresh: bool = False) -> str | None:
         """Get the instance ID of the owner of a token.
@@ -511,6 +695,14 @@ class RedisTokenManager(LocalTokenManager):
             self.sid_to_token.pop(previous.sid, None)
         self.token_to_socket[token] = socket_record
         self.sid_to_token[socket_record.sid] = token
+        # A newer record took the token from a socket here, which is no
+        # longer connected to this instance.
+        if (
+            previous is not None
+            and previous.instance_id == self.instance_id
+            and previous != socket_record
+        ):
+            self._notify_disconnect(token, previous.sid)
         return socket_record
 
     async def is_token_connected(self, token: str) -> bool:
@@ -584,3 +776,24 @@ class RedisTokenManager(LocalTokenManager):
         self._socket_record_task = None
         self._lost_and_found_task = None
         await self.redis.aclose()
+
+
+def get_token_manager() -> TokenManager:
+    """Get the token manager of the running app.
+
+    Call it where the app's registration context is active, such as an event
+    handler or a background task.
+
+    Returns:
+        The token manager of the app's event namespace.
+
+    Raises:
+        ReflexRuntimeError: If no app is registered, or its event namespace is
+            not initialized.
+        LookupError: If no registration context is active.
+    """
+    event_namespace = RegistrationContext.get().app.event_namespace
+    if event_namespace is None:
+        msg = "Event namespace is not initialized. Is the app running?"
+        raise ReflexRuntimeError(msg)
+    return event_namespace._token_manager

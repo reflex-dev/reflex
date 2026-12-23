@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import hashlib
 import importlib.util
 import json
@@ -102,6 +103,34 @@ def get_package_json_and_hash(package_json_path: Path) -> tuple[PackageJson, str
     json_string = json.dumps(json_data, sort_keys=True)
     hash_object = hashlib.sha256(json_string.encode())
     return (json_data, hash_object.hexdigest())
+
+
+def _read_package_json_and_hash(
+    package_json_path: Path,
+) -> tuple[PackageJson, str] | None:
+    """Get the content of package.json and its hash, if it can be read.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so a running
+    frontend can find it missing or partly written.
+
+    Args:
+        package_json_path: The path to the package.json file.
+
+    Returns:
+        The content and hash as from get_package_json_and_hash, or None when the
+        file cannot be read or its dependency sections cannot be compared.
+    """
+    try:
+        content, digest = get_package_json_and_hash(package_json_path)
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(content, dict) or not all(
+        isinstance(content.get(section, {}), dict)
+        for section in ("dependencies", "devDependencies")
+    ):
+        return None
+    return content, digest
 
 
 class PackageJson(TypedDict):
@@ -292,7 +321,7 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
     from reflex.utils import processes
 
     json_file_path = get_web_dir() / constants.PackageJson.PATH
-    last_content, last_hash = get_package_json_and_hash(json_file_path)
+    last = _read_package_json_and_hash(json_file_path)
     process = None
     first_run = True
 
@@ -321,17 +350,18 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
                 process,
                 expected_exit=lambda: _frontend_shutting_down,
             ):
-                new_content, new_hash = get_package_json_and_hash(json_file_path)
-                if new_hash != last_hash:
-                    dependencies_change, dev_dependencies_change = (
-                        get_different_packages(last_content, new_content)
-                    )
-                    last_content, last_hash = new_content, new_hash
-                    logger.info(
-                        f"Detected changes in package.json.\n"
-                        f"{format_change('Dependencies', dependencies_change)}"
-                        f"{format_change('Dev Dependencies', dev_dependencies_change)}"
-                    )
+                new = _read_package_json_and_hash(json_file_path)
+                if new is not None and (last is None or new[1] != last[1]):
+                    if last is not None:
+                        dependencies_change, dev_dependencies_change = (
+                            get_different_packages(last[0], new[0])
+                        )
+                        logger.info(
+                            f"Detected changes in package.json.\n"
+                            f"{format_change('Dependencies', dependencies_change)}"
+                            f"{format_change('Dev Dependencies', dev_dependencies_change)}"
+                        )
+                    last = new
 
                 match = re.search(constants.ReactRouter.FRONTEND_LISTENING_REGEX, line)
                 if match:
@@ -531,13 +561,20 @@ def _backend_app():
     """Load the config, then import the app and create its ASGI app.
 
     Backend workers import this factory instead of the app module, so the config
-    exists before the app defines its State classes.
+    exists before the app defines its State classes. A prod worker keeps the app
+    for its whole life, so it then freezes the heap: full collections skip what
+    the build left alive instead of walking it on every pass.
 
     Returns:
         The backend ASGI app.
     """
     app_module = importlib.import_module(get_app_module())
-    return getattr(app_module, constants.CompileVars.APP)()
+    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+    if is_prod_mode():
+        # Collect first, so the build's garbage is freed rather than frozen.
+        gc.collect()
+        gc.freeze()
+    return asgi_app
 
 
 def get_app_instance():
@@ -758,6 +795,13 @@ def run_uvicorn_backend(host: str, port: int, loglevel: LogLevel):
         log_level=loglevel.value,
         reload=True,
         reload_dirs=list(map(str, get_reload_paths())),
+        # uvicorn's reload filter defaults to *.py only, so markdown/data edits
+        # would never trigger a reload; include the content suffixes too.
+        reload_includes=(
+            ["*.py", "*.md", "*.mdx"]
+            if environment.REFLEX_COMPILE_CACHE.get()
+            else ["*.py"]
+        ),
         reload_delay=0.1,
     )
 
@@ -981,6 +1025,7 @@ def run_backend_prod(
     port: int,
     loglevel: constants.LogLevel = constants.LogLevel.ERROR,
     mount_frontend_compiled_app: bool = False,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend.
 
@@ -989,11 +1034,15 @@ def run_backend_prod(
         port: The app port
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
+        on_shutdown: Called when granian, which runs in this process, begins
+            to shut down, before it waits for its workers. Not called for
+            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
+            to the CLI kills shortly after, without waiting for its cleanup.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
     if should_use_granian():
-        run_granian_backend_prod(host, port, loglevel)
+        run_granian_backend_prod(host, port, loglevel, on_shutdown=on_shutdown)
     else:
         run_uvicorn_backend_prod(host, port, loglevel)
 
@@ -1115,8 +1164,6 @@ def _freeze_for_fork() -> bool:
     Returns:
         Whether forking is safe; False when a telemetry thread is still alive.
     """
-    import gc
-
     from reflex.utils import telemetry
 
     if not telemetry._shutdown_executor():
@@ -1149,7 +1196,11 @@ def _preload_for_fork(app_target: str | None) -> bool:
 
 
 def run_granian_backend_prod(
-    host: str, port: int, loglevel: LogLevel, app_target: str | None = None
+    host: str,
+    port: int,
+    loglevel: LogLevel,
+    app_target: str | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend in production mode using Granian.
 
@@ -1158,6 +1209,8 @@ def run_granian_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+        on_shutdown: Called when the server begins to shut down, before it
+            waits for its workers.
 
     Raises:
         EnvironmentVarValueError: If GRANIAN_RESPAWN_FAILED_WORKERS is not a boolean.
@@ -1166,7 +1219,7 @@ def run_granian_backend_prod(
 
     from granian.constants import Interfaces
     from granian.log import LogLevels
-    from granian.server import Server as Granian
+    from granian.server import Server
 
     logger.debug("Using Granian for backend")
 
@@ -1186,6 +1239,27 @@ def run_granian_backend_prod(
     except click.BadParameter as err:
         msg = f"{_GRANIAN_RESPAWN_ENV}: {err.message}"
         raise EnvironmentVarValueError(msg) from None
+
+    class Granian(Server):  # pyright: ignore[reportGeneralTypeIssues]
+        """Granian server that reports the start of its shutdown."""
+
+        def shutdown(self, exit_code: int = 0):
+            """Report the shutdown, then stop the workers.
+
+            Granian waits here for every worker to finish its lifespan
+            cleanup, with its own signal handlers still installed.
+
+            Args:
+                exit_code: The exit code to terminate with.
+            """
+            # A signal sent to the process group stops the workers directly.
+            # Granian counts a worker that exits before it terminates it as a
+            # crash, which the time on_shutdown takes would otherwise allow.
+            for wrk in self.wrks:
+                wrk.interrupt_by_parent = True
+            if on_shutdown is not None:
+                on_shutdown()
+            super().shutdown(exit_code)
 
     granian_app = Granian(
         target=app_target or get_app_instance_from_file(),

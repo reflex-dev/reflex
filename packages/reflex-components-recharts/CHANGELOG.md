@@ -1,3 +1,14 @@
+## v0.10.1 (2026-12-09)
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+
+### Documentation
+
+- Fix doubled words in the `cx`/`cy` descriptions of `rx.recharts.radar_chart` and `rx.recharts.radial_bar_chart` and in a `rx.recharts.polar_angle_axis` event description. ([#7930](https://github.com/reflex-dev/reflex/issues/7930))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes

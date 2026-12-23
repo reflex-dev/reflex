@@ -19,7 +19,7 @@ Below we show how to wrap the [Spline](https://github.com/splinetool/react-splin
 
 The 3D preview loads automatically as you scroll to it. The wrapper uses [`rx.NoSSRComponent`](/docs/wrapping-react/library-and-tags/) so Spline is imported only when it mounts in the browser.
 
-```python demo exec defer
+```python demo exec defer notest
 import reflex as rx
 
 
@@ -27,7 +27,7 @@ class Spline(rx.NoSSRComponent):
     """Spline component."""
 
     # The name of the npm package.
-    library = "@splinetool/react-spline@4.1.0"
+    library = "@splinetool/react-spline@4.2.0"
 
     # Any additional libraries needed to use the component.
     lib_dependencies: list[str] = ["@splinetool/runtime@1.5.5"]
@@ -64,7 +64,7 @@ from reflex.components.component import NoSSRComponent
 
 
 class ColorPicker(NoSSRComponent):
-    library = "react-colorful@5.7.0"
+    library = "react-colorful@5.9.0"
     tag = "HexColorPicker"
     color: rx.Var[str]
     on_change: rx.EventHandler[lambda color: [color]]
@@ -89,12 +89,21 @@ rx.box(
 )
 ```
 
+```python test
+def test_color_picker_updates_heading(demo):
+    heading = demo.get_by_role("heading", level=2)
+    expect(heading).to_have_text("#db114b")
+    demo.get_by_role("slider", name="Color").click(position={"x": 10, "y": 10})
+    expect(heading).not_to_have_text("#db114b")
+    expect(heading).to_have_text(re.compile("^#[0-9a-f]{6}$"))
+```
+
 ```python
 from reflex.components.component import NoSSRComponent
 
 
 class ColorPicker(NoSSRComponent):
-    library = "react-colorful@5.7.0"
+    library = "react-colorful@5.9.0"
     tag = "HexColorPicker"
     color: rx.Var[str]
     on_change: rx.EventHandler[lambda color: [color]]
@@ -230,9 +239,21 @@ Reads through `global_value` are a point-in-time snapshot with no reactivity, so
 subscribed to that var, exactly like `set` does. Both require a **named** client state
 var, since the name is what identifies the value.
 
-`rx.call_script` is the one place these do not work: its code is evaluated inside the
-Reflex runtime module, so your page's imports are not in scope there. Reach the store
-through the runtime's `refs` object instead:
+Both also work in code passed to `rx.call_script`, and in a Var passed to `push`, which
+the browser evaluates the same way. So an event handler can write one var with a value
+read from another on the client:
+
+```python
+picker_label = rx.client_state("", name="picker_label")
+
+
+class PickerState(rx.State):
+    @rx.event
+    def label_picked_color(self):
+        return picker_label.push(picker_color.global_value.to(str) + " picked")
+```
+
+Hand-written script code reaches the same store through the runtime's `refs` object:
 
 ```python
 rx.call_script('refs["__client_state"].set("picker_color", "#ffffff")')

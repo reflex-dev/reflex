@@ -1,0 +1,1 @@
+Reflex now warns in development when an expired SQLAlchemy model serializes without mapped values and rejects hybrid properties omitted by the default serializer. If the model or a mapped subclass uses a custom serializer, Reflex allows access, so make sure every value supplies the properties your page uses.

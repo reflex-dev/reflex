@@ -49,6 +49,7 @@ from reflex import (
 )
 from reflex.state import BaseState
 from reflex.utils import imports
+from tests.units.field_errors import backend_var_error
 
 
 @pytest.mark.parametrize("name", ["div", "", None])
@@ -789,13 +790,14 @@ def test_component_create_unallowed_types(children, test_component):
 
 
 def test_component_create_backend_var_child(test_component):
-    """A backend var child reports its type rather than formatting the field."""
+    """A backend var child raises the backend var format error."""
 
     class BackendChildState(BaseState):
         _secret: int = 42
 
-    with pytest.raises(ChildrenTypeError, match=r"received child of type Field\."):
+    with pytest.raises(BackendVarFormatError) as exc_info:
         test_component.create(BackendChildState._secret)
+    assert str(exc_info.value) == backend_var_error("BackendChildState._secret")
 
 
 class EventChildState(BaseState):
@@ -844,14 +846,30 @@ def test_component_create_event_child(make_child, type_name, test_component):
     ]
 
 
-def test_component_create_backend_var_prop():
-    """A backend var passed to a typed prop reports its repr, not a format error."""
+class BackendPropState(BaseState):
+    """A state with a backend var, for typed prop misuse tests."""
 
-    class BackendPropState(BaseState):
-        _size: str = "3"
+    _size: str = "3"
 
-    with pytest.raises(TypeError, match=r"got value Field\(default='3'"):
-        rx.heading("x", size=BackendPropState._size)  # pyright: ignore[reportArgumentType]
+
+@pytest.mark.parametrize(
+    "create",
+    [
+        lambda f: rx.heading("x", size=f),
+        lambda f: rx.el.div(title=f),
+        lambda f: rx.link("x", href=f),
+    ],
+    ids=["heading_size", "div_title", "link_href"],
+)
+def test_component_create_backend_var_prop(create: Callable[[Any], Component]):
+    """A backend var passed to a typed prop raises the backend var format error.
+
+    Args:
+        create: Creates a component with the backend var as a prop.
+    """
+    with pytest.raises(BackendVarFormatError) as exc_info:
+        create(BackendPropState._size)
+    assert str(exc_info.value) == backend_var_error("BackendPropState._size")
 
 
 class BackendSrcState(BaseState):
@@ -2335,7 +2353,7 @@ def test_add_style_embedded_vars(test_state: type[TestState]):
     page._add_style_recursive(Style())
 
     assert (
-        f'const {test_state.get_name()} = useStateContext("{test_state.get_full_name()}")'
+        f'const {test_state.get_name()} = useStateContext("{test_state.get_full_name()}", ["num{FIELD_MARKER}"])'
         in page._get_all_hooks_internal()
     )
     assert any(
@@ -2467,6 +2485,11 @@ class SpecialComponent(Box):
             {},
         ),
         (
+            {"data_foo_bar": "test", "data-fooBaz": "test"},
+            {"data-foo-bar": "test", "data-foo-baz": "test"},
+            {},
+        ),
+        (
             {"custom_attrs": {"data-existing": "test"}, "data_new": "test"},
             {"data-existing": "test", "data-new": "test"},
             {},
@@ -2497,6 +2520,12 @@ def test_special_props(component_kwargs, exp_custom_attrs, exp_style):
     for prop in SpecialComponent.get_props():
         if prop in component_kwargs:
             assert getattr(component, prop)._var_value == component_kwargs[prop]
+
+
+def test_custom_attrs_render_data_and_aria_names_verbatim():
+    """Test that data-* and aria-* names with an underscore render as they are."""
+    component = rx.el.a(custom_attrs={"data-url_code": "en", "aria-x_y": "z"})
+    assert component.render()["props"] == ['"aria-x_y":"z"', '"data-url_code":"en"']
 
 
 def test_ref():

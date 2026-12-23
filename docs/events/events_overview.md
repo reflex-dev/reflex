@@ -13,7 +13,7 @@ Events are composed of two parts: Event Triggers and Event Handlers.
 
 ## Example
 
-Lets take a look at an example below. Try mousing over the heading to change the word.
+Let's take a look at an example below. Try mousing over the heading to change the word.
 
 ```python demo exec
 class WordCycleState(rx.State):
@@ -39,6 +39,14 @@ def event_triggers_example():
         on_mouse_over=WordCycleState.next_word,
         color="green",
     )
+```
+
+```python test
+def test_mouse_over_cycles_words(demo):
+    word = demo.get_by_role("heading")
+    expect(word).to_have_text("Welcome")
+    word.hover()
+    expect(word).to_have_text("to")
 ```
 
 In this example, the heading component has the **event trigger**, `on_mouse_over`.

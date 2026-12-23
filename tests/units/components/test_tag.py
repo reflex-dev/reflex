@@ -58,6 +58,26 @@ def test_add_props():
 
 
 @pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("class_name", "className"),
+        ("on-click", "on-click"),
+        ("data-url_code", "data-url_code"),
+        ("data-url-code", "data-url-code"),
+        ("aria-x_y", "aria-x_y"),
+    ],
+)
+def test_add_props_keeps_data_and_aria_names(name: str, expected: str):
+    """Test that data-* and aria-* props keep their names, underscores included.
+
+    Args:
+        name: The name the prop is added under.
+        expected: The name it is rendered under.
+    """
+    assert list(Tag().add_props(**{name: "value"}).props) == [expected]
+
+
+@pytest.mark.parametrize(
     ("tag", "expected"),
     [
         (
