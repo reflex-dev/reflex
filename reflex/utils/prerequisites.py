@@ -637,12 +637,12 @@ async def get_redis_status() -> dict[str, bool | None]:
                 await ping_command
         else:
             status = None
-    except Exception:
+    except Exception as exc:
         status = False
         # Trackers group by message text, so the error is exc_info, not part of it.
         logger.exception(
-            "Redis health check failed (subsequent errors will not be logged)",
-            extra={"dedupe": True},
+            "Redis health check failed (repeated errors will not be logged)",
+            extra={"dedupe_key": ("redis_health", type(exc), str(exc))},
         )
 
     return {"redis": status}

@@ -1,11 +1,16 @@
+import io
 import json
 import logging
-from importlib.util import find_spec
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
-from redis.exceptions import RedisError
+from redis.exceptions import AuthenticationError, RedisError
+from reflex_base.utils.log import DedupeFilter
 
 from reflex.app import health
 from reflex.model import get_db_status
@@ -77,11 +82,44 @@ async def test_get_redis_status_logs_one_message(
             assert await get_redis_status() == {"redis": False}
 
     assert [record.getMessage() for record in caplog.records] == [
-        "Redis health check failed (subsequent errors will not be logged)"
+        "Redis health check failed (repeated errors will not be logged)"
     ] * 2
     assert [record.exc_info and record.exc_info[1] for record in caplog.records] == (
         errors
     )
+
+
+@pytest.mark.asyncio
+async def test_redis_health_console_distinguishes_errors(mocker: MockerFixture):
+    """Suppress repeat timeouts but show the next authentication failure."""
+    client = Mock(
+        ping=AsyncMock(
+            side_effect=[
+                TimeoutError("timeout"),
+                TimeoutError("timeout"),
+                True,
+                AuthenticationError("invalid credentials"),
+            ]
+        )
+    )
+    mocker.patch("reflex.utils.prerequisites.get_redis", return_value=client)
+    output = io.StringIO()
+    handler = logging.StreamHandler(output)
+    handler.addFilter(DedupeFilter())
+    logger = logging.Logger("test.redis.health", logging.ERROR)
+    mocker.patch.object(prerequisites, "logger", logger)
+    logger.addHandler(handler)
+    try:
+        for expected in (False, False, True, False):
+            assert await get_redis_status() == {"redis": expected}
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
+
+    console = output.getvalue()
+    assert console.count("Redis health check failed") == 2
+    assert console.count("TimeoutError: timeout") == 1
+    assert "AuthenticationError: invalid credentials" in console
 
 
 @pytest.mark.asyncio
@@ -117,11 +155,6 @@ async def test_close_health_redis(mocker: MockerFixture):
     assert mock_get_redis.call_count == 2
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantici"),
-    reason="sqlmodel not installed or pydantic is not installed",
-)
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("mock_engine", "execute_side_effect", "expected_status"),
     [
@@ -159,10 +192,56 @@ def test_get_db_status(
     mock_get_engine.assert_called_once()
 
 
-@pytest.mark.skipif(
-    not find_spec("sqlmodel") or not find_spec("pydantic"),
-    reason="sqlmodel not installed or pydantic is not installed",
+_GET_DB_STATUS_SCRIPT = """
+import sys
+
+# None in sys.modules makes find_spec report the module as not installed.
+sys.modules[sys.argv[1]] = None
+
+from reflex.model import get_db_status
+
+try:
+    print(get_db_status())
+except ImportError as exc:
+    print(f"ImportError: {exc}")
+"""
+
+
+@pytest.mark.parametrize(
+    ("missing_module", "expected_output"),
+    [
+        pytest.param("sqlmodel", "{'db': True}\n", id="without_sqlmodel"),
+        pytest.param(
+            "sqlalchemy",
+            "ImportError: Database is not available. Please install the required"
+            " packages: `pip install reflex[db]`.\n",
+            id="without_sqlalchemy",
+        ),
+    ],
 )
+def test_get_db_status_detection(
+    tmp_path: Path, missing_module: str, expected_output: str
+):
+    """The database health check needs sqlalchemy, but not sqlmodel.
+
+    Args:
+        tmp_path: Working directory for the subprocess.
+        missing_module: The module the subprocess hides.
+        expected_output: What the subprocess prints.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _GET_DB_STATUS_SCRIPT, missing_module],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "REFLEX_DB_URL": "sqlite:///reflex.db"},
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected_output
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     (

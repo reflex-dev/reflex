@@ -172,7 +172,11 @@ rx.code_block(
 )
 ```
 
-A Form Root (`form.root`) contains all the parts of a form. The Form Field (`form.field`), Form Submit (`form.submit`), etc should all be inside a Form Root. A Form Field can contain a Form Label (`form.label`), a Form Control (`form.control`), and a Form Message (`form.message`). A Form Label is a label element. A Form Control is where the user enters the input or makes selections. By default, the Form Control is an input. It can instead render the control passed as its child: `rx.input`, `rx.text_area`, `rx.debounce_input`, `rx.el.input`, `rx.el.textarea` or `rx.el.select`. That control takes the `name` of its Form Field, and its validation messages, when neither the control nor the Form Control sets a `name`.
+Place fields and submit buttons inside `rx.form.root`. Give each `rx.form.field` a `name` such as `"email"`. Its label, control, message and validity state inherit that name unless you supply one on the part itself. Reflex raises an error if a part needs a name and the field has none.
+
+Omit `name` to inherit the field name. An empty string on `rx.form.label`, `rx.form.message` or `rx.form.validity_state` blocks inheritance and raises an error. An empty string on `rx.form.control` falls back to the field name.
+
+By default, `rx.form.control` renders an input. You can pass it an `rx.input`, `rx.text_area`, `rx.debounce_input`, `rx.el.input`, `rx.el.textarea` or `rx.el.select` instead. The child receives the control's name and validation messages. A name on the child alone does not supply a name to `rx.form.control`.
 
 ```md alert info
 The current version of Radix Forms does not support composing **Form Control** with other Radix form primitives such as **Checkbox**, **Select**, etc. Give those controls a `name` and include them directly under the Form Root or Form Field; they are submitted with the form but not validated.
