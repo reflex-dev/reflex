@@ -9,42 +9,36 @@ description: Configure SCIM directory sync to provision and remove organization 
 
 Use SCIM when your organization manages workforce access centrally and needs account changes in Reflex to follow the same lifecycle.
 
-```md alert info
-# Plan availability
+````md guide-callout note
+### Plan availability
+
 Directory provisioning is available on supported plans. If the controls are unavailable, [contact sales](https://reflex.dev/pricing/).
-```
+````
 
 ## Configure directory sync
 
-Open **Provisioning** in the organization sidebar. The page provides:
+Open **Organization settings → Provisioning**. Copy the **SCIM base URL** from **Directory sync (SCIM)**. Create a separate provisioning token for each identity provider so you can rotate one connection independently.
 
-- A **SCIM base URL** to copy into your identity provider.
-- A **Tokens** section for credentials used by the directory connection.
+1. Under **Tokens**, enter a name that identifies the connection, such as `Okta production`, and select **Create token**.
+2. Copy the token before selecting **Done**. Reflex shows it once.
+3. In your identity provider's provisioning settings, enter the SCIM base URL and token. Use the SCIM token created here, separate from the API tokens under **Organization settings → Tokens**.
+4. Sync a small test group. Check **Last used** for the token, then verify the expected people under **Members** and the group under **Teams**. Check project access separately.
 
-To create a token:
+````md guide-callout warning
+### Treat provisioning tokens as secrets
 
-1. Enter a name that identifies the connection, such as `Okta production`.
-2. Select **Create token**.
-3. Copy the token immediately. Reflex will not show it again.
-4. Add the displayed SCIM base URL and token to your identity provider.
-5. Test with a small, approved group before rolling it out to the organization.
-
-The token list shows each token's name, prefix, creation date, and last-used information so admins can identify active connections.
-
-```md alert warning
-# Treat provisioning tokens as secrets
-Store tokens in your identity provider's secret storage. Never put one in Builder knowledge, source code, screenshots, issue trackers, or documentation.
-```
+Store tokens in your identity provider's secret storage. Never put one in shared knowledge, source code, screenshots, issue trackers, or documentation.
+````
 
 ## Revoke a token
 
-Revoke a provisioning token when you rotate credentials, replace a connection, or suspect exposure. The identity provider immediately stops being able to provision or deprovision members with that token. Existing members keep their access.
+For a planned rotation, configure the new token in the identity provider and verify a sync first. Then select **Revoke** on the old token and confirm. If you suspect exposure, revoke the affected token immediately. The identity provider immediately stops being able to provision or deprovision members with that token. Existing members keep their access.
 
 ## Groups and project access
 
 Directory groups synced through SCIM appear as [teams](/docs/ai/organization/teams/) in Reflex. Group membership controls who belongs to the team, while project access remains under your control in Reflex.
 
-Open a project's **Members** page and assign a role to the synced team. Current and future group members inherit that role.
+In **Project settings → Members**, select **Add team** and assign a role to the synced team. After any required approval, current and future group members inherit that role. Use **View effective permissions** on a member to confirm the grant.
 
 Teams created manually in Reflex are not managed by the identity provider. If the identity provider deletes a synced group, Reflex removes its team and project-role assignments.
 

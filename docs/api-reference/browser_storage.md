@@ -267,41 +267,37 @@ def app_settings():
             ComplexLocalStorageState.data.error_messages,
             rx.text,
         ),
-        rx.form.field(
-            rx.flex(
-                rx.form.label(
-                    "Theme",
-                    rx.input(
-                        value=ComplexLocalStorageState.data.theme,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "theme", v
-                        ),
+        rx.flex(
+            rx.el.label(
+                "Theme",
+                rx.input(
+                    value=ComplexLocalStorageState.data.theme,
+                    on_change=lambda v: ComplexLocalStorageState.set_field("theme", v),
+                ),
+            ),
+            rx.el.label(
+                "Sidebar Visible",
+                rx.switch(
+                    checked=ComplexLocalStorageState.data.sidebar_visible,
+                    on_change=lambda v: ComplexLocalStorageState.set_field(
+                        "sidebar_visible",
+                        v,
                     ),
                 ),
-                rx.form.label(
-                    "Sidebar Visible",
-                    rx.switch(
-                        checked=ComplexLocalStorageState.data.sidebar_visible,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "sidebar_visible",
-                            v,
-                        ),
+            ),
+            rx.el.label(
+                "Update Frequency (seconds)",
+                rx.input(
+                    value=ComplexLocalStorageState.data.update_frequency,
+                    on_change=lambda v: ComplexLocalStorageState.set_field(
+                        "update_frequency",
+                        v,
                     ),
                 ),
-                rx.form.label(
-                    "Update Frequency (seconds)",
-                    rx.input(
-                        value=ComplexLocalStorageState.data.update_frequency,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "update_frequency",
-                            v,
-                        ),
-                    ),
-                ),
-                rx.dialog.close(rx.button("Save", type="submit")),
-                gap=2,
-                direction="column",
-            )
+            ),
+            rx.dialog.close(rx.button("Save", type="submit")),
+            gap=2,
+            direction="column",
         ),
         on_submit=lambda _: ComplexLocalStorageState.save_settings(),
     )
@@ -317,6 +313,31 @@ def app_settings_example():
             app_settings(),
         ),
     )
+```
+
+```python test
+def test_settings_persist_in_local_storage(demo, page):
+    demo.get_by_role("button", name="App Settings").click()
+    dialog = page.get_by_role("dialog")
+    theme = dialog.get_by_role("textbox", name="Theme")
+    expect(theme).to_have_value("light")
+    expect(dialog.get_by_role("switch", name="Sidebar Visible")).to_be_checked()
+    expect(
+        dialog.get_by_role("textbox", name="Update Frequency (seconds)")
+    ).to_have_value("60")
+    theme.fill("dark")
+    expect(theme).to_have_value("dark")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    page.wait_for_function("""() => Object.keys(localStorage).some(key =>
+        key.includes('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
+    )""")
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function("() => window.__docsDemoHydrated === true")
+    demo.get_by_role("button", name="App Settings").click()
+    expect(
+        page.get_by_role("dialog").get_by_role("textbox", name="Theme")
+    ).to_have_value("dark")
 ```
 
 ## Comparison of Storage Types

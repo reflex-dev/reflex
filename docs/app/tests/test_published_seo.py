@@ -1,6 +1,7 @@
 """Validate URL metadata in the actual production build, not only its inputs."""
 
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -116,6 +117,8 @@ def test_generated_sitemap_and_page_urls_share_public_origin():
         assert len(markdown.read_text().split()) > 20, markdown
         for href in metadata.links:
             target = urlsplit(urljoin(url, href))
+            if target.netloc == urlsplit(base).netloc:
+                assert not target.path.startswith("/docs/docs/"), (path, href)
             if (
                 target.netloc == urlsplit(base).netloc
                 and target.path + "/" in canonical_paths
@@ -152,6 +155,7 @@ class PageSections(HTMLParser):
         self.tabs = []
         self.mobile_tabs = []
         self.categories = []
+        self.current_links = []
         self._label = None
         self.feed(html)
 
@@ -166,6 +170,8 @@ class PageSections(HTMLParser):
             self._label = self.tabs
         elif current == "page" and "docs-navbar-mobile-link" in classes:
             self._label = self.mobile_tabs
+        elif current == "page":
+            self.current_links.append(attrs["href"])
         elif current == "true" and (label := attrs.get("aria-label", "")).startswith(
             "Navigate to "
         ):
@@ -187,15 +193,17 @@ class PageSections(HTMLParser):
     ("route", "tab", "categories"),
     [
         ("", "Overview", []),
-        ("ai", "Build with AI", ["Build with AI"]),
-        ("ai/integrations/okta", "Build with AI", ["AI Builder"]),
+        ("platform", "Platform", ["Platform"]),
+        ("platform/first-thread", "Platform", ["Platform"]),
+        ("ai/organization/overview", "Platform", ["Administration"]),
+        ("ai/integrations/okta", "Platform", ["Integrations"]),
+        ("ai/integrations/mcp-overview", "Platform", ["Platform"]),
         ("getting-started/introduction", "Framework", ["Framework"]),
         ("wrapping-react/library-and-tags", "Framework", ["Framework"]),
         ("library/forms/button", "Framework", ["Components"]),
         ("changelog/reflex-hosting-cli", "Framework", ["API Reference"]),
         ("enterprise/overview", "Framework", ["Enterprise"]),
-        ("hosting/overview", "Cloud", []),
-        ("hosting/deploy-quick-start", "Cloud", []),
+        ("hosting/deploy-quick-start", "Platform", ["Platform"]),
     ],
 )
 def test_prerendered_pages_mark_their_section(route, tab, categories):
@@ -206,3 +214,42 @@ def test_prerendered_pages_mark_their_section(route, tab, categories):
     """
     page = PageSections((WEB / "build/client/docs" / route / "index.html").read_text())
     assert (page.tabs, page.mobile_tabs, page.categories) == ([tab], [tab], categories)
+    if tab == "Platform":
+        assert page.current_links == [f"/docs/{route}/"]
+
+
+@pytest.mark.xfail(
+    not SITEMAP.is_file(),
+    reason="Build the docs before comparing the agent exports.",
+    run=False,
+)
+def test_agent_exports_match_every_published_page():
+    """Each indexed summary leads to the same article in all three formats."""
+    root = WEB / "build/client/docs"
+    index = (root / "llms.txt").read_text()
+    full = (root / "llms-full.txt").read_text()
+    parts = re.split(r"^# [^\n]+\nSource: (.+)\n\n", full, flags=re.MULTILINE)
+    sections = dict(zip(parts[1::2], parts[2::2], strict=True))
+    entries = re.findall(r"^- \[.+?\]\(([^)]+\.md)\): (.+)$", index, flags=re.MULTILINE)
+    expected = {
+        urlsplit(node.text).path.rstrip("/") + ".md"
+        if urlsplit(node.text).path != "/docs/"
+        else "/docs/index.md"
+        for node in ElementTree.parse(SITEMAP).iter()
+        if node.tag.endswith("loc") and node.text
+    }
+    assert {urlsplit(url).path for url, _ in entries} == expected
+    assert len(entries) == len(expected)
+    for url, description in entries:
+        assert description.strip(), url
+        path = root / urlsplit(url).path.removeprefix("/docs/")
+        page = path.read_text()
+        assert (path.with_suffix("") / ".md").read_text() == page, url
+        _, heading, article = page.split("\n", 2)
+        assert heading == "", url
+        title, _, body = article.partition("\n")
+        assert title.startswith("# "), url
+        assert body.strip() == sections[url].strip(), url
+        assert (
+            re.findall(r"^`{3,}(?:md |python |text prompt).*", body, re.MULTILINE) == []
+        ), url

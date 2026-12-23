@@ -1,4 +1,4 @@
-FROM python:3.11
+FROM mirror.gcr.io/library/python:3.11
 
 ARG USERNAME=kerrigan
 RUN useradd -m $USERNAME

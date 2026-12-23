@@ -3,6 +3,7 @@
 import collections
 import dataclasses
 import enum
+import inspect
 import io
 import os
 import platform
@@ -10,7 +11,7 @@ import re
 import sys
 import traceback
 import uuid
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -40,6 +41,7 @@ from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.model import ModelRegistry
+from reflex.state import BaseState
 from reflex.testing import chdir
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis
@@ -49,6 +51,27 @@ from .states.upload import SubUploadState, UploadState
 _VAR_TAG = re.compile(
     rf"{re.escape(REFLEX_VAR_OPENING_TAG)}-?\d+{re.escape(REFLEX_VAR_CLOSING_TAG)}"
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Fail the test running when a coroutine that was never awaited is finalized.
+
+    Its RuntimeWarning becomes an error, which pytest reports as an unraisable
+    exception of that test. A coroutine kept alive by a reference cycle is only
+    finalized by a later garbage collection, maybe during another test, so each
+    coroutine records where it was created, which the error shows.
+
+    Args:
+        config: The pytest config.
+    """
+    sys.set_coroutine_origin_tracking_depth(10)
+    config.addinivalue_line(
+        "filterwarnings", "error:coroutine .* was never awaited:RuntimeWarning"
+    )
+    config.addinivalue_line(
+        "filterwarnings",
+        "error:Exception ignored .*<coroutine object:pytest.PytestUnraisableExceptionWarning",
+    )
 
 
 def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str):
@@ -87,6 +110,22 @@ def _restore_environ() -> Generator[None, None, None]:
     if os.environ != saved:
         os.environ.clear()
         os.environ.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _forget_compile_start() -> Generator[None, None, None]:
+    """Unset the compile cache's racy-edit threshold between tests.
+
+    A compile sets it before importing the app; a test that writes files
+    after another test compiled would otherwise record them as racy.
+
+    Yields:
+        None.
+    """
+    from reflex.compiler import page_cache
+
+    yield
+    page_cache._compile_start_ns = None
 
 
 @pytest.fixture(autouse=True)
@@ -326,6 +365,7 @@ def router_data(router_data_headers: dict[str, str]) -> dict[str, str | dict]:
         "sid": "9fpxSzPb9aFMb4wFAAAH",
         "headers": router_data_headers,
         "ip": "127.0.0.1",
+        "backend_url": "http://localhost:8000/",
     }
 
 
@@ -497,6 +537,36 @@ def emitted_events() -> list[tuple[str, tuple[Event, ...]]]:
         A list to store emitted events.
     """
     return []
+
+
+@pytest.fixture
+def async_var_coroutines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]]:
+    """Record the coroutines ``get_value`` returns for the async computed vars of a state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        A function that spies on a state class, its substates included, and
+        returns the list the coroutines are appended to.
+    """
+
+    def spy_on(state_cls: type[BaseState]) -> list[Coroutine[Any, Any, Any]]:
+        made: list[Coroutine[Any, Any, Any]] = []
+        get_value = state_cls.get_value
+
+        def spy(self: BaseState, key: str) -> Any:
+            value = get_value(self, key)
+            if inspect.iscoroutine(value):
+                made.append(value)
+            return value
+
+        monkeypatch.setattr(state_cls, "get_value", spy)
+        return made
+
+    return spy_on
 
 
 @pytest_asyncio.fixture

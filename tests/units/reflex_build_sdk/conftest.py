@@ -30,7 +30,13 @@ def _load_routes() -> list[tuple[str, re.Pattern[str]]]:
     ]
 
 
-ROUTES = _load_routes()
+# The routes the API serves but leaves out of its spec: those a running app sends
+# its users' feedback to.
+UNDOCUMENTED_ROUTES = [
+    ("POST", re.compile(r"^/api/v2/apps/[^/]+/feedback$")),
+    ("POST", re.compile(r"^/api/v2/apps/[^/]+/feedback/[^/]+/complete$")),
+]
+ROUTES = _load_routes() + UNDOCUMENTED_ROUTES
 API_HOST = "build.reflex.dev"
 
 Handler = Callable[[Request], Response]

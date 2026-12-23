@@ -2,15 +2,13 @@ import reflex as rx
 import reflex_components_internal as ui
 from reflex_site_shared.components.marketing_button import button
 
-from reflex_docs.pages.docs import database, enterprise, getting_started
+from reflex_docs.pages.docs import database, getting_started, state
 from reflex_docs.pages.docs.library import library
 from reflex_docs.pages.docs_landing.views.layout import FOCUS, SECTION, section_heading
 from reflex_docs.pages.library_previews import core_components_dict
 
 
-def docs_item(
-    icon: str, title: str, description: str, href: str, enterprise_only: bool = False
-) -> rx.Component:
+def docs_item(icon: str, title: str, description: str, href: str) -> rx.Component:
     return rx.el.a(
         rx.el.div(
             ui.icon(
@@ -23,12 +21,6 @@ def docs_item(
                 title,
                 class_name="font-heading text-xl font-normal leading-7 tracking-[-0.025em] text-foreground",
             ),
-            rx.el.div(
-                "Enterprise-only",
-                class_name="w-fit rounded-full border border-border px-2.5 py-1 text-xs font-normal text-muted-foreground",
-            )
-            if enterprise_only
-            else None,
             ui.icon(
                 "ArrowRight01Icon",
                 class_name="ml-auto size-4 shrink-0 text-muted-foreground",
@@ -54,22 +46,21 @@ def links_section() -> rx.Component:
             getting_started.what_you_can_build.path,
         ),
         docs_item(
-            "SourceCodeSquareIcon",
-            "How It Works",
-            "Learn the basics of how Reflex works behind the scenes and how its architecture enables flexible, advanced usage.",
-            getting_started.introduction.path,
+            "CodeIcon",
+            "Installation",
+            "Install Reflex, create a project, and run it on your computer.",
+            getting_started.installation.path,
         ),
         docs_item(
-            "ShieldUserIcon",
-            "Auth",
-            "Implement secure authentication for your apps using Reflex’s built-in features and extensible architecture.",
-            enterprise.auth.overview.path,
-            enterprise_only=True,
+            "SourceCodeSquareIcon",
+            "State and events",
+            "Handle a click, update Python state, and see the page respond.",
+            state.overview.path,
         ),
         docs_item(
             "DatabaseIcon",
             "Database",
-            "Manage and interact with your data seamlessly using Reflex’s straightforward models and querying approach.",
+            "Define a model and read and write records from your app.",
             database.overview.path,
         ),
         class_name="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2",
@@ -113,7 +104,7 @@ def components_section() -> rx.Component:
                 class_name="flex items-center gap-3",
             ),
             rx.el.p(
-                "Build your app with our comprehensive collection of UI components and features.",
+                "Explore examples, props, and events for each component.",
                 class_name="max-w-sm text-sm font-normal leading-6 text-muted-foreground",
             ),
             rx.el.a(
@@ -149,7 +140,7 @@ def components_section() -> rx.Component:
                 component_link("Other", core_components_dict["other"]["path"]),
                 component_link("Overlays", core_components_dict["overlays"]["path"]),
                 component_link(
-                    "Tables And Data Grids Rendering",
+                    "Tables and Data Grids",
                     core_components_dict["tables_and_data_grids"]["path"],
                 ),
                 component_link(
@@ -166,7 +157,8 @@ def components_section() -> rx.Component:
 def framework() -> rx.Component:
     return rx.el.section(
         section_heading(
-            "Framework", "Learn how to build applications with Reflex Framework."
+            "Framework",
+            "Build a full-stack web app in Python. Start with a working example or run your first app locally.",
         ),
         rx.el.div(
             links_section(),

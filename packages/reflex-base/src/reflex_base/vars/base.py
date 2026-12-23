@@ -15,6 +15,7 @@ import hashlib
 import inspect
 import json
 import logging
+import random
 import re
 import string
 import sys
@@ -55,7 +56,6 @@ from reflex_base.environment import _on_env_var_set, environment
 from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
-from reflex_base.utils.decorator import once
 from reflex_base.utils.exceptions import (
     BackendVarFormatError,
     ComputedVarSignatureError,
@@ -3233,7 +3233,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             A dictionary mapping state names to the set of variable names
             accessed by the given obj.
         """
-        return self._dep_analysis(objclass, obj)[0]
+        return self._analyze_deps(objclass, obj)[0]
 
     def _dep_analysis(
         self,
@@ -3250,6 +3250,32 @@ class ComputedVar(Var[RETURN_TYPE]):
             The dependencies as ``_deps`` returns them, and the names a new var
             could rebind, including explicit dependencies and lookups that
             found nothing, a property or a method. None indicates analysis failed.
+        """
+        if obj is None and type(self)._deps is not ComputedVar._deps:
+            # A subclass overrides _deps() to redirect analysis, e.g. from a
+            # wrapper getter to the wrapped builder function. Dispatch
+            # through the override so its dependencies are registered; the
+            # rebindable names are unknown, so report None to re-analyze
+            # whenever vars are added. Overrides delegating back to
+            # super()._deps() land in _analyze_deps, not here, so this
+            # dispatch cannot recurse.
+            return self._deps(objclass=objclass), None
+        return self._analyze_deps(objclass, obj)
+
+    def _analyze_deps(
+        self,
+        objclass: type[BaseState],
+        obj: FunctionType | CodeType | None = None,
+    ) -> tuple[dict[str, set[str]], frozenset[str] | None]:
+        """Analyze var dependencies without dispatching to ``_deps`` overrides.
+
+        Args:
+            objclass: the class obj this ComputedVar is attached to.
+            obj: the object to disassemble (defaults to the fget function).
+
+        Returns:
+            The dependencies and rebindable names, as ``_dep_analysis``
+            returns them.
         """
         from .dep_tracking import DependencyTracker
 
@@ -4184,12 +4210,130 @@ def get_uuid_string_var() -> Var:
 # Set of unique variable names.
 USED_VARIABLES = set()
 
+_UNIQUE_NAME_RNG = random.Random(42)
 
-@once
-def _rng():
-    import random
 
-    return random.Random(42)
+#: The names the process drew before its first compile (at import), which
+#: every compile's post-page phase keeps reserved (see
+#: :func:`names_before_first_compile`).
+_names_before_first_compile: frozenset[str] | None = None
+
+
+def reset_unique_variable_names() -> None:
+    """Reset the deterministic unique-name generator to its initial state.
+
+    Names only need to be unique within one compile, so resetting before each
+    compile makes auto-generated ref names reproducible. A process that
+    re-imports its first-party code (the compile daemon's child) resets
+    first, so the re-imported modules draw the names a cold process draws.
+    """
+    global _names_before_first_compile
+    USED_VARIABLES.clear()
+    _UNIQUE_NAME_RNG.seed(42)
+    _names_before_first_compile = None
+
+
+def names_before_first_compile() -> frozenset[str]:
+    """The names drawn before the first compile of this process.
+
+    Module-level components draw their names at import, and the process
+    keeps using them; the names a compile draws after its pages (the app
+    root, runtime components) must not repeat them. Captured once so every
+    compile of the process draws the same post-page names.
+
+    Returns:
+        The reserved names.
+    """
+    global _names_before_first_compile
+    if _names_before_first_compile is None:
+        _names_before_first_compile = frozenset(USED_VARIABLES)
+    return _names_before_first_compile
+
+
+def unique_names_seeded() -> bool:
+    """Whether generated names are drawn from per-page and per-state seeds.
+
+    Only the compile cache needs a page's names to be a function of the page
+    alone. Without it, every name comes from one process-wide sequence. The
+    backend must agree with the compiler on state default values, so both
+    read the same setting.
+
+    Returns:
+        Whether ``REFLEX_COMPILE_CACHE`` is on.
+    """
+    return environment.REFLEX_COMPILE_CACHE.get()
+
+
+def seed_unique_variable_names(seed: str, *, reserved: Iterable[str] = ()) -> None:
+    """Start a fresh, seed-determined name sequence (one per compiled page).
+
+    Generated names are order-dependent, so a process-wide sequence gives a
+    page different names depending on which pages compiled before it. An
+    incremental compile of a subset of pages would then reuse names that
+    other, cached pages already hold. Seeding per page from its route makes
+    each page's names a function of the page alone. Does nothing unless
+    :func:`unique_names_seeded`.
+
+    Args:
+        seed: The page route (or another stable label).
+        reserved: Names the sequence must not hand out again (names drawn
+            before the compile, which the process keeps using).
+    """
+    if not unique_names_seeded():
+        return
+    USED_VARIABLES.clear()
+    USED_VARIABLES.update(reserved)
+    _UNIQUE_NAME_RNG.seed(f"reflex-unique-names:{seed}")
+
+
+@contextlib.contextmanager
+def seeded_unique_variable_names(seed: str) -> Iterator[None]:
+    """Draw names from a seed-determined sequence within the block.
+
+    The names drawn in the block are a function of ``seed`` alone, so two
+    processes evaluating the same thing (a state's default values, say)
+    agree on them whatever they drew before. The outer sequence resumes
+    afterwards, with the names drawn in the block reserved. Without
+    :func:`unique_names_seeded`, the block draws from the outer sequence.
+
+    Args:
+        seed: A stable label for what the block evaluates.
+
+    Yields:
+        None.
+    """
+    if not unique_names_seeded():
+        yield
+        return
+    previous = unique_variable_name_state()
+    seed_unique_variable_names(seed)
+    try:
+        yield
+    finally:
+        drawn = set(USED_VARIABLES)
+        restore_unique_variable_name_state(previous)
+        USED_VARIABLES.update(drawn)
+
+
+def unique_variable_name_state() -> tuple[Any, frozenset[str]]:
+    """Capture the generator state so a page's sequence can resume later.
+
+    Returns:
+        An opaque state for :func:`restore_unique_variable_name_state`.
+    """
+    return _UNIQUE_NAME_RNG.getstate(), frozenset(USED_VARIABLES)
+
+
+def restore_unique_variable_name_state(state: tuple[Any, frozenset[str]]) -> None:
+    """Resume a page's name sequence captured by :func:`unique_variable_name_state`.
+
+    Args:
+        state: The captured state.
+    """
+    rng_state, used = state
+    _UNIQUE_NAME_RNG.setstate(rng_state)
+    USED_VARIABLES.clear()
+    USED_VARIABLES.update(used)
 
 
 def get_unique_variable_name() -> str:
@@ -4198,7 +4342,7 @@ def get_unique_variable_name() -> str:
     Returns:
         The unique variable name.
     """
-    name = "".join([_rng().choice(string.ascii_lowercase) for _ in range(8)])
+    name = "".join([_UNIQUE_NAME_RNG.choice(string.ascii_lowercase) for _ in range(8)])
     if name not in USED_VARIABLES:
         USED_VARIABLES.add(name)
         return name
@@ -4846,9 +4990,12 @@ class Field(Generic[FIELD_TYPE]):
 
     @overload
     def __get__(
-        self: Field[list[V]] | Field[list[V] | None],
-        instance: None,
-        owner: Any,
+        self: Field[list[V]], instance: None, owner: Any
+    ) -> ArrayVar[Sequence[V]]: ...
+
+    @overload
+    def __get__(
+        self: Field[list[V] | None], instance: None, owner: Any
     ) -> ArrayVar[Sequence[V]]: ...
 
     @overload
