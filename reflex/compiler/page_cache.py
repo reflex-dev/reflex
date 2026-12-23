@@ -430,7 +430,7 @@ def _reading_module_file() -> str | None:
     return None
 
 
-def _record_read(path: object) -> None:
+def _record_read(path: object, *, explicit: bool = False) -> None:
     """Add a first-party file read to the active read set, if any.
 
     The read is also attributed to the first-party module that performed it
@@ -438,6 +438,7 @@ def _record_read(path: object) -> None:
 
     Args:
         path: The path the code read.
+        explicit: A declared input, even if outside automatic read tracking.
     """
     target = _active_reads.get()
     if target is None:
@@ -448,10 +449,11 @@ def _record_read(path: object) -> None:
             resolved = logical.resolve()
         except (OSError, TypeError, ValueError):
             return
-        if _excluded(resolved, _recorder_roots):
+        if not explicit and _excluded(resolved, _recorder_roots):
             return
         if (
-            not under_roots(resolved, _recorder_roots)
+            not explicit
+            and not under_roots(resolved, _recorder_roots)
             and not under_roots(logical, _recorder_roots)
             and resolved.suffix.lower() not in _CONTENT_SUFFIXES
         ):

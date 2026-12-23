@@ -210,22 +210,23 @@ def catalog_files(locale: str) -> list[Path]:
 
 
 def open_catalog_files(locales: Iterable[str]) -> None:
-    """Open the locales' catalog files for the compile cache to record.
+    """Declare the catalog inputs of the current page or memo.
 
-    The translators are cached per process, so only the first translation into
-    a locale reads its catalogs. The compile cache records the files a page
-    opens as its inputs: each page or memo built in a locale opens them itself.
+    A process can reuse a cached translator without reading its files. Include
+    installed packages and absent files so the first translation added for a
+    locale invalidates any page built using its fallback.
 
     Args:
-        locales: The locales whose catalog files to open.
+        locales: The locales whose catalogs the page or memo uses.
     """
     if not environment.REFLEX_COMPILE_CACHE.get():
         return
-    for path in dict.fromkeys(
-        path for locale in locales for path in catalog_files(locale)
-    ):
-        with path.open("rb"):
-            pass
+    from reflex.compiler import page_cache
+
+    directories = get_active_catalog_dirs()
+    for locale in dict.fromkeys(locales):
+        for directory in directories:
+            page_cache._record_read(directory / f"{locale}.po", explicit=True)
 
 
 def load_catalog(locale: str) -> Catalog | None:

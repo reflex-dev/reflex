@@ -1510,3 +1510,22 @@ def test_compile_cache_rebuilds_the_app_when_a_memo_per_locale_catalog_changes(
     clean = tmp_path / "clean"
     build(clean)
     assert _outputs(cached) == _outputs(clean)
+
+
+def test_catalog_cache_tracks_missing_and_installed_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Track configured catalogs even before creation or outside app roots."""
+    from reflex_i18n import catalog
+
+    app = tmp_path / "locales"
+    package = tmp_path / "site-packages" / "translations"
+    package.mkdir(parents=True)
+    installed = package / "de.po"
+    installed.touch()
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    monkeypatch.setattr(catalog, "get_active_catalog_dirs", lambda: (app, package))
+    with page_cache.record_reads() as reads:
+        catalog.open_catalog_files(("de",))
+    assert str((app / "de.po").resolve()) in reads
+    assert str(installed.resolve()) in reads
