@@ -1,0 +1,1 @@
+Add `StatefulDocumentRootError`, raised when the document root, such as a head component, uses state or hooks. It subclasses `ValueError`, which the compile raised before, so existing `except ValueError` handlers still catch it.

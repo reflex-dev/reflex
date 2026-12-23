@@ -6,7 +6,7 @@ import os
 import shutil
 from copy import deepcopy
 from pathlib import Path
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 import pytest
 from reflex_base import constants
@@ -24,7 +24,7 @@ from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
 from reflex.constants.state import FIELD_MARKER
 from reflex.state import BaseState, State, state_snapshot_hashes
-from reflex.utils.exceptions import VarTypeError
+from reflex.utils.exceptions import StatefulDocumentRootError, VarTypeError
 from reflex.utils.path_ops import write_file
 from reflex.vars.base import computed_var
 
@@ -974,6 +974,50 @@ def test_document_root_literalizes_nested_ids_without_mutating_original():
     assert "ref_nested_probe" not in rendered
     assert head_component._get_all_hooks()
     assert nested_script._get_all_hooks()
+
+
+def test_document_root_names_a_stateful_head_component():
+    """The error names the head component that uses state, not one with a static ID."""
+    with pytest.raises(ValueError) as error:
+        create_document_root(
+            head_components=[
+                Script.create(src="/probe.js", id="head-probe"),
+                Fragment.create(Div.create(CompileStateState.a)),
+            ]
+        )
+
+    assert type(error.value) is StatefulDocumentRootError
+    assert str(error.value) == (
+        "The head component <Fragment> uses state or hooks, which can't run in "
+        "the document root."
+    )
+
+
+@pytest.mark.parametrize(
+    "html_attrs",
+    [
+        pytest.param({"html_lang": f"{CompileStateState.a}"}, id="html_lang"),
+        pytest.param(
+            {"html_custom_attrs": {"data-a": CompileStateState.a}},
+            id="html_custom_attrs",
+        ),
+    ],
+)
+def test_document_root_rejects_stateful_html_attrs(html_attrs: dict[str, Any]):
+    """State in the html element's attributes is not blamed on the head components.
+
+    Args:
+        html_attrs: The stateful html_lang or html_custom_attrs argument.
+    """
+    with pytest.raises(StatefulDocumentRootError) as error:
+        create_document_root(
+            head_components=[Script.create(src="/probe.js")], **html_attrs
+        )
+
+    assert str(error.value) == (
+        "The <html> attributes use state or hooks, which can't run in the "
+        "document root. Check html_lang and html_custom_attrs."
+    )
 
 
 def test_document_root_controls_preserve_no_id_and_page_refs():

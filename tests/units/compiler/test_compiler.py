@@ -33,6 +33,7 @@ from reflex_base.utils.exceptions import (
     PageValueError,
     ReflexRuntimeError,
     RouteValueError,
+    StatefulDocumentRootError,
 )
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import LiteralVar, Var
@@ -1157,6 +1158,138 @@ def test_head_components_of_plugins_follow_the_app_head():
     second = rx.el.script(src="/second.js")
     plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
     assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
+class _OtherHeadPlugin(_HeadPlugin):
+    """A second plugin class, so an error can tell the plugins apart."""
+
+
+class HeadState(rx.State):
+    """A state that head components read."""
+
+    title: str = "Title"
+    names: list[str] = []
+
+
+@pytest.mark.parametrize(
+    ("plugins", "source"),
+    [
+        pytest.param(
+            [_HeadPlugin(rx.el.title(HeadState.title))],
+            "<title> from plugin _HeadPlugin",
+            id="stateful",
+        ),
+        pytest.param(
+            [_HeadPlugin(rx.fragment(rx.el.title(HeadState.title)))],
+            "<Fragment> from plugin _HeadPlugin",
+            id="nested",
+        ),
+        pytest.param(
+            [
+                _HeadPlugin(rx.el.script(src="/first.js", id="first")),
+                _OtherHeadPlugin(rx.el.title(HeadState.title)),
+            ],
+            "<title> from plugin _OtherHeadPlugin",
+            id="second-plugin",
+        ),
+        pytest.param(
+            [_HeadPlugin(rx.foreach(HeadState.names, lambda n: rx.el.meta(name=n)))],
+            "<Foreach> from plugin _HeadPlugin",
+            id="no-tag",
+        ),
+    ],
+)
+def test_head_components_name_the_plugin_of_a_stateful_component(
+    plugins: list[rx.plugins.Plugin], source: str
+):
+    """A plugin's head component that uses state is reported with the plugin.
+
+    Args:
+        plugins: The configured plugins.
+        source: The component and plugin the error names.
+    """
+    app_head = rx.el.meta(name="description", content="app")
+
+    with pytest.raises(StatefulDocumentRootError) as error:
+        compiler._head_components([app_head], plugins)
+
+    assert str(error.value) == (
+        f"The head component {source} uses state or hooks, which can't run in "
+        "the document root."
+    )
+
+
+@pytest.mark.parametrize(
+    ("head_components", "plugins", "message"),
+    [
+        pytest.param(
+            [rx.el.title(HeadState.title)],
+            [],
+            "The head component <title> uses state or hooks, which can't run in "
+            "the document root.",
+            id="app",
+        ),
+        pytest.param(
+            [],
+            [_HeadPlugin(rx.el.title(HeadState.title))],
+            "The head component <title> from plugin _HeadPlugin uses state or "
+            "hooks, which can't run in the document root.",
+            id="plugin",
+        ),
+    ],
+)
+def test_compile_names_where_a_stateful_head_component_came_from(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    head_components: list[Component],
+    plugins: list[rx.plugins.Plugin],
+    message: str,
+):
+    """The compile reports a stateful head component and where it came from.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        head_components: The app's head components.
+        plugins: The configured plugins.
+        message: The expected error message.
+    """
+    with pytest.raises(StatefulDocumentRootError) as error:
+        _compile_document(
+            tmp_path / "app", monkeypatch, mocker, head_components, plugins
+        )
+
+    assert str(error.value) == message
+
+
+def test_compile_document_accepts_a_static_id_on_a_plugin_head_component(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A static ID's ref is not state: a plugin's head script may carry one.
+
+    Args:
+        tmp_path: The temporary directory holding both applications.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    from_plugin = _compile_document(
+        tmp_path / "plugin",
+        monkeypatch,
+        mocker,
+        [],
+        [_HeadPlugin(rx.el.script(src="/config.js", id="config"))],
+    )
+    from_app = _compile_document(
+        tmp_path / "app",
+        monkeypatch,
+        mocker,
+        [rx.el.script(src="/config.js", id="config")],
+        [],
+    )
+
+    assert from_plugin == from_app
 
 
 class _HeadMemoPlugin(rx.plugins.Plugin):

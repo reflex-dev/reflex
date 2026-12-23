@@ -255,11 +255,14 @@ def _head_components(
 
     Returns:
         The app's head components, then those of each plugin.
+
+    Raises:
+        StatefulDocumentRootError: If a plugin's head component uses state or hooks.
     """
     return [
         *head_components,
         *(
-            component
+            utils._plugin_head_component(component, plugin)
             for plugin in plugins
             for component in plugin.get_head_components()
         ),

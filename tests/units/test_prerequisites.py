@@ -1,6 +1,7 @@
 import asyncio
 import importlib.metadata
 import json
+import logging
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,10 @@ from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
-from reflex_base.utils.exceptions import EnvironmentVarValueError
+from reflex_base.utils.exceptions import (
+    EnvironmentVarValueError,
+    StatefulDocumentRootError,
+)
 
 import reflex as rx
 from reflex.app import App
@@ -372,6 +376,31 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     # A real compile writes the page unless it is a dry run.
     index_page = web_dir / constants.Dirs.PAGES / constants.Dirs.ROUTES / "_index.jsx"
     assert index_page.exists() is not dry_run
+
+
+def test_compile_or_validate_app_reports_a_stateful_document_root_without_a_traceback(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`reflex run` reports a stateful head component as a one-line error."""
+    message = (
+        "The head component <title> from plugin MyPlugin uses state or hooks, "
+        "which can't run in the document root."
+    )
+    mocker.patch.object(
+        prerequisites,
+        "get_compiled_app",
+        side_effect=StatefulDocumentRootError(message),
+    )
+    print_exception = mocker.patch("traceback.print_exception")
+
+    assert prerequisites.compile_or_validate_app(compile=True) is False
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+    ] == [message]
+    print_exception.assert_not_called()
 
 
 def _patch_web_dir(monkeypatch: pytest.MonkeyPatch, web_dir: Path):
