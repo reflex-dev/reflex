@@ -8,7 +8,7 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
 from types import MappingProxyType
@@ -2159,3 +2159,92 @@ def test_mutable_proxy_inplace_operations_raise_without_the_lock(
     assert state.selected == {1}
     assert state.mapping == {"a": 1}
     assert not state.dirty_vars
+
+
+class TasksState(BaseState):
+    """A test state with a cached var over the elements of a list."""
+
+    tasks: list[dict[str, bool]] = [{"done": False}, {"done": False}, {"done": True}]
+
+    @rx.var(cache=True)
+    def remaining(self) -> int:
+        """Count the tasks that are not done.
+
+        Returns:
+            The number of tasks left.
+        """
+        return sum(not task["done"] for task in self.tasks)
+
+
+def test_mutable_proxy_reversed_tracks_nested_mutation() -> None:
+    """Elements read through `reversed()` are proxies that mark the field dirty."""
+    state = TasksState()
+    assert state.remaining == 2
+    state._clean()
+
+    # Mark the last unfinished task as done.
+    for task in reversed(state.tasks):
+        if not task["done"]:
+            task["done"] = True
+            break
+
+    assert state.tasks == [{"done": False}, {"done": True}, {"done": True}]
+    assert state.dirty_vars == {"tasks", "remaining"}
+    assert state.remaining == 1
+
+
+def test_mutable_proxy_reversed_is_read_only_outside_the_lock(
+    mock_base_state_event_processor: BaseStateEventProcessor,
+) -> None:
+    """Elements read through `reversed()` keep the guard of a read-only state."""
+    ctx = mock_base_state_event_processor._root_context
+    assert ctx is not None
+    state = _detached_state(TasksState(), ctx)
+    with pytest.raises(ImmutableStateError):
+        next(iter(state.tasks))["done"] = True
+    with pytest.raises(ImmutableStateError):
+        next(reversed(state.tasks))["done"] = True
+
+
+def test_mutable_proxy_reversed_matches_the_wrapped_type() -> None:
+    """`reversed()` yields dict keys, and raises the native error for a set."""
+    state = NestedMutableProxyState()
+    assert list(reversed(state.data)) == ["b", "a"]
+    proxy = MutableProxy({1, 2}, state, "data")
+    with pytest.raises(TypeError) as err:
+        list(reversed(proxy))
+    assert str(err.value) == "'set' object is not reversible"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("get_iterator", [iter, reversed])
+async def test_mutable_proxy_iterator_reads_the_refreshed_list(
+    token: str,
+    attached_mock_event_context: EventContext,
+    get_iterator: Callable[[Any], Iterator[Any]],
+) -> None:
+    """An iterator created before `async with` yields the items of the fresh state.
+
+    Args:
+        token: A client token.
+        attached_mock_event_context: The attached event context.
+        get_iterator: Creates the iterator over the proxied list.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=TasksState)
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, TasksState)
+        state._event_context = ctx
+        tasks: Any = state.tasks
+    unfinished = get_iterator(tasks)
+    async with ctx.fork().modify_state(state_token) as state:
+        assert isinstance(state, TasksState)
+        state.tasks = [{"done": False}]
+
+    async with tasks:
+        for task in unfinished:
+            task["done"] = True
+
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, TasksState)
+        assert state.tasks == [{"done": True}]
