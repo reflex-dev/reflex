@@ -6,7 +6,7 @@
  * `state.js` keeps its event queue, token and socket bookkeeping in module
  * scope, so every test loads a fresh copy of the module.
  */
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   MemoryRouter,
@@ -640,4 +640,115 @@ test.each([
   } finally {
     Object.defineProperty(window, "location", location);
   }
+});
+
+/** Drive CONNECT and navigation in the same React transition. */
+const navigationLoop = async (sendLeave = false) => {
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ name: "hydrate" }],
+    onLoadInternalEvent: () => [{ name: appConfig.on_load_internal_event }],
+  });
+  const dispatch = { reflex___state____state: vi.fn() };
+  let addEvents;
+  const Layout = () => {
+    [addEvents] = state.useEventLoop(dispatch);
+    return createElement(Outlet);
+  };
+  const Post = () => {
+    useEffect(
+      () => () => {
+        if (sendLeave) addEvents([{ name: "leave" }]);
+      },
+      [],
+    );
+    return null;
+  };
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        Component: Layout,
+        children: [
+          { path: "post/:pid", Component: Post },
+          { path: "other", Component: () => null },
+        ],
+      },
+    ],
+    {
+      initialEntries: [
+        { pathname: "/post/1", key: "default" },
+        { pathname: "/post/2", key: "default" },
+      ],
+      initialIndex: 0,
+    },
+  );
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div")),
+  );
+  await act(async () => {
+    root.render(createElement(RouterProvider, { router }));
+  });
+  const socket = io.mock.results[0].value;
+  const open = async () => {
+    const auth = await new Promise((resolve) => socket.auth(resolve));
+    socket.connected = true;
+    await socket.trigger("connect");
+    return auth.event.router_data.pathname;
+  };
+  return {
+    router,
+    open,
+    events: () =>
+      socket.emit.mock.calls
+        .filter(([name]) => name === "event")
+        .map(([, event]) => [
+          event.name,
+          event.router_data.pathname,
+          event.router_data.query?.pid,
+        ]),
+    unmount: () => act(async () => root.unmount()),
+  };
+};
+
+test("unmount sends the committed post params", async () => {
+  const loop = await navigationLoop(true);
+  await act(loop.open);
+  await act(() => loop.router.navigate("/other"));
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toContainEqual(["leave", "/post/1", "1"]);
+});
+
+test("history entries sharing the default key still load distinct posts", async () => {
+  const loop = await navigationLoop();
+  await act(loop.open);
+  await act(() => loop.router.navigate(1));
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["on_load_internal", "/post/2", "2"]]);
+});
+
+test("back before commit reloads the original post after hydrating the next", async () => {
+  const loop = await navigationLoop();
+  await act(async () => {
+    await loop.router.navigate("/post/2");
+    expect(await loop.open()).toBe("/post/2");
+    await loop.router.navigate(-1);
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["on_load_internal", "/post/1", "1"]]);
+});
+
+test("a hash change before commit preserves the hydrate", async () => {
+  const loop = await navigationLoop();
+  await act(async () => {
+    await loop.router.navigate("/post/2");
+    expect(await loop.open()).toBe("/post/2");
+    await loop.router.navigate("/post/2#comments");
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([]);
 });
