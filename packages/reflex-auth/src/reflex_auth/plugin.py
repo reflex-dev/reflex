@@ -11,15 +11,17 @@ compile lifecycle:
   ``/login`` / ``/logout`` / ``/callback`` / ``/forbidden`` routes so they are
   compiled, and wire the provider registry so compile-time surfaces
   (``AuthUserState.name`` etc.) bind to the configured providers (page builders
-  are evaluated before ``pre_compile`` runs).
+  are evaluated before ``pre_compile`` runs). Each route takes its page
+  metadata from its builder's ``reflex_auth.auth_page`` decoration.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import os
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from reflex.plugins.base import Plugin
 from reflex.utils.exceptions import ConfigError
@@ -68,6 +70,22 @@ if TYPE_CHECKING:
 __all__ = ["AuthPlugin"]
 
 
+@dataclasses.dataclass(frozen=True)
+class _FriendlyPage:
+    """One friendly route and the plugin's defaults for it."""
+
+    # The ``AuthPlugin`` option that configures the builder, e.g. "login_page".
+    option: str
+    spec: PageBuilder | str | None
+    default: PageBuilder
+    route: str
+    title: str
+    # The plugin's own on-load handler for the route, if any.
+    on_load: Any = None
+    # Whether visitors are normally not signed in yet when they load the page.
+    before_sign_in: bool = False
+
+
 def _resolve_import_path(import_path: str) -> Any:
     """Resolve a ``module.attribute`` import path to the named object.
 
@@ -79,6 +97,20 @@ def _resolve_import_path(import_path: str) -> Any:
     """
     module_name, _, attr_name = import_path.rpartition(".")
     return getattr(importlib.import_module(module_name), attr_name)
+
+
+def _as_list(on_load: Any) -> list[Any]:
+    """Normalize an ``on_load`` value (absent, single event, or list) to a list.
+
+    Args:
+        on_load: The ``on_load`` value.
+
+    Returns:
+        The events as a list (empty when ``on_load`` is None).
+    """
+    if on_load is None:
+        return []
+    return list(on_load) if isinstance(on_load, list) else [on_load]
 
 
 def _call_page_builder(
@@ -143,15 +175,20 @@ class AuthPlugin(Plugin):
             forbidden_endpoint: Route shown when an authenticated user lacks
                 permission to view a page.
             login_page: Custom builder for the login page component, or a
-                ``"module.function"`` import-path string resolved lazily at
-                compile time. The builder receives the ``PageBuilderContext`` as
+                ``"module.function"`` import-path string (use strings in
+                ``rxconfig.py``). The builder receives the ``PageBuilderContext`` as
                 keyword arguments — ``plugin`` (this plugin instance) and
                 ``providers`` (the resolved provider classes); type it as a
                 ``PageBuilder`` (take ``**context: Unpack[PageBuilderContext]``,
                 or name the entries you need plus ``**context: Any``). Defaults to
-                ``reflex_auth.pages.default_login_page``. Only the
-                rendered component is customizable — the route's ``on_load``
-                wiring stays plugin-owned.
+                ``reflex_auth.pages.default_login_page``. Decorate the
+                builder with ``reflex_auth.auth_page(...)`` to set the route's
+                page metadata (``title``, ``description``, ``image``, ``meta``,
+                ``on_load``) in place of the plugin's defaults; the route itself
+                and the plugin's own ``on_load`` wiring stay plugin-owned. An
+                import-path string is resolved when the app compiles, after the
+                app module has been imported, so the builder's module may import
+                from it.
             logout_page: Custom builder for the logout page component (same
                 contract as ``login_page``). Defaults to ``default_logout_page``.
             callback_page: Custom builder for the auth-callback page component
@@ -461,42 +498,169 @@ class AuthPlugin(Plugin):
         for provider in self.auth_providers:
             provider._auth_callback_route = self.auth_callback_endpoint
 
-    def _page_component(
-        self, spec: PageBuilder | str | None, default: PageBuilder
-    ) -> Callable[[], Component]:
-        """Wrap a page spec into the zero-arg callable ``add_page`` evaluates.
-
-        The builder (custom or default) is resolved and called lazily at
-        compile time, so import-path strings never import user modules during
-        app construction.
-
-        Args:
-            spec: The configured builder, import-path string, or None.
-            default: The default builder used when ``spec`` is None.
+    def _friendly_pages(self) -> tuple[_FriendlyPage, ...]:
+        """Describe the friendly routes as currently configured.
 
         Returns:
-            A zero-argument callable returning the page component.
+            One entry per friendly route, in registration order.
         """
+        from reflex_auth.pages import (
+            default_callback_page,
+            default_forbidden_page,
+            default_login_page,
+            default_logout_page,
+        )
+        from reflex_auth.routes import AuthRouteState
 
-        def page() -> Component:
-            """Resolve the builder and build the page.
+        return (
+            _FriendlyPage(
+                option="login_page",
+                spec=self.login_page,
+                default=default_login_page,
+                route=self.login_endpoint,
+                title="Login",
+                before_sign_in=True,
+            ),
+            _FriendlyPage(
+                option="callback_page",
+                spec=self.callback_page,
+                default=default_callback_page,
+                route=self.auth_callback_endpoint,
+                title="Auth Callback",
+                on_load=AuthRouteState.do_callback,
+                before_sign_in=True,
+            ),
+            _FriendlyPage(
+                option="logout_page",
+                spec=self.logout_page,
+                default=default_logout_page,
+                route=self.logout_endpoint,
+                title="Logout",
+                on_load=AuthRouteState.do_logout,
+            ),
+            _FriendlyPage(
+                option="forbidden_page",
+                spec=self.forbidden_page,
+                default=default_forbidden_page,
+                route=self.forbidden_endpoint,
+                title="Forbidden",
+            ),
+        )
+
+    @staticmethod
+    def _resolve_page_builder(page: _FriendlyPage) -> PageBuilder:
+        """Resolve a friendly page's configured spec to the builder callable.
+
+        Args:
+            page: The friendly page.
+
+        Returns:
+            The builder callable.
+
+        Raises:
+            ValueError: The import path could not be resolved.
+            TypeError: The resolved value is not callable.
+        """
+        fn: Any = page.default if page.spec is None else page.spec
+        if isinstance(fn, str):
+            try:
+                fn = _resolve_import_path(fn)
+            except Exception as resolve_error:
+                msg = (
+                    f"AuthPlugin({page.option}={page.spec!r}) could not be "
+                    f"resolved: {resolve_error}"
+                )
+                raise ValueError(msg) from resolve_error
+        if not callable(fn):
+            msg = (
+                f"AuthPlugin({page.option}=...) must be a callable or a "
+                f"'module.function' import-path string, got {fn!r}."
+            )
+            raise TypeError(msg)
+        return cast("PageBuilder", fn)
+
+    @staticmethod
+    def _check_on_load_is_public(page: _FriendlyPage, on_load: Any) -> None:
+        """Reject decorator events the auth gate would block before sign-in.
+
+        On the login and callback pages the gate would answer a protected state
+        handler with a redirect to the login page: the login page would keep
+        redirecting to itself, and the callback page would be left while the
+        sign-in is still in progress.
+
+        Args:
+            page: The friendly page.
+            on_load: The decorator's ``on_load`` value.
+
+        Raises:
+            ConfigError: A state event handler is not public.
+        """
+        from reflex_auth.enforcement import is_exempt, resolve_auth
+
+        if not page.before_sign_in:
+            return
+        for event in _as_list(on_load):
+            handler = getattr(event, "handler", event)
+            state = getattr(handler, "state", None)
+            if (
+                not isinstance(state, type)
+                or is_exempt(state)
+                or resolve_auth(handler) is False
+            ):
+                continue
+            name = f"{state.__name__}.{handler.fn.__name__}"
+            msg = (
+                f"The reflex_auth.auth_page(on_load=...) event handler {name} of "
+                f"the AuthPlugin {page.option} requires a signed-in user, but "
+                "that page loads before the visitor has signed in. Mark the "
+                "handler with @reflex_auth.event(auth=False)."
+            )
+            raise ConfigError(msg)
+
+    def _add_friendly_page(self, add_page: Any, page: _FriendlyPage) -> None:
+        """Add a friendly route through the route hook's ``add_page``.
+
+        The builder is resolved now, when the app compiles: the app module has
+        been imported by then, so an import-path string may name a module that
+        imports from it. It is called lazily, when the page is evaluated.
+
+        Metadata recorded on the builder by ``reflex_auth.auth_page`` replaces
+        the plugin's defaults, except ``on_load``, which is appended: the
+        plugin's own handler (the callback / logout dispatcher) always runs
+        first, so the decoration can extend the route's on-load behavior but
+        not replace it.
+
+        Args:
+            add_page: The ``add_page`` of the ``register_route`` context.
+            page: The friendly page.
+        """
+        from reflex_auth.pages import get_auth_page_kwargs
+
+        builder = self._resolve_page_builder(page)
+
+        def component() -> Component:
+            """Build the page.
 
             Returns:
                 The page component.
             """
-            fn = (
-                default
-                if spec is None
-                else _resolve_import_path(spec)
-                if isinstance(spec, str)
-                else spec
+            return _call_page_builder(
+                builder, plugin=self, providers=self.auth_providers
             )
-            return _call_page_builder(fn, plugin=self, providers=self.auth_providers)
 
         # Surface a meaningful name in duplicate-route errors (the signal a
         # user gets when trying to register their own page on a plugin route).
-        page.__name__ = page.__qualname__ = default.__name__
-        return page
+        component.__name__ = component.__qualname__ = page.default.__name__
+
+        metadata = get_auth_page_kwargs(builder)
+        extra_on_load = metadata.pop("on_load", None)
+        kwargs: dict[str, Any] = {"title": page.title, **metadata}
+        if page.on_load is not None:
+            kwargs["on_load"] = page.on_load
+        if extra_on_load is not None:
+            self._check_on_load_is_public(page, extra_on_load)
+            kwargs["on_load"] = [*_as_list(page.on_load), *_as_list(extra_on_load)]
+        add_page(component, route=page.route, auth=False, **kwargs)
 
     def register_route(self, **context: Unpack[RegisterRouteContext]) -> None:
         """Register the friendly auth routes.
@@ -509,23 +673,19 @@ class AuthPlugin(Plugin):
         provider's popup endpoints are registered too (the friendly callback
         replaces only the provider's own callback route). The rendered
         components honor the configured ``login_page`` / ``logout_page`` /
-        ``callback_page`` / ``forbidden_page`` builders.
+        ``callback_page`` / ``forbidden_page`` builders, and each route takes
+        its page metadata from the builder's ``reflex_auth.auth_page``
+        decoration when present.
 
         Args:
             **context: The reflex ``RegisterRouteContext``.
 
         Raises:
-            ConfigError: When the app is not a ``reflex_auth.App``, or
-                ``auth_providers`` is empty.
+            ConfigError: When the app is not a ``reflex_auth.App``,
+                ``auth_providers`` is empty, or a builder's ``on_load`` cannot
+                run on its page.
         """
         from reflex_auth.enforcement import bind_auth_plugin
-        from reflex_auth.pages import (
-            default_callback_page,
-            default_forbidden_page,
-            default_login_page,
-            default_logout_page,
-        )
-        from reflex_auth.routes import AuthRouteState
 
         self._require_auth_app(context["app_type"])
         # Reject an empty provider list before any page is evaluated: the
@@ -545,31 +705,7 @@ class AuthPlugin(Plugin):
         self._point_providers_at_friendly_callback()
 
         add_page = context["add_page"]
-        add_page(
-            self._page_component(self.login_page, default_login_page),
-            route=self.login_endpoint,
-            auth=False,
-            title="Login",
-        )
-        add_page(
-            self._page_component(self.callback_page, default_callback_page),
-            route=self.auth_callback_endpoint,
-            auth=False,
-            on_load=AuthRouteState.do_callback,
-            title="Auth Callback",
-        )
-        add_page(
-            self._page_component(self.logout_page, default_logout_page),
-            route=self.logout_endpoint,
-            auth=False,
-            on_load=AuthRouteState.do_logout,
-            title="Logout",
-        )
-        add_page(
-            self._page_component(self.forbidden_page, default_forbidden_page),
-            route=self.forbidden_endpoint,
-            auth=False,
-            title="Forbidden",
-        )
+        for page in self._friendly_pages():
+            self._add_friendly_page(add_page, page)
         for provider in providers:
             provider._register_auth_endpoints(add_page)

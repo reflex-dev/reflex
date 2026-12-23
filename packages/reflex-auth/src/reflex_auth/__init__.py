@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from reflex_auth.oidc.state import SessionEndReason as SessionEndReason
     from reflex_auth.oidc.state import holds_any_token as holds_any_token
     from reflex_auth.oidc.types import OIDCUserInfo as OIDCUserInfo
+    from reflex_auth.pages import auth_page as auth_page
     from reflex_auth.pages import default_callback_page as default_callback_page
     from reflex_auth.pages import default_forbidden_page as default_forbidden_page
     from reflex_auth.pages import default_login_page as default_login_page
@@ -68,6 +69,7 @@ _SUBMOD_ATTRS = {
     ],
     "oidc.types": ["OIDCUserInfo"],
     "pages": [
+        "auth_page",
         "default_callback_page",
         "default_forbidden_page",
         "default_login_page",

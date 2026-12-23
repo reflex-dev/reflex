@@ -8,6 +8,7 @@ protection sweep, and the per-event ``AuthMiddleware`` gate.
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -424,7 +425,7 @@ def test_custom_page_builder_is_called_lazily(mock_app) -> None:
 
 
 def test_custom_page_accepts_import_path_string(mock_app) -> None:
-    """Page builders may be ``module.function`` strings, resolved lazily.
+    """Page builders may be ``module.function`` strings, resolved at compile.
 
     Like provider strings, this lets ``rxconfig.py`` reference builders living
     in modules that cannot be imported while the config is loading.
@@ -788,6 +789,341 @@ def test_user_page_cannot_replace_registered_plugin_route(make_app) -> None:
         "same route already exists. Make sure you do not have two pages with the "
         "same route."
     )
+
+
+def test_auth_page_records_metadata_and_returns_builder() -> None:
+    """``auth_page`` tags the builder with its metadata and returns it unchanged."""
+    from reflex_auth.pages import auth_page, get_auth_page_kwargs
+
+    def my_login(**_context):
+        return rx.text("login")
+
+    decorated = auth_page(title="Sign in", description="SSO", image="/logo.png")(
+        my_login
+    )
+
+    assert decorated is my_login
+    assert get_auth_page_kwargs(my_login) == {
+        "title": "Sign in",
+        "description": "SSO",
+        "image": "/logo.png",
+    }
+    assert get_auth_page_kwargs(lambda **_context: None) == {}
+
+
+def test_auth_page_metadata_flows_to_add_page(mock_app) -> None:
+    """A decorated builder's metadata replaces the plugin's page defaults."""
+    meta = [{"name": "robots", "content": "noindex"}]
+
+    @reflex_auth.auth_page(
+        title="Sign in to Acme", description="Acme SSO", image="/acme.png", meta=meta
+    )
+    def my_login(**_context):
+        return rx.text("login")
+
+    register_routes(AuthPlugin(login_page=my_login), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/login") == {
+        "route": "/login",
+        "auth": False,
+        "title": "Sign in to Acme",
+        "description": "Acme SSO",
+        "image": "/acme.png",
+        "meta": meta,
+    }
+
+
+def test_undecorated_builder_keeps_plugin_page_defaults(mock_app) -> None:
+    """Without the decorator the routes keep their plugin-provided metadata."""
+    from reflex_auth.routes import AuthRouteState
+
+    register_routes(
+        AuthPlugin(login_page=lambda **_context: rx.text("login")), mock_app
+    )
+
+    assert {
+        route: _page_call_for_route(mock_app.add_page, route)
+        for route in ("/login", "/callback", "/logout", "/forbidden")
+    } == {
+        "/login": {"route": "/login", "auth": False, "title": "Login"},
+        "/callback": {
+            "route": "/callback",
+            "auth": False,
+            "title": "Auth Callback",
+            "on_load": AuthRouteState.do_callback,
+        },
+        "/logout": {
+            "route": "/logout",
+            "auth": False,
+            "title": "Logout",
+            "on_load": AuthRouteState.do_logout,
+        },
+        "/forbidden": {"route": "/forbidden", "auth": False, "title": "Forbidden"},
+    }
+
+
+def test_auth_page_partial_metadata_keeps_default_title(mock_app) -> None:
+    """Only the given entries override; the rest fall back to the plugin defaults."""
+
+    @reflex_auth.auth_page(description="You cannot view this page")
+    def my_forbidden(**_context):
+        return rx.text("forbidden")
+
+    register_routes(AuthPlugin(forbidden_page=my_forbidden), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/forbidden") == {
+        "route": "/forbidden",
+        "auth": False,
+        "title": "Forbidden",
+        "description": "You cannot view this page",
+    }
+
+
+def test_auth_page_on_load_runs_after_plugin_dispatcher(mock_app) -> None:
+    """A decorated ``on_load`` is appended after the plugin's own route handler."""
+    from reflex_auth.routes import AuthRouteState
+
+    extra = rx.console_log("callback loaded")
+
+    @reflex_auth.auth_page(on_load=extra)
+    def my_callback(**_context):
+        return rx.text("callback")
+
+    register_routes(AuthPlugin(callback_page=my_callback), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/callback") == {
+        "route": "/callback",
+        "auth": False,
+        "title": "Auth Callback",
+        "on_load": [AuthRouteState.do_callback, extra],
+    }
+
+
+def test_auth_page_on_load_list_on_route_without_plugin_handler(mock_app) -> None:
+    """An ``on_load`` list on a route with no plugin handler is used as-is."""
+    first, second = rx.console_log("a"), rx.console_log("b")
+
+    @reflex_auth.auth_page(on_load=[first, second])
+    def my_login(**_context):
+        return rx.text("login")
+
+    register_routes(AuthPlugin(login_page=my_login), mock_app)
+
+    assert _page_call_for_route(mock_app.add_page, "/login")["on_load"] == [
+        first,
+        second,
+    ]
+
+
+class _OnLoadState(rx.State):
+    """App state with handlers for ``auth_page(on_load=...)``."""
+
+    @rx.event
+    def protected(self):
+        """Follow the plugin's secure default."""
+
+    @rx.event
+    def with_arg(self, value: int):
+        """Follow the plugin's secure default, and take an argument."""
+
+    @reflex_auth.event(auth=False)
+    def public(self):
+        """Run for anonymous visitors."""
+
+
+@reflex_auth.auth_page(
+    title="Via string", description="SSO", on_load=rx.console_log("hi")
+)
+def _decorated_callback(**_context):
+    """A decorated builder ``AuthPlugin`` is given by import path.
+
+    Returns:
+        The page component.
+    """
+    return rx.text("string callback")
+
+
+@reflex_auth.auth_page(on_load=_OnLoadState.protected)
+def _protected_login(**_context):
+    """A builder whose ``on_load`` the gate would block before sign-in.
+
+    Returns:
+        The page component.
+    """
+    return rx.text("login")
+
+
+_NOT_A_BUILDER = 42
+
+
+@pytest.mark.parametrize("option", ["login_page", "callback_page"])
+@pytest.mark.parametrize(
+    ("on_load", "handler"),
+    [
+        (_OnLoadState.protected, "protected"),
+        (_OnLoadState.with_arg(1), "with_arg"),
+        ([_OnLoadState.public, _OnLoadState.protected], "protected"),
+    ],
+)
+def test_auth_page_rejects_protected_on_load_before_sign_in(
+    mock_app, option: str, on_load, handler: str
+) -> None:
+    """The gate would redirect these to login, so they fail at registration."""
+    from reflex.utils.exceptions import ConfigError
+
+    @reflex_auth.auth_page(on_load=on_load)
+    def builder(**_context):
+        return rx.text("page")
+
+    options: dict[str, Any] = {option: builder}
+    with pytest.raises(ConfigError) as excinfo:
+        register_routes(AuthPlugin(**options), mock_app)
+
+    assert str(excinfo.value) == (
+        "The reflex_auth.auth_page(on_load=...) event handler "
+        f"_OnLoadState.{handler} of the AuthPlugin {option} requires a signed-in "
+        "user, but that page loads before the visitor has signed in. Mark the "
+        "handler with @reflex_auth.event(auth=False)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("option", "on_load", "auth"),
+    [
+        ("login_page", _OnLoadState.public, True),
+        ("login_page", _OnLoadState.protected, False),
+        ("logout_page", _OnLoadState.protected, True),
+        ("forbidden_page", _OnLoadState.protected, True),
+    ],
+)
+def test_auth_page_accepts_on_load_the_gate_can_run(
+    mock_app, option: str, on_load, auth: bool
+) -> None:
+    """Public handlers, public defaults and pages for signed-in users are fine."""
+
+    @reflex_auth.auth_page(on_load=on_load)
+    def builder(**_context):
+        return rx.text("page")
+
+    options: dict[str, Any] = {"auth": auth, option: builder}
+    register_routes(AuthPlugin(**options), mock_app)
+
+    route = "/" + option.removesuffix("_page")
+    registered = _page_call_for_route(mock_app.add_page, route)["on_load"]
+    assert registered[-1] == on_load
+
+
+def test_import_path_builder_metadata_applies(mock_app) -> None:
+    """A builder given as a string is resolved at registration, with its metadata."""
+    from reflex_auth.routes import AuthRouteState
+
+    plugin = AuthPlugin(callback_page=f"{__name__}._decorated_callback")
+    register_routes(plugin, mock_app)
+
+    kwargs = _page_call_for_route(mock_app.add_page, "/callback")
+    dispatcher, extra = kwargs.pop("on_load")
+    assert kwargs == {
+        "route": "/callback",
+        "auth": False,
+        "title": "Via string",
+        "description": "SSO",
+    }
+    assert dispatcher == AuthRouteState.do_callback
+    assert isinstance(extra, rx.event.EventSpec)
+    component = _page_component_for_route(mock_app.add_page, "/callback")()
+    assert component.render() == rx.text("string callback").render()
+
+
+def test_import_path_builder_rejects_protected_on_load(mock_app) -> None:
+    """A string builder's ``on_load`` is checked like a callable's."""
+    from reflex.utils.exceptions import ConfigError
+
+    plugin = AuthPlugin(login_page=f"{__name__}._protected_login")
+    with pytest.raises(ConfigError) as excinfo:
+        register_routes(plugin, mock_app)
+
+    assert str(excinfo.value) == (
+        "The reflex_auth.auth_page(on_load=...) event handler "
+        "_OnLoadState.protected of the AuthPlugin login_page requires a "
+        "signed-in user, but that page loads before the visitor has signed in. "
+        "Mark the handler with @reflex_auth.event(auth=False)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "error", "message"),
+    [
+        (
+            f"{__name__}.typo",
+            ValueError,
+            (
+                f"AuthPlugin(login_page='{__name__}.typo') could not be resolved: "
+                f"module '{__name__}' has no attribute 'typo'"
+            ),
+        ),
+        (
+            "no_such_mod.x",
+            ValueError,
+            (
+                "AuthPlugin(login_page='no_such_mod.x') could not be resolved: "
+                "No module named 'no_such_mod'"
+            ),
+        ),
+        (
+            f"{__name__}._NOT_A_BUILDER",
+            TypeError,
+            (
+                "AuthPlugin(login_page=...) must be a callable or a "
+                "'module.function' import-path string, got 42."
+            ),
+        ),
+    ],
+)
+def test_bad_page_import_path_fails_at_registration(
+    mock_app, spec: str, error: type[Exception], message: str
+) -> None:
+    """A bad import path stops the compile with an error naming the option."""
+    with pytest.raises(error) as excinfo:
+        register_routes(AuthPlugin(login_page=spec), mock_app)
+
+    assert str(excinfo.value) == message
+
+
+def test_non_callable_page_spec_fails_at_registration(mock_app) -> None:
+    """A non-callable page spec is rejected with the option named."""
+    plugin = AuthPlugin(forbidden_page=42)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError) as excinfo:
+        register_routes(plugin, mock_app)
+
+    assert str(excinfo.value) == (
+        "AuthPlugin(forbidden_page=...) must be a callable or a "
+        "'module.function' import-path string, got 42."
+    )
+
+
+def test_app_applies_auth_page_metadata(make_app) -> None:
+    """The metadata reaches the real page, with the page guard still first on load."""
+    from reflex_auth.page_guard import PageGuardState
+
+    extra = rx.console_log("login loaded")
+
+    @reflex_auth.auth_page(title="Sign in", description="SSO", on_load=extra)
+    def my_login(**_context):
+        return rx.text("login")
+
+    app = make_app(with_auth_plugin=True, plugin=AuthPlugin(login_page=my_login))
+
+    page = app._unevaluated_pages["login"]
+    assert page.title == "Sign in"
+    assert page.description == "SSO"
+    assert app._load_events["login"] == [PageGuardState.redeliver, extra]
+
+
+def test_auth_page_exported_from_package_root() -> None:
+    """``auth_page`` is reachable as ``reflex_auth.auth_page``."""
+    from reflex_auth import pages
+
+    assert reflex_auth.auth_page is pages.auth_page
 
 
 def test_auth_plugin_exported_from_package_root() -> None:

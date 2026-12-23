@@ -81,6 +81,29 @@ class AdminState(rx.State):
 `AuthPlugin(auth=admins_only)` applies a check to everything that does not set
 its own.
 
+## Custom sign-in pages
+
+Replace any of the four pages with a builder of your own. Decorate it with
+`reflex_auth.auth_page` to set the page's title, description, image, meta tags
+or `on_load`, as `rx.page` does for other pages:
+
+```python
+# my_app/my_app.py
+@reflex_auth.auth_page(title="Sign in to Acme", description="Acme SSO")
+def login(**context) -> rx.Component:
+    return rx.center(reflex_auth.default_login_page(**context))
+```
+
+```python
+# rxconfig.py
+reflex_auth.AuthPlugin(login_page="my_app.my_app.login")
+```
+
+`logout_page`, `callback_page` and `forbidden_page` work the same way. An
+`on_load` given to `auth_page` runs after the plugin's own. On the login and
+callback pages, which load before the visitor has signed in, a state handler
+there must be public (`@reflex_auth.event(auth=False)`).
+
 ## Providers
 
 `AuthPlugin(auth_providers=[...])` takes provider classes or
