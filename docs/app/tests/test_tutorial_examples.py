@@ -197,12 +197,12 @@ def test_chat_ignores_empty_or_duplicate_submissions(
 
 def test_chat_api_error_restores_controls(chat_module, monkeypatch):
     """A failed request leaves no unanswered turn and makes retry possible."""
-    import httpx
+    import httpx2
     from openai import APIConnectionError
 
     _, client, _ = fake_client(monkeypatch, chat_module, [])
     client.chat.completions.create.side_effect = APIConnectionError(
-        request=httpx.Request("POST", OPENAI_CHAT_ENDPOINT)
+        request=httpx2.Request("POST", OPENAI_CHAT_ENDPOINT)
     )
     state = SimpleNamespace(
         question="Hello", chat_history=[], processing=False, error=""
@@ -541,6 +541,18 @@ def test_audio_workflow_handles_silence_and_full_scale(monkeypatch, samples, exp
         (wav_bytes(samples=(128, 128), width=1), "16-bit"),
         (wav_bytes(samples=(0,) * 80001, rate=8000), "10 seconds"),
         (b"x" * (512 * 1024 + 1), "512 KiB"),
+    ],
+    ids=[
+        "empty",
+        "not-wav",
+        "truncated-chunk",
+        "truncated-data",
+        "zero-samples",
+        "unsupported-sample-rate",
+        "unsupported-channels",
+        "unsupported-sample-width",
+        "exceeds-duration-limit",
+        "exceeds-size-limit",
     ],
 )
 def test_audio_workflow_rejects_malformed_or_unsupported_uploads(
@@ -1042,7 +1054,11 @@ def test_document_rejects_unknown_citation_and_recovers(document_demo, monkeypat
     assert module.document_assistant() is not None
 
 
-@pytest.mark.parametrize("question", ["", "   ", "x" * 1001])
+@pytest.mark.parametrize(
+    "question",
+    ["", "   ", "x" * 1001],
+    ids=["empty", "whitespace", "exceeds-length-limit"],
+)
 def test_document_invalid_question_skips_model(document_demo, monkeypatch, question):
     """Blank and oversized submissions do not start external work."""
     generate = AsyncMock()
@@ -1114,7 +1130,7 @@ def test_document_real_sdk_protocol(document_demo, monkeypatch, outcome):
     """The installed SDK parses the real Responses JSON format without network I/O."""
     import json
 
-    import httpx
+    import httpx2
     from openai import AsyncOpenAI
 
     module = document_demo
@@ -1125,7 +1141,7 @@ def test_document_real_sdk_protocol(document_demo, monkeypatch, outcome):
         payload = json.loads(request.content)
         requests.append(payload)
         if outcome == "api-error":
-            return httpx.Response(500, json={"error": {"message": "offline failure"}})
+            return httpx2.Response(500, json={"error": {"message": "offline failure"}})
         text = json.dumps({"claims": [{"text": "20 days", "source_ids": ["leave"]}]})
         if outcome == "invalid-json":
             text = "not json"
@@ -1134,7 +1150,7 @@ def test_document_real_sdk_protocol(document_demo, monkeypatch, outcome):
             if outcome == "refusal"
             else {"type": "output_text", "text": text, "annotations": []}
         )
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "id": "resp_offline",
@@ -1157,7 +1173,7 @@ def test_document_real_sdk_protocol(document_demo, monkeypatch, outcome):
     def client(**kwargs):
         return AsyncOpenAI(
             **kwargs,
-            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)),
         )
 
     monkeypatch.setenv("REFLEX_DEMO_READER", "alice")

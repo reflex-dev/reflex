@@ -1,0 +1,1 @@
+`rx.dialog.close` and `rx.alert_dialog.action` close the dialog again when their child calls its click handler without the click event, as a memo component does with its `rx.EventHandler` prop. Since 0.12.1 the close handler raised a `TypeError` there and the dialog stayed open.

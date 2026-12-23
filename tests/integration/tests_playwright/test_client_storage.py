@@ -11,6 +11,7 @@ from playwright.sync_api import Page, expect
 from reflex_base.constants.state import FIELD_MARKER
 
 from reflex.testing import AppHarness
+from tests.integration.utils import CLIENT_TOKEN_KEY_JS, SESSION_REFRESH_KEY_JS
 
 
 def ClientSide():
@@ -34,7 +35,9 @@ def ClientSide():
         @rx.event
         def reset_token_no_hydrate(self):
             return rx.run_script(
-                f"{{token = '{uuid.uuid4()}'; window.sessionStorage.setItem('token', token);}}"
+                "{window.sessionStorage.setItem("
+                "Object.keys(sessionStorage).find((key) => key.endsWith(':token')), "
+                f"'{uuid.uuid4()}');}}"
             )
 
     class ClientSideSubState(ClientSideState):
@@ -189,7 +192,9 @@ def _storage(page: Page, name: str) -> dict[str, str]:
 
 
 def _cookie_map(page: Page) -> dict[str, Any]:
-    """Return the cookies visible to the page's current URL, indexed by name.
+    """Return the app's cookies visible to the page's current URL, indexed by name.
+
+    The framework's own browser session cookie is left out.
 
     Args:
         page: Playwright page.
@@ -199,7 +204,7 @@ def _cookie_map(page: Page) -> dict[str, Any]:
     """
     cookies: dict[str, Any] = {}
     for cookie in page.context.cookies(page.url):
-        if name := cookie.get("name"):
+        if (name := cookie.get("name")) and "reflex_session_" not in name:
             cookies[name] = cookie
     return cookies
 
@@ -310,6 +315,7 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
     assert not _cookie_map(page)
     local_storage = _storage(page, "localStorage")
     local_storage.pop("last_compiled_theme", None)
+    local_storage.pop(page.evaluate(SESSION_REFRESH_KEY_JS), None)
     local_storage.pop("theme", None)
     assert local_storage == {}
 
@@ -373,6 +379,7 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
 
     local_storage = _storage(page, "localStorage")
     local_storage.pop("last_compiled_theme", None)
+    local_storage.pop(page.evaluate(SESSION_REFRESH_KEY_JS), None)
     local_storage.pop("theme", None)
     assert local_storage == {
         f"{sub_state}.l1{FIELD_MARKER}": "l1 value",
@@ -382,7 +389,7 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
         f"{sub_sub_state}.l1s{FIELD_MARKER}": "l1s value",
     }
     session_storage = _storage(page, "sessionStorage")
-    session_storage.pop("token", None)
+    session_storage.pop(page.evaluate(CLIENT_TOKEN_KEY_JS), None)
     assert session_storage == {
         f"{sub_state}.s1{FIELD_MARKER}": "s1 value",
         f"{sub_state}.s2{FIELD_MARKER}": "s2 value",
@@ -438,7 +445,7 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
     )
     expect(page.locator("#c5")).to_have_text("c5 value")
 
-    page.evaluate("sessionStorage.setItem('token', '')")
+    page.evaluate(f"sessionStorage.setItem({CLIENT_TOKEN_KEY_JS}, '')")
     page.reload()
     token = _wait_for_token(page)
     _expect_displayed_values(
@@ -527,6 +534,64 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
             "s1s": "s1s value",
         },
     )
+
+
+# What Chromium does for a page it denies site storage (a cross-site iframe
+# while third-party cookies are blocked, or site data blocked): reading either
+# storage throws, and a lock request rejects before its callback runs.
+DENY_STORAGE_JS = """
+(() => {
+  const denied = () =>
+    new DOMException("Access is denied for this document.", "SecurityError");
+  for (const name of ["localStorage", "sessionStorage"]) {
+    Object.defineProperty(window, name, {
+      configurable: true,
+      get() {
+        throw denied();
+      },
+    });
+  }
+  window.__lockRequests = 0;
+  Object.defineProperty(LockManager.prototype, "request", {
+    configurable: true,
+    value() {
+      window.__lockRequests++;
+      return Promise.reject(denied());
+    },
+  });
+})();
+"""
+
+
+def test_storage_denied_by_browser(client_side: AppHarness, page: Page):
+    """A page the browser denies storage and locks connects, and its storage vars act like state.
+
+    Args:
+        client_side: harness for the client-storage app.
+        page: Playwright page.
+    """
+    assert client_side.frontend_url is not None
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(DENY_STORAGE_JS)
+    page.goto(client_side.frontend_url)
+    _wait_for_token(page)
+
+    _set_state_value(page, "l1", "l1 value")
+    _set_state_value(page, "s1", "s1 value")
+    _set_state_value(page, "l1s", "l1s value", sub_sub=True)
+    _expect_displayed_values(
+        page,
+        {
+            "l1": "l1 value",
+            "l2": "l2 default",
+            "s1": "s1 value",
+            "s2": "s2 default",
+            "l1s": "l1s value",
+        },
+    )
+    assert page.evaluate("window.__lockRequests") == 1
+    assert errors == []
 
 
 def test_json_cookie_values(client_side: AppHarness, opened_page: Page):

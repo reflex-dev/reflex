@@ -134,6 +134,28 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
         )
         return _ENGINE[url]
 
+    def get_db_status() -> dict[str, bool]:
+        """Checks the status of the database connection.
+
+        Attempts to connect to the database and execute a simple query to verify connectivity.
+
+        Returns:
+            The status of the database connection.
+        """
+        status = True
+        try:
+            engine = get_engine()
+            with engine.connect() as connection:
+                connection.execute(sqlalchemy.text("SELECT 1"))
+        except Exception as exc:
+            status = False
+            logger.error(
+                f"Database health check failed: {exc} (subsequent errors will not be logged)",
+                extra={"dedupe": True},
+            )
+
+        return {"db": status}
+
     def create_all():
         """Create all the tables."""
         engine = get_engine()
@@ -252,6 +274,25 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
             }
 
         @staticmethod
+        def _is_current(model: type) -> bool:
+            """Check if a model is still bound to its qualified name.
+
+            Args:
+                model: The model to look up.
+
+            Returns:
+                Whether the module still references this model.
+            """
+            return (
+                functools.reduce(
+                    lambda obj, name: getattr(obj, name, None),
+                    model.__qualname__.split("."),
+                    sys.modules.get(model.__module__),
+                )
+                is model
+            )
+
+        @staticmethod
         def _find_bases() -> set[type[sqlalchemy.orm.DeclarativeBase]]:
             """Find the model bases: the DeclarativeBase subclasses with their own metadata.
 
@@ -267,15 +308,7 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
             while pending:
                 cls = pending.pop()
                 pending.extend(cls.__subclasses__())
-                if (
-                    "metadata" in cls.__dict__
-                    and functools.reduce(
-                        lambda obj, name: getattr(obj, name, None),
-                        cls.__qualname__.split("."),
-                        sys.modules.get(cls.__module__),
-                    )
-                    is cls
-                ):
+                if "metadata" in cls.__dict__ and ModelRegistry._is_current(cls):
                     bases.add(cls)
             logger.debug(f"Detected model bases: {sorted(map(str, bases))}")
             return bases
@@ -302,16 +335,34 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
             if cls._metadata is not None:
                 return cls._metadata
 
-            models = cls.get_models(include_empty=False)
+            sources: dict[sqlalchemy.MetaData, str] = {}
+            current_names: set[str] = set()
+            for model in sorted(
+                cls.get_models(include_empty=True),
+                key=lambda m: (m.__module__, m.__qualname__, not cls._is_current(m)),
+            ):
+                name = f"{model.__module__}.{model.__qualname__}"
+                if name in current_names:
+                    continue
+                if cls._is_current(model):
+                    current_names.add(name)
+                if not cls._model_metadata_is_empty(model):
+                    sources.setdefault(model.metadata, name)
 
-            if len(models) == 1:
-                metadata = next(iter(models)).metadata
+            if len(sources) == 1:
+                metadata = next(iter(sources))
             else:
-                # Merge the metadata from all the models.
-                # This allows mixing bare sqlalchemy models with sqlmodel models in one database.
                 metadata = sqlalchemy.MetaData()
-                for model in models:
-                    for table in model.metadata.tables.values():
+                owners: dict[str, str] = {}
+                for source, name in sources.items():
+                    for table in source.tables.values():
+                        if table.key in owners:
+                            msg = (
+                                f"Table '{table.key}' is defined by both "
+                                f"{owners[table.key]} and {name}."
+                            )
+                            raise sqlalchemy.exc.InvalidRequestError(msg)
+                        owners[table.key] = name
                         table.to_metadata(metadata)
 
             # Cache the metadata
@@ -322,6 +373,7 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
 else:
     get_engine_args = _print_db_not_available
     get_engine = _print_db_not_available
+    get_db_status = _print_db_not_available
     get_async_engine = _print_db_not_available
     sqla_session = _print_db_not_available
     ModelRegistry = _ClassThatErrorsOnInit  # pyright: ignore [reportAssignmentType]
@@ -501,28 +553,6 @@ if TYPE_CHECKING or (
 
     _AsyncSessionLocal: dict[str | None, sqlalchemy.ext.asyncio.async_sessionmaker] = {}
 
-    def get_db_status() -> dict[str, bool]:
-        """Checks the status of the database connection.
-
-        Attempts to connect to the database and execute a simple query to verify connectivity.
-
-        Returns:
-            The status of the database connection.
-        """
-        status = True
-        try:
-            engine = get_engine()
-            with engine.connect() as connection:
-                connection.execute(sqlalchemy.text("SELECT 1"))
-        except Exception as exc:
-            status = False
-            logger.error(
-                f"Database health check failed: {exc} (subsequent errors will not be logged)",
-                extra={"dedupe": True},
-            )
-
-        return {"db": status}
-
     def _warn_about_model_deprecation():
         console.deprecate(
             feature_name="reflex.Model",
@@ -676,7 +706,6 @@ if TYPE_CHECKING or (
         return _AsyncSessionLocal[url]()
 
 else:
-    get_db_status = _print_db_not_available
     session = _print_db_not_available
     asession = _print_db_not_available
     Model = _ClassThatErrorsOnInit  # pyright: ignore [reportAssignmentType]

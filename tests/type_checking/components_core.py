@@ -31,3 +31,9 @@ assert_type(
     rx.Component,
 )
 assert_type(rx.match(_MatchState.value, ("a", 1), 0), Var)
+
+
+def _cond_contract(flag: bool, s1: str, s2: str, i1: int, i2: int) -> None:
+    assert_type(rx.cond(flag, s1, s2), Var[str])
+    assert_type(rx.cond(flag, i1, i2), Var[int])
+    assert_type(rx.cond(flag, rx.text("a"), rx.text("b")), rx.Component)

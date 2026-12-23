@@ -133,3 +133,70 @@ def test_serialize_dataframe():
     assert value == serialize_dataframe(simple_dataframe)
     assert isinstance(value, dict)
     assert tuple(value) == ("columns", "data")
+
+
+def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
+    """gridjs-react treats every prop as Grid.js config, so the class name that
+    carries the component's style has to go on a wrapping div instead.
+    """
+    table = DataTable.create(data=[["a", 1]], columns=["x", "y"])
+    assert table._get_dynamic_imports() == (
+        "const DataTableGrid = ClientSide(() => import('gridjs-react').then("
+        "(mod) => ({ className, gridClassName, ...props }) => jsx('div', "
+        "{ className }, jsx(mod.Grid, gridClassName === undefined ? props : "
+        '{ ...props, className: gridClassName }))), "DataTableGrid")'
+    )
+
+
+def test_dict_class_name_is_passed_to_grid_js():
+    """A dict class_name is Grid.js's own className option (classes for the
+    table, th, td, ...), so it goes to the grid, not the wrapping div.
+    """
+    table = DataTable.create(
+        data=[["a", 1]], columns=["x", "y"], class_name={"table": "my-table"}
+    )
+    assert table.render()["props"] == [
+        'columns:["x", "y"]',
+        'data:[["a", 1]]',
+        'gridClassName:({ ["table"] : "my-table" })',
+    ]
+
+
+def test_sized_table_scrolls_inside_its_wrapper():
+    """A height passed to the table sizes the wrapping div, so the grid scrolls
+    inside it instead of spilling over the content below.
+    """
+    table = DataTable.create(data=[["a", 1]], columns=["x", "y"], height="260px")
+    style = table._add_style_recursive({}).style
+    assert str(style["height"]) == '"260px"'
+    assert str(style["overflow"]) == '"auto"'
+
+
+def test_default_style_uses_theme_colors():
+    """The table takes its colors from the Radix theme, so it follows dark mode."""
+    table = DataTable.create(data=[["a", 1]], columns=["x", "y"])
+    style = table._add_style_recursive({}).style
+    td = style["& td.gridjs-td"]
+    # Only the color is set, so mermaid's rules on which borders show still apply.
+    assert list(td) == ["borderColor"]
+    assert str(td["borderColor"]) == '"var(--gray-5, #e5e7eb)"'
+    assert str(style["& th.gridjs-th"]["color"]) == '"var(--gray-11, #6b7280)"'
+    # Solid, so rows don't show through a fixed header.
+    th_background = '"var(--color-panel-solid, #f9fafb)"'
+    assert str(style["& th.gridjs-th"]["backgroundColor"]) == th_background
+    dark_sort = ".dark & button.gridjs-sort, .dark-theme & button.gridjs-sort"
+    assert str(style[dark_sort]["filter"]) == '"invert(1)"'
+
+
+def test_user_style_overrides_theme_colors():
+    """A style passed for a selector replaces the theme colors for that
+    selector; the other selectors keep theirs.
+    """
+    table = DataTable.create(
+        data=[["a", 1]],
+        columns=["x", "y"],
+        style={"& td.gridjs-td": {"background_color": "red"}},
+    )
+    style = table._add_style_recursive({}).style
+    assert str(style["& td.gridjs-td"]["backgroundColor"]) == '"red"'
+    assert str(style["& th.gridjs-th"]["borderColor"]) == '"var(--gray-5, #e5e7eb)"'

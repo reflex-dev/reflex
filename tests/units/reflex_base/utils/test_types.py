@@ -645,6 +645,84 @@ def test_get_typed_dict_field_types_through_generic_bases():
     assert get_typed_dict_field_types(_GenericMiddle[int])["value"] == list[int]
 
 
+@pytest.mark.parametrize(
+    ("value", "cls", "expected"),
+    [
+        ({"value": ["a"], "maybe": None}, _GenericBase[list[str]], True),
+        ({"value": "a", "maybe": None}, _GenericBase[list[str]], False),
+        ({"value": 1, "maybe": 2}, _GenericBase[int], True),
+        ({"value": "a", "maybe": None}, _GenericBase[int], False),
+        ({"value": 1, "maybe": None}, _GenericBase[int] | None, True),
+        (None, _GenericBase[int] | None, True),
+        ({"value": "a", "maybe": None}, _GenericBase[int] | None, False),
+        ({"value": ["a"], "maybe": None, "flag": True}, _GenericMiddle[str], True),
+        ({"value": "a", "maybe": None, "flag": True}, _GenericMiddle[str], False),
+        (
+            {"value": ["a"], "maybe": None, "flag": True, "name": "x"},
+            _Concrete,
+            True,
+        ),
+        (
+            {"value": "a", "maybe": None, "flag": True, "name": "x"},
+            _Concrete,
+            False,
+        ),
+        ({"value": 1, "maybe": None}, Annotated[_GenericBase[int], "box"], True),
+        ({"value": "a", "maybe": None}, Annotated[_GenericBase[int], "box"], False),
+        ({}, Annotated[_Concrete, "concrete"], False),
+        ({"value": 1}, _GenericBase[int], False),
+        ([1], _GenericBase[int], False),
+    ],
+)
+def test_isinstance_specialized_generic_typed_dict(
+    value: Any, cls: Any, expected: bool
+) -> None:
+    """A specialized generic TypedDict is checked field by field, not as a Mapping."""
+    assert _isinstance(value, cls, nested=2, treat_var_as_type=False) is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ({"value": 1, "maybe": None}, True),
+        ({"value": "a"}, True),
+        ([1], False),
+    ],
+)
+def test_isinstance_specialized_generic_typed_dict_outer_type_only(
+    value: Any, expected: bool
+) -> None:
+    """Without nesting, only the dict itself is checked, as in production."""
+    assert (
+        _isinstance(value, _GenericBase[int], nested=0, treat_var_as_type=False)
+        is expected
+    )
+
+
+def test_isinstance_typed_dict_with_postponed_annotations(tmp_path, monkeypatch):
+    """A NotRequired key written as a string under postponed annotations may be missing."""
+    (tmp_path / "postponed_checked_typed_dicts.py").write_text(
+        "from __future__ import annotations\n"
+        "from typing import Generic, TypeVar\n"
+        "from typing_extensions import NotRequired, TypedDict\n"
+        "T = TypeVar('T')\n"
+        "class Plain(TypedDict):\n"
+        "    value: int\n"
+        "    maybe: NotRequired[int]\n"
+        "class Box(TypedDict, Generic[T]):\n"
+        "    value: T\n"
+        "    maybe: NotRequired[T]\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.import_module("postponed_checked_typed_dicts")
+    try:
+        for cls in (module.Plain, module.Box[int]):
+            assert _isinstance({"value": 1}, cls, nested=1, treat_var_as_type=False)
+            assert not _isinstance({"maybe": 1}, cls, nested=1, treat_var_as_type=False)
+    finally:
+        del sys.modules["postponed_checked_typed_dicts"]
+
+
 class _PlainSubclass(_Concrete):
     pass
 
@@ -674,6 +752,7 @@ def test_get_typed_dict_field_types_through_stdlib_plain_subclass():
     class Plain(Concrete):
         pass
 
+    assert _isinstance({"value": ["a"]}, Plain, nested=2, treat_var_as_type=False)
     if sys.version_info >= (3, 12):
         assert get_typed_dict_field_types(Plain) == {"value": list[str]}
     else:
@@ -784,3 +863,92 @@ def test_unserialized_property_on_sqlalchemy_model():
 
     assert is_unserialized_property(User, "double")
     assert not is_unserialized_property(User, "first")
+
+
+def test_unserialized_hybrid_property_on_sqlalchemy_dataclass(monkeypatch):
+    """Flag SQLAlchemy hybrid properties that are absent from serialized state."""
+    pytest.importorskip("sqlalchemy")
+    from reflex_base.utils import serializers
+    from reflex_base.utils.exceptions import VarAttributeError
+    from reflex_base.vars.object import ObjectVar
+    from sqlalchemy.ext.hybrid import hybrid_property
+    from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
+
+    class Base(MappedAsDataclass, DeclarativeBase):
+        pass
+
+    class User(Base):
+        __tablename__ = "test_user_hybrid_property"
+
+        id: Mapped[int] = mapped_column(primary_key=True)
+        first: Mapped[str]
+
+        @hybrid_property
+        def upper_name(self) -> str:
+            return self.first.upper()
+
+    assert is_unserialized_property(User, "upper_name")
+    with pytest.raises(VarAttributeError) as exc_info:
+        ObjectVar[User]("user", _var_type=User | None).upper_name
+    assert str(exc_info.value) == (
+        "The property 'upper_name' on SQLAlchemy model 'User' is not included in "
+        "serialized state. Register an `rx.serializer` for the model to include the "
+        "value, or access a mapped attribute instead."
+    )
+
+    class Derived(User):
+        pass
+
+    monkeypatch.setattr(serializers, "SERIALIZERS", serializers.SERIALIZERS.copy())
+    monkeypatch.setattr(
+        serializers, "SERIALIZER_TYPES", serializers.SERIALIZER_TYPES.copy()
+    )
+
+    @serializers.serializer
+    def serialize_derived(user: Derived) -> dict:
+        if not user.first:
+            return {}
+        return {"upper_name": user.upper_name}
+
+    assert serializers.serialize(Derived(id=1, first="Ada")) == {"upper_name": "ADA"}
+    assert serializers.serialize(Derived(id=2, first="")) == {}
+    # A custom serializer can choose its keys at runtime.
+    assert not is_unserialized_property(User, "upper_name")
+    assert ObjectVar[User]("user", _var_type=User | None).upper_name._var_type is str
+
+
+def test_hybrid_on_abstract_base_with_concrete_serializer(monkeypatch):
+    """A concrete serializer can supply hybrids declared by an unmapped base."""
+    pytest.importorskip("sqlalchemy")
+    from reflex_base.utils import serializers
+    from reflex_base.vars.object import ObjectVar
+    from sqlalchemy.ext.hybrid import hybrid_property
+    from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+    class Base(DeclarativeBase):
+        pass
+
+    class AbstractUser(Base):
+        __abstract__ = True
+        name: Mapped[str]
+
+        @hybrid_property
+        def upper_name(self) -> str:
+            return self.name.upper()
+
+    class User(AbstractUser):
+        __tablename__ = "test_abstract_hybrid"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    monkeypatch.setattr(serializers, "SERIALIZERS", serializers.SERIALIZERS.copy())
+    monkeypatch.setattr(
+        serializers, "SERIALIZER_TYPES", serializers.SERIALIZER_TYPES.copy()
+    )
+
+    @serializers.serializer
+    def serialize_user(user: User) -> dict:
+        return {"upper_name": user.upper_name}
+
+    assert serializers.serialize(User(id=1, name="Ada")) == {"upper_name": "ADA"}
+    user = ObjectVar[AbstractUser]("user", _var_type=AbstractUser | None)
+    assert user.upper_name._var_type is str

@@ -105,7 +105,7 @@ The engine never reads this table, so you can prune it on any schedule, for exam
 
 With [`reflex-otel`](/docs/api-reference/observability/) installed and instrumented, every attempt of a step is an OpenTelemetry span. There is nothing to configure in `reflex-workflow`: `ReflexInstrumentor().instrument()` turns the spans on, and without it the engine doesn't import `opentelemetry` at all.
 
-Each span is named `<table>.<step>`, such as `invoice.charge`, and starts a new trace, because a step runs on whichever worker claims it, possibly long after it was scheduled. Instead of nesting under the code that scheduled the step, the span links to it: the event handler or request that called `start`, `run`, or `deliver`, or the step that returned it. Your tracing backend can follow those links from a button click to every step it led to.
+Each span is named `<table>.<step>`, such as `invoice.charge`, and starts a new trace, because a step runs on whichever worker claims it, possibly long after it was scheduled. Instead of nesting under the code that scheduled the step, the span links to it: the `start`, `run`, or `deliver` call that scheduled it, or the step that returned it. That call is a span of its own inside your event handler's or request's span, so your tracing backend can follow the links from a button click to every step it led to.
 
 A span carries these attributes:
 
@@ -116,6 +116,41 @@ A span carries these attributes:
 | `reflex.workflow.attempt` | Which attempt of that step it was, starting at 1. |
 | `reflex.workflow.lane` | The step's [lane](/docs/workflows/concurrency/#route-steps-to-dedicated-workers), if it has one. |
 | `reflex.workflow.outcome` | `ok`, `retry`, or `failed`, as in the attempt history, or `fenced` if the result was discarded because the run had moved on. |
+| `reflex.workflow.claim.delay` | Seconds the row had been due with no worker holding it before this claim: from the later of its due time and the end of the lease the claim replaced. A row claimed for an event it held reads 0. |
+| `reflex.workflow.reclaimed` | `true` when the claim took the row over from a lease whose step did not finish: the worker died, overran its lease, or cancelled the step while shutting down. The step usually runs again under the same attempt number, though a `run`, `deliver`, or `cancel` while that lease was still live can also set it on a step's first run. |
 | `error.type` | The exception's type, for an attempt that raised. |
+| `reflex.workflow.next.kind` | What the attempt left the run to do next: `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry`, or `stop`. A wait whose event was already held is `step`, since the run is due at once and runs the event's step. |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried. |
+| `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff. |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC. A naive time from a custom schedule is given as returned, without a timezone, and a value that is not a time as its string. |
+| `reflex.workflow.wait.step` | The step a delivered event runs, for an attempt that returned a wait, including one whose event was already held (recorded alongside `next.kind` `step`). |
+| `reflex.workflow.schedule.kind` | `interval`, `cron`, or `custom`, for a repeat. |
+| `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule. |
+| `reflex.workflow.children` | How many children a fan-out started. |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, with identifiers on. |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, with identifiers on: its table name as a string, and its primary key as a JSON array in column order. |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, with identifiers on. |
 
-An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes.
+The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes, unless you turn on identifiers with `ReflexInstrumentor().instrument(workflow_identifiers=True)` or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, which adds the `run`, `parent.*` and `event.key` attributes above. With identifiers on in the process that calls `deliver`, an event applied to a waiting run keeps its key with the step's stored arguments, so the worker's span can name it.
+
+Workers also record the `reflex.workflow.claim.delay` histogram (seconds, by `reflex.workflow.table`) and the `reflex.workflow.claims` counter, by `reflex.workflow.table` and `reflex.workflow.result`: `executed` when the claimed step started, `stale` when the row moved on after the claim (a `run`, `deliver` or `cancel`, or another worker reclaiming it after the lease expired), or `missing` when the row was deleted.
+
+## Trace and count starts, deliveries and cancels
+
+Each call to `start`, `run`, `deliver`, or `cancel` is also a span, inside the span of the handler or request that made it. Following the OpenTelemetry messaging conventions, where a scheduled step is the message, it is named `<operation> <table>`, such as `deliver invoice`, and carries:
+
+| Attribute | Holds |
+| --- | --- |
+| `messaging.system` | `reflex_workflow`. |
+| `messaging.operation.name` | `start`, `run`, `deliver`, or `cancel`. |
+| `messaging.operation.type` | `send`, for the three that schedule a step. A `cancel` schedules nothing and has none. |
+| `messaging.destination.name`, `reflex.workflow.table` | The workflow's table name. |
+| `reflex.workflow.step` | The step the call schedules. A `cancel` has none. |
+| `reflex.workflow.started` | For `start`, whether a new run was started, or false if it already existed. |
+| `reflex.workflow.rows` | For `run`, `deliver`, and `cancel`, how many runs matched or accepted the event. |
+| `reflex.workflow.restart` | For `deliver`, its `restart` argument. |
+| `reflex.workflow.run` | For a `start` that created its run, the run's primary key, with identifiers on in the calling process. |
+| `reflex.workflow.event.key` | For a `deliver` given a `key`, that key, with identifiers on in the calling process. |
+| `error.type` | The exception's type, for a call that raised. |
+
+The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`, `reflex.workflow.table`, `reflex.workflow.step`, and `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or `refused`, or `error` for a call that raised, which also carries `error.type`. It records through the `meter_provider` you pass to `ReflexInstrumentor().instrument()`.

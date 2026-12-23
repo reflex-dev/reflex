@@ -6,6 +6,7 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import functools
 import inspect
 import itertools
 import logging
@@ -14,7 +15,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
 from contextvars import Token, copy_context
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self, TypeVar
+from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
 
 from reflex.app_mixins.middleware import MiddlewareMixin
 from reflex.istate.manager import StateManager
@@ -26,9 +27,13 @@ from reflex_base.event.processor.blocking import (
     EVENT_TASK_PREFIX,
     EventLoopBlockingMonitor,
 )
+from reflex_base.event.processor.browser_calls import BrowserCalls, ClientToken
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.event.processor.timeout import DrainTimeoutManager
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.session import SessionToken
+from reflex_base.utils.compat import MISSING_TYPE
+from reflex_base.utils.exceptions import BrowserDisconnectedError
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +57,74 @@ else:
 
 
 _StreamItemT = TypeVar("_StreamItemT")
+
+
+# Keys of the result records answering a frontend request (see utils/event_results.js).
+_RESULT_ID = "id"
+_RESULT_VALUE = "value"
+_RESULT_DONE = "done"
+_RESULT_ERROR = "error"
+_RESULT_CANCELLED = "cancelled"
+
+
+def _value_record(request_id: str, value: Any) -> dict[str, Any]:
+    """A result record carrying one value a handler yielded.
+
+    Args:
+        request_id: The frontend's id for the request.
+        value: The value.
+
+    Returns:
+        The record.
+    """
+    return {_RESULT_ID: request_id, _RESULT_VALUE: value}
+
+
+def _done_record(request_id: str, value: Any = None) -> dict[str, Any]:
+    """A result record completing a request, with the handler's return value if any.
+
+    Args:
+        request_id: The frontend's id for the request.
+        value: The handler's return value, omitted when None.
+
+    Returns:
+        The record.
+    """
+    if value is None:
+        return {_RESULT_ID: request_id, _RESULT_DONE: True}
+    return {_RESULT_ID: request_id, _RESULT_VALUE: value, _RESULT_DONE: True}
+
+
+def _error_record(request_id: str, ex: BaseException) -> dict[str, Any]:
+    """A result record failing a request with an exception.
+
+    Outside prod mode the text names the exception, as the default backend
+    exception handler does; in prod mode it reveals nothing about it.
+
+    Args:
+        request_id: The frontend's id for the request.
+        ex: The exception the handler raised.
+
+    Returns:
+        The record.
+    """
+    if environment.REFLEX_ENV_MODE.get() == constants.Env.PROD:
+        error = "Contact the website administrator."
+    else:
+        error = f"{type(ex).__name__}: {ex}"
+    return {_RESULT_ID: request_id, _RESULT_ERROR: error}
+
+
+def _cancelled_record(request_id: str) -> dict[str, Any]:
+    """A result record completing a request whose handler was cancelled.
+
+    Args:
+        request_id: The frontend's id for the request.
+
+    Returns:
+        The record.
+    """
+    return {_RESULT_ID: request_id, _RESULT_DONE: True, _RESULT_CANCELLED: True}
 
 
 async def _stream_queue_until_done(
@@ -102,11 +175,13 @@ class EventProcessor:
         middleware: An optional middleware mixin to apply to all events processed by this processor.
         backend_exception_handler: An optional function to handle exceptions raised during event processing. The function should take an Exception as input and return an EventSpec or list of EventSpecs to be emitted in response, or None to not emit any events.
         graceful_shutdown_timeout: An optional amount of time in seconds to wait for the queue to drain before forcefully cancelling tasks when stopping the processor. If None, the processor will not wait and will cancel tasks immediately.
+        browser_call_grace_period: Seconds an awaited browser call waits for its disconnected tab to reconnect before it fails.
 
         _queue: The asyncio queue for events to be processed.
         _queue_task: The task responsible for processing the event queue.
-        _root_context: The root event context to use for events enqueued without an explicit context.
-        _attached_root_context_token: The context variable token for the attached root context, used to reset the context variable on shutdown.
+        _root_context: The root event context to use for events enqueued without an explicit context. It has no session.
+        _system_root_context: The root event context as SessionToken.SYSTEM, which start() attaches to the context that starts the processor.
+        _attached_root_context_token: The context variable token for the context that start() attached, used to reset the context variable on shutdown.
         _tasks: A mapping of active transaction ids to their corresponding event handler tasks, used for tracking and cancellation on shutdown.
     """
 
@@ -116,12 +191,16 @@ class EventProcessor:
     ) = None
     graceful_shutdown_timeout: float | None = None
     event_loop_blocking_threshold: float = 0
+    browser_call_grace_period: float = 5.0
 
     _queue: asyncio.Queue[EventQueueEntry] | None = dataclasses.field(
         default=None, init=False
     )
     _queue_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
     _root_context: EventContext | None = dataclasses.field(default=None, init=False)
+    _system_root_context: EventContext | None = dataclasses.field(
+        default=None, init=False
+    )
     _attached_root_context_token: Token | None = dataclasses.field(
         default=None, init=False
     )
@@ -147,6 +226,13 @@ class EventProcessor:
     ] = dataclasses.field(default_factory=dict, init=False)
     _blocking_monitor: EventLoopBlockingMonitor | None = dataclasses.field(
         default=None, init=False, repr=False
+    )
+    # Tasks reporting an unfinished frontend request, kept alive until sent.
+    _result_tasks: set[asyncio.Task] = dataclasses.field(
+        default_factory=set, init=False, repr=False
+    )
+    _browser_calls: BrowserCalls = dataclasses.field(
+        default_factory=BrowserCalls, init=False, repr=False
     )
 
     def configure(
@@ -177,7 +263,7 @@ class EventProcessor:
             )
             raise RuntimeError(msg)
 
-        emit_delta_impl = emit_event_impl = None
+        emit_delta_impl = emit_event_impl = emit_result_impl = call_frontend_impl = None
         if event_namespace is not None:
 
             async def emit_delta(
@@ -212,22 +298,106 @@ class EventProcessor:
 
             emit_event_impl = emit_event
 
+            async def emit_result(
+                token: str,
+                results: Sequence[Mapping[str, Any]],
+                delta: Mapping[str, Mapping[str, Any]] | None = None,
+            ) -> None:
+                """Emit result records to the frontend, after a delta.
+
+                Args:
+                    token: The client token to emit the records to.
+                    results: The result records.
+                    delta: A delta to apply before the records.
+                """
+                await event_namespace.emit_update(
+                    update=StateUpdate(delta=delta or {}, results=results),
+                    token=token,
+                )
+
+            emit_result_impl = emit_result
+
+            async def call_frontend(
+                token: ClientToken, event: Event, timeout: float | None
+            ) -> Any:
+                """Run a frontend event in the browser and wait for its result.
+
+                Args:
+                    token: The client token whose browser runs the event.
+                    event: The frontend event to run.
+                    timeout: Seconds to wait for the result, or None to wait until it arrives.
+
+                Returns:
+                    The value the browser sent back.
+
+                Raises:
+                    BrowserDisconnectedError: If the client is not connected to
+                        this backend, or runs a frontend that cannot return a result.
+                """
+                if (page := event_namespace._page_of(token)) is None:
+                    msg = (
+                        f"`{event.name}` cannot run in the browser tab: the tab "
+                        "is not connected to this backend worker, because it "
+                        "was closed, is reconnecting, or reconnected to another "
+                        "worker. Catch BrowserDisconnectedError where the tab may "
+                        "be gone; with several backend workers, route each tab "
+                        "to one worker (sticky sessions)."
+                    )
+                    raise BrowserDisconnectedError(msg)
+                # Only a frontend that returns results sends a page id.
+                if not page:
+                    msg = (
+                        f"`{event.name}` cannot run in the browser tab: the page "
+                        "runs a frontend built by an older version of Reflex, "
+                        "which cannot return a result. Rebuild the frontend "
+                        "(restart `reflex run`, or export the app again) and "
+                        "reload the page."
+                    )
+                    raise BrowserDisconnectedError(msg)
+                return await self._browser_calls.call(
+                    token, page, event, timeout, emit_event
+                )
+
+            call_frontend_impl = call_frontend
+
         if state_manager is None:
             # For testing use cases, default to a new in-memory state manager if one is not provided.
             state_manager = StateManagerMemory()
 
-        self._root_context = EventContext(
-            token="",
-            # Belongs to no event: the events forked from it are top-level.
-            txid="",
-            parent_txid=None,
-            state_manager=state_manager,
-            enqueue_impl=self.enqueue_many,
-            emit_delta_impl=emit_delta_impl,
-            emit_event_impl=emit_event_impl,
-            middleware=self.middleware,
+        self._set_root_context(
+            EventContext(
+                token="",
+                # Code outside any request or event falls back to this context. It
+                # has no session, so it reaches a client's state only with a
+                # session that it passes.
+                session_token=None,
+                # Belongs to no event: the events forked from it are top-level.
+                txid="",
+                parent_txid=None,
+                state_manager=state_manager,
+                enqueue_impl=self.enqueue_many,
+                emit_delta_impl=emit_delta_impl,
+                emit_event_impl=emit_event_impl,
+                emit_result_impl=emit_result_impl,
+                call_frontend_impl=call_frontend_impl,
+                middleware=self.middleware,
+            )
         )
         return self
+
+    def _set_root_context(self, root: EventContext) -> None:
+        """Set the root context and its copy as SessionToken.SYSTEM, which start() attaches.
+
+        Replace the root context only through here, so that the copy matches it.
+        Building the copy here means that starting the processor builds no context.
+
+        Args:
+            root: The root event context.
+        """
+        self._root_context = root
+        self._system_root_context = dataclasses.replace(
+            root, session_token=SessionToken.SYSTEM
+        )
 
     async def __aenter__(self) -> Self:
         """Enter the event processor context manager.
@@ -243,8 +413,12 @@ class EventProcessor:
         await self.stop()
 
     async def start(self) -> None:
-        """Start the event processor."""
-        if self._root_context is None:
+        """Start the event processor.
+
+        The context that starts the processor, and the tasks it starts later,
+        such as the server's lifespan tasks, run as ``SessionToken.SYSTEM``.
+        """
+        if (system_root_context := self._system_root_context) is None:
             msg = "Event processor is not configured, call .configure(...) first."
             raise RuntimeError(msg)
         if self._queue is not None:
@@ -253,7 +427,7 @@ class EventProcessor:
         if self._attached_root_context_token is not None:
             msg = "EventProcessor context cannot be nested."
             raise RuntimeError(msg)
-        self._attached_root_context_token = EventContext.set(self._root_context)
+        self._attached_root_context_token = EventContext.set(system_root_context)
         self._queue = asyncio.Queue()
         if (
             self.event_loop_blocking_threshold
@@ -361,6 +535,13 @@ class EventProcessor:
             if not future.done():
                 future.cancel()
         self._futures.clear()
+        # A future's done callbacks run on the next loop iteration, so yield
+        # once for the unfinished requests' reports to be created, then let
+        # them go out before the loop that runs them goes away.
+        await asyncio.sleep(0)
+        while self._result_tasks:
+            await asyncio.gather(*tuple(self._result_tasks), return_exceptions=True)
+        self._browser_calls.close()
         if self._blocking_monitor is not None:
             self._blocking_monitor.stop()
             self._blocking_monitor = None
@@ -409,7 +590,13 @@ class EventProcessor:
         return self._queue
 
     async def enqueue(
-        self, token: str, event: Event, ev_ctx: EventContext | None = None
+        self,
+        token: str,
+        event: Event,
+        ev_ctx: EventContext | None = None,
+        *,
+        request_id: str | None = None,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -417,6 +604,11 @@ class EventProcessor:
             token: The client token associated with the event.
             event: The event to be enqueued.
             ev_ctx: The event context to use for this event.
+            request_id: The frontend's id for the event, so the values its
+                handler yields or returns are sent back to the caller and the
+                request is completed exactly once. Applies to a context created
+                here, not to an ``ev_ctx`` passed in.
+            session_token: The session authorizing the event, or omitted to inherit it.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -430,12 +622,18 @@ class EventProcessor:
         if ev_ctx is None:
             try:
                 ev_ctx = EventContext.get().fork(
-                    token=token, router_data=event.router_data
+                    token=token,
+                    router_data=event.router_data,
+                    request_id=request_id,
+                    session_token=session_token,
                 )
             except LookupError as le:
                 if self._root_context is not None:
                     ev_ctx = self._root_context.fork(
-                        token=token, router_data=event.router_data
+                        token=token,
+                        router_data=event.router_data,
+                        request_id=request_id,
+                        session_token=session_token,
                     )
                 else:
                     msg = "Event processor is not running, call .start(...) first."
@@ -469,6 +667,10 @@ class EventProcessor:
         self._futures[txid] = tracked
         tracked.add_done_callback(self._try_clean_future)
         tracked.add_done_callback(self._on_future_done)
+        if ev_ctx.request_id is not None:
+            tracked.add_done_callback(
+                functools.partial(self._report_unfinished_request, ev_ctx)
+            )
         # If this context has a parent, register as a child of the parent's future.
         if parent_future is not None:
             if parent_future.cancelled():
@@ -489,10 +691,15 @@ class EventProcessor:
         """Handle a client disconnect without cancelling independent event work.
 
         Subclasses may cancel work tied to the disconnected page's lifecycle.
+        The browser calls awaiting the client's results get a grace period to
+        reconnect in.
 
         Args:
             token: The disconnected client token.
         """
+        self._browser_calls.disconnect(
+            ClientToken(token), self.browser_call_grace_period
+        )
 
     async def enqueue_many(self, token: str, *events: Event) -> Sequence[EventFuture]:
         """Enqueue multiple events to be processed.
@@ -510,6 +717,8 @@ class EventProcessor:
         self,
         token: str,
         event: Event,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> AsyncGenerator[Mapping[str, Any]]:
         """Enqueue an event and yield the deltas its chain emits for ``token``.
 
@@ -528,6 +737,7 @@ class EventProcessor:
         Args:
             token: The client token associated with the event.
             event: The event to be enqueued.
+            session_token: The session authorizing the event, or omitted to inherit it.
 
         Yields:
             Deltas for the token emitted by the event handler and the events it chains.
@@ -552,19 +762,22 @@ class EventProcessor:
                 # go to the client the usual way.
                 await root.emit_delta_impl(token, delta)
 
+        try:
+            parent_context = EventContext.get()
+        except LookupError:
+            parent_context = root
         task_future = await self.enqueue(
             token,
             event,
-            # A fresh context rather than a copy of the root, which has no txid:
-            # this event needs one of its own, so the events it chains find its
-            # future and concurrent streams stay apart. As a top-level event,
-            # it has no parent.
-            ev_ctx=type(root)(
-                token=token,
-                state_manager=root.state_manager,
-                enqueue_impl=root.enqueue_impl,
+            ev_ctx=dataclasses.replace(
+                parent_context.fork(
+                    token=token,
+                    router_data=event.router_data,
+                    session_token=session_token,
+                ),
                 emit_delta_impl=_emit_delta_impl,
                 emit_event_impl=root.emit_event_impl,
+                call_frontend_impl=root.call_frontend_impl,
                 middleware=root.middleware,
                 # Like fork(): the handler span nests under the caller's span
                 # (the upload request, a custom route).
@@ -789,14 +1002,117 @@ class EventProcessor:
         """
         # Set up the event context for this task.
         EventContext.set(entry.ctx)
+        run = (
+            self._execute_event
+            if entry.ctx.request_id is None
+            else self._execute_reporting_result
+        )
         if not otel.enabled:
-            return await self._execute_event(
-                entry=entry, registered_handler=registered_handler
-            )
+            return await run(entry=entry, registered_handler=registered_handler)
         with otel.event_span(entry.event, entry.ctx, registered_handler):
-            return await self._execute_event(
+            return await run(entry=entry, registered_handler=registered_handler)
+
+    async def _execute_reporting_result(
+        self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
+    ) -> Any:
+        """Execute an event the frontend is awaiting, then complete its request.
+
+        Completion, failure and cancellation of a running handler are all sent
+        from its task, after its last state changes went out, so the frontend
+        gets them before the stream ends and before the next event for the
+        token starts. ``_report_unfinished_request`` covers what no task
+        reports, such as an event cancelled before its task started.
+
+        Args:
+            entry: The event queue entry to process.
+            registered_handler: The registered handler for the event.
+
+        Returns:
+            The handler's return value, which resolves the event's future.
+        """
+        ctx = entry.ctx
+        request_id = cast("str", ctx.request_id)
+        # The final delta may have carried the completion already.
+        try:
+            result = await self._execute_event(
                 entry=entry, registered_handler=registered_handler
             )
+            if not ctx.result_sent:
+                await ctx.emit_result(_done_record(request_id, result))
+                ctx.mark_result_sent()
+        except asyncio.CancelledError:
+            await self._report_request_end(ctx, _cancelled_record(request_id))
+            raise
+        except Exception as ex:
+            # A completion that failed to send fails the request the same way
+            # the handler would.
+            await self._report_request_end(ctx, _error_record(request_id, ex))
+            raise
+        return result
+
+    @staticmethod
+    async def _report_request_end(ctx: EventContext, record: Mapping[str, Any]) -> None:
+        """Send a request's failure or cancellation record, unless it already completed.
+
+        A request counts as completed only once its record was sent, so a
+        record that fails to go out is retried by ``_report_unfinished_request``
+        (the frontend ignores a second record for a settled request).
+
+        Args:
+            ctx: The context of the request's event.
+            record: The record to send.
+        """
+        if ctx.result_sent:
+            return
+        try:
+            await ctx.emit_result(record)
+        except Exception:
+            logger.exception(f"Error reporting the end of request {ctx.request_id}:")
+        else:
+            ctx.mark_result_sent()
+
+    def _report_unfinished_request(
+        self, ctx: EventContext, future: EventFuture
+    ) -> None:
+        """Complete a frontend request whose event ended without its task reporting it.
+
+        That is an event cancelled before its task started, one whose handler
+        could not be found, and one whose task failed to send its own record.
+        A cancelled event whose task is still running is left to that task,
+        which reports once the handler's final state changes went out.
+
+        Args:
+            ctx: The context of the event.
+            future: The event's future, done.
+        """
+        if ctx.result_sent:
+            return
+        request_id = cast("str", ctx.request_id)
+        if future.cancelled():
+            if ctx.txid in self._tasks:
+                return
+            record = _cancelled_record(request_id)
+        elif (ex := future.exception()) is not None:
+            record = _error_record(request_id, ex)
+        else:
+            return
+        ctx.mark_result_sent()
+        task = asyncio.create_task(
+            ctx.emit_result(record),
+            name=f"reflex_unfinished_request|{ctx.token}|{ctx.txid}",
+        )
+        self._result_tasks.add(task)
+        task.add_done_callback(self._finish_result_task)
+
+    def _finish_result_task(self, task: asyncio.Task) -> None:
+        """Forget a task that reported an unfinished request, logging its failure.
+
+        Args:
+            task: The finished task.
+        """
+        self._result_tasks.discard(task)
+        if not task.cancelled() and (ex := task.exception()) is not None:
+            logger.error(f"Error in {task.get_name()}:", exc_info=ex)
 
     def _create_event_task(
         self,
@@ -862,31 +1178,38 @@ class EventProcessor:
             token_queue = self._token_queues[token] = collections.deque()
         token_queue.append((entry, registered_handler))
         if len(token_queue) == 1:
-            self._dispatch_next_for_token(token)
+            self._dispatch_next_for_token(token, token_queue)
 
-    def _dispatch_next_for_token(self, token: str) -> None:
-        """Create a task for the front entry in the per-token queue.
+    def _dispatch_next_for_token(
+        self,
+        token: str,
+        token_queue: collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]],
+    ) -> None:
+        """Create a task for the first live entry in the per-token queue.
+
+        Cancelled entries at the front are dropped, and a queue left empty is
+        removed. A loop rather than recursion: it runs in a task's done
+        callback, where a RecursionError from a long cancelled backlog would
+        leave the token's queue stuck for good.
 
         Args:
             token: The client token whose queue to dispatch from.
+            token_queue: The token's queue, as registered in _token_queues.
         """
-        token_queue = self._token_queues.get(token)
-        if not token_queue:
-            return
-        entry, registered_handler = token_queue[0]
-        # Skip cancelled futures. Before a task exists, the only way a future
-        # can be done is cancellation, and its _try_clean_future done callback
-        # removes it from _futures, so a missing future also means the entry
-        # was cancelled.
-        future = self._futures.get(entry.ctx.txid)
-        if future is None or future.cancelled():
+        while token_queue:
+            entry, registered_handler = token_queue[0]
+            # Skip cancelled futures. Before a task exists, the only way a future
+            # can be done is cancellation, and its _try_clean_future done callback
+            # removes it from _futures, so a missing future also means the entry
+            # was cancelled.
+            future = self._futures.get(entry.ctx.txid)
+            if future is not None and not future.cancelled():
+                self._create_event_task(
+                    entry=entry, registered_handler=registered_handler
+                )
+                return
             token_queue.popleft()
-            if token_queue:
-                self._dispatch_next_for_token(token)
-            else:
-                del self._token_queues[token]
-            return
-        self._create_event_task(entry=entry, registered_handler=registered_handler)
+        del self._token_queues[token]
 
     async def _process_queue(self):
         """Process events from the queue in a task."""
@@ -922,11 +1245,17 @@ class EventProcessor:
                         self._enqueue_for_token(
                             entry=entry, registered_handler=registered_handler
                         )
-                except Exception:
+                except Exception as ex:
                     # Log the error and continue processing the next events.
                     logger.exception(
                         f"Error processing event queue entry for {entry.event} [txid={entry.ctx.txid}]:"
                     )
+                    # Nothing will run this event: fail its future, so whatever
+                    # awaits it (a frontend request too) learns why instead of
+                    # waiting forever. The log above already reported it.
+                    if not future.done():
+                        future.set_exception(ex)
+                        future.exception()
                 queue.task_done()
         if self._queue_task is asyncio.current_task():
             self._queue_task = None
@@ -988,10 +1317,7 @@ class EventProcessor:
         token_queue = self._token_queues.get(task_ctx.token)
         if token_queue and token_queue[0][0].ctx.txid == task_ctx.txid:
             token_queue.popleft()
-            if token_queue:
-                self._dispatch_next_for_token(task_ctx.token)
-            else:
-                del self._token_queues[task_ctx.token]
+            self._dispatch_next_for_token(task_ctx.token, token_queue)
         if handling_exception:
             return
         if future is not None:

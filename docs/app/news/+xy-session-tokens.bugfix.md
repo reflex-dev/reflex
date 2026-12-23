@@ -1,0 +1,1 @@
+The docs app and the linked-chart and pandas tutorials now use xy 0.0.10, which accepts Reflex's session-bound client tokens. With xy 0.0.8, a page whose state has an `@rxy.data` var fails to hydrate and handles no events.

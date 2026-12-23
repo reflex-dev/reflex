@@ -369,6 +369,25 @@ _NO_CLIPBOARD_ITEM_INIT_SCRIPT = """
     delete window.ClipboardItem;
 """
 
+_UNSUPPORTED_PROMISE_ITEM_SCRIPT = """
+    window.ClipboardItem = class {
+        constructor(data) {
+            if (data["text/plain"] instanceof Promise) {
+                throw new TypeError("Promise values unsupported");
+            }
+        }
+    };
+"""
+
+_WRAPPED_REJECTION_SCRIPT = """
+    window.ClipboardItem = class {
+        constructor(data) { this.blob = data["text/plain"]; }
+    };
+    Clipboard.prototype.write = ([item]) => item.blob.catch(() => {
+        throw new Error("wrapped clipboard failure");
+    });
+"""
+
 # Frozen whole-value expectations for the normalized backend report strings,
 # built from observed samples per the repo's normalize-then-compare-whole
 # testing policy; _normalize_report defines the normalized run-dependent
@@ -615,7 +634,9 @@ def test_normalize_report_distinguishes_frame_count_and_order() -> None:
     assert _normalize_report(base) != _normalize_report(reordered)
 
 
+@pytest.mark.parametrize("wrap_error", [False, True])
 def test_set_clipboard_url_http_error_reports_once(
+    wrap_error: bool,
     code_block_app: AppHarness,
     clipboard_url_error_app: AppHarness,
     page: Page,
@@ -633,6 +654,7 @@ def test_set_clipboard_url_http_error_reports_once(
     module end, so both harnesses are alive while it runs.
 
     Args:
+        wrap_error: Whether the clipboard API replaces the fetch error.
         code_block_app: Running code block app harness.
         clipboard_url_error_app: Running error app harness.
         page: Playwright page.
@@ -646,6 +668,8 @@ def test_set_clipboard_url_http_error_reports_once(
         origin=clipboard_url_error_app.frontend_url,
     )
     page.add_init_script(_OBSERVER_INIT_SCRIPT)
+    if wrap_error:
+        page.add_init_script(_WRAPPED_REJECTION_SCRIPT)
     page.add_init_script(_FETCH_404_INIT_SCRIPT)
     reports: list[str] = []
     monkeypatch.setattr(
@@ -783,15 +807,24 @@ def test_set_clipboard_url_write_rejection_reports_once(
     assert page.evaluate("navigator.clipboard.readText()") == SENTINEL_CLIPBOARD_TEXT
 
 
+@pytest.mark.parametrize(
+    "item_script",
+    [_NO_CLIPBOARD_ITEM_INIT_SCRIPT, _UNSUPPORTED_PROMISE_ITEM_SCRIPT],
+    ids=["missing-item", "unsupported-promise"],
+)
 def test_set_clipboard_url_writetext_fallback_success(
-    clipboard_url_error_app: AppHarness, page: Page, monkeypatch: pytest.MonkeyPatch
+    clipboard_url_error_app: AppHarness,
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    item_script: str,
 ) -> None:
-    """Without ClipboardItem, the writeText fallback copies the fetched text.
+    """Without promise-backed items, the writeText fallback copies the fetched text.
 
     Args:
         clipboard_url_error_app: Running error app harness.
         page: Playwright page.
         monkeypatch: pytest fixture for patching the exception handler.
+        item_script: Browser setup forcing the fallback.
     """
     assert clipboard_url_error_app.frontend_url is not None
     assert clipboard_url_error_app.app_instance is not None
@@ -800,7 +833,7 @@ def test_set_clipboard_url_writetext_fallback_success(
         origin=clipboard_url_error_app.frontend_url,
     )
     page.add_init_script(_OBSERVER_INIT_SCRIPT)
-    page.add_init_script(_NO_CLIPBOARD_ITEM_INIT_SCRIPT)
+    page.add_init_script(item_script)
     reports: list[str] = []
     monkeypatch.setattr(
         clipboard_url_error_app.app_instance,
@@ -823,10 +856,18 @@ def test_set_clipboard_url_writetext_fallback_success(
     assert reports == []
 
 
+@pytest.mark.parametrize(
+    "item_script",
+    [_NO_CLIPBOARD_ITEM_INIT_SCRIPT, _UNSUPPORTED_PROMISE_ITEM_SCRIPT],
+    ids=["missing-item", "unsupported-promise"],
+)
 def test_set_clipboard_url_writetext_fallback_fetch_failure(
-    clipboard_url_error_app: AppHarness, page: Page, monkeypatch: pytest.MonkeyPatch
+    clipboard_url_error_app: AppHarness,
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    item_script: str,
 ) -> None:
-    """Without ClipboardItem, a 404 fetch reports once and preserves the seed.
+    """Without promise-backed items, a 404 fetch reports once and preserves the seed.
 
     Same scoped-fetch-mock coverage limit as the HTTP-error test above.
 
@@ -834,6 +875,7 @@ def test_set_clipboard_url_writetext_fallback_fetch_failure(
         clipboard_url_error_app: Running error app harness.
         page: Playwright page.
         monkeypatch: pytest fixture for patching the exception handler.
+        item_script: Browser setup forcing the fallback.
     """
     assert clipboard_url_error_app.frontend_url is not None
     assert clipboard_url_error_app.app_instance is not None
@@ -842,7 +884,7 @@ def test_set_clipboard_url_writetext_fallback_fetch_failure(
         origin=clipboard_url_error_app.frontend_url,
     )
     page.add_init_script(_OBSERVER_INIT_SCRIPT)
-    page.add_init_script(_NO_CLIPBOARD_ITEM_INIT_SCRIPT)
+    page.add_init_script(item_script)
     page.add_init_script(_FETCH_404_INIT_SCRIPT)
     reports: list[str] = []
     monkeypatch.setattr(

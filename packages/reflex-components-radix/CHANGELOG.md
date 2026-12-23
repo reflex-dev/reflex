@@ -1,3 +1,48 @@
+## v0.12.1 (2026-12-17)
+
+### Deprecations
+
+- A button without a `type` that submits a form from inside `rx.dialog.close` or `rx.alert_dialog.action` is deprecated: it still submits, and logs a warning to the browser console in development mode. In 0.13 only a button with `type="submit"` will submit the form there. Set the type on each such button:
+
+  ```python
+  rx.dialog.close(
+      rx.button("Save", type="submit", on_click=State.saved)
+  )  # submits, then closes
+  rx.dialog.close(
+      rx.button("Cancel", type="button", on_click=State.cancelled)
+  )  # only closes
+  ```
+
+  An untyped button that is the direct child of the close control and has no `on_click` only closes the dialog, as before. When the form fails validation, an untyped button closes the dialog without submitting, as in 0.12.0. ([#8328](https://github.com/reflex-dev/reflex/issues/8328))
+
+### Bug Fixes
+
+- A button with `type="submit"` inside `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open. The form is submitted before click handlers on the close control's ancestors run, so an ancestor's `rx.prevent_default` no longer cancels it. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
+
+### Performance
+
+- Stateful pages with many Radix Themes components compile faster, because they share one color mode provider instead of building one per component. ([#8175](https://github.com/reflex-dev/reflex/issues/8175))
+
+
+## v0.12.0 (2026-12-09)
+
+### Features
+
+- `rx.form.control` now accepts `rx.text_area`, `rx.el.input`, `rx.el.textarea` and `rx.el.select` as its child, besides `rx.input` and `rx.debounce_input`, and renders a child as the control without `as_child=True`. ([#7859](https://github.com/reflex-dev/reflex/issues/7859))
+- Add an `alt` prop to `rx.avatar` for the image's alternative text. Previously `alt=` was turned into a CSS property and never reached the image. ([#7931](https://github.com/reflex-dev/reflex/issues/7931))
+
+### Bug Fixes
+
+- `rx.input(type="hidden")` and `rx.input(hidden=...)` no longer leave an empty bar on the page: the input's Radix wrapper is now hidden while the input is hidden, also when `hidden` or `type` comes from state or a script changes it. A `display` you set on the input still wins. ([#6876](https://github.com/reflex-dev/reflex/issues/6876))
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+- `rx.form.field` and `rx.form.control` tell form compilation that a form control takes the field's `name`, so a control named only by its field no longer triggers the id-based submission deprecation warning or a `TypedDict` form field mismatch. ([#7724](https://github.com/reflex-dev/reflex/issues/7724))
+- The primitive dialog (`reflex_components_radix.primitives.dialog`) no longer rejects other children of `DialogRoot`, a `DialogTrigger` or `DialogPortal` nested in other elements, or a `DialogContent` and `DialogOverlay` outside a `DialogPortal`: like Radix, it only needs them inside the root, and a content and overlay without a portal render in place. ([#8047](https://github.com/reflex-dev/reflex/issues/8047))
+
+### Documentation
+
+- Fix the `side` prop description of `rx.tooltip`, `rx.dropdown_menu.content` and `rx.context_menu.content`, which ran two sentences together and, on the menus, described the tooltip and gave the tooltip's default. The dropdown menu now states its "bottom" default. ([#7930](https://github.com/reflex-dev/reflex/issues/7930))
+
+
 ## v0.11.0 (2026-11-11)
 
 ### Bug Fixes

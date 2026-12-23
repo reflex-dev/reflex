@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import select
@@ -9,7 +10,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
@@ -20,6 +21,7 @@ import click
 from reflex_base import constants
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
+from reflex_base.session import ensure_secret_key
 from reflex_base.utils import console, log, supervisor
 from reflex_base.utils.process_tree import (
     descendant_pids,
@@ -292,6 +294,15 @@ def _init(
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.
@@ -531,6 +542,18 @@ def _run_dev(
             running_mode.has_backend(),
         ))
 
+    # The compile daemon owns .web regeneration; backend reload workers only
+    # evaluate pages to register state. They recognise it through its on-disk
+    # marker (see ``compile_daemon.owns_compilation``): environment set here is
+    # not inherited by workers a forkserver started earlier.
+    compile_daemon_scope: AbstractContextManager[None] = nullcontext()
+    if running_mode.has_frontend() and environment.REFLEX_COMPILE_CACHE.get():
+        from reflex.utils import compile_daemon
+
+        compile_daemon_scope = compile_daemon.running(
+            exec.should_prerender_routes(), initial_compiled=True
+        )
+
     with exec._frontend_process_lock:
         exec._frontend_shutting_down = False
         exec.frontend_process = None
@@ -549,6 +572,7 @@ def _run_dev(
     try:
         with (
             _shutdown_signals() as begin_cleanup,
+            compile_daemon_scope,
             processes.run_concurrently_context(
                 *commands, interrupt_on_failure=not frontend_only
             ) as tasks,
@@ -608,8 +632,9 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
 
@@ -650,14 +675,25 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
     atexit.register(processes.atexit_handler)
 
     exec.notify_app_running()
+    path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
-        f"http://{host}:{port}",
+        f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
     if running_mode.has_backend():
-        exec.run_backend_prod(
-            host, port, config.loglevel.subprocess_level(), running_mode.has_frontend()
-        )
+        # Granian runs in this process: it takes the first signal as its
+        # graceful stop, then waits for the workers' lifespan cleanup, where a
+        # later repeat forces the exit. A gunicorn or uvicorn server is a
+        # subprocess and keeps the signal handling it had.
+        signals = _shutdown_signals() if exec.should_use_granian() else nullcontext()
+        with signals as begin_cleanup:
+            exec.run_backend_prod(
+                host,
+                port,
+                config.loglevel.subprocess_level(),
+                running_mode.has_frontend(),
+                on_shutdown=begin_cleanup,
+            )
     else:
         exec.run_frontend_prod(host, port)
 
@@ -698,6 +734,17 @@ def _run(
     # Set env mode in the environment
     environment.REFLEX_ENV_MODE.set(env)
 
+    if running_mode.has_backend():
+        # Backend workers and reloads inherit the environment, so they share one key.
+        try:
+            ensure_secret_key()
+        except ValueError as err:
+            logger.error(
+                f"{err}. Generate one with:\n"
+                'python -c "import secrets; print(secrets.token_hex(32))"'
+            )
+            raise SystemExit(1) from err
+
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
     # Sourcemaps are left off (the default) since un-minified output is already
@@ -731,9 +778,6 @@ def _run(
         config._set_persistent(backend_port=backend_port)
     if backend_host != config.backend_host:
         config._set_persistent(backend_host=backend_host)
-
-    # Reload the config to make sure the env vars are persistent.
-    reload_config()
 
     console.rule("[bold]Starting Reflex App")
 
@@ -800,10 +844,11 @@ def _run(
 @click.option(
     "--env",
     type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
-    default=constants.Env.DEV.value,
+    default=None,
     help=(
         "The environment to run the app in. 'preview' hot reloads like 'dev' but "
-        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server."
+        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server. "
+        "Defaults to 'dev', or 'preview' in GitHub Codespaces."
     ),
 )
 @click.option(
@@ -843,7 +888,7 @@ def _run(
     default=False,
 )
 def run(
-    env: LITERAL_ENV,
+    env: LITERAL_ENV | None,
     frontend_only: bool,
     backend_only: bool,
     frontend_port: int | None,
@@ -897,6 +942,22 @@ def run(
     if running_mode.has_backend():
         backend_port = backend_port or config.backend_port
 
+    if env is None:
+        env = constants.Env.DEV.value
+        if (
+            running_mode == constants.RunningMode.FULLSTACK
+            and os.environ.get("CODESPACES") == "true"
+        ):
+            # Codespaces forwards each port on its own origin behind GitHub
+            # sign-in, which the browser cannot pass for the backend's port on
+            # a cross-origin request, so serve the app on one port.
+            logger.info(
+                "Running in preview mode on one port: in GitHub Codespaces "
+                "the page cannot reach a separately forwarded backend port."
+            )
+            env = constants.Env.PREVIEW.value
+            backend_port = None
+
     _run(
         env=constants.Env(env),
         running_mode=running_mode,
@@ -904,6 +965,18 @@ def run(
         backend_port=backend_port,
         backend_host=backend_host,
     )
+
+
+def _skip_exit_collections() -> None:
+    """Keep the interpreter's collections at exit off the compiled app.
+
+    The compiled pages stay alive until the process ends, and the full
+    collections the interpreter runs while it shuts down walk all of them again,
+    which for an app with many pages takes as long as the compile. Only for
+    commands that exit right after, whether they succeeded or not: a long-lived
+    process must not keep garbage frozen.
+    """
+    gc.freeze()
 
 
 @cli.command()
@@ -931,7 +1004,12 @@ def compile(dry: bool, rich: bool):
         _init(name=get_config().app_name)
     reload_config()
     starting_time = time.monotonic()
-    prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
+    try:
+        prerequisites.get_compiled_app(
+            dry_run=dry, use_rich=rich, trigger="cli_compile"
+        )
+    finally:
+        _skip_exit_collections()
     elapsed_time = time.monotonic() - starting_time
     logger.log(log.SUCCESS, f"App compiled successfully in {elapsed_time:.3f} seconds.")
 
@@ -1021,17 +1099,20 @@ def export(
     if running_mode.has_frontend() and prerequisites.needs_reinit():
         _init(name=config.app_name)
 
-    export_utils.export(
-        zipping=zip,
-        frontend=running_mode.has_frontend(),
-        backend=running_mode.has_backend(),
-        zip_dest_dir=zip_dest_dir,
-        upload_db_file=upload_db_file,
-        env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
-        loglevel=config.loglevel.subprocess_level(),
-        backend_excluded_dirs=backend_excluded_dirs,
-        prerender_routes=ssr,
-    )
+    try:
+        export_utils.export(
+            zipping=zip,
+            frontend=running_mode.has_frontend(),
+            backend=running_mode.has_backend(),
+            zip_dest_dir=zip_dest_dir,
+            upload_db_file=upload_db_file,
+            env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
+            loglevel=config.loglevel.subprocess_level(),
+            backend_excluded_dirs=backend_excluded_dirs,
+            prerender_routes=ssr,
+        )
+    finally:
+        _skip_exit_collections()
 
 
 @cli.command()

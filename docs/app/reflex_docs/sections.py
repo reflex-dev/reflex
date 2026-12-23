@@ -7,22 +7,26 @@ route whose later segments merely contain a section's name (such as
 """
 
 OVERVIEW = "overview"
-AI = "ai"
+PLATFORM = "platform"
 FRAMEWORK = "framework"
 COMPONENTS = "components"
 API_REFERENCE = "api-reference"
 ENTERPRISE = "enterprise"
-CLOUD = "cloud"
 XY = "xy"
+
+# XY's docs are a separate app mounted here, so its pages are not routes of this app.
+XY_DOCS_URL = "/docs/xy/"
 
 _SECTION_BY_SEGMENT = {
     "": OVERVIEW,
-    "ai": AI,
+    # The platform's pages kept the URLs they had under Build with AI and Cloud.
+    "platform": PLATFORM,
+    "ai": PLATFORM,
+    "hosting": PLATFORM,
     "library": COMPONENTS,
     "api-reference": API_REFERENCE,
     "changelog": API_REFERENCE,
     "enterprise": ENTERPRISE,
-    "hosting": CLOUD,
     "xy": XY,
 }
 

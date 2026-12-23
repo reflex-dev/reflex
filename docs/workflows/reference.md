@@ -142,8 +142,9 @@ See [Starting and controlling runs](/docs/workflows/runs/) and [Waiting for even
 ```python
 @asynccontextmanager
 async def run_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession] | None = None,
     *,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
     workflows: Iterable[type[Workflow]] | None = None,
     max_concurrency: int = 8,
     poll_interval: timedelta = timedelta(seconds=1),
@@ -159,6 +160,8 @@ async def run_workflows(
 
 Runs workflow steps in this process while the block is active. The [Configure a worker](/docs/workflows/workers/#configure-a-worker) table describes each argument.
 
+Give the database once: positionally or as `database=`, or as `session_factory=`, the name it had before it also took a `Database`. Type checkers reject a call that gives neither or both, and at run time it raises `TypeError`.
+
 Raises `ValueError` if `max_concurrency` is below 1, `lease` or `poll_interval` isn't positive, `max_idle_interval` is shorter than `poll_interval`, or both `listen_engine` and `suspends_when_idle` are given.
 
 ## connect_workflows
@@ -166,13 +169,59 @@ Raises `ValueError` if `max_concurrency` is below 1, `lease` or `poll_interval` 
 ```python
 @asynccontextmanager
 async def connect_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession] | None = None,
     *,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
     lease: timedelta = timedelta(minutes=5),
 ) -> AsyncIterator[None]
 ```
 
 Lets this process start, find, and steer runs without running any steps. See [Processes that only start runs](/docs/workflows/workers/#processes-that-only-start-runs).
+
+It takes the database the way `run_workflows` does, and raises `TypeError` for neither or both of `database` and `session_factory`.
+
+## Database
+
+```python
+class Database(Protocol):
+    def transaction(self) -> AbstractAsyncContextManager[Connection]: ...
+
+
+class Connection(Protocol):
+    async def execute(
+        self, sql: str, params: Mapping[str, Any]
+    ) -> Sequence[Sequence[Any]]: ...
+
+
+class Listening(Protocol):
+    def listen(
+        self, channel: str
+    ) -> AbstractAsyncContextManager[AsyncIterator[str]]: ...
+```
+
+What `run_workflows` and `connect_workflows` take in place of a session factory, to run the engine on a database driver of your choosing. A `Database` that is also `Listening` lets workers hear new work at once. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
+
+## Starting a run in your own transaction
+
+```python
+def insertion(
+    row: Workflow, first: Call, *, key: InstrumentedAttribute | None = None
+) -> Insert
+
+def as_call(ref: Call | Step) -> Call
+
+async def execute(
+    connection: AsyncSession | async_scoped_session | AsyncConnection | Connection,
+    statement: Executable,
+) -> Rows
+
+async def announce(
+    connection: AsyncSession | async_scoped_session | AsyncConnection | Connection,
+    table: str,
+) -> None
+```
+
+`insertion` builds the statement that starts a run, as `start` would, without running it. Its first step is a call, so pass a step that takes no arguments through `as_call`. `execute` runs it on a connection you hold, a SQLAlchemy session or connection or a `Database`'s connection, and returns its `Rows`: `first()` is the inserted row, holding the run's key (`(key,)` for a single-column key), and `None` when the run already exists, and `all()` is every row. `announce` tells listening workers the table has work, once your transaction commits. `as_call` turns a step that takes no arguments into a call. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
 
 ## wake
 

@@ -29,7 +29,7 @@ If the type is known, it can be any of the following:
 - `NumberVar` represents an expression that evaluates to a Javascript `number`. `NumberVar` can support both integers and floating point values
 - `BooleanVar` represents a boolean expression. For example: `false`, `3 > 2`.
 - `StringVar` represents an expression that evaluates to a string. For example: `'hello'`, `(2).toString()`.
-- `ArrayVar` represents an expression that evaluates to an array object. For example: `[1, 2, 3]`, `'words'.split()`.
+- `ArrayVar` represents an expression that evaluates to an array object. For example: `[1, 2, 3]`, `'two words'.split(' ')`.
 - `SetVar` represents a Python `set` or `frozenset`. The value is an array without duplicates on the frontend, and set operations such as `contains`, `union` and `issubset` compile over it; call `to_array()` to use it as an `ArrayVar`.
 - `ObjectVar` represents an expression that evaluates to an object. For example: `{a: 2, b: 3}`, `{deeply: {nested: {value: false}}}`.
 - `NoneVar` represent null values. These can be either `undefined` or `null`.

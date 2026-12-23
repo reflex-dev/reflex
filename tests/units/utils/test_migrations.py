@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ from reflex_base import constants
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils import serializers
+from reflex_base.utils import log, serializers
 
 import reflex.model
 from reflex.model import Model, ModelRegistry, get_engine
@@ -547,6 +548,154 @@ def test_callable_default_is_evaluated_for_existing_rows(project: Path):
     ((_, t1, created, note, count),) = _rows()
     assert (t1, note, count) == ("existing", "generated", 5)
     assert created
+
+
+ENUM_APP = SQLMODEL_APP.replace(
+    "import datetime\n", "import datetime\nimport enum\n"
+).replace(
+    "class Thing(",
+    'class Level(str, enum.Enum):\n    LOW = "low"\n    HIGH = "high"\n\n\nclass Thing(',
+)
+
+
+def test_defaults_without_an_untyped_sql_literal(
+    project: Path, caplog: pytest.LogCaptureFixture
+):
+    """An Enum default is written through its column type; a JSON default has no SQL form.
+
+    A nullable JSON column is added without a server default and a NOT NULL one
+    is refused, since the existing rows would get no value. A value the column
+    type rejects, like a naive datetime in a UTC column, keeps its untyped literal.
+    """
+    _db("init")
+    with get_engine().begin() as connection:
+        connection.execute(sa.text("INSERT INTO thing (t1) VALUES ('existing')"))
+    columns = (
+        "    t1: str\n"
+        "    level: Level = Level.HIGH\n"
+        "    tags: list | None = sqlmodel.Field(default=[], sa_type=sa.JSON)\n"
+        "    created: datetime.datetime = sqlmodel.Field(\n"
+        "        default_factory=datetime.datetime.now\n"
+        "    )"
+    )
+    _write_source(project, ENUM_APP.format(columns=columns))
+    caplog.clear()
+    _db("makemigrations", "--message", "defaults")
+    assert _warnings(caplog, "") == [
+        (
+            "The column 'thing.tags' is added without a server default, since its "
+            "default [] has no SQL literal form: existing rows will hold NULL. "
+            "Review the revision before running reflex db migrate."
+        )
+    ]
+    assert [
+        line.strip()
+        for line in _versions(project)[-1].read_text().splitlines()
+        if "'tags'" in line
+    ] == [
+        "batch_op.add_column(sa.Column('tags', sa.JSON(), nullable=True))",
+        "batch_op.drop_column('tags')",
+    ]
+    _db("migrate")
+    ((_, t1, level, tags, created),) = _rows()
+    assert (t1, level, tags) == ("existing", "HIGH", None)
+    assert created
+    caplog.clear()
+
+    _write_source(
+        project,
+        ENUM_APP.format(
+            columns=f"{columns}\n"
+            "    labels: list = sqlmodel.Field(default=[], sa_type=sa.JSON)"
+        ),
+    )
+    _db("makemigrations", "--message", "json", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.labels' with the default [], which "
+            "has no SQL literal form: the migration has no value for rows that a "
+            "database already holds. Set server_default=... or make the column "
+            "nullable."
+        )
+    ]
+    assert len(_versions(project)) == 2
+
+
+def test_default_raising_for_the_migration(
+    project: Path, caplog: pytest.LogCaptureFixture
+):
+    """A default that raises when the migration evaluates it gives no value for existing rows.
+
+    Like one reading the inserted row from the INSERT's context, which it does
+    not get there. A NOT NULL column with such a default is refused, and a
+    nullable one is added without a server default, as for a default with no
+    SQL literal form.
+    """
+    t1 = "    t1: Mapped[str] = mapped_column()"
+    _write_app(project, "sqlalchemy", t1)
+    _db("init")
+    with get_engine().begin() as connection:
+        connection.execute(sa.text("INSERT INTO thing (t1) VALUES ('existing')"))
+    code = (
+        "    code: Mapped[{}] = mapped_column(\n"
+        "        default=lambda context: context.get_current_parameters()['t1'].upper()\n"
+        "    )"
+    )
+    failure = (
+        "AttributeError: 'NoneType' object has no attribute 'get_current_parameters'"
+    )
+    caplog.clear()
+
+    _write_app(project, "sqlalchemy", f"{t1}\n{code.format('str')}")
+    _db("makemigrations", "--message", "required", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.code' with a default that raised "
+            f"when evaluated for the migration ({failure}): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
+        )
+    ]
+    assert len(_versions(project)) == 1
+    caplog.clear()
+
+    _write_app(
+        project,
+        "sqlalchemy",
+        f"{t1}\n    score: Mapped[int] = mapped_column(default=lambda: dict()['no'])",
+    )
+    _db("makemigrations", "--message", "raising", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.score' with a default that raised "
+            "when evaluated for the migration (KeyError: 'no'): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
+        )
+    ]
+    assert len(_versions(project)) == 1
+    caplog.clear()
+
+    _write_app(project, "sqlalchemy", f"{t1}\n{code.format('str | None')}")
+    _db("makemigrations", "--message", "optional")
+    assert _warnings(caplog, "") == [
+        (
+            "The column 'thing.code' is added without a server default, since its "
+            f"default raised when evaluated for the migration ({failure}): existing "
+            "rows will hold NULL. Review the revision before running reflex db "
+            "migrate."
+        )
+    ]
+    assert [
+        line.strip()
+        for line in _versions(project)[-1].read_text().splitlines()
+        if "'code'" in line
+    ] == [
+        "batch_op.add_column(sa.Column('code', sa.String(), nullable=True))",
+        "batch_op.drop_column('code')",
+    ]
+    _db("migrate")
+    assert _rows() == [(1, "existing", None)]
 
 
 DATACLASS_APP = SQLALCHEMY_APP.replace(
@@ -1159,6 +1308,11 @@ REGISTRY_METADATA = (
     "target_metadata = ModelRegistry.get_metadata()"
 )
 PLACEHOLDER_URL = "driver://user:pass@localhost/dbname"
+# How a hand-edited env.py fails connecting to the placeholder URL.
+NO_SUCH_MODULE_FAILURE = (
+    "Alembic failed with NoSuchModuleError: "
+    "Can't load plugin: sqlalchemy.dialects:driver"
+)
 # A column every SQLite build can add without the template's batch mode.
 NULLABLE_T2 = {
     "sqlmodel": "\n    t2: str | None = None",
@@ -1217,45 +1371,90 @@ def _db_url() -> str:
     return url
 
 
-def _assert_env_failure_reported(caplog: pytest.LogCaptureFixture, error: str) -> None:
-    """Check that the env.py failure was logged once, with its cause and the fix.
+def _set_script_location(project: Path, script_location: str) -> None:
+    """Point alembic.ini at the script directory with the given script_location.
+
+    Args:
+        project: The project directory.
+        script_location: The value to write, relative or ``%(here)s``-based.
+    """
+    ini = project / "alembic.ini"
+    text, count = re.subn(
+        r"^script_location = .*$",
+        f"script_location = {script_location}",
+        ini.read_text(),
+        flags=re.MULTILINE,
+    )
+    assert count == 1
+    ini.write_text(text)
+
+
+def _assert_env_failure_reported(
+    caplog: pytest.LogCaptureFixture, expected: str
+) -> None:
+    """Check that the env.py failure was the one error logged, with the fix.
 
     Args:
         caplog: The log capture fixture.
-        error: The exception class name the message must name.
+        expected: The first line of the message, naming the failure.
     """
-    (message,) = [message for message in _errors(caplog) if error in message]
-    assert "not the Reflex template" in message
-    assert "reflex db init" in message
+    (record,) = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    # Outside the reflex CLI the hint reaches the root logger without its markup.
+    assert record.getMessage() == (
+        f"{expected}\n{log.strip_markup(migrations.CUSTOM_ENV_HINT)}"
+    )
+    # The traceback goes to the debug log only.
+    assert record.exc_info is None
 
 
+@pytest.mark.parametrize(
+    ("script_location", "linked"),
+    [("%(here)s/alembic", False), ("alembic", False), ("%(here)s/alembic", True)],
+)
 def test_custom_env_failure_is_reported_with_the_fix(
-    project: Path, caplog: pytest.LogCaptureFixture
+    project: Path, caplog: pytest.LogCaptureFixture, script_location: str, linked: bool
 ):
     """A hand-edited env.py that fails is reported with the hint, not a traceback.
 
     The startup check logs it and lets the app start, as 0.10.x, which never ran
-    env.py, did; the commands exit with status 1. env.py itself is kept.
+    env.py, did; the commands exit with status 1. env.py itself is kept. Older
+    alembic versions wrote a relative script_location to alembic.ini.
+
+    Args:
+        project: The project directory.
+        caplog: The log capture fixture.
+        script_location: The script_location to write to alembic.ini.
+        linked: Make env.py a symlink to a file outside the script directory.
     """
     _db("init")
+    _set_script_location(project, script_location)
     source = _write_custom_env(project, HAND_EDITED_METADATA)
+    if linked:
+        shared = project.parent / "shared_env.py"
+        shared.write_text(source)
+        env_py = project / "alembic" / "env.py"
+        env_py.unlink()
+        try:
+            env_py.symlink_to(shared)
+        except OSError:
+            pytest.skip("symlinks are not available")
     caplog.clear()
 
     # What `reflex run` does before serving: compile with the schema check.
     _forget_app()
     prerequisites.get_compiled_app(dry_run=True, check_if_schema_up_to_date=True)
-    _assert_env_failure_reported(caplog, "NoSuchModuleError")
+    _assert_env_failure_reported(caplog, NO_SUCH_MODULE_FAILURE)
     caplog.clear()
 
     for args in (["status"], ["migrate"], ["makemigrations"]):
         result = _db(*args, exit_code=1)
         assert isinstance(result.exception, SystemExit), result.exception
-        _assert_env_failure_reported(caplog, "NoSuchModuleError")
+        _assert_env_failure_reported(caplog, NO_SUCH_MODULE_FAILURE)
         caplog.clear()
 
     # `rx.model.migrate()` at module level does not stop the app from importing.
     assert reflex.model.migrate(autogenerate=True) is False
-    _assert_env_failure_reported(caplog, "NoSuchModuleError")
+    _assert_env_failure_reported(caplog, NO_SUCH_MODULE_FAILURE)
     assert (project / "alembic" / "env.py").read_text() == source
     assert len(_versions(project)) == 1
 
@@ -1404,21 +1603,33 @@ def test_second_legacy_env_keeps_the_first_backup(
     assert env_py.read_text() == migrations.TEMPLATE_ENV_PY.read_text()
 
 
+@pytest.mark.parametrize("script_location", ["%(here)s/alembic", "alembic"])
 def test_custom_env_syntax_error_is_reported_with_the_fix(
-    project: Path, caplog: pytest.LogCaptureFixture
+    project: Path, caplog: pytest.LogCaptureFixture, script_location: str
 ):
     """A hand-edited env.py that does not compile is reported with the hint.
 
     A SyntaxError leaves no env.py frame in the traceback, only its filename.
+
+    Args:
+        project: The project directory.
+        caplog: The log capture fixture.
+        script_location: The script_location to write to alembic.ini.
     """
     _db("init")
+    _set_script_location(project, script_location)
     source = _write_custom_env(project, REGISTRY_METADATA, url=_db_url())
-    (project / "alembic" / "env.py").write_text(source + "\ndef broken(:\n")
+    source += "\ndef broken(:\n"
+    (project / "alembic" / "env.py").write_text(source)
+    with pytest.raises(SyntaxError) as error:
+        compile(source, "env.py", "exec")
     caplog.clear()
 
     _db("migrate", exit_code=1)
 
-    _assert_env_failure_reported(caplog, "SyntaxError")
+    _assert_env_failure_reported(
+        caplog, f"Alembic failed with SyntaxError: {error.value}"
+    )
 
 
 def _write_failing_revision(project: Path, name: str = "f00d_broken.py") -> None:
@@ -1439,26 +1650,46 @@ def _write_failing_revision(project: Path, name: str = "f00d_broken.py") -> None
 
 
 @pytest.mark.parametrize(
-    ("custom", "name"),
-    [(False, "f00d_broken.py"), (True, "f00d_broken.py"), (True, "env.py")],
+    ("custom", "name", "linked"),
+    [
+        (False, "f00d_broken.py", False),
+        (True, "f00d_broken.py", False),
+        (True, "env.py", False),
+        (True, "f00d_broken.py", True),
+    ],
 )
 def test_revision_script_failure_keeps_its_traceback(
-    project: Path, caplog: pytest.LogCaptureFixture, custom: bool, name: str
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    custom: bool,
+    name: str,
+    linked: bool,
 ):
     """A failing revision script is logged with its traceback and without the hint.
 
     The fault is in the script, under either env.py, so moving env.py aside
-    would not help, even when the script is itself named env.py.
+    would not help, even when the script is itself named env.py or alembic.ini
+    is reached through a symlink, while alembic loads revisions by real path.
 
     Args:
         project: The project directory.
+        monkeypatch: The monkeypatch fixture.
         caplog: The log capture fixture.
         custom: Run the revision under a working hand-edited env.py.
         name: The revision script's file name.
+        linked: Point ALEMBIC_CONFIG at alembic.ini through a symlinked directory.
     """
     _db("init")
     if custom:
         _write_custom_env(project, REGISTRY_METADATA, url=_db_url())
+    if linked:
+        link = project.parent / "link"
+        try:
+            link.symlink_to(project, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks are not available")
+        monkeypatch.setenv(environment.ALEMBIC_CONFIG.name, str(link / "alembic.ini"))
     _write_failing_revision(project, name)
     caplog.clear()
 

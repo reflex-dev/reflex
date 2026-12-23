@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
 from typing import Any, Literal, TypedDict
 
@@ -26,6 +26,8 @@ from reflex_base.vars.function import FunctionStringVar
 from reflex_base.vars.sequence import ArrayVar
 
 logger = logging.getLogger(__name__)
+
+_VERTICAL_BORDER_PROP = "vertical_border"
 
 
 # TODO: Fix the serialization issue for custom types.
@@ -266,6 +268,38 @@ def _with_column_defaults(columns: Var, editor_id: str) -> Var:
     )
 
 
+def _normalize_vertical_border(border: Var, editor_id: str) -> Var:
+    """Keep Glide's callback stable across renders with unchanged inputs.
+
+    Args:
+        border: A mapping, boolean, or frontend callback.
+        editor_id: The grid's unique identifier.
+
+    Returns:
+        The native boolean or a memoized runtime adapter.
+    """
+    if border._var_type is bool:
+        return border
+
+    name = f"verticalBorder_{editor_id}"
+    expression = (
+        '((border) => typeof border === "object" && border !== null '
+        "? (col) => (border[col] ?? true) : (border ?? true))"
+        f"({border!s})"
+    )
+    return Var(
+        _js_expr=name,
+        _var_type=bool | Callable,
+        _var_data=VarData(
+            hooks={
+                f"const {name} = useMemo(() => {expression}, "
+                f"{_hook_deps(border)})": border._get_all_var_data()
+            },
+            imports={"react": "useMemo"},
+        ),
+    )
+
+
 class DataEditor(NoSSRComponent):
     """The DataEditor Component."""
 
@@ -348,10 +382,10 @@ class DataEditor(NoSSRComponent):
 
     smooth_scroll_y: Var[bool] = field(doc="Enable vertical smooth scrolling.")
 
-    vertical_border: Var[  # TODO: support a mapping (dict[int, bool])
-        bool
+    vertical_border: Var[
+        bool | Mapping[int, bool | Var[bool]] | Callable[[int], bool]
     ] = field(
-        doc="Controls the drawing of the left hand vertical border of a column. If set to a boolean value it controls all borders."
+        doc="Controls the drawing of the left hand vertical border of a column. A boolean controls all columns; a mapping or callback controls columns individually. Unspecified columns in a mapping default to True."
     )
 
     column_select: Var[Literal["none", "single", "multi"]] = field(
@@ -663,6 +697,12 @@ class DataEditor(NoSSRComponent):
             theme = props.get("theme")
             if isinstance(theme, Mapping):
                 props["theme"] = DataEditorTheme(**theme)
+
+        # Convert border mappings to the callback Glide expects.
+        if isinstance(border := props.get(_VERTICAL_BORDER_PROP), (Mapping, Var)):
+            props[_VERTICAL_BORDER_PROP] = _normalize_vertical_border(
+                LiteralVar.create(border), editor_id
+            )
 
         # Allow by default to select a region of cells in the grid.
         props.setdefault("get_cells_for_selection", True)

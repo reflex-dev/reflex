@@ -13,6 +13,10 @@ The main app module is responsible for importing all other modules that make up 
 
 As applications scale, effective organization is crucial. This is achieved by breaking the application down into smaller, manageable modules and organizing them into logical packages that avoid circular dependencies.
 
+The examples below use page and component packages to introduce the mechanics. For a larger application, prefer
+feature packages that keep each page or workflow close to its State, events, components, services, and tests. See
+[Scaling State](/docs/state-structure/scaling-state/) for the recommended feature layout and State ownership rules.
+
 In the following documentation there will be an app with an `app_name` of `example_big_app`. The main module would be `example_big_app/example_big_app.py`.
 
 In the [Putting it all together](#putting-it-all-together) section there is a visual of the project folder structure to help follow along with the examples below.
@@ -22,7 +26,7 @@ In the [Putting it all together](#putting-it-all-together) section there is a vi
 All complex apps will have multiple pages, so it is recommended to create `example_big_app/pages` as a package.
 
 1. This package should contain one module per page in the app.
-2. If a particular page depends on the state, the substate should be defined in the same module as the page.
+2. Start with page-specific State in the same module as the page. As the page grows, you can move its State into a separate module in the same feature package.
 3. The page-returning function should be decorated with `rx.page()` to have it added as a route in the app.
 
 ```python
@@ -31,10 +35,11 @@ import reflex as rx
 from ..state import AuthState
 
 
-class LoginState(AuthState):
+class LoginState(rx.State):
     @rx.event
-    def handle_submit(self, form_data):
-        self.logged_in = authenticate(form_data["username"], form_data["password"])
+    async def handle_submit(self, form_data):
+        auth = await self.get_state(AuthState)
+        auth.logged_in = authenticate(form_data["username"], form_data["password"])
 
 
 def login_field(name: str, **input_props):
@@ -69,7 +74,7 @@ Most applications maintain a consistent layout and structure across pages. Defin
 **Best Practices**
 
 1. Factor out common frontend UI elements into a function that returns a component.
-2. If a function accepts a function that returns a component, it can be used as a decorator as seen below.
+2. If a function accepts a function that returns a component, it can be used as a decorator.
 
 ```python
 from typing import Callable
@@ -91,13 +96,28 @@ def template(page: Callable[[], rx.Component]) -> rx.Component:
     )
 ```
 
-The `@template` decorator should appear below the `@rx.page` decorator and above the page-returning function. See the [Posts Page](#a-post-page:-example_big_app/pages/posts.py) code for an example.
+Apply `@template` directly to the page function, with `@rx.page` above it, so the
+registered page includes the layout:
+
+```python
+@rx.page(route="/posts")
+@template
+def posts():
+    return rx.text("Posts")
+```
+
+Because `template` returns a component rather than a function, `@rx.page` can no
+longer derive the route from the function name, so pass `route` explicitly. See the
+[Posts Page](#a-post-page:-example_big_app/pages/posts.py) code for a full example.
 
 ## State Management
 
 Most pages will use State in some capacity. You should avoid adding vars to a
 shared state that will only be used in a single page. Instead, define a new
-subclass of `rx.State` and keep it in the same module as the page.
+subclass of `rx.State` in the page module to start.
+
+As the page grows, its page function and State may move into separate modules inside the same feature package. Keep
+the State directly under `rx.State` unless a parent-child loading relationship is intentional.
 
 ### Accessing other States
 
@@ -212,8 +232,9 @@ module should not import other modules in the app.
 The primary mechanism for reusing components in Reflex is to define a function that returns
 the component, then simply call it where that functionality is needed.
 
-Component functions typically should not take any State classes as arguments, but prefer
-to import the needed state and access the vars on the class directly.
+A component used only inside one feature may import and bind directly to that feature's State.
+A component shared between features should accept the values and event handlers it needs rather
+than importing or accepting an application State class.
 
 ### Memoize Functions for Improved Performance
 

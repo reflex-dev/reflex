@@ -16,6 +16,9 @@ consumption (``REFLEX_LOG_JSON`` / ``--json``), and an optional file handler
 (``REFLEX_ENABLE_FULL_LOGGING`` / ``REFLEX_LOG_FILE``). Outside the CLI no
 handler is attached at all: records propagate to the root logger and the
 application's own logging configuration (or ``logging.lastResort``) applies.
+Only the rich console sink renders markup, so until the sinks attach, a record
+that opted into it (``extra={"rich": True}``) gives its message as plain text
+(:class:`_ReflexLogRecord`).
 """
 
 from __future__ import annotations
@@ -29,13 +32,15 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Generator
+import zipimport
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
+from rich.markup import escape
 from rich.text import Text
 
 from reflex_base import otel
@@ -68,6 +73,16 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_workflow",
 )
 
+# The extra that names a record's event: the OTLP event_name of the record the
+# reflex-otel log bridge exports. Like any other extra, it is also a key of the
+# --json line and an attribute of the exported record.
+EVENT_NAME_EXTRA = "otel.event.name"
+
+# Loggers whose records the terminal sinks show only at --loglevel debug,
+# whatever their level: each writes one record per unit of work, for a log
+# pipeline (which sees it at its own level) more than for a terminal.
+_TERMINAL_DEBUG_LOGGERS = frozenset({"reflex_workflow.attempts"})
+
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
 
@@ -75,6 +90,21 @@ _REFLEX_LOGGER = logging.getLogger("reflex")
 # under the reflex CLI. Read with os.environ so bootstrap stays import-light.
 _MANAGED_ENV_VAR = "REFLEX_MANAGED_LOGGING"
 _RICH_KWARGS_FIELD = "rich_kwargs"
+
+# Fields every stdlib record carries, plus the ones a Formatter adds.
+_STDLIB_FIELDS = frozenset(
+    vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None))
+) | {"message", "asctime"}
+# Rendering hints for the terminal sinks, meaningless anywhere else.
+_RENDERING_FIELDS = frozenset({
+    "rich",
+    _RICH_KWARGS_FIELD,
+    "progress",
+    "end",
+    "dedupe",
+    "dedupe_key",
+})
+_NOT_EXTRAS = _STDLIB_FIELDS | _RENDERING_FIELDS
 
 # Consoles for pretty printing (shared with reflex_base.utils.console).
 _console = Console(highlight=False)
@@ -139,6 +169,9 @@ def _style_for(record: logging.LogRecord) -> tuple[str, str]:
 def strip_markup(msg: str) -> str:
     """Remove rich markup tags from a message.
 
+    Emoji codes are left as written: in plain text ``user:id:5`` is far more
+    often a key than an emoji.
+
     Args:
         msg: The message, possibly containing rich markup.
 
@@ -148,9 +181,69 @@ def strip_markup(msg: str) -> str:
     if "[" not in msg:
         return msg
     try:
-        return Text.from_markup(msg).plain
+        return Text.from_markup(msg, emoji=False).plain
     except MarkupError:
         return msg
+
+
+class _ReflexLogRecord(logging.LogRecord):
+    """A record of one of Reflex's loggers, plain text until the sinks attach.
+
+    Only the rich console sink renders markup. Any other handler, the
+    application's own or ``logging.lastResort``, would print the tags and the
+    backslash escapes of a record that opted into markup
+    (``extra={"rich": True}``) literally. A record that did not opt in is never
+    touched: nothing says its brackets were escaped, so they are data.
+    """
+
+    def getMessage(self) -> str:  # noqa: N802
+        """Format the message, without its markup when nothing will render it.
+
+        Returns:
+            The message.
+        """
+        message = super().getMessage()
+        if self.__dict__.get("rich") and not _configured:
+            # Rewritten in place with the opt-in cleared, so a copy of the
+            # formatted record (a QueueHandler makes one) is not stripped again.
+            self.msg = message = strip_markup(message)
+            self.args = None
+            self.__dict__["rich"] = False
+        return message
+
+
+class _RecordFactory:
+    """Make the records of Reflex's loggers :class:`_ReflexLogRecord` instances.
+
+    Stripping in the record covers every handler the application has, wherever
+    and whenever it was attached, and leaves the ``reflex`` logger without a
+    handler of its own outside the CLI.
+    """
+
+    def __init__(self, previous: Callable[..., logging.LogRecord]):
+        """Wrap the factory that was installed before this one.
+
+        Args:
+            previous: The factory that creates each record.
+        """
+        self.reflex_previous = previous
+
+    def __call__(self, name: str | None, *args: Any, **kwargs: Any):
+        """Create a record.
+
+        Args:
+            name: The logger's name, None from ``logging.makeLogRecord``.
+            *args: The other positional arguments of ``logging.LogRecord``.
+            **kwargs: The keyword arguments of ``logging.LogRecord``.
+
+        Returns:
+            The record the previous factory created. A record of a custom class
+            is returned as it is.
+        """
+        record = self.reflex_previous(name, *args, **kwargs)
+        if type(record) is logging.LogRecord and name and is_reflex_logger(name):
+            record.__class__ = _ReflexLogRecord
+        return record
 
 
 class DedupeFilter(logging.Filter):
@@ -266,15 +359,43 @@ def _write_json(payload: dict, *, stderr: bool):
     stream.flush()
 
 
-class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
+    """Iterate over the extras a record carries for whoever reads it.
 
-    extra_fields = (
-        "feature_name",
-        "deprecation_version",
-        "removal_version",
-        "kind",
-    )
+    Args:
+        record: The log record.
+
+    Yields:
+        Each extra that is set, as a (name, value) pair, leaving out the fields
+        every record has and the terminal sinks' rendering hints.
+    """
+    for key, value in vars(record).items():
+        if key not in _NOT_EXTRAS and value is not None:
+            yield key, value
+
+
+def is_reflex_logger(name: str) -> bool:
+    """Check whether a logger is one of Reflex's own.
+
+    Args:
+        name: The logger's name.
+
+    Returns:
+        Whether it is ``reflex`` or below it, or below one of the package roots
+        reparented under it (:data:`PACKAGE_LOGGER_NAMES`).
+    """
+    root = name.partition(".")[0]
+    return root == "reflex" or root in PACKAGE_LOGGER_NAMES
+
+
+class JsonHandler(logging.Handler):
+    """Emit one JSON object per record for machine consumption.
+
+    A record of one of Reflex's own loggers (:func:`is_reflex_logger`) also
+    carries its extras (:func:`record_extras`) after the canonical keys, which
+    win over an extra of the same name. Records of other loggers routed here,
+    such as Granian's, keep the canonical keys only.
+    """
 
     def emit(self, record: logging.LogRecord):
         """Write a record as a JSON line to stdout or stderr.
@@ -299,10 +420,9 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for field in self.extra_fields:
-                value = getattr(record, field, None)
-                if value is not None:
-                    payload[field] = value
+            if is_reflex_logger(record.name):
+                for key, value in record_extras(record):
+                    payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -446,14 +566,32 @@ def log_file_proxy() -> TextIO:
     return cast("TextIO", _LOG_FILE_PROXY)
 
 
+def _shown_on_terminal(record: logging.LogRecord) -> bool:
+    """Check whether the terminal sinks show a record at the CLI log level.
+
+    Args:
+        record: The log record, which already passed the handler's level.
+
+    Returns:
+        False for a record of a logger in ``_TERMINAL_DEBUG_LOGGERS`` unless the
+        CLI log level is DEBUG or below; True for any other record.
+    """
+    return (
+        record.name not in _TERMINAL_DEBUG_LOGGERS
+        or _log_level.to_logging_level() <= logging.DEBUG
+    )
+
+
 @once
 def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = RichConsoleHandler()
+    # Ahead of the dedupe filter, so a hidden record never marks its key seen.
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -463,9 +601,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = JsonHandler()
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -625,8 +764,14 @@ def bootstrap():
     (and with it the component tree), which is not safe to import from
     within this module's own import. Managed processes attach them through
     :func:`enable_managed_logging` (the CLI) or :func:`ensure_configured`
-    (workers, from ``get_config``).
+    (workers, from ``get_config``). Until then :class:`_ReflexLogRecord`,
+    installed here, keeps rich markup out of the application's handlers.
     """
+    factory = logging.getLogRecordFactory()
+    # Wrap what an earlier run of this function wrapped, not its wrapper.
+    logging.setLogRecordFactory(
+        _RecordFactory(getattr(factory, "reflex_previous", factory))
+    )
     for name in PACKAGE_LOGGER_NAMES:
         child = logging.getLogger(name)
         child.parent = _REFLEX_LOGGER
@@ -643,6 +788,11 @@ def configure():
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
     break the ``--json`` only-JSON output contract.
+
+    The terminal sink filters at the CLI log level itself, and the logger
+    passes the lowest level any of its handlers sets, so a handler attached
+    with a lower level of its own (the OpenTelemetry log bridge) receives
+    records the terminal does not print.
     """
     global \
         _active_file_handler, \
@@ -657,7 +807,8 @@ def configure():
         if json_mode
         else (_console_handler(), _json_handler())
     )
-    sink.setLevel(_log_level.to_logging_level())
+    cli_level = _log_level.to_logging_level()
+    sink.setLevel(cli_level)
     full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
     file_handler = _active_file_handler
     if full_logging:
@@ -665,9 +816,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.setLevel(
-        logging.DEBUG if full_logging else _log_level.to_logging_level()
-    )
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -675,6 +823,12 @@ def configure():
             _REFLEX_LOGGER.addHandler(file_handler)
         else:
             _REFLEX_LOGGER.removeHandler(file_handler)
+    _REFLEX_LOGGER.setLevel(
+        min([
+            logging.DEBUG if full_logging else cli_level,
+            *(h.level for h in _REFLEX_LOGGER.handlers if h.level > logging.NOTSET),
+        ])
+    )
     _configured = True
     _configured_full_logging = full_logging
     _configured_json_mode = json_mode
@@ -783,10 +937,38 @@ def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
         logger.debug("[timing] %s: %.2fs", msg, time.time() - start)
 
 
+def _component_package_names() -> list[str]:
+    """List the component packages split out of reflex, e.g. reflex_components_core, on sys.path.
+
+    Returns:
+        The package names, each once.
+    """
+    import pkgutil
+
+    prefix = "reflex_components_"
+    names: dict[str, None] = {}
+    for entry in sys.path:
+        importer = pkgutil.get_importer(entry)
+        if isinstance(importer, zipimport.zipimporter):
+            # From Python 3.13, importlib.invalidate_caches() drops the archive's
+            # cached directory, which pkgutil reads without refilling; a lookup
+            # through the importer refills it.
+            importer.find_spec(prefix)
+        try:
+            names.update(
+                (info.name, None)
+                for info in pkgutil.iter_modules([entry])
+                if info.name.startswith(prefix)
+            )
+        except KeyError:
+            # zipimport caches no directory for an archive it cannot read.
+            continue
+    return list(names)
+
+
 @once
 def _exclude_paths_from_frame_info() -> list[Path]:
     import importlib.util
-    import pkgutil
 
     import click
     import granian
@@ -815,12 +997,7 @@ def _exclude_paths_from_frame_info() -> list[Path]:
         for m in [
             *sys.builtin_module_names,
             *sys.stdlib_module_names,
-            # The component packages split out of reflex, e.g. reflex_components_core.
-            *(
-                info.name
-                for info in pkgutil.iter_modules()
-                if info.name.startswith("reflex_components_")
-            ),
+            *_component_package_names(),
         ]
         if (spec := importlib.util.find_spec(m)) and spec.origin
     ]
@@ -878,8 +1055,8 @@ _deprecation_logger = logging.getLogger("reflex.deprecation")
 def deprecate(
     *,
     feature_name: str,
-    reason: str,
-    deprecation_version: str,
+    reason: str = "",
+    deprecation_version: str = "",
     removal_version: str,
     dedupe: bool = True,
     **kwargs,
@@ -888,11 +1065,13 @@ def deprecate(
 
     Args:
         feature_name: The feature to deprecate.
-        reason: The reason for deprecation.
-        deprecation_version: The version the feature was deprecated
+        reason: The reason for deprecation, left out of the message when empty.
+        deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
-        kwargs: Legacy Rich print kwargs for the console sink.
+        kwargs: Legacy Rich print kwargs for the console sink. Unless
+            ``markup=False`` is among them the reason is rich markup; the
+            feature name and the call site are always text.
     """
     dedupe_key = feature_name
     loc = ""
@@ -914,20 +1093,27 @@ def deprecate(
     if dedupe and not dedupe_once(f"deprecation:{dedupe_key}"):
         return
 
+    since = f" in version {deprecation_version}" if deprecation_version else ""
+    reason = reason.rstrip(".").lstrip(". ")
+    markup = kwargs.get("markup", True)
+    # The name and the call site are data: read as markup, ``list[str]`` or a
+    # ``[slug]`` directory would be taken for a tag and dropped.
+    name, where = (escape(feature_name), escape(loc)) if markup else (feature_name, loc)
     msg = (
-        f"{feature_name} has been deprecated in version {deprecation_version}. {reason.rstrip('.').lstrip('. ')}. It will be completely "
-        f"removed in {removal_version}.{loc}"
+        f"{name} has been deprecated{since}. "
+        f"{reason + '. ' if reason else ''}"
+        f"It will be completely removed in {removal_version}.{where}"
     )
     _deprecation_logger.warning(
         msg,
         extra={
             "kind": "deprecation",
             "feature_name": feature_name,
-            "deprecation_version": deprecation_version,
+            "deprecation_version": deprecation_version or None,
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,
-            "rich": kwargs.get("markup", True),
+            "rich": markup,
             _RICH_KWARGS_FIELD: kwargs,
         },
     )

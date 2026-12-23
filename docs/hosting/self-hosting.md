@@ -8,7 +8,9 @@ import reflex as rx
 
 # Self Hosting
 
-Use `reflex deploy` for the managed workflow. Follow this page when you need to **self-host**: run the frontend and backend on your own infrastructure, including your own cloud account, an on-premise server, or a private network behind a company VPN.
+Self-host a Reflex app when you need to operate the frontend and backend on your own infrastructure, such as an on-premises server or a private network behind a company VPN.
+
+If you want Reflex to manage releases, use [Deploy from the CLI](/docs/hosting/deploy-quick-start/). To run in a Google Cloud project, compare [managed and standalone Cloud Run deployments](/docs/hosting/bring-your-own-cloud/).
 
 ## Key takeaways
 
@@ -25,7 +27,7 @@ see [Scaling Reflex Apps](/docs/hosting/scaling/).
 
 | Deployment choice | Managed (`reflex deploy`) | Self-hosted |
 | --- | --- | --- |
-| Setup | Deploy through the managed workflow | Provision and configure your environment |
+| Setup | Deploy with `reflex deploy` | Provision and configure your environment |
 | Infrastructure | Reflex-managed hosting | Your cloud account, private network, or on-premise servers |
 | Operations | Managed app deployment and hosting tools | Your team manages processes, networking, updates, and backups |
 | Best fit | Teams that want managed hosting | Teams that need control over infrastructure and network access |
@@ -37,14 +39,15 @@ Clone your code to a server and install the [requirements](/docs/getting-started
 
 ## Production Mode
 
-Run your app in production mode:
+Run your app in production mode. Once it starts, load the public URL and trigger a state change. If the page loads but the interaction fails, check [WebSocket forwarding](#reverse-proxy-and-websockets).
 
 ```bash
 reflex run --env prod
 ```
 
 Production mode compiles the app, builds an optimized static frontend, and
-serves it together with the backend (event websocket, `/ping`, `/_upload`)
+serves it together with the backend (event websocket, `/ping`, `/_upload`,
+and the routes under `/_reflex/`)
 from a single server on port `3000`. Pass `--frontend-port` or
 `--backend-port` to listen on a different port. When redis is configured,
 the server runs up to 8 backend workers by default (`2 * cpu_count + 1`, capped at 8).
@@ -53,6 +56,15 @@ Granian replaces a worker that dies; if a replaced worker dies again within a fe
 seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the
 server when any worker dies instead, for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
+
+Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
+across deploys. It signs the browser session cookies. Without it, each
+`reflex run` generates a temporary key, so all browser sessions and their state
+reset on every restart, and servers with different keys reject each other's
+sessions. A backend started another way, for example by an ASGI server that
+runs several workers, generates a key in each worker, so its own workers
+reject each other's sessions. See
+[browser sessions](/docs/api-routes/sessions/#signing-keys).
 
 When using Granian on Linux, backend workers are forked from a supervisor
 process that has already imported the app, so they share its memory instead of
@@ -77,8 +89,13 @@ REFLEX_API_URL=http://localhost:8000 reflex run --env prod --frontend-only --fro
 ```
 
 Alternatively, put a reverse proxy in front of both processes and route the
-backend routes (`/_event`, `/ping`, `/_upload`, `/_health`) to the backend
-port, as the `Caddyfile`s in the container examples below do.
+backend routes (`/_event`, `/ping`, `/_upload`, `/_health`, and every path
+under `/_reflex/`) to the backend port, as the `Caddyfile`s in the container
+examples below do. Forward the whole `/_reflex/` prefix rather than
+`/_reflex/session` alone: reflex-enterprise already serves routes there, such
+as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp` and
+`/_reflex/event/...`, and a proxy that forwards the prefix needs no change for
+the backend routes that later releases add under it.
 
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,
@@ -87,21 +104,38 @@ both versions, or a rollback to 0.9 against the same store, resets the sessions
 that reach the older instance. Upgrade every instance of an app together, and
 clear the store (or point the app at a fresh one) when rolling back.
 
-```md alert warning
-# Reverse Proxy and Websockets
-Because the backend uses websockets, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+### Reverse Proxy and WebSockets
 
-In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
+````md guide-callout warning
+### Forward the WebSocket headers
+
+Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to forward WebSocket upgrades to the backend. In the nginx WebSocket location block, set HTTP/1.1 explicitly for compatibility with versions before 1.29.7, then forward the upgrade headers.
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
 ```
+
+The frontend also sends its Reflex version in the `Sec-WebSocket-Protocol`
+header. nginx and Caddy pass it through. A proxy you write yourself must forward
+this header to the backend and copy the backend's `Sec-WebSocket-Protocol` response header
+into its `101 Switching Protocols` response. Otherwise Chrome rejects the connection and logs
+`Error during WebSocket handshake: Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`.
+````
+
+In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies), and for browser sessions only when the app is served over HTTPS (see [Sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
 
 ## API URL
 
 The frontend connects to the backend at `api_url`. When `api_url` points at
 `localhost` (the default), the frontend substitutes the hostname it was loaded
-from, and when the page is served over HTTPS it also drops the port and
-connects to its own origin. So a single-port production deployment behind a
-TLS-terminating proxy that keeps the `Host` header needs no `api_url`
-configuration at all.
+from. When the page is served over HTTPS, it also drops the port, so it connects
+to the backend on port `443`. A single-port production deployment behind a
+TLS-terminating proxy on port `443` that keeps the `Host` header needs no
+`api_url` configuration. If the proxy serves HTTPS on another port, set
+`api_url` to the public URL with that port, such as
+`https://app.example.com:8443`.
 
 Set `api_url` explicitly when the backend is reachable at a different address
 than the frontend, for example when the frontend is exported to a static host
@@ -124,7 +158,8 @@ time or export time to retain the default for local development.
 If you want to serve the backend behind a reverse proxy at a subpath (e.g.
 nginx routing `/api/*` to Reflex), set `backend_path` on the config instead of
 baking the prefix into `api_url`. Every backend endpoint (event websocket,
-`/ping`, `/_upload`, `/_health`, `/_all_routes`) is mounted under that prefix,
+`/ping`, `/_upload`, `/_health`, and the routes under
+`/_reflex/`) is mounted under that prefix,
 and the frontend baked into the export automatically calls the backend at the
 prefixed URLs — no request rewriting in the proxy is required.
 
@@ -181,8 +216,8 @@ writing to `.web` are outside this lock, so avoid running them during an
 export.
 
 The export also writes a pre-compressed `.gz` copy of the compressible text
-assets (JS, CSS, HTML, JSON, SVG, and similar), so configure the static host
-to serve those directly where it supports it. Set the
+assets (JS, CSS, HTML, JSON, SVG, and similar) and of WebAssembly modules, so
+configure the static host to serve those directly where it supports it. Set the
 `frontend_compression_formats` config option to also generate `brotli` or
 `zstd` copies.
 

@@ -8,11 +8,12 @@ from typing import Any, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.props import NoExtrasAllowedProps
+from reflex_base.components.tags import CommonTag
 from reflex_base.constants.base import Dirs
 from reflex_base.event import EventSpec, run_script
 from reflex_base.style import Style, resolved_color_mode
 from reflex_base.utils import format
-from reflex_base.utils.imports import ImportVar
+from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.utils.serializers import serializer
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
@@ -175,6 +176,71 @@ class ToastProps(NoExtrasAllowedProps):
         return d
 
 
+_BODY_PORTAL = """
+const RADIX_THEME_ATTRIBUTES = [
+    "data-accent-color",
+    "data-gray-color",
+    "data-panel-background",
+    "data-radius",
+    "data-scaling",
+];
+
+function ReflexBodyPortal({ component, ...props }) {
+    const anchor = useRef(null);
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    // Radix Themes defines its tokens on its theme element, not on :root, so the
+    // portal mirrors the theme the provider was placed in.
+    const mirrorTheme = useCallback((portal) => {
+        const placement = anchor.current;
+        const sync = () => {
+            const theme = placement.closest(".radix-themes");
+            for (const name of RADIX_THEME_ATTRIBUTES) {
+                const value = theme?.getAttribute(name);
+                if (value == null) portal.removeAttribute(name);
+                else portal.setAttribute(name, value);
+            }
+            if (!theme) {
+                portal.removeAttribute("class");
+                portal.removeAttribute("data-is-root-theme");
+                return;
+            }
+            // Like a nested Radix theme, the copy never takes the root theme's page styles.
+            portal.dataset.isRootTheme = "false";
+            const scheme = theme.closest(".light, .light-theme, .dark, .dark-theme");
+            portal.className = scheme
+                ? `radix-themes ${scheme.matches(".dark, .dark-theme") ? "dark" : "light"}`
+                : "radix-themes";
+        };
+        sync();
+        // The theme and its appearance come from the provider's ancestors only.
+        const observer = new MutationObserver(sync);
+        for (let node = placement.parentElement; node; node = node.parentElement) {
+            observer.observe(node, {
+                attributeFilter: ["class", ...RADIX_THEME_ATTRIBUTES],
+            });
+        }
+        return () => observer.disconnect();
+    }, []);
+    return createElement(
+        Fragment,
+        null,
+        // A template is valid anywhere, even in tables, so hydration keeps it in place.
+        createElement("template", { ref: anchor }),
+        mounted && createPortal(
+            // A custom element keeps the app's own body children's selectors unchanged.
+            createElement(
+                "reflex-toast-portal",
+                { ref: mirrorTheme, style: { display: "contents" } },
+                createElement(component, props),
+            ),
+            document.body,
+        ),
+    );
+}
+"""
+
+
 class Toaster(Component):
     """A Toaster Component for displaying toast notifications."""
 
@@ -226,6 +292,46 @@ class Toaster(Component):
         doc="Pauses toast timers when the page is hidden, e.g., when the tab is backgrounded, the browser is minimized, or the OS is locked."
     )
 
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the provider outside its parent's DOM stacking context, keeping its theme.
+
+        Args:
+            props: The properties to render, or None to use the component defaults.
+
+        Returns:
+            The portal-backed toaster tag.
+        """
+        tag = super()._render(props)
+        return tag.add_props(component=Var(_js_expr=tag.name)).set(
+            name="ReflexBodyPortal"
+        )
+
+    def add_imports(self) -> ImportDict:
+        """Import React helpers for the browser-only portal.
+
+        Returns:
+            Imports used by the portal wrapper.
+        """
+        return {
+            "react": [
+                "Fragment",
+                "createElement",
+                "useCallback",
+                "useEffect",
+                "useRef",
+                "useState",
+            ],
+            "react-dom": [ImportVar(tag="createPortal", install=False)],
+        }
+
+    def add_custom_code(self) -> list[str]:
+        """Define a portal that also renders safely during server hydration.
+
+        Returns:
+            The portal wrapper's JavaScript definition.
+        """
+        return [_BODY_PORTAL]
+
     def add_hooks(self) -> list[Var | str]:
         """Add hooks for the toaster component.
 
@@ -270,18 +376,26 @@ class Toaster(Component):
             ObjectVar.__getattr__(toast_ref.to(dict), level) if level else toast_ref
         ).to(FunctionVar)
 
+        has_title = "title" in props
+        title = props.pop("title", None)
         if isinstance(message, Var):
-            props.setdefault("title", message)
-            message = ""
-        elif message == "" and "title" not in props and "description" not in props:
+            # Without a title, a Var message is shown as the title, so the fallback
+            # alert shows it too.
+            if title is None:
+                title = message
+        elif message == "" and not has_title and "description" not in props:
             msg = "Toast message or title or description must be provided."
             raise ValueError(msg)
 
+        # Sonner takes the title from the message argument when it updates a toast
+        # that has the same id, so the title is passed as the message.
+        text = message if title is None else title
+
         if props:
             args = LiteralVar.create(ToastProps(component_name="rx.toast", **props))  # pyright: ignore [reportCallIssue]
-            toast = toast_command.call(message, args)
+            toast = toast_command.call(text, args)
         else:
-            toast = toast_command.call(message)
+            toast = toast_command.call(text)
 
         if fallback_to_alert:
             toast = ternary_operation(
@@ -292,7 +406,7 @@ class Toaster(Component):
                     .create(
                         message
                         if isinstance(message, str) and message
-                        else props.get("title", props.get("description", ""))
+                        else (props.get("description", "") if title is None else title)
                     )
                     .to(str)
                     .replace("<br/>", "\n")
@@ -376,19 +490,8 @@ class Toaster(Component):
         Returns:
             The toast dismiss event.
         """
-        dismiss_var_data = None
-
-        if isinstance(id, Var):
-            dismiss = f"{toast_ref}.dismiss({id!s})"
-            dismiss_var_data = id._get_all_var_data()
-        elif isinstance(id, str):
-            dismiss = f"{toast_ref}.dismiss('{id}')"
-        else:
-            dismiss = f"{toast_ref}.dismiss()"
-        dismiss_action = Var(
-            _js_expr=dismiss, _var_data=VarData.merge(dismiss_var_data)
-        )
-        return run_script(dismiss_action)
+        dismiss = ObjectVar.__getattr__(toast_ref.to(dict), "dismiss").to(FunctionVar)
+        return run_script(dismiss.call() if id is None else dismiss.call(id))
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
