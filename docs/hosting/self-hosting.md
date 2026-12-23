@@ -236,13 +236,14 @@ The cache checks generated frontend source, assets and configuration within `.we
 the build environment, runtime identity, and installed dependency file metadata.
 Every environment variable counts as a build input, including custom variables read
 by export scripts, except the ones that identify a session rather than a build:
-Reflex's own cache and log-level switches, the backend secret key, and the shell,
-terminal, SSH, service-manager and CI-run variables (`SHLVL`, `OLDPWD`, `HOSTNAME`,
-`SSH_CLIENT`, `SSH_AUTH_SOCK`, `TERM_SESSION_ID`, `TMUX`, `INVOCATION_ID`,
-`GITHUB_RUN_ID` and the like). Name further variables your build does not read in
-`REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV`, comma-separated, so changing them does not
-force a rebuild; a custom build that reads an excluded variable should keep caching
-disabled. On a miss against an existing snapshot, `--loglevel info` names the inputs
+Reflex's own cache and log-level switches and the shell, terminal, SSH,
+service-manager and CI-run variables (`SHLVL`, `OLDPWD`, `HOSTNAME`, `SSH_CLIENT`,
+`SSH_AUTH_SOCK`, `TERM_SESSION_ID`, `TMUX`, `INVOCATION_ID`, `GITHUB_RUN_ID` and the
+like). `REFLEX_SECRET_KEY` is not an input either, because Reflex does not pass the
+backend's secret keys to the frontend build at all. Name further variables your build
+does not read in `REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV`, comma-separated, so
+changing them does not force a rebuild; a custom build that reads an excluded variable
+should keep caching disabled. On a miss against an existing snapshot, `--loglevel info` names the inputs
 that changed, down to the environment variables. The snapshot records a digest of
 each tracked variable's value, never the value itself.
 The cache also verifies snapshot file contents before restoring them. Use it on a local

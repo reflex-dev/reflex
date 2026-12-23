@@ -50,15 +50,13 @@ _VERSION_CHECK_PREFIXES = (
     "last_version_check_attempt_datetime_",
 )
 # Variables the stock build never reads, so they identify a session rather than
-# a build: Reflex's own switches, backend secrets, and the shell, terminal, SSH,
-# service-manager and CI-run identity. Values a custom build may embed, such as a
-# commit or build number, stay tracked.
+# a build: Reflex's own switches and the shell, terminal, SSH, service-manager
+# and CI-run identity. Values a custom build may embed, such as a commit or
+# build number, stay tracked; frontend_env already drops the backend secrets.
 _IGNORED_BUILD_ENVIRONMENT_KEYS = frozenset({
     "REFLEX_FRONTEND_BUILD_CACHE",
     "REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV",
     "REFLEX_LOGLEVEL",
-    "REFLEX_SECRET_KEY",
-    "__REFLEX_GENERATED_SECRET_KEY",
     "_",
     "OLDPWD",
     "SHLVL",
