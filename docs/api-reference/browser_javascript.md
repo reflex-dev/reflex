@@ -199,13 +199,19 @@ If the callback is None, then no event is triggered.
 
 ## Reaching Reflex from JavaScript
 
-JavaScript you run in the browser reaches Reflex through `reflex`, an object
-whose members stay the same across Reflex versions:
+JavaScript that Reflex runs or bundles for you reaches Reflex through `reflex`,
+an object whose members stay the same across Reflex versions. It is in scope for
+the code and callbacks of `rx.call_script`, `rx.run_script` and
+`rx.call_function`, and a JavaScript module bundled with the app imports it, as
+[From a JavaScript Module](#from-a-javascript-module) shows. A `<script>` tag,
+such as one `rx.script` adds, and the browser's console do not see it. To let
+one call Reflex, hand it a function from a script that does, for example with
+`on_mount=rx.call_script("window.sendToReflex = (value) => reflex.addEvents([...])")`.
 
 | Member | What it does |
 | --- | --- |
 | `reflex.ref(id)` | The ref of the component with that `id`. `undefined` until a component with that `id` renders, and always for a component whose `id` is a var, which registers no ref; its `current` is `null` until React attaches the element, then the element. |
-| `reflex.addEvents(events)` | Dispatch events, as an event trigger does. Returns a stream of the values the handlers yield or return, as [Getting Values from Event Handlers](#getting-values-from-event-handlers) describes. |
+| `reflex.addEvents(events)` | Dispatch a list of events, as an event trigger does: pass an array, even for one event. Returns a stream of the values the handlers yield or return, as [Getting Values from Event Handlers](#getting-values-from-event-handlers) describes. |
 | `reflex.event(name, payload)` | Build an event for `reflex.addEvents`: `name` is the event handler's full name, `payload` its arguments by name. |
 
 An event handler's full name encodes the module and class of its state, and its
@@ -256,6 +262,18 @@ def reflex_api_demo():
         ),
         rx.text(f"Result: {ReflexApiState.result}"),
     )
+```
+
+```python test
+def test_reflex_api_reads_and_sends(demo):
+    search = demo.get_by_placeholder("Type something")
+    result = demo.get_by_text("Result:")
+    search.fill("read me")
+    demo.get_by_role("button", name="Read").click()
+    expect(result).to_have_text("Result: read me")
+    search.fill("send me")
+    demo.get_by_role("button", name="Send").click()
+    expect(result).to_have_text("Result: send me")
 ```
 
 To focus, blur, set or scroll to a component, use the events that already do
