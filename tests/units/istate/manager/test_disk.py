@@ -6,8 +6,10 @@ import contextlib
 import io
 import math
 import os
+import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -434,15 +436,15 @@ async def test_get_state_reads_a_state_tree_in_one_worker_call(
         (await root.get_state(TreeChild)).num = 1
     await writer.close()
 
-    to_thread = asyncio.to_thread
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    run_read = reader._run_read
     worker_calls = []
 
-    async def counting_to_thread(func, /, *args, **kwargs):
-        worker_calls.append(func)
-        return await to_thread(func, *args, **kwargs)
+    async def counting_run_read(read):
+        worker_calls.append(read)
+        return await run_read(read)
 
-    monkeypatch.setattr(asyncio, "to_thread", counting_to_thread)
-    reader = StateManagerDisk(_write_debounce_seconds=0)
+    monkeypatch.setattr(reader, "_run_read", counting_run_read)
     root = await reader.get_state(bs_token)
 
     assert len(worker_calls) == 1
@@ -483,15 +485,15 @@ async def test_populate_substates_loads_stored_substates(
         (await root.get_state(PopulateGrandChild)).label = "stored"
     await writer.close()
 
-    to_thread = asyncio.to_thread
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    run_read = reader._run_read
     worker_calls = []
 
-    async def counting_to_thread(func, /, *args, **kwargs):
-        worker_calls.append(func)
-        return await to_thread(func, *args, **kwargs)
+    async def counting_run_read(read):
+        worker_calls.append(read)
+        return await run_read(read)
 
-    monkeypatch.setattr(asyncio, "to_thread", counting_to_thread)
-    reader = StateManagerDisk(_write_debounce_seconds=0)
+    monkeypatch.setattr(reader, "_run_read", counting_run_read)
     root = PopulateRoot(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
     await reader.populate_substates(bs_token, root, root)
 
@@ -502,6 +504,87 @@ async def test_populate_substates_loads_stored_substates(
     assert grandchild.label == "stored"
     assert child.parent_state is root
     assert grandchild.parent_state is child
+    await reader.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_reads_while_the_default_executor_is_busy(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """A cache miss is read while app code keeps the default executor busy.
+
+    rx.run_in_thread and asyncio.to_thread share the loop's default executor,
+    so reading state there would hold the first event of a client behind the
+    app's own blocking calls.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+
+    class BusyRoot(BaseState):
+        pass
+
+    class BusyChild(BusyRoot):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=BusyRoot)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as root:
+        (await root.get_state(BusyChild)).num = 1
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    release = threading.Event()
+    app_call = loop.run_in_executor(None, release.wait)
+    try:
+        root = await asyncio.wait_for(reader.get_state(bs_token), timeout=5)
+    finally:
+        release.set()
+        await app_call
+        await reader.close()
+
+    assert (await root.get_state(BusyChild)).num == 1
+
+
+@pytest.mark.asyncio
+async def test_set_state_recreates_a_removed_states_directory(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """A write after the states directory was removed recreates it.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    states_dir = tmp_path / "states"
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: states_dir)
+
+    class RemovedDirState(BaseState):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=RemovedDirState)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 1
+    shutil.rmtree(states_dir)
+
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 2
+    await state_manager.close()
+
+    assert [path.name for path in states_dir.iterdir()] == [
+        state_manager.token_path(bs_token).name
+    ]
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    stored = await reader.get_state(bs_token)
+    assert isinstance(stored, RemovedDirState)
+    assert stored.num == 2
     await reader.close()
 
 

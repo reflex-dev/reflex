@@ -2,14 +2,16 @@
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import md5
 from pathlib import Path
-from typing import Any, Generic, cast
+from typing import Any, Generic, TypeVar, cast
 from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
@@ -30,6 +32,12 @@ from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+# Threads that read state files. Unpickling holds the GIL, so more readers
+# would only take turns from the event loop.
+_READ_THREADS = 2
 
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
@@ -172,6 +180,13 @@ class StateManagerDisk(StateManager):
         default_factory=_dev_hot_reload_active, init=False
     )
 
+    # Reads state files, apart from the loop's default executor: app code fills
+    # that one with its own blocking calls (rx.run_in_thread, asyncio.to_thread)
+    # and the first event of a client must not wait behind them.
+    _read_executor: ThreadPoolExecutor | None = dataclasses.field(
+        default=None, init=False, repr=False
+    )
+
     # Earliest time.monotonic() at which a state file on disk can expire.
     _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
     # Token expiration used to compute _next_disk_purge.
@@ -271,6 +286,23 @@ class StateManagerDisk(StateManager):
         except Exception:
             return None
 
+    async def _run_read(self, read: Callable[[], T]) -> T:
+        """Run a blocking read in the reader threads, in the caller's context.
+
+        Args:
+            read: The function that reads from disk.
+
+        Returns:
+            What the function returned.
+        """
+        if self._read_executor is None:
+            self._read_executor = ThreadPoolExecutor(
+                max_workers=_READ_THREADS, thread_name_prefix="reflex-disk-state"
+            )
+        return await asyncio.get_running_loop().run_in_executor(
+            self._read_executor, contextvars.copy_context().run, read
+        )
+
     async def load_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE | None:
         """Load a state object based on the provided token.
 
@@ -283,7 +315,7 @@ class StateManagerDisk(StateManager):
         Returns:
             The loaded state object or None.
         """
-        return await asyncio.to_thread(self._read_state, token)
+        return await self._run_read(functools.partial(self._read_state, token))
 
     async def _load_states(
         self, token: BaseStateToken, state_classes: Sequence[type[BaseState]]
@@ -301,7 +333,7 @@ class StateManagerDisk(StateManager):
             The stored state of each class, None where nothing is stored.
         """
         tokens = [token.with_cls(state_cls) for state_cls in state_classes]
-        stored = await asyncio.to_thread(lambda: [self._read_state(t) for t in tokens])
+        stored = await self._run_read(lambda: [self._read_state(t) for t in tokens])
         return dict(zip(state_classes, stored, strict=True))
 
     async def populate_substates(
@@ -608,6 +640,9 @@ class StateManagerDisk(StateManager):
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._write_queue_task
                 self._write_queue_task = None
+            if self._read_executor is not None:
+                self._read_executor.shutdown(wait=False)
+                self._read_executor = None
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
