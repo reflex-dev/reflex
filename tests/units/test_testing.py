@@ -84,12 +84,19 @@ def test_prod_backend_restart_preserves_settings(
     thread = mocker.patch("reflex.testing.threading.Thread").return_value
     mocker.patch("reflex.utils.processes.get_num_workers", return_value=3)
 
+    def start_thread():
+        """Check the working directory before the worker can run."""
+        assert harness.app_path.samefile(".")
+
+    thread.start.side_effect = start_thread
+
     def poll_for_servers(timeout):
         """Check that compilation is suppressed during backend startup.
 
         Args:
             timeout: The backend startup timeout.
         """
+        assert harness.app_path.samefile(".")
         assert timeout == 30
         assert environment.REFLEX_SKIP_COMPILE.get() is True
 
@@ -106,6 +113,39 @@ def test_prod_backend_restart_preserves_settings(
     thread.start.assert_called_once()
     assert os.environ.get(name) == previous
     poll.assert_called_once_with(timeout=30)
+
+
+def test_prod_frontend_export_restores_skip_compile(tmp_path, monkeypatch, mocker):
+    """Allow frontend compilation and restore the inherited flag even on failure.
+
+    Args:
+        tmp_path: Temporary directory for the harness.
+        monkeypatch: Fixture for setting the inherited compile flag.
+        mocker: Fixture for isolating frontend startup.
+    """
+    flag = environment.REFLEX_SKIP_COMPILE
+    monkeypatch.setenv(flag.name, "true")
+    harness = AppHarnessProd.create(root=tmp_path)
+    mocker.patch("reflex.testing.get_config")
+    poll = mocker.patch.object(AppHarness, "_poll_for_servers")
+    poll.return_value.getsockname.return_value = ("127.0.0.1", 8123)
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+
+    def export_frontend(**kwargs):
+        """Check compilation at export time, then simulate a failed build.
+
+        Args:
+            **kwargs: Export settings.
+        """
+        assert flag.get() is False
+        msg = "export failed"
+        raise RuntimeError(msg)
+
+    mocker.patch("reflex.testing.export", side_effect=export_frontend)
+    with pytest.raises(RuntimeError, match="export failed"):
+        harness._start_frontend()
+    assert os.environ[flag.name] == "true"
 
 
 def test_prod_backend_failure_restores_skip_compile(tmp_path, monkeypatch, mocker):

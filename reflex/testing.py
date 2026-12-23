@@ -930,13 +930,14 @@ class AppHarnessProd(AppHarness):
             if reflex.utils.prerequisites.needs_reinit():
                 reflex.reflex._init(name=get_config().app_name)
 
-            export(
-                zipping=False,
-                frontend=True,
-                backend=False,
-                loglevel=reflex.constants.LogLevel.INFO,
-                env=reflex.constants.Env.PROD,
-            )
+            with environment.REFLEX_SKIP_COMPILE.override(None):
+                export(
+                    zipping=False,
+                    frontend=True,
+                    backend=False,
+                    loglevel=reflex.constants.LogLevel.INFO,
+                    env=reflex.constants.Env.PROD,
+                )
 
         print("Frontend starting...")  # for pytest diagnosis #noqa: T201
 
@@ -995,9 +996,9 @@ class AppHarnessProd(AppHarness):
             self.backend_thread = threading.Thread(
                 target=_run_backend, args=(contextvars.copy_context(),)
             )
-            self.backend_thread.start()
-            print("Polling for servers...")  # noqa: T201
             with chdir(self.app_path):
+                self.backend_thread.start()
+                print("Polling for servers...")  # noqa: T201
                 self._poll_for_servers(timeout=30)
             print("Backend started.")  # noqa: T201
 
