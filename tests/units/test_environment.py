@@ -1,9 +1,12 @@
 """Tests for the environment module."""
 
+import dataclasses
 import enum
 import logging
 import os
+import sys
 import tempfile
+from collections.abc import Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Any
@@ -683,6 +686,7 @@ def cleanup_env_vars():
         # `EnvVar.set` writes `os.environ` directly, so monkeypatch never sees it
         "TEST_TIMEOUT_ROUNDTRIP",
         "TEST_PATHS_ROUNDTRIP",
+        "TEST_ENUMS_ROUNDTRIP",
     ]
 
     yield
@@ -1125,6 +1129,22 @@ def test_env_var_override_unwinds_nested_blocks_on_error(
     assert calls == ["2s", None, "2s", "1m"]
 
 
+def test_enum_list_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch):
+    """``set`` writes the values of a list's enum members, which the interpreter reads.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    monkeypatch.delenv("TEST_ENUMS_ROUNDTRIP", raising=False)
+    env_var_instance = EnvVar("TEST_ENUMS_ROUNDTRIP", [], list[_TestEnum])
+    value = [_TestEnum.VALUE2, _TestEnum.VALUE1]
+
+    env_var_instance.set(value)
+
+    assert os.environ["TEST_ENUMS_ROUNDTRIP"] == "value2:value1"
+    assert env_var_instance.get() == value
+
+
 def test_path_list_env_value_splits_on_pathsep(monkeypatch: pytest.MonkeyPatch):
     """The colon of a Windows drive letter stays inside its path.
 
@@ -1232,3 +1252,332 @@ def test_path_list_env_var_round_trips_through_set(
 
     assert os.environ["TEST_PATHS_ROUNDTRIP"] == expected_raw
     assert env_var_instance.get() == value
+
+
+class _Role(enum.Enum):
+    """Role of a client configured through grouped environment variables."""
+
+    ADMIN = "admin"
+    VIEWER = "viewer"
+
+
+@dataclasses.dataclass
+class _Client:
+    """A client configured through grouped environment variables."""
+
+    secret: str
+    role: _Role = _Role.VIEWER
+    enabled: bool = True
+    max_sessions: int = 1
+    # Quoted as under `from __future__ import annotations`, so it has to be resolved.
+    timeout: "timedelta | None" = None
+    scopes: Annotated[list[str], SequenceOptions(delimiter=",", strip=True)] = (
+        dataclasses.field(default_factory=list)
+    )
+    label: str = dataclasses.field(init=False)
+
+    def __post_init__(self):
+        """Derive the label, which no environment variable sets."""
+        self.label = f"{self.role.value}:{self.secret}"
+
+
+class _ClientEnvironment:
+    TEST_CLIENTS: EnvVar[Mapping[str, _Client]] = env_var({})
+
+
+def _test_clients_environ() -> dict[str, str]:
+    """Get the variables of the TEST_CLIENTS group.
+
+    Returns:
+        The variables whose name starts with ``TEST_CLIENTS__``.
+    """
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name.startswith("TEST_CLIENTS__")
+    }
+
+
+_CASE_SENSITIVE_ENVIRON = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows upper-cases environment variable names"
+)
+
+
+@pytest.fixture
+def grouped_environ() -> Iterator[None]:
+    """Restore os.environ, which `EnvVar.set` writes directly, after the test.
+
+    Yields:
+        None: Fixture yields control back to the test.
+    """
+    with patch.dict(os.environ):
+        for name in _test_clients_environ():
+            del os.environ[name]
+        yield
+
+
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_reads_a_dataclass_per_key():
+    """Each key's variables are interpreted as the types of its dataclass's fields."""
+    os.environ.update({
+        "TEST_CLIENTS__POS__SECRET": "s3cr3t",
+        "TEST_CLIENTS__POS__ROLE": "admin",
+        "TEST_CLIENTS__POS__ENABLED": "no",
+        "TEST_CLIENTS__POS__MAX_SESSIONS": "3",
+        "TEST_CLIENTS__POS__TIMEOUT": "5m",
+        "TEST_CLIENTS__POS__SCOPES": "read, write",
+        "TEST_CLIENTS__MY_APP__SECRET": "other",
+        # Blank counts as unset, like for a plain variable.
+        "TEST_CLIENTS__MY_APP__ROLE": " ",
+    })
+
+    expected = {
+        "pos": _Client(
+            secret="s3cr3t",
+            role=_Role.ADMIN,
+            enabled=False,
+            max_sessions=3,
+            timeout=timedelta(minutes=5),
+            scopes=["read", "write"],
+        ),
+        "my_app": _Client(secret="other"),
+    }
+    assert _ClientEnvironment.TEST_CLIENTS.is_set() is True
+    assert _ClientEnvironment.TEST_CLIENTS.getenv() == expected
+    clients = _ClientEnvironment.TEST_CLIENTS.get()
+    assert clients == expected
+    assert clients["pos"].label == "admin:s3cr3t"
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize("value", ["", "  "])
+def test_grouped_env_var_without_a_value_falls_back_to_its_default(value: str):
+    """A group with no variables, or only blank ones, is unset.
+
+    Args:
+        value: The value of the only variable of the group.
+    """
+    os.environ["TEST_CLIENTS__POS__SECRET"] = value
+
+    assert _ClientEnvironment.TEST_CLIENTS.is_set() is False
+    assert _ClientEnvironment.TEST_CLIENTS.getenv() is None
+    assert _ClientEnvironment.TEST_CLIENTS.get() == {}
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize(
+    ("environ", "message"),
+    [
+        (
+            {"TEST_CLIENTS__POS": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS__POS': expected TEST_CLIENTS__<KEY>__<FIELD>.",
+        ),
+        (
+            {"TEST_CLIENTS____SECRET": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS____SECRET': expected TEST_CLIENTS__<KEY>__<FIELD>.",
+        ),
+        (
+            {"TEST_CLIENTS__POS__": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS__POS__': expected TEST_CLIENTS__<KEY>__<FIELD>.",
+        ),
+        pytest.param(
+            {"TEST_CLIENTS__pos__SECRET": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS__pos__SECRET': the key and field must be upper case.",
+            marks=_CASE_SENSITIVE_ENVIRON,
+        ),
+        pytest.param(
+            {"TEST_CLIENTS__POS__secret": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS__POS__secret': the key and field must be upper case.",
+            marks=_CASE_SENSITIVE_ENVIRON,
+        ),
+        (
+            {"TEST_CLIENTS__POS__SECRET": "x", "TEST_CLIENTS__POS__LABEL": "x"},
+            "Invalid environment variable name 'TEST_CLIENTS__POS__LABEL': LABEL is not a field of _Client, expected one of SECRET, ROLE, ENABLED, MAX_SESSIONS, TIMEOUT, SCOPES.",
+        ),
+        (
+            {"TEST_CLIENTS__POS__SECRET": "x", "TEST_CLIENTS__POS__ENABLED": "maybe"},
+            "Invalid boolean value: 'maybe' for TEST_CLIENTS__POS__ENABLED",
+        ),
+        (
+            {"TEST_CLIENTS__POS__SECRET": "x", "TEST_CLIENTS__POS__ROLE": "owner"},
+            "Invalid enum value: 'owner' for TEST_CLIENTS__POS__ROLE",
+        ),
+        (
+            {"TEST_CLIENTS__POS__ROLE": "admin", "TEST_CLIENTS__POS__SECRET": " "},
+            "Missing environment variable TEST_CLIENTS__POS__SECRET for the required field 'secret' of _Client.",
+        ),
+    ],
+)
+def test_grouped_env_var_rejects_invalid_variables(
+    environ: dict[str, str], message: str
+):
+    """A malformed name, an unknown field, a bad value or a missing field is an error.
+
+    Args:
+        environ: The variables of the group.
+        message: The expected error message.
+    """
+    os.environ.update(environ)
+
+    with pytest.raises(EnvironmentVarValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.get()
+
+    assert str(error.value) == message
+
+
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch):
+    """``set`` replaces all variables of the group with the given dataclasses.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr("reflex_base.environment._SET_CALLBACKS", {})
+    calls = []
+    _on_env_var_set("TEST_CLIENTS", lambda: calls.append(_test_clients_environ()))
+    os.environ["TEST_CLIENTS__STALE__SECRET"] = "x"
+    clients = {
+        "pos": _Client(
+            secret="s3cr3t",
+            role=_Role.ADMIN,
+            enabled=False,
+            max_sessions=3,
+            timeout=timedelta(minutes=5, milliseconds=1),
+            scopes=["read", "write"],
+        ),
+        "my_app": _Client(secret="other"),
+    }
+
+    _ClientEnvironment.TEST_CLIENTS.set(clients)
+
+    written = {
+        "TEST_CLIENTS__POS__SECRET": "s3cr3t",
+        "TEST_CLIENTS__POS__ROLE": "admin",
+        "TEST_CLIENTS__POS__ENABLED": "False",
+        "TEST_CLIENTS__POS__MAX_SESSIONS": "3",
+        "TEST_CLIENTS__POS__TIMEOUT": "300001000us",
+        "TEST_CLIENTS__POS__SCOPES": "read,write",
+        "TEST_CLIENTS__MY_APP__SECRET": "other",
+        "TEST_CLIENTS__MY_APP__ROLE": "viewer",
+        "TEST_CLIENTS__MY_APP__ENABLED": "True",
+        "TEST_CLIENTS__MY_APP__MAX_SESSIONS": "1",
+        "TEST_CLIENTS__MY_APP__SCOPES": "",
+    }
+    assert _test_clients_environ() == written
+    assert _ClientEnvironment.TEST_CLIENTS.get() == clients
+
+    _ClientEnvironment.TEST_CLIENTS.set(None)
+
+    assert _test_clients_environ() == {}
+    assert calls == [written, {}]
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize(
+    "value", [{"my_app": _Client(secret="y", role=_Role.ADMIN)}, None]
+)
+def test_grouped_env_var_override_restores_every_variable_of_the_group(
+    value: dict[str, _Client] | None,
+):
+    """``override`` replaces the whole group for the block and puts back its raw variables.
+
+    Args:
+        value: The value to override the group with.
+    """
+    previous = {
+        "TEST_CLIENTS__POS__SECRET": "x",
+        "TEST_CLIENTS__POS__ENABLED": "no",
+        "TEST_CLIENTS__POS__ROLE": " ",
+    }
+    os.environ.update(previous)
+
+    with _ClientEnvironment.TEST_CLIENTS.override(value):
+        assert _ClientEnvironment.TEST_CLIENTS.getenv() == value
+
+    assert _test_clients_environ() == previous
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize("key", ["", "My_App", "my__app", "my_app_"])
+def test_grouped_env_var_set_rejects_a_key_it_cannot_read_back(key: str):
+    """A key must be the lower case form of a KEY in a variable name.
+
+    Args:
+        key: The invalid key.
+    """
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+
+    with pytest.raises(ValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set({key: _Client(secret="y")})
+
+    assert str(error.value) == (
+        f"Invalid key {key!r} for TEST_CLIENTS: keys must be non-empty and lower "
+        "case, and must neither contain '__' nor end with '_'."
+    )
+    assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
+
+
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_set_rejects_none_for_a_required_field():
+    """None leaves a variable unset, which reads back as missing for a required field."""
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+
+    with pytest.raises(ValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set({"pos": _Client(secret=None)})  # pyright: ignore[reportArgumentType]
+
+    assert str(error.value) == (
+        "Invalid value for TEST_CLIENTS__POS__SECRET: the required field 'secret' "
+        "of _Client is None, which no environment variable can hold."
+    )
+    assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
+
+
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_set_keeps_the_group_when_the_os_refuses_a_variable():
+    """A variable the OS cannot store leaves the previous variables in place."""
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+
+    with pytest.raises(ValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set({
+            "pos": _Client(secret="y"),
+            "a=b": _Client(secret="z"),
+        })
+
+    assert str(error.value) == "illegal environment variable name"
+    assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
+
+
+def test_grouped_env_var_set_rejects_a_value_that_is_not_a_mapping():
+    """A grouped variable is set from a mapping of dataclasses by key."""
+    with pytest.raises(TypeError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set(_Client(secret="x"))  # pyright: ignore[reportArgumentType]
+
+    assert str(error.value) == (
+        "TEST_CLIENTS must be set to a mapping of _Client by key, not _Client."
+    )
+
+
+@pytest.mark.usefixtures("grouped_environ")
+@pytest.mark.parametrize(
+    ("field_type", "expected"),
+    [
+        (str, None),
+        (dict[str, int], None),
+        (dict[str, _Client], {"pos": _Client(secret="x")}),
+        (Mapping[str, _Client] | None, {"pos": _Client(secret="x")}),
+    ],
+)
+def test_only_a_mapping_of_dataclasses_reads_grouped_variables(
+    field_type: Any, expected: dict[str, _Client] | None
+):
+    """Other types, including a mapping of anything else, ignore grouped variables.
+
+    Args:
+        field_type: The type of the environment variable.
+        expected: The value it reads.
+    """
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+    env_var_instance = EnvVar("TEST_CLIENTS", None, field_type)
+
+    assert env_var_instance.is_set() is (expected is not None)
+    assert env_var_instance.get() == expected
