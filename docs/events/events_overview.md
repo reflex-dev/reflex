@@ -54,6 +54,18 @@ Whenever the user hovers over the heading, the `next_word` **event handler** wil
 
 Adding the `@rx.event` decorator above the event handler is strongly recommended. This decorator enables proper static type checking, which ensures event handlers receive the correct number and types of arguments.
 
+## Synchronous handlers
+
+Synchronous handlers run in a worker thread, allowing the event loop to serve
+other clients during blocking work. A handler still holds its state lock until
+it finishes. Cancellation waits for a running worker to return before releasing
+that lock.
+
+Use an `async def` handler when code must run on the event loop. To use a pool
+managed by your application, pass a `concurrent.futures.ThreadPoolExecutor` to
+`@rx.event(executor=pool)`; your application is responsible for shutting it down.
+The executor option has no effect on async handlers.
+
 ## Explicit Event Handlers
 
 By default, every public method of a state (one whose name does not start with `_`) is treated as an event handler, whether or not it is decorated. To make `@rx.event` mandatory and keep undecorated public methods as plain Python helpers, enable `state_explicit_event_handlers` in `rxconfig.py`:
