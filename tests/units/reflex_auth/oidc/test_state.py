@@ -376,6 +376,45 @@ async def test_get_userinfo_returns_endpoint_response_when_tokens_valid(
     stub_call_event_from_computed_var.assert_not_called()
 
 
+async def test_get_userinfo_refuses_another_users_access_token(
+    state, fake_client, signing_key, stub_call_event_from_computed_var
+):
+    """An access token cookie swapped for another user's must not sign them in."""
+    state._access_token_data = access_token_data("victim-at")
+    state._id_token = make_id_token(signing_key, sub="attacker")
+    fake_client.get_responses[USERINFO_URL] = FakeResponse(
+        json_data={"sub": "victim", "email": "victim@example.com"}
+    )
+
+    assert await state._get_userinfo() is None
+    stub_call_event_from_computed_var.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("aud", "accepted"),
+    [
+        (AUDIENCE, True),
+        ([AUDIENCE, "other-app"], True),
+        ("other-app", False),
+        (["other-app"], False),
+    ],
+)
+async def test_get_userinfo_checks_an_audience_it_is_given(
+    state, fake_client, signing_key, stub_call_event_from_computed_var, aud, accepted
+):
+    """Userinfo naming an audience is used only when it names this client."""
+    state._access_token_data = access_token_data("at-1")
+    state._id_token = make_id_token(signing_key)
+    fake_client.get_responses[USERINFO_URL] = FakeResponse(
+        json_data={"sub": "user-1", "aud": aud}
+    )
+
+    result = await state._get_userinfo()
+
+    assert (result is not None) is accepted
+    assert stub_call_event_from_computed_var.await_count == (0 if accepted else 1)
+
+
 async def test_get_userinfo_falls_back_to_id_token_claims_without_userinfo_endpoint(
     state, fake_client, signing_key, metadata
 ):

@@ -1801,9 +1801,44 @@ class OIDCAuthState(ConfigMixin, rx.State, mixin=True, metaclass=OIDCCookieMeta)
                         login_unconfirmed=login_unconfirmed,
                         identity=pre_claims,
                     )
+            if not await self._userinfo_is_for_id_token(userinfo):
+                self._logger.warning(
+                    self._format_log_message(
+                        "Userinfo answered for another user or client than the "
+                        "id token; resetting auth (user will be logged out)."
+                    )
+                )
+                await self._expire_session(
+                    TOKENS_INVALID,
+                    audit_reason=TOKENS_INVALID,
+                    identity=await self._snapshot_own_identity(),
+                )
+                return None
             self._session_confirmed = True
             self._login_unconfirmed = False
             return userinfo
+
+    async def _userinfo_is_for_id_token(self, userinfo: OIDCUserInfo) -> bool:
+        """Whether userinfo describes the id token's user, for this client.
+
+        The access token cookie is not signed, so it can carry a token another
+        app was issued. OIDC Core 5.3.2 requires the userinfo ``sub`` to match
+        the id token's; an ``aud`` in the answer must name this client.
+
+        Args:
+            userinfo: The userinfo endpoint's answer.
+
+        Returns:
+            True when the answer may be used as this session's identity.
+        """
+        if not self._issues_id_token:
+            return True
+        if userinfo.get("sub") != (await self._get_id_token_claims()).get("sub"):
+            return False
+        if (aud := userinfo.get("aud")) is None:
+            return True
+        audiences = [aud] if isinstance(aud, str) else aud
+        return await self._client_id() in audiences
 
     @rx.var(
         interval=datetime.timedelta(seconds=USERINFO_CACHE_INTERVAL),
