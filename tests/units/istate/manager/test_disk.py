@@ -3,6 +3,7 @@
 import asyncio
 import builtins
 import contextlib
+import contextvars
 import io
 import logging
 import math
@@ -28,6 +29,8 @@ from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.storage import LocalStorage
 from reflex.state import BaseState
 from reflex.utils import prerequisites
+
+_reader = contextvars.ContextVar("_reader", default="nobody")
 
 
 class DiskPersistState(BaseState):
@@ -930,6 +933,27 @@ async def test_get_state_reads_while_the_default_executor_is_busy(
         await reader.close()
 
     assert (await root.get_state(BusyChild)).num == 1
+
+
+@pytest.mark.asyncio
+async def test_reads_run_in_the_callers_context(tmp_path: Path, monkeypatch):
+    """A read runs off the loop thread with the context variables of its caller.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    loop_thread = threading.get_ident()
+    _reader.set("caller")
+
+    seen = await state_manager._run_read(
+        lambda: (_reader.get(), threading.get_ident() == loop_thread)
+    )
+    await state_manager.close()
+
+    assert seen == ("caller", False)
 
 
 @pytest.mark.asyncio
