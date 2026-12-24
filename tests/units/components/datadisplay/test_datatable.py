@@ -1,5 +1,3 @@
-import re
-
 import pandas as pd
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
@@ -9,48 +7,6 @@ from reflex_components_gridjs.datatable import DataTable
 
 import reflex as rx
 from reflex.utils import types
-
-
-def _with_column_ids(columns: str) -> str:
-    """The columns prop as rendered: string columns become {id, name} objects.
-
-    Args:
-        columns: The JS expression of the columns as given.
-
-    Returns:
-        The expected columns expression, with the map argument named ``col``.
-    """
-    col = "col"
-    return (
-        f"{columns}.map((({col}) => (((typeof({col}))?.valueOf?.() === "
-        f'"string"?.valueOf?.()) ? ({{ ["id"] : {col}, ["name"] : {col} }}) : {col})))'
-    )
-
-
-def _with_runtime_column_ids(columns: str, guarded: str | None = None) -> str:
-    """The columns prop of a state var: mapped only when it has a value.
-
-    Args:
-        columns: The JS expression of the columns as given.
-        guarded: The JS expression that is mapped, if it differs from the columns.
-
-    Returns:
-        The expected columns expression, with the map argument named ``col``.
-    """
-    return f"(isTrue({columns}) ? {_with_column_ids(guarded or columns)} : {columns})"
-
-
-def _name_map_arg(prop: str) -> str:
-    """Rename the random argument of the columns map to ``col``.
-
-    Args:
-        prop: A rendered prop.
-
-    Returns:
-        The prop with the map argument renamed.
-    """
-    match = re.search(r"\.map\(\(\(([a-z]{8})\) =>", prop)
-    return re.sub(rf"\b{match.group(1)}\b", "col", prop) if match else prop
 
 
 @pytest.mark.parametrize(
@@ -101,12 +57,8 @@ def test_validate_data_table(data_table_state: rx.State, expected):
         else state_name + ".data" + FIELD_MARKER
     )
 
-    assert [_name_map_arg(prop) for prop in data_table_dict["props"]] == [
-        # Dataframe rows are lists, which Grid.js reads by position.
-        "columns:"
-        + (
-            expected_columns if expected else _with_runtime_column_ids(expected_columns)
-        ),
+    assert data_table_dict["props"] == [
+        "columns:" + expected_columns,
         "data:" + expected_data,
     ]
 
@@ -200,8 +152,13 @@ def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     assert table._get_dynamic_imports() == (
         "const DataTableGrid = ClientSide(() => import('gridjs-react').then("
         "(mod) => ({ className, gridClassName, ...props }) => jsx('div', "
-        "{ className }, jsx(mod.Grid, gridClassName === undefined ? props : "
-        '{ ...props, className: gridClassName }))), "DataTableGrid")'
+        "{ className }, jsx(mod.Grid, { ...props, "
+        "...(Array.isArray(props.columns) && Array.isArray(props.data) ? "
+        "{ columns: props.columns.map((col) => typeof col === 'string' && "
+        "props.data.some((row) => Object.hasOwn(row ?? {}, col)) ? "
+        "{ id: col, name: col } : col) } : {}), "
+        "...(gridClassName === undefined ? {} : "
+        '{ className: gridClassName }) }))), "DataTableGrid")'
     )
 
 
@@ -212,8 +169,8 @@ def test_dict_class_name_is_passed_to_grid_js():
     table = DataTable.create(
         data=[["a", 1]], columns=["x", "y"], class_name={"table": "my-table"}
     )
-    assert [_name_map_arg(prop) for prop in table.render()["props"]] == [
-        "columns:" + _with_column_ids('["x", "y"]'),
+    assert table.render()["props"] == [
+        'columns:["x", "y"]',
         'data:[["a", 1]]',
         'gridClassName:({ ["table"] : "my-table" })',
     ]
@@ -257,51 +214,3 @@ def test_user_style_overrides_theme_colors():
     style = table._add_style_recursive({}).style
     assert str(style["& td.gridjs-td"]["backgroundColor"]) == '"red"'
     assert str(style["& th.gridjs-th"]["borderColor"]) == '"var(--gray-5, #e5e7eb)"'
-
-
-def test_string_columns_get_their_name_as_id():
-    """Grid.js reads dict rows by column id and makes the id for "Route"
-    "route", so the cells stayed blank. String columns get their name as id;
-    column objects are left as they are.
-    """
-    table = DataTable.create(
-        data=[{"Route": "1", "To": "Central"}],
-        columns=["Route", {"id": "To", "name": "Destination"}],  # pyright: ignore [reportArgumentType]
-    )
-    assert _name_map_arg(table.render()["props"][0]) == "columns:" + _with_column_ids(
-        '["Route", ({ ["id"] : "To", ["name"] : "Destination" })]'
-    )
-
-
-def test_columns_are_mapped_once():
-    """The compiler can render a component more than once; the columns must
-    still be mapped only once.
-    """
-    table = DataTable.create(data=[{"Route": "1"}], columns=["Route"])
-    table._render()
-    assert _name_map_arg(table.render()["props"][0]) == "columns:" + _with_column_ids(
-        '["Route"]'
-    )
-
-
-def test_columns_missing_at_runtime_are_passed_on():
-    """Grid.js takes the columns from the rows when it gets none. Mapping an
-    empty value would give it an empty list, or crash on a missing key.
-    """
-
-    class ColumnsState(rx.State):
-        optional: list[str] | None = None
-        by_name: dict[str, list[str]] = {}
-
-    rows = [{"Route": "1"}]
-    optional = str(ColumnsState.optional)
-    table = DataTable.create(data=rows, columns=ColumnsState.optional)
-    assert _name_map_arg(
-        table.render()["props"][0]
-    ) == "columns:" + _with_runtime_column_ids(optional, f"({optional} ?? [])")
-
-    missing = ColumnsState.by_name["missing"]
-    table = DataTable.create(data=rows, columns=missing)
-    assert _name_map_arg(
-        table.render()["props"][0]
-    ) == "columns:" + _with_runtime_column_ids(str(missing))

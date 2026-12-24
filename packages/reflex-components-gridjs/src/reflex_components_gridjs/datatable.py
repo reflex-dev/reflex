@@ -11,8 +11,6 @@ from reflex_base.utils import types
 from reflex_base.utils.imports import ImportDict
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var, is_computed_var
-from reflex_base.vars.number import ternary_operation
-from reflex_base.vars.sequence import ArrayVar
 
 
 class Gridjs(NoSSRComponent):
@@ -173,29 +171,10 @@ class DataTable(Gridjs):
             raise ValueError(msg)
 
         # Create the component.
-        component = super().create(
+        return super().create(
             *children,
             **props,
         )
-        if isinstance(columns := component.columns, ArrayVar):
-            # Grid.js turns a string column into an id like "route" for
-            # "Route" and reads rows by that id, so dict rows keyed by the
-            # column name show blank cells. Give string columns their name as id.
-            named_columns = columns.map(
-                lambda col: ternary_operation(
-                    col.js_type() == "string",
-                    LiteralVar.create({"id": col, "name": col}),
-                    col,
-                )
-            )
-            # Columns that are missing at runtime are passed on as they are, so
-            # Grid.js still takes them from the rows.
-            component.columns = (
-                named_columns
-                if isinstance(columns, LiteralVar)
-                else ternary_operation(columns.bool(), named_columns, columns)
-            )
-        return component
 
     def add_imports(self) -> ImportDict:
         """Add the imports for the datatable component.
@@ -220,6 +199,10 @@ class DataTable(Gridjs):
         that carries the component's style would be dropped. A dict class_name
         is Grid.js's own className option and reaches the grid as gridClassName.
 
+        Grid.js turns a string column into an id like "route" for "Route" and
+        reads dict rows by that id. A top-level string column that is a key of
+        any row gets its name as id instead, so its cells aren't blank.
+
         Returns:
             The dynamic import for the datatable component.
         """
@@ -229,9 +212,13 @@ class DataTable(Gridjs):
             .replace(
                 f"(mod) => mod.{self.tag}",
                 "(mod) => ({ className, gridClassName, ...props }) => "
-                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, "
-                "gridClassName === undefined ? props : "
-                "{ ...props, className: gridClassName }))",
+                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, {{ ...props, "
+                "...(Array.isArray(props.columns) && Array.isArray(props.data) ? "
+                "{ columns: props.columns.map((col) => typeof col === 'string' && "
+                "props.data.some((row) => Object.hasOwn(row ?? {}, col)) ? "
+                "{ id: col, name: col } : col) } : {}), "
+                "...(gridClassName === undefined ? {} : "
+                "{ className: gridClassName }) }))",
             )
         )
 
