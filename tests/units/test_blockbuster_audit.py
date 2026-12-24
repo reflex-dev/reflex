@@ -1,8 +1,11 @@
 """Unit tests for scripts/blockbuster_audit.py (the event-loop blocking audit)."""
 
+import asyncio
 import os
+import sys
 from collections import defaultdict
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -114,3 +117,136 @@ def test_report_matches_repo_frames_by_resolved_path(
         "=== [TEST] test  x1  innermost: tests/units/test_state.py:20 test_f",
         "=== [3RDPARTY] third  x1  innermost: <frozen runpy>:1 _run_code",
     ]
+
+
+def test_recording_wrapper_records_each_loop_call_once(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A wrapped call on a running loop is recorded once, without its nested calls.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(blockbuster_audit, "_findings", {})
+    monkeypatch.setattr(blockbuster_audit, "_counts", defaultdict(int))
+
+    def wrap(func, name: str, can_block: bool = False):
+        return blockbuster_audit._wrap_blocking_recording(
+            [], [], func, name, [], lambda: can_block
+        )
+
+    inner = wrap(lambda: "read", "inner")
+    outer = wrap(inner, "outer")
+    allowed = wrap(lambda: "allowed", "allowed", can_block=True)
+
+    async def on_loop() -> list[str]:  # noqa: RUF029
+        return [outer(), inner(), allowed()]
+
+    assert outer() == "read"
+    assert blockbuster_audit._counts == {}
+
+    assert asyncio.run(on_loop()) == ["read", "read", "allowed"]
+    assert {name: n for (name, _), n in blockbuster_audit._counts.items()} == {
+        "outer": 1,
+        "inner": 1,
+    }
+    assert [name for name, _ in blockbuster_audit._findings] == ["outer", "inner"]
+    assert blockbuster_audit._recording.active is False
+
+
+def _fake_blockbuster(monkeypatch: pytest.MonkeyPatch, **attrs: object) -> ModuleType:
+    """Install a stand-in for the blockbuster package.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        attrs: The attributes of its ``blockbuster.blockbuster`` module.
+
+    Returns:
+        The stand-in ``blockbuster.blockbuster`` module.
+    """
+    package = ModuleType("blockbuster")
+    module = ModuleType("blockbuster.blockbuster")
+    for name, value in attrs.items():
+        setattr(module, name, value)
+    package.blockbuster = module  # pyright: ignore[reportAttributeAccessIssue]
+    monkeypatch.setitem(sys.modules, "blockbuster", package)
+    monkeypatch.setitem(sys.modules, "blockbuster.blockbuster", module)
+    return module
+
+
+def test_activate_swaps_in_the_recording_wrapper(monkeypatch: pytest.MonkeyPatch):
+    """Activating replaces blockbuster's wrapper before its checks are installed.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    activated = []
+
+    def _wrap_blocking(
+        modules,
+        excluded_modules,
+        func,
+        func_name,
+        can_block_functions,
+        can_block_predicate,
+    ):
+        return func
+
+    class BlockBuster:
+        def activate(self) -> None:
+            activated.append(module._wrap_blocking)
+
+    module = _fake_blockbuster(
+        monkeypatch, _wrap_blocking=_wrap_blocking, BlockBuster=BlockBuster
+    )
+
+    assert isinstance(blockbuster_audit.activate(), BlockBuster)
+    assert activated == [blockbuster_audit._wrap_blocking_recording]
+
+
+@pytest.mark.parametrize("wrapper", [None, lambda func, func_name: func])
+def test_activate_rejects_a_blockbuster_it_cannot_patch(
+    monkeypatch: pytest.MonkeyPatch, wrapper
+):
+    """A blockbuster without the expected wrapper fails instead of raising on use.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        wrapper: The ``_wrap_blocking`` the installed blockbuster has, if any.
+    """
+    activated = []
+
+    class BlockBuster:
+        def activate(self) -> None:
+            activated.append(self)
+
+    attrs = {} if wrapper is None else {"_wrap_blocking": wrapper}
+    _fake_blockbuster(monkeypatch, BlockBuster=BlockBuster, **attrs)
+
+    with pytest.raises(RuntimeError) as err:
+        blockbuster_audit.activate()
+
+    assert str(err.value) == (
+        "blockbuster._wrap_blocking is missing or takes other arguments than "
+        "(modules, excluded_modules, func, func_name, can_block_functions, "
+        "can_block_predicate); update scripts/blockbuster_audit.py for this "
+        "blockbuster release."
+    )
+    assert activated == []
+
+
+def test_report_creates_the_report_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The report's directory is created, as the default one may not exist yet.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(blockbuster_audit, "_findings", {})
+    monkeypatch.setattr(blockbuster_audit, "_counts", defaultdict(int))
+    out = tmp_path / "new" / "report.txt"
+
+    assert blockbuster_audit.report(out) == 0
+    assert out.read_text() == ""

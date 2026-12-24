@@ -21,8 +21,14 @@ layers them over the project environment for the run)::
 The same recorder doubles as a pytest plugin that instruments the unit-test
 loops::
 
-    BB_REPORT=/tmp/bb_pytest.txt uv run --with blockbuster --with aiosqlite \\
+    BB_REPORT=bb_pytest.txt uv run --with blockbuster --with aiosqlite \\
         pytest -p scripts.blockbuster_audit tests/units/istate
+
+The app, its database, its uploads and the reports go under ``--root``, which
+defaults to ``bb_audit`` in the system temp directory.
+
+Recording replaces blockbuster's private ``_wrap_blocking`` (checked against
+blockbuster 1.5.28 and 1.5.29); ``activate`` fails if a release changes it.
 
 Blockbuster only sees *syscall-shaped* blocking (stat/open/read/socket/
 sqlite/contended threading.Lock/time.sleep). CPU-bound work on the loop such
@@ -47,6 +53,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROOT = Path(tempfile.gettempdir()) / "bb_audit"
 _lock = threading.Lock()
 _findings: dict[tuple, list[tuple[str, int, str]]] = {}
 _counts: dict[tuple, int] = defaultdict(int)
@@ -66,20 +73,28 @@ def _record(func_name: str, frame) -> None:
         _findings.setdefault(key, frames)
 
 
+class _Recording(threading.local):
+    """Whether this thread is inside a wrapped call, which is not recorded again."""
+
+    active = False
+
+
+_recording = _Recording()
+
+
 def _wrap_blocking_recording(
     modules, excluded_modules, func, func_name, can_block_functions, can_block_predicate
 ):
     """Drop-in for ``blockbuster._wrap_blocking`` that records instead of raising."""
-    import blockbuster.blockbuster as bbmod  # pyright: ignore[reportMissingImports]
 
     def wrapper(*args, **kwargs):
-        if bbmod.blockbuster_skip.get(False):
+        if _recording.active:
             return func(*args, **kwargs)
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             return func(*args, **kwargs)
-        skip_token = bbmod.blockbuster_skip.set(True)
+        _recording.active = True
         try:
             if can_block_predicate(*args, **kwargs):
                 return func(*args, **kwargs)
@@ -94,7 +109,7 @@ def _wrap_blocking_recording(
             _record(func_name, frame)
             return func(*args, **kwargs)
         finally:
-            bbmod.blockbuster_skip.reset(skip_token)
+            _recording.active = False
 
     return wrapper
 
@@ -104,9 +119,21 @@ def activate():
 
     Returns:
         The active BlockBuster instance.
+
+    Raises:
+        RuntimeError: If blockbuster no longer has the wrapper this replaces.
     """
     import blockbuster.blockbuster as bbmod  # pyright: ignore[reportMissingImports]
 
+    original = getattr(bbmod, "_wrap_blocking", None)
+    expected = list(inspect.signature(_wrap_blocking_recording).parameters)
+    if original is None or list(inspect.signature(original).parameters) != expected:
+        msg = (
+            "blockbuster._wrap_blocking is missing or takes other arguments than "
+            f"({', '.join(expected)}); update scripts/blockbuster_audit.py for "
+            "this blockbuster release."
+        )
+        raise RuntimeError(msg)
     bbmod._wrap_blocking = _wrap_blocking_recording  # pyright: ignore[reportPrivateUsage]
     bb = bbmod.BlockBuster()
     bb.activate()
@@ -168,6 +195,7 @@ def report(path: str | Path) -> int:
         )
         out.extend(f"    {short(fn)}:{ln}  {name}" for fn, ln, name in frames[-25:])
         written += 1
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("\n".join(out))
     return written
 
@@ -179,8 +207,9 @@ def pytest_configure(config):
 
 def pytest_sessionfinish(session, exitstatus):
     """Pytest plugin hook: dump the report."""
-    n = report(os.environ.get("BB_REPORT", "/tmp/bb_pytest_report.txt"))
-    print(f"\nblockbuster distinct findings: {n}")
+    report_path = os.environ.get("BB_REPORT") or DEFAULT_ROOT / "pytest_report.txt"
+    n = report(report_path)
+    print(f"\nblockbuster distinct findings: {n} -> {report_path}")
 
 
 def BbApp():
@@ -406,7 +435,7 @@ def main() -> None:
     """Run the audit."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--prod", action="store_true", help="use AppHarnessProd")
-    parser.add_argument("--root", type=Path, default=Path("/tmp/bb_audit"))
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--report", type=Path, default=None)
     args = parser.parse_args()
     mode = os.environ.get("REFLEX_STATE_MANAGER_MODE", "memory")
@@ -414,6 +443,10 @@ def main() -> None:
     report_path = args.report or args.root / f"report_{tag}.txt"
     args.root.mkdir(parents=True, exist_ok=True)
     _isolate_db(args.root)
+    # The backend runs in this process, where the default is relative to the cwd.
+    os.environ.setdefault(
+        "REFLEX_UPLOADED_FILES_DIR", str(args.root.absolute() / "uploaded_files")
+    )
 
     activate()
     from playwright.sync_api import expect, sync_playwright
