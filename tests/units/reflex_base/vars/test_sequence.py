@@ -5,6 +5,7 @@ import json
 import operator
 import shutil
 import subprocess
+import typing
 from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
@@ -19,6 +20,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.object import ObjectVar
 from reflex_base.vars.sequence import (
     ArrayVar,
     BackendEndpointVar,
@@ -114,17 +116,41 @@ class _PluckGenericDict(TypedDict, Generic[_T]):
         (list[_PluckGenericDict[int]], "value", list[int]),
         (list[dict[str, int]], "age", list[int]),
         (list[Mapping[str, int]], "age", list[int]),
-        (list[Counter[str]], "age", list[Any]),
         (list[_PluckItem | _PluckDict], "name", list[str]),
-        (list[_PluckItem], Var(_js_expr="field").to(str), list[Any]),
-        (list[_PluckItem], "missing", list[Any]),
-        (list[dict], "name", list[Any]),
-        (list, "name", list[Any]),
     ],
 )
 def test_array_pluck_is_typed_as_the_field(array_type: Any, field: Any, expected: Any):
     """The plucked array holds the values of the field, not the objects."""
     assert _array(array_type).pluck(field)._var_type == expected
+
+
+@pytest.mark.parametrize(
+    ("array_type", "field"),
+    [
+        (list[_PluckItem], Var(_js_expr="field").to(str)),
+        (list[_PluckItem], "missing"),
+        (list[_PluckItem | int], "name"),
+        (list[Counter[str]], "name"),
+        (list[typing.Dict], "name"),  # noqa: UP006
+        (list[dict[str, Any]], "name"),
+        (list[dict], "name"),
+        (list, "name"),
+    ],
+)
+def test_array_pluck_keeps_the_array_type_for_an_unknown_field(
+    array_type: Any, field: Any
+):
+    """Items of an untyped dict stay subscriptable, as they were before."""
+    assert _array(array_type).pluck(field)._var_type == array_type
+
+
+def test_array_pluck_nested_access_in_an_untyped_dict():
+    """A plucked dict of an untyped list can be read further."""
+    rows = _array(list[dict[str, Any]], "state.rows")
+    assert (
+        str(cast(ObjectVar, rows.pluck("user")[0])["name"])
+        == 'state.rows.map(e=>e?.["user"])?.at?.(0)?.["name"]'
+    )
 
 
 def test_array_pluck_items_support_the_operations_of_the_field():

@@ -2088,16 +2088,20 @@ def _determine_field_type(item_type: GenericType, field: str) -> GenericType:
         field: The name of the field.
 
     Returns:
-        The type of the field, or Any if the item type does not declare it.
+        The type of the field, or Any if any member of the item type leaves it
+        unknown.
     """
     if types.is_union(item_type):
         # `e?.[field]` reads undefined from an item that is None.
-        return unionize(*[
+        field_types = [
             arg if arg is type(None) else _determine_field_type(arg, field)
             for arg in get_args(item_type)
-        ])
+        ]
+        return Any if Any in field_types else unionize(*field_types)
     if get_origin(item_type) in (dict, Mapping):
-        return get_args(item_type)[1]
+        # `typing.Dict` without arguments has an origin but no value type.
+        args = get_args(item_type)
+        return args[1] if args else Any
     return types.get_attribute_access_type(item_type, field) or Any
 
 
@@ -2124,7 +2128,9 @@ def array_pluck_operation(
     )
     return var_operation_return(
         js_expression=f"{array!s}.map(e=>e?.[{field!s}])",
-        var_type=list[field_type],
+        # Items of an unknown type stay typed as the objects they come from, so a
+        # field of an untyped dict can still be subscripted.
+        var_type=array._var_type if field_type is Any else list[field_type],
     )
 
 
