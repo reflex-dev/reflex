@@ -283,10 +283,15 @@ class StateManagerDisk(StateManager):
         Returns:
             The stored state, or None if it is missing or cannot be read.
         """
+        path = self.token_path(token)
         try:
-            with self.token_path(token).open(mode="rb") as file:
+            with path.open(mode="rb") as file:
                 return token.deserialize(fp=file)
-        except Exception:
+        except FileNotFoundError:
+            return None
+        except Exception as exc:
+            # The caller starts over from a fresh state.
+            logger.debug("Could not load the state stored in %s: %r", path, exc)
             return None
 
     async def _run_read(self, read: Callable[[], T]) -> T:

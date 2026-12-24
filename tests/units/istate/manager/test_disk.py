@@ -4,6 +4,7 @@ import asyncio
 import builtins
 import contextlib
 import io
+import logging
 import math
 import os
 import shutil
@@ -19,6 +20,7 @@ import pytest
 from reflex_base.constants import Env
 from reflex_base.environment import environment
 from reflex_base.state.token import BaseStateToken, StateToken
+from reflex_base.utils.exceptions import StateSchemaMismatchError
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager import disk
@@ -986,6 +988,59 @@ async def test_set_state_recreates_a_removed_states_directory(
     assert isinstance(stored, RemovedDirState)
     assert stored.num == 2
     await reader.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_logs_a_stored_state_it_cannot_read(
+    tmp_path: Path, monkeypatch, caplog: pytest.LogCaptureFixture, token: str
+):
+    """A state file that fails to load is logged and replaced by a fresh state.
+
+    A token with nothing stored is the normal case for a new client and logs
+    nothing.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class UnreadableState(BaseState):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=UnreadableState)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as state:
+        state.num = 1
+    await writer.close()
+    state_file = writer.token_path(bs_token)
+    state_file.write_bytes(b"not a pickle")
+    with pytest.raises(StateSchemaMismatchError) as unreadable:
+        bs_token.deserialize(data=b"not a pickle")
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    with caplog.at_level(logging.DEBUG, logger=disk.__name__):
+        stored = await reader.get_state(bs_token)
+        new_client = await reader.get_state(
+            BaseStateToken(ident=f"{token}-new", cls=UnreadableState)
+        )
+    await reader.close()
+
+    assert isinstance(stored, UnreadableState)
+    assert stored.num == 0
+    assert isinstance(new_client, UnreadableState)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == disk.__name__
+    ] == [
+        (
+            logging.DEBUG,
+            f"Could not load the state stored in {state_file}: {unreadable.value!r}",
+        )
+    ]
 
 
 @pytest.mark.asyncio
