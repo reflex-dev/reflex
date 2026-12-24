@@ -102,9 +102,12 @@ own workers. This is a backend-only run: the workers serve the backend and
 never compile or write the frontend, so build it with
 `reflex export --frontend-only` and serve it separately, with the same
 `REFLEX_API_URL` and `REFLEX_DEPLOY_URL` settings as above. Give all workers
-the same `REFLEX_SECRET_KEY`, and Redis to share state between them. An ASGI
-server has no `--env` option, so this is the one case where you set
-`REFLEX_ENV_MODE=prod` yourself:
+the same `REFLEX_SECRET_KEY`, and Redis to share state between them.
+
+An ASGI server has no `--env` option, so set `REFLEX_ENV_MODE=prod` yourself.
+Only do this when the backend is started outside the `reflex` CLI: `reflex run`
+and `reflex export` set the mode from their `--env` option, and setting the
+variable alongside them is not supported.
 
 ```bash
 # REFLEX_SECRET_KEY comes from your secret store, the same for every worker.
