@@ -8,10 +8,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel, ValidationError
 from reflex_build_sdk import AsyncReflexBuild, ConflictError
 from reflex_build_sdk._async import _client
-from reflex_build_sdk.agents import Agent, Tool, ToolCall
 
 from tests.units.reflex_build_sdk.agent_runs import (
     APP_ID,
@@ -30,6 +28,11 @@ from tests.units.reflex_build_sdk.conftest import (
     json_body,
     reply,
 )
+
+pytest.importorskip("pydantic")
+
+from pydantic import BaseModel, ValidationError
+from reflex_build_sdk.agents import Agent, Tool, ToolCall
 
 
 class Item(BaseModel):

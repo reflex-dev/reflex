@@ -57,6 +57,7 @@ def test_discover_packages_records_optional_extras():
     assert "db" in by_name["reflex"].extras
     # reflex-build-sdk has no required dependencies, only extras.
     assert set(by_name["reflex-build-sdk"].extras) == {
+        "agents",
         "aiohttp",
         "httpx",
         "httpx2",
