@@ -3844,12 +3844,16 @@ def test_process_directory_skips_virtualenvs(temp_directory):
     assert app_file.read_text() == "from bar import thing\n"
 
 
-def test_process_directory_skips_a_virtualenv_root(temp_directory):
-    """A virtualenv passed as the directory itself is left untouched."""
+def test_process_directory_renames_app_at_virtualenv_root(temp_directory):
+    """Creating a virtualenv with python -m venv . must not hide the app."""
     (temp_directory / "pyvenv.cfg").touch()
-    vendored = temp_directory / "pkg.py"
-    vendored.write_text("from foo import thing\n")
+    config = temp_directory / "rxconfig.py"
+    config.write_text('config = rx.Config(app_name="foo")\n')
+    app_file = temp_directory / "foo" / "foo.py"
+    app_file.parent.mkdir()
+    app_file.write_text("from foo import thing\n")
 
     process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
 
-    assert vendored.read_text() == "from foo import thing\n"
+    assert config.read_text() == 'config = rx.Config(app_name="bar")\n'
+    assert app_file.read_text() == "from bar import thing\n"

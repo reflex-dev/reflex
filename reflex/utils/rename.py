@@ -327,8 +327,6 @@ def _source_files(directory: Path, extensions: set[str]) -> Iterator[Path]:
     Yields:
         Each file under the directory with one of the extensions.
     """
-    if (directory / "pyvenv.cfg").exists():
-        return
     for root, dirs, names in os.walk(directory):
         root_path = Path(root)
         dirs[:] = [d for d in dirs if not (root_path / d / "pyvenv.cfg").exists()]
