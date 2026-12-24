@@ -285,10 +285,13 @@ class StateManagerDisk(StateManager):
         """
         path = self.token_path(token)
         try:
-            with path.open(mode="rb") as file:
+            try:
+                file = path.open(mode="rb")
+            except FileNotFoundError:
+                # Nothing is stored for a new client.
+                return None
+            with file:
                 return token.deserialize(fp=file)
-        except FileNotFoundError:
-            return None
         except Exception as exc:
             # The caller starts over from a fresh state.
             logger.debug("Could not load the state stored in %s: %r", path, exc)

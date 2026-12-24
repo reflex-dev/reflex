@@ -36,6 +36,26 @@ class DiskPersistState(BaseState):
     num: float = 3.15
 
 
+class RestoreNeedsMissingFile:
+    """A stored value whose restore fails on a file that is gone."""
+
+    def __init__(self):
+        """Hold some state, so that unpickling restores it."""
+        self.value = 1
+
+    def __setstate__(self, state: dict):
+        """Fail as a restore that opens a removed file does.
+
+        Args:
+            state: The pickled attributes.
+
+        Raises:
+            FileNotFoundError: Always.
+        """
+        msg = "gone"
+        raise FileNotFoundError(msg)
+
+
 class DiskFailureRoot(BaseState):
     """A state whose handler fails, written as a tree.
 
@@ -1039,6 +1059,43 @@ async def test_get_state_logs_a_stored_state_it_cannot_read(
         (
             logging.DEBUG,
             f"Could not load the state stored in {state_file}: {unreadable.value!r}",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_state_logs_a_restore_that_misses_a_file(
+    tmp_path: Path, monkeypatch, caplog: pytest.LogCaptureFixture, token: str
+):
+    """A FileNotFoundError from unpickling is logged, unlike a missing state file.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    plain_token = StateToken(ident=token, cls=RestoreNeedsMissingFile)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    await writer.set_state(plain_token, RestoreNeedsMissingFile())
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    with caplog.at_level(logging.DEBUG, logger=disk.__name__):
+        restored = await reader.get_state(plain_token)
+    await reader.close()
+
+    state_file = reader.token_path(plain_token)
+    assert isinstance(restored, RestoreNeedsMissingFile)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == disk.__name__
+    ] == [
+        (
+            logging.DEBUG,
+            f"Could not load the state stored in {state_file}: {FileNotFoundError('gone')!r}",
         )
     ]
 
