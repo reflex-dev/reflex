@@ -1,1 +1,1 @@
-With the Redis state manager, a connection error while an event takes its token's lock no longer leaves the token locked until `redis_lock_expiration` when only the reply got lost, and an event that already holds the lock no longer fails when its waiter registration cannot be removed.
+An event that got its state lock from Redis no longer fails when its waiter registration cannot be removed, and a lock that was taken by an event that failed on a connection error is now released for the next event.

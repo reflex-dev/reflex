@@ -1651,8 +1651,6 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
 ):
     """A lock acquire that fails to reach redis raises without waiting for a release.
 
-    Only an error that may have lost just the reply releases the lock at all.
-
     Args:
         state_manager_redis: The StateManagerRedis to test.
         root_state: The root state class.
@@ -1691,9 +1689,6 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
     notify_next_waiter.assert_called_with(lock_key)
     assert exc_info.value.__context__ is None
     assert not state_manager_redis._unreachable_lock_ids
-    if error is ReadOnlyError:
-        release_lock.assert_not_called()
-        return
     release_lock.assert_called_once()
     await releasing.wait()
     (release,) = state_manager_redis._lock_releases
@@ -1731,7 +1726,7 @@ async def test_full_connection_pool_while_acquiring_lock_skips_release(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("contended", [False, True])
-@pytest.mark.parametrize("error", [RedisConnectionError, RedisTimeoutError])
+@pytest.mark.parametrize("error", _UNREACHABLE_ERRORS)
 async def test_lock_set_with_lost_reply_is_released_after_the_error(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
@@ -1814,7 +1809,7 @@ async def test_unreachable_redis_while_waiting_for_lock_skips_cleanup(
 ):
     """A contended waiter whose retried acquire fails skips the SREM.
 
-    It releases the lock in the background if only the reply may have been lost.
+    It releases the lock in the background, as only the reply may have been lost.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1854,7 +1849,7 @@ async def test_unreachable_redis_while_waiting_for_lock_skips_cleanup(
     with pytest.raises(error, match="redis is down") as exc_info:
         await task
 
-    assert release_lock.call_count == (error is not ReadOnlyError)
+    release_lock.assert_called_once()
     assert srem_calls == []
     assert exc_info.value.__context__ is None
     assert not state_manager_redis._unreachable_lock_ids

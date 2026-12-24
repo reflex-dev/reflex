@@ -1046,9 +1046,10 @@ class StateManagerRedis(StateManager):
                         _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
                     )
                 )
-            except (RedisConnectionError, RedisTimeoutError) as err:
-                # Only the reply may have been lost. A pool without a free
-                # connection never sent the command, though.
+            except _UNREACHABLE_ERRORS as err:
+                # Only the reply may have been lost, of this attempt or of one
+                # that the client retried. A pool without a free connection
+                # never sent the command, though.
                 if err.args != ("No connection available.",):
                     self._release_lock_in_background(lock_key, lock_id)
                 raise
