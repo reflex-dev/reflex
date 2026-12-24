@@ -6,6 +6,7 @@ components:
   - rx.table.row
   - rx.table.column_header_cell
   - rx.table.body
+  - rx.table.virtual_body
   - rx.table.cell
   - rx.table.row_header_cell
 
@@ -1178,6 +1179,60 @@ Give each paginated table its own state vars (`offset`, `limit`, `total_items`) 
 ```
 
 For a reusable paginated table, define it with [`ComponentState`](/docs/state-structure/component-state/): each instance automatically gets its own `offset`, `limit`, and `total_items`, so you can place several independent paginated tables on a page without hand-managing separate state vars for each.
+
+## Tables with thousands of rows
+
+`rx.table.body` puts every row on the page, so a table with thousands of rows freezes the page while it loads or gets sorted. `rx.table.virtual_body` renders only the rows in view and replaces them as the user scrolls:
+
+```python demo exec
+class VirtualTableState(rx.State):
+    rows: list[dict[str, str | int]] = [
+        {"id": i, "name": f"Customer {i}", "orders": i * 7 % 100} for i in range(1000)
+    ]
+
+    @rx.event
+    def sort_by_orders(self):
+        self.rows = sorted(self.rows, key=lambda row: row["orders"])
+
+
+def virtual_row(row: dict[str, str | int]):
+    return rx.table.row(
+        rx.table.row_header_cell(row["name"]),
+        rx.table.cell(row["orders"]),
+        key=row["id"],
+    )
+
+
+def virtual_table_example():
+    return rx.vstack(
+        rx.button("Sort by orders", on_click=VirtualTableState.sort_by_orders),
+        rx.table.root(
+            rx.table.header(
+                rx.table.row(
+                    rx.table.column_header_cell("Name"),
+                    rx.table.column_header_cell("Orders"),
+                ),
+            ),
+            rx.table.virtual_body(rx.foreach(VirtualTableState.rows, virtual_row)),
+            width="100%",
+            height="300px",
+        ),
+        width="100%",
+    )
+```
+
+Set `height` on `rx.table.root` to scroll the rows inside the table. Without it the rows follow the scrolling of the page.
+
+Rows may have different heights. Rows that were not in view yet are assumed to be as high as the first one; set `row_height` to a typical height in pixels if the first row is unusual. `overscan` is how many rows to render above and below the visible ones, 10 by default.
+
+Because the other rows are not on the page:
+
+- The browser's own search (Ctrl+F) and printing only cover the rows in view.
+- A row loses its focus and any text typed into an uncontrolled input when it scrolls out of view. Keep such values in state.
+- Columns keep the widths they have for the first rows shown. Set `width` on the column header cells to choose them. A table without a header has no fixed widths, so its columns can change while scrolling.
+- Each item must render exactly one `rx.table.row`.
+
+All rows are still sent to the browser. For very large data, load one [page](#pagination) at a time.
 
 ## More advanced examples
 

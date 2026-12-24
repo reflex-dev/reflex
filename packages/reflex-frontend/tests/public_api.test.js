@@ -111,6 +111,7 @@ const PUBLIC_API = {
   "$/utils/helpers/throttle": ["default"],
   "$/utils/helpers/upload": ["uploadFiles"],
   "$/components/reflex/radix_themes_color_mode_provider": ["default"],
+  "$/components/reflex/virtual_table_body": ["default"],
   "$/components/shiki/code": ["Code"],
 };
 

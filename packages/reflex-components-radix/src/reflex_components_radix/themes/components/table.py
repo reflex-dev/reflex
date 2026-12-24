@@ -3,6 +3,7 @@
 from typing import ClassVar, Literal
 
 from reflex_base.components.component import ComponentNamespace, field
+from reflex_base.constants import MemoizationMode
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
@@ -82,6 +83,28 @@ class TableBody(elements.Tbody, RadixThemesComponent):
     _valid_parents: ClassVar[list[str]] = ["TableRoot"]
 
 
+class TableVirtualBody(TableBody):
+    """A table body that renders only the rows in view, for long tables."""
+
+    library = "$/components/reflex/virtual_table_body"
+
+    tag = "VirtualTableBody"
+
+    is_default = True
+
+    # The body picks the rows to render, so it takes them itself rather than a
+    # memo component rendering all of them.
+    _memoization_mode = MemoizationMode(recursive=False)
+
+    row_height: Var[int | float] = field(
+        doc="The expected height of a row in pixels, used until a row was in view. Defaults to the height of the first row."
+    )
+
+    overscan: Var[int] = field(
+        doc="How many rows to render above and below the visible ones. Defaults to 10."
+    )
+
+
 class TableCell(elements.Td, CommonPaddingProps, RadixThemesComponent):
     """A cell containing data."""
 
@@ -133,6 +156,7 @@ class Table(ComponentNamespace):
     root = staticmethod(TableRoot.create)
     header = staticmethod(TableHeader.create)
     body = staticmethod(TableBody.create)
+    virtual_body = staticmethod(TableVirtualBody.create)
     row = staticmethod(TableRow.create)
     cell = staticmethod(TableCell.create)
     column_header_cell = staticmethod(TableColumnHeaderCell.create)

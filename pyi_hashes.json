@@ -86,7 +86,7 @@
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/slider.pyi": "27ae71e52b3a6abce5d94e83c354afb9",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/spinner.pyi": "a44624cea06503e76fbc1d90132faa72",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/switch.pyi": "ced70bf91fa0b598db0d1d976f2caeb7",
-  "packages/reflex-components-radix/src/reflex_components_radix/themes/components/table.pyi": "3fa3ab9a70c1471aa3b9d70987bef5a7",
+  "packages/reflex-components-radix/src/reflex_components_radix/themes/components/table.pyi": "469f8205eaac8ca250be799cdc420614",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/tabs.pyi": "4bb81b1bbb020add0bff1a5cbd541442",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/text_area.pyi": "e43003e5f0f5ca80315a1060cc6813e7",
   "packages/reflex-components-radix/src/reflex_components_radix/themes/components/text_field.pyi": "3dbb96f8c12f555b2d67ad6171da0763",
