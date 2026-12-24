@@ -147,8 +147,12 @@
 .font-heading { font-family: var(--font-heading); }
 
 /* Article shell: quieter navigation, a comfortable line length, useful TOC. */
-.docs-reading-layout { max-width: 1536px; }
-.docs-reading-layout .docs-sidebar { width: 272px; }
+.docs-reading-layout,
+.docs-persistent-sidebar-frame { max-width: 1536px; }
+.docs-sidebar,
+.docs-sidebar-slot { width: 272px; }
+/* The persistent sidebar app wrap only shows on pages that reserve its column. */
+html:not(:has(.docs-sidebar-slot)) .docs-persistent-sidebar { display: none; }
 .docs-sidebar::before { background: var(--background); }
 .docs-sidebar #sidebar-container > div { padding-left: 16px; padding-right: 20px; }
 .docs-sidebar p,
@@ -717,10 +721,11 @@
 .docs-article .docs-table { box-shadow: none; border-radius: 16px; }
 
 /* The right rail precedes the reading column in the DOM so a progressively
-   painted page already reserves its width; restore the visual order here. */
-.docs-reading-layout > .docs-sidebar { order: 1; }
+   painted page already reserves its width; restore the visual order here. The
+   left column is the slot the persistent sidebar overlays. */
+.docs-reading-layout > .docs-sidebar-slot { order: 1; }
 .docs-reading-layout > .docs-reading-column { order: 2; }
-.docs-reading-layout > :not(.docs-sidebar):not(.docs-reading-column) { order: 3; }
+.docs-reading-layout > :not(.docs-sidebar-slot):not(.docs-reading-column) { order: 3; }
 
 /* Landing editorial roles exclude live demo internals. */
 .docs-landing .font-heading { font-weight: 400; }

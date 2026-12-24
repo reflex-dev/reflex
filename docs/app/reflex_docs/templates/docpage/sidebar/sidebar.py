@@ -6,12 +6,15 @@ import functools
 from collections.abc import Sequence
 
 import reflex as rx
+from reflex.vars import VarData
+from reflex_base.utils.imports import ImportVar
 from reflex_site_shared.components.docs_shell import (
-    docs_sidebar_category as sidebar_category,
-)
-from reflex_site_shared.components.docs_shell import (
+    docs_left_sidebar,
     docs_sidebar_group,
     docs_sidebar_section,
+)
+from reflex_site_shared.components.docs_shell import (
+    docs_sidebar_category as sidebar_category,
 )
 from reflex_site_shared.components.docs_shell import docs_sidebar_leaf as sidebar_leaf
 
@@ -29,8 +32,80 @@ from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
 from .state import SideBarBase, SideBarItem, SideBarSection
 
-# Each rail owns its scroll position. Observe route selection on the mounted
-# rail so opening the drawer cannot target the hidden desktop copy.
+
+def _normalize_route_js(pathname: str) -> str:
+    """Build the JS expression normalizing a route as docpage routes are registered.
+
+    Drops the /docs frontend path, folds component "/low" pages onto their
+    parent, and ends the route with a single trailing slash.
+
+    Args:
+        pathname: A JS expression evaluating to the browser's pathname.
+
+    Returns:
+        A JS expression evaluating to the normalized app-relative route.
+    """
+    return (
+        f"({pathname}"
+        r'.replace(/\/+$/, "").replace(/^\/docs(?=\/|$)/, "")'
+        r'.replace(/^(\/library(?=\/).*)\/low$/, "$1") + "/")'
+    )
+
+
+_SIDEBAR_URL_HOOK = (
+    f"const docsSidebarUrl = {_normalize_route_js('useLocation().pathname')};"
+)
+
+# Groups render open for the route the sidebar first mounted on and the prop
+# never changes after that, so React never collapses a group the reader opened
+# or closed by hand. Navigation only ever opens groups, from this effect.
+_SIDEBAR_INITIAL_URL_HOOK = (
+    "const docsSidebarInitialUrl = useRef(docsSidebarUrl).current;"
+)
+
+# Open the groups around the active link, then scroll it into view only when it
+# falls outside the sidebar's viewport, so clicking a visible link never moves
+# the sidebar.
+_SIDEBAR_SCROLL_HOOK = """useEffect(() => {
+  for (const scroller of document.querySelectorAll(".docs-sidebar-scroll")) {
+    const active = scroller.querySelector('a[aria-current="page"]');
+    if (!active) continue;
+    for (let group = active.closest("details"); group; group = group.parentElement.closest("details")) {
+      group.open = true;
+    }
+    const link = active.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    const offset = link.top < box.top ? link.top - box.top : Math.max(0, link.bottom - box.bottom);
+    if (offset) scroller.scrollBy({ top: offset, behavior: "instant" });
+  }
+}, [docsSidebarUrl]);"""
+
+_SIDEBAR_VAR_DATA = VarData(
+    imports={
+        "react": [ImportVar(tag="useEffect"), ImportVar(tag="useRef")],
+        "react-router": [ImportVar(tag="useLocation")],
+    },
+    hooks={
+        _SIDEBAR_URL_HOOK: None,
+        _SIDEBAR_INITIAL_URL_HOOK: None,
+        _SIDEBAR_SCROLL_HOOK: None,
+    },
+)
+
+# The current route, for marking the active link.
+SIDEBAR_URL: rx.vars.StringVar[str] = rx.Var(
+    _js_expr="docsSidebarUrl", _var_type=str, _var_data=_SIDEBAR_VAR_DATA
+).to(str)
+
+# The route the sidebar mounted on, for the initial state of each group.
+SIDEBAR_INITIAL_URL: rx.vars.StringVar[str] = rx.Var(
+    _js_expr="docsSidebarInitialUrl", _var_type=str, _var_data=_SIDEBAR_VAR_DATA
+).to(str)
+
+# Either copy can mount hidden: the drawer until it opens, the desktop sidebar
+# below its breakpoint, where _SIDEBAR_SCROLL_HOOK has nothing to measure.
+# Watch selection and visibility on the mounted rail and reveal the current
+# page once it shows, without targeting the hidden copy.
 _REVEAL_CURRENT_PAGE = rx.vars.FunctionStringVar.create(
     """(rail) => {
         if (!rail) return;
@@ -102,16 +177,33 @@ def sidebar_leaf_outer(
                 ),
             ),
             href=item_link,
+            aria_current=rx.cond(is_active, "page", "false"),
             class_name="block w-full",
         ),
         class_name="m-0 p-0 !overflow-visible w-full list-none",
     )
 
 
+def _descendant_links(item: SideBarBase) -> list[str]:
+    """Collect the links of every leaf below an item.
+
+    Args:
+        item: The sidebar item whose descendants to walk.
+
+    Returns:
+        The links of every leaf nested anywhere below ``item``, in sidebar order.
+    """
+    links = []
+    for child in item.children:
+        if child.children:
+            links.extend(_descendant_links(child))
+        elif child.link:
+            links.append(child.link)
+    return links
+
+
 def sidebar_item_comp(
-    item_index: int,
     item: SideBarItem,
-    index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
@@ -147,21 +239,13 @@ def sidebar_item_comp(
             class_name="m-0 p-0 w-full list-none",
         )
 
-    is_open = (index.length() > 0) & (index[0] == item_index)
-    nested_index = rx.cond(is_open, index[1:], []).to(list[int])
     return docs_sidebar_group(
         item.names,
         *(
-            sidebar_item_comp(
-                item_index=child_index,
-                item=child,
-                index=nested_index,
-                url=url,
-                guide_margin_class="ml-[2.5rem]",
-            )
-            for child_index, child in enumerate(item.children)
+            sidebar_item_comp(item=child, url=url, guide_margin_class="ml-[2.5rem]")
+            for child in item.children
         ),
-        open_=is_open,
+        open_=rx.Var.create(_descendant_links(item)).contains(SIDEBAR_INITIAL_URL),
     )
 
 
@@ -272,7 +356,6 @@ def create_sidebar_section(
     section_title: str,
     section_url: str,
     items: Sequence[SideBarBase],
-    index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
     guide_margin_class: str = "ml-[2.5rem]",
@@ -286,7 +369,6 @@ def create_sidebar_section(
         section_title: The section heading.
         section_url: The section's landing route.
         items: The section's items.
-        index: The path of open groups leading to the current page.
         url: The normalized route of the current page.
         connected_line: Whether to draw the shared vertical guide.
         guide_margin_class: Indentation aligned with the section guide.
@@ -300,35 +382,12 @@ def create_sidebar_section(
         section_title,
         section_url,
         *(
-            sidebar_item_comp(
-                item_index=item_index,
-                item=item,
-                index=index,
-                url=url,
-                guide_margin_class=guide_margin_class,
-            )
-            for item_index, item in enumerate(items)
+            sidebar_item_comp(item=item, url=url, guide_margin_class=guide_margin_class)
+            for item in items
         ),
         connected_line=connected_line,
         active=url == landing.link if landing is not None else False,
     )
-
-
-def normalize_url(url: str | None) -> str:
-    """Normalize a docs route for static sidebar selection."""
-    if not url:
-        return "/"
-    path = str(url).split("#", 1)[0].split("?", 1)[0]
-    if not path.startswith("/"):
-        path = f"/{path}"
-    path = path.rstrip("/")
-    if path == "/docs":
-        path = "/"
-    elif path.startswith("/docs/"):
-        path = path.removeprefix("/docs")
-    if path.startswith("/library/") and path.endswith("/low"):
-        path = path.removesuffix("/low")
-    return path.rstrip("/") + "/"
 
 
 def _first_link(item: SideBarItem) -> str:
@@ -364,16 +423,33 @@ def platform_breadcrumbs(url: str) -> list[tuple[str, str | None]]:
     return items
 
 
+def _platform_category_index(url: rx.vars.StringVar[str]) -> rx.Var[int]:
+    """Pick the Platform category to show for a route in the browser.
+
+    Args:
+        url: Normalized route of the current page.
+
+    Returns:
+        The index of the first category listing the route, else 0.
+    """
+    index: rx.Var[int] = rx.Var.create(0)
+    for i in reversed(range(1, len(platform_items))):
+        index = rx.cond(
+            rx.Var.create(_descendant_links(platform_items[i])).contains(url),
+            i,
+            index,
+        )
+    return index
+
+
 def _platform_sections(
     category: SideBarItem,
-    index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
 ) -> rx.Component:
     """Render the selected Platform category using Framework's section layout.
 
     Args:
         category: The category with its sections and collapsible groups.
-        index: Selected section, group and page within the category.
         url: Normalized route of the current page.
 
     Returns:
@@ -385,53 +461,39 @@ def _platform_sections(
                 section.names,
                 _first_link(section),
                 section.children,
-                rx.cond(index[0] == i, index[1:], []).to(list[int]),
                 url,
             )
-            for i, section in enumerate(category.children)
+            for section in category.children
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
 
 
 @rx.memo
-def sidebar_comp(
-    url: rx.vars.StringVar[str],
-    section: rx.vars.StringVar[str],
-    learn_index: rx.vars.ArrayVar[list[int]],
-    component_lib_index: rx.vars.ArrayVar[list[int]],
-    frontend_index: rx.vars.ArrayVar[list[int]],
-    backend_index: rx.vars.ArrayVar[list[int]],
-    workflows_index: rx.vars.ArrayVar[list[int]],
-    html_lib_index: rx.vars.ArrayVar[list[int]],
-    graphing_libs_index: rx.vars.ArrayVar[list[int]],
-    api_reference_index: rx.vars.ArrayVar[list[int]],
-    changelog_index: rx.vars.ArrayVar[list[int]],
-    recipes_index: rx.vars.ArrayVar[list[int]],
-    enterprise_usage_index: rx.vars.ArrayVar[list[int]],
-    enterprise_component_index: rx.vars.ArrayVar[list[int]],
-    platform_index: rx.vars.ArrayVar[list[int]],
-) -> rx.Component:
-    """Render the docs sidebar.
+def sidebar_comp() -> rx.Component:
+    """Render the docs sidebar for the current client-side route.
 
-    The function is decorated with ``rx.memo`` so the rendered tree compiles
-    to a single React component that receives the runtime ``url`` and per-section
-    indices as props. ``url`` is expected to be pre-normalized by the caller
-    (see ``sidebar`` below), which also computes the route's ``section`` (see
-    ``reflex_docs.sections``).
+    The sidebar reads the route from react-router rather than from props, and
+    derives its section from it (see ``reflex_docs.sections``), so a single
+    mounted instance follows navigation without being rebuilt per page.
+
+    Returns:
+        The scrollable sidebar navigation for the active docs section.
     """
     from reflex_docs.pages.docs import enterprise, getting_started, state, ui
     from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
+    url = SIDEBAR_URL
+    section = sections.docs_section_var(url)
     is_platform = section == sections.PLATFORM
     is_library = section == sections.COMPONENTS
     is_api_reference = section == sections.API_REFERENCE
     is_enterprise = section == sections.ENTERPRISE
     is_default_docs = section == sections.FRAMEWORK
 
-    category_index = rx.cond(platform_index.length() > 0, platform_index[0], 0)
+    category_index = _platform_category_index(url)
     platform_categories = rx.el.ul(
         *(
             sidebar_category(
@@ -453,7 +515,7 @@ def sidebar_comp(
     platform_content = rx.match(
         category_index,
         *(
-            (i, _platform_sections(category, platform_index[1:], url))
+            (i, _platform_sections(category, url))
             for i, category in enumerate(platform_items)
         ),
         rx.fragment(),
@@ -491,21 +553,18 @@ def sidebar_comp(
             "Core",
             library.path,
             component_lib,
-            component_lib_index,
             url,
         ),
         create_sidebar_section(
             "Graphing",
             library.path,
             graphing_libs,
-            graphing_libs_index,
             url,
         ),
         create_sidebar_section(
             "Other",
             "/library/html/",
             html_lib,
-            html_lib_index,
             url,
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
@@ -515,7 +574,6 @@ def sidebar_comp(
             "Reference",
             api_reference[0].link,
             api_reference,
-            api_reference_index,
             url,
             guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
@@ -523,7 +581,6 @@ def sidebar_comp(
             "Changelog",
             "/changelog/",
             changelog_items,
-            changelog_index,
             url,
             guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
@@ -534,14 +591,12 @@ def sidebar_comp(
             "Enterprise Usage",
             enterprise.overview.path,
             enterprise_usage_items,
-            enterprise_usage_index,
             url,
         ),
         create_sidebar_section(
             "Components",
             enterprise.components.path,
             enterprise_component_items,
-            enterprise_component_index,
             url,
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
@@ -551,35 +606,30 @@ def sidebar_comp(
             "Onboarding",
             getting_started.introduction.path,
             learn,
-            learn_index,
             url,
         ),
         create_sidebar_section(
             "User Interface",
             ui.overview.path,
             frontend,
-            frontend_index,
             url,
         ),
         create_sidebar_section(
             "State",
             state.overview.path,
             backend,
-            backend_index,
             url,
         ),
         create_sidebar_section(
             "Workflows",
             workflows_pages.overview.path,
             workflows,
-            workflows_index,
             url,
         ),
         create_sidebar_section(
             "Recipes",
             overview.path,
             recipes,
-            recipes_index,
             url,
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
@@ -609,43 +659,46 @@ def sidebar_comp(
                 "background_color": "transparent",
             },
         },
-        class_name="flex flex-col pb-24 gap-8 items-start h-full pt-8 pr-4 scroll-p-4 overflow-y-scroll overflow-x-hidden hidden-scrollbar w-full 3xl:pl-0 pl-6",
+        class_name="docs-sidebar-scroll flex flex-col pb-24 gap-8 items-start h-full pt-8 pr-4 scroll-p-4 overflow-y-scroll overflow-x-hidden hidden-scrollbar w-full 3xl:pl-0 pl-6",
     )
 
 
-def sidebar(url=None, *, mobile: bool = False) -> rx.Component:
-    """Render the sidebar.
+def sidebar(*, mobile: bool = False) -> rx.Component:
+    """Render the sidebar navigation for the current route.
 
-    ``sidebar`` stays as a regular function (rather than a memo) because its
-    body invokes Python-only helpers like ``normalize_url`` and
-    ``calculate_index`` that aren't expressible as Var operations.
+    Args:
+        mobile: Whether this is the navbar drawer's copy.
+
+    Returns:
+        The sidebar container wrapping the sidebar navigation.
     """
-    normalized_url = normalize_url(url)
-    return rx.box(
-        sidebar_comp(
-            url=normalized_url,
-            section=sections.docs_section(normalized_url),
-            learn_index=calculate_index(learn, normalized_url),
-            component_lib_index=calculate_index(component_lib, normalized_url),
-            frontend_index=calculate_index(frontend, normalized_url),
-            backend_index=calculate_index(backend, normalized_url),
-            workflows_index=calculate_index(workflows, normalized_url),
-            html_lib_index=calculate_index(html_lib, normalized_url),
-            graphing_libs_index=calculate_index(graphing_libs, normalized_url),
-            api_reference_index=calculate_index(api_reference, normalized_url),
-            changelog_index=calculate_index(changelog_items, normalized_url),
-            recipes_index=calculate_index(recipes, normalized_url),
-            enterprise_usage_index=calculate_index(
-                enterprise_usage_items, normalized_url
-            ),
-            enterprise_component_index=calculate_index(
-                enterprise_component_items, normalized_url
-            ),
-            platform_index=calculate_index(platform_items, normalized_url),
-        ),
+    return rx.el.div(
+        sidebar_comp(),
         custom_attrs={
             "id": "mobile-sidebar-container" if mobile else "sidebar-container",
             "ref": _REVEAL_CURRENT_PAGE,
         },
         class_name="flex justify-end w-full h-full",
+    )
+
+
+def persistent_sidebar() -> rx.Component:
+    """Render the desktop sidebar once, outside of every page's route component.
+
+    Mounted as an app wrap, it survives client-side navigation, so it keeps its
+    scroll position and expanded groups instead of being rebuilt per page. It
+    overlays the ``docs-sidebar-slot`` spacer each docpage reserves, and CSS
+    hides it on pages without that slot.
+
+    Returns:
+        The fixed desktop sidebar overlay, for use as an app wrap.
+    """
+    return rx.fragment(
+        rx.el.div(
+            rx.el.div(
+                docs_left_sidebar(sidebar()),
+                class_name="docs-persistent-sidebar-frame mx-auto flex w-full [&_.docs-sidebar]:pointer-events-auto",
+            ),
+            class_name="docs-persistent-sidebar pointer-events-none fixed inset-x-0 top-[var(--docs-header-height)] z-10",
+        )
     )
