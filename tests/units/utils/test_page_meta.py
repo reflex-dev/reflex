@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import gzip
+from collections.abc import Iterator
 
+import pytest
+from reflex_base.registry import RegistrationContext
 from starlette.applications import Starlette
 from starlette.routing import Mount
 from starlette.testclient import TestClient
 
 import reflex as rx
+import reflex.istate.dynamic as istate_dynamic
 from reflex.app import UnevaluatedPage
 from reflex.utils.page_meta import (
     inject_html_meta,
@@ -17,6 +22,101 @@ from reflex.utils.page_meta import (
     resolve_page_html_meta,
 )
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
+
+
+@contextlib.contextmanager
+def _snapshot_state_registries() -> Iterator[None]:
+    """Snapshot and restore shared State, dynamic-arg, and RegistrationContext registries."""
+    context = RegistrationContext.ensure_context()
+    saved_app = context._app
+    saved_base_states = dict(context.base_states)
+    saved_substates = {
+        name: set(substates) for name, substates in context.base_state_substates.items()
+    }
+    saved_event_handlers = dict(context.event_handlers)
+    saved_decorated_pages = list(context.decorated_pages)
+
+    saved_dynamic_keys = set(istate_dynamic.__dict__)
+
+    saved_root_vars = dict(rx.State.vars)
+    saved_root_computed_vars = dict(rx.State.computed_vars)
+    saved_root_dynamic_args = set(rx.State._dynamic_route_arg_types())
+    saved_root_attrs = {
+        name: getattr(rx.State, name)
+        for name in saved_root_dynamic_args
+        if hasattr(rx.State, name)
+    }
+
+    tracking = [
+        (
+            state,
+            dict(state.vars),
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+            set(state._always_dirty_substates),
+        )
+        for state in context.base_states.values()
+    ]
+
+    try:
+        yield
+    finally:
+        context.base_states.clear()
+        context.base_states.update(saved_base_states)
+
+        for key in list(context.base_state_substates):
+            if key not in saved_substates:
+                del context.base_state_substates[key]
+        for key, substates in saved_substates.items():
+            target_set = context.base_state_substates.setdefault(key, set())
+            target_set.clear()
+            target_set.update(substates)
+
+        context.event_handlers.clear()
+        context.event_handlers.update(saved_event_handlers)
+
+        context.decorated_pages[:] = saved_decorated_pages
+        object.__setattr__(context, "_app", saved_app)
+
+        added_dynamic_args = (
+            set(rx.State._dynamic_route_arg_types()) - saved_root_dynamic_args
+        )
+        rx.State.vars.clear()
+        rx.State.vars.update(saved_root_vars)
+        rx.State.computed_vars.clear()
+        rx.State.computed_vars.update(saved_root_computed_vars)
+        for arg_name in added_dynamic_args:
+            if hasattr(rx.State, arg_name):
+                delattr(rx.State, arg_name)
+        for arg_name, attr_val in saved_root_attrs.items():
+            setattr(rx.State, arg_name, attr_val)
+
+        for (
+            state,
+            state_vars,
+            var_dependencies,
+            potentially_dirty,
+            always_dirty,
+        ) in tracking:
+            state.vars.clear()
+            state.vars.update(state_vars)
+            state._var_dependencies.clear()
+            state._var_dependencies.update(var_dependencies)
+            state._potentially_dirty_states.clear()
+            state._potentially_dirty_states.update(potentially_dirty)
+            state._always_dirty_substates.clear()
+            state._always_dirty_substates.update(always_dirty)
+
+        for key in list(istate_dynamic.__dict__):
+            if key not in saved_dynamic_keys:
+                delattr(istate_dynamic, key)
+
+
+@pytest.fixture(autouse=True)
+def isolate_state_registries() -> Iterator[None]:
+    """Isolate process-wide State and dynamic-route registries around each test."""
+    with _snapshot_state_registries():
+        yield
 
 
 def test_page_has_dynamic_meta():
@@ -683,4 +783,600 @@ def test_on_load_chained_yielded_callback_and_timeout(tmp_path, monkeypatch):
         "<!doctype html><html><head>"
         "<title>Fallback</title>"
         "</head><body>404</body></html>"
+    )
+
+
+def test_sync_handler_and_sync_generator_timeout_and_success(tmp_path, monkeypatch):
+    """Sync handlers and sync generators run off-loop, honor timeouts, and resolve metadata."""
+    import threading
+    import time
+
+    from reflex.utils import page_meta
+
+    release_slow = threading.Event()
+
+    class SyncState(rx.State):
+        title: str = "Fallback"
+
+        @rx.event
+        def fast_sync(self):
+            self.title = "Fast Sync Title"
+
+        @rx.event
+        def slow_sync(self):
+            release_slow.wait(timeout=2.0)
+            self.title = "Should Timeout Sync"
+
+        @rx.event
+        def fast_sync_gen(self):
+            yield
+            self.title = "Fast Sync Gen Title"
+
+        @rx.event
+        def slow_sync_gen(self):
+            yield
+            release_slow.wait(timeout=2.0)
+            self.title = "Should Timeout Gen"
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Fast"),
+        route="/fast-sync",
+        title=SyncState.title,
+        on_load=SyncState.fast_sync,
+    )
+    app.add_page(
+        lambda: rx.text("Slow"),
+        route="/slow-sync",
+        title=SyncState.title,
+        on_load=SyncState.slow_sync,
+    )
+    app.add_page(
+        lambda: rx.text("FastGen"),
+        route="/fast-gen",
+        title=SyncState.title,
+        on_load=SyncState.fast_sync_gen,
+    )
+    app.add_page(
+        lambda: rx.text("SlowGen"),
+        route="/slow-gen",
+        title=SyncState.title,
+        on_load=SyncState.slow_sync_gen,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    try:
+        fast_resp = client.get("/fast-sync")
+        assert fast_resp.status_code == 200
+        assert "<title>Fast Sync Title</title>" in fast_resp.text
+
+        fast_gen_resp = client.get("/fast-gen")
+        assert fast_gen_resp.status_code == 200
+        assert "<title>Fast Sync Gen Title</title>" in fast_gen_resp.text
+
+        monkeypatch.setattr(page_meta, "_META_ON_LOAD_TIMEOUT_SECONDS", 0.05)
+
+        t0 = time.monotonic()
+        slow_sync_resp = client.get("/slow-sync")
+        elapsed_sync = time.monotonic() - t0
+        assert slow_sync_resp.status_code == 200
+        assert "<title>Fallback</title>" in slow_sync_resp.text
+        assert elapsed_sync < 0.5
+
+        t1 = time.monotonic()
+        slow_gen_resp = client.get("/slow-gen")
+        elapsed_gen = time.monotonic() - t1
+        assert slow_gen_resp.status_code == 200
+        assert "<title>Fallback</title>" in slow_gen_resp.text
+        assert elapsed_gen < 0.5
+    finally:
+        release_slow.set()
+
+
+def test_concurrent_blocking_sync_requests_and_capacity_exhaustion(
+    tmp_path, monkeypatch
+):
+    """Concurrent sync handlers do not block the loop and fall back when capacity is full."""
+    import asyncio
+    import threading
+
+    import httpx2
+
+    from reflex.utils import page_meta
+
+    started_count = 0
+    started_lock = threading.Lock()
+    all_started = threading.Event()
+    release_workers = threading.Event()
+
+    class PoolState(rx.State):
+        title: str = "Pool Fallback"
+
+        @rx.event
+        def blocking_load(self):
+            nonlocal started_count
+            with started_lock:
+                started_count += 1
+                if started_count >= 2:
+                    all_started.set()
+            release_workers.wait(timeout=2.0)
+            self.title = "Pool Completed"
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Pool"),
+        route="/pool/[id]",
+        title=PoolState.title,
+        on_load=PoolState.blocking_load,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    asgi = Starlette(routes=[Mount("/", app=static_app)])
+
+    # Bound pool to 2 workers for deterministic capacity exhaustion testing.
+    test_sem = threading.Semaphore(2)
+    monkeypatch.setattr(page_meta, "_meta_sync_semaphore", test_sem)
+    monkeypatch.setattr(page_meta, "_META_SYNC_MAX_WORKERS", 2)
+    monkeypatch.setattr(page_meta, "_META_ON_LOAD_TIMEOUT_SECONDS", 1.0)
+
+    async def _run_concurrent():
+        transport = httpx2.ASGITransport(app=asgi)
+        async with httpx2.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as async_client:
+            # Launch 2 blocking requests that occupy both worker slots.
+            t1 = asyncio.create_task(async_client.get("/pool/1"))
+            t2 = asyncio.create_task(async_client.get("/pool/2"))
+            await asyncio.to_thread(all_started.wait, 2.0)
+
+            # A 3rd concurrent request hits exhausted capacity and falls back immediately.
+            r3 = await async_client.get("/pool/3")
+            assert r3.status_code == 200
+            assert "<title>Pool Fallback</title>" in r3.text
+
+            release_workers.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+            assert r1.status_code == 200
+            assert "<title>Pool Completed</title>" in r1.text
+            assert r2.status_code == 200
+            assert "<title>Pool Completed</title>" in r2.text
+
+    try:
+        asyncio.run(_run_concurrent())
+    finally:
+        release_workers.set()
+
+
+def test_timeout_abandons_mutated_state_and_does_not_leak_permits(
+    tmp_path, monkeypatch
+):
+    """Timed-out sync handler cannot expose partial state or leak semaphore permits."""
+    import threading
+
+    from reflex.utils import page_meta
+
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+    worker_finished = threading.Event()
+
+    class TornState(rx.State):
+        title: str = "Default Title"
+        image: str = ""
+
+        @rx.event
+        def partial_then_block(self):
+            self.title = "Partial Mutated Title"
+            worker_started.set()
+            release_worker.wait(timeout=2.0)
+            self.image = "https://example.com/late.png"
+            worker_finished.set()
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Torn"),
+        route="/torn",
+        title=TornState.title,
+        image=TornState.image,
+        on_load=TornState.partial_then_block,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    test_sem = threading.Semaphore(1)
+    monkeypatch.setattr(page_meta, "_meta_sync_semaphore", test_sem)
+    monkeypatch.setattr(page_meta, "_META_SYNC_MAX_WORKERS", 1)
+    monkeypatch.setattr(page_meta, "_META_ON_LOAD_TIMEOUT_SECONDS", 0.05)
+
+    try:
+        resp1 = client.get("/torn")
+        assert resp1.status_code == 200
+        # Must not read "Partial Mutated Title" from the abandoned worker state.
+        assert resp1.text == (
+            "<!doctype html><html><head>"
+            "<title>Default Title</title>"
+            '<meta property="og:image" content=""/>'
+            "</head><body>404</body></html>"
+        )
+        assert worker_started.is_set()
+
+        # While the worker is still blocked, the permit is NOT released prematurely.
+        assert test_sem.acquire(blocking=False) is False
+
+        release_worker.set()
+        assert worker_finished.wait(timeout=2.0)
+
+        # Once the worker exits, the permit is released and a subsequent request succeeds.
+        monkeypatch.setattr(page_meta, "_META_ON_LOAD_TIMEOUT_SECONDS", 1.0)
+        resp2 = client.get("/torn")
+        assert resp2.status_code == 200
+        assert "<title>Partial Mutated Title</title>" in resp2.text
+        assert (
+            '<meta property="og:image" content="https://example.com/late.png"/>'
+            in resp2.text
+        )
+    finally:
+        release_worker.set()
+
+
+def test_submit_failure_releases_semaphore_permit(tmp_path, monkeypatch):
+    """Executor submission failure immediately releases the acquired semaphore permit."""
+    import threading
+
+    from reflex.utils import page_meta
+
+    class SubmitState(rx.State):
+        title: str = "Fallback"
+
+        @rx.event
+        def load_item(self):
+            self.title = "Should Not Run"
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Submit"),
+        route="/submit-fail",
+        title=SubmitState.title,
+        on_load=SubmitState.load_item,
+    )
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    class FailingExecutor:
+        def submit(self, *_args, **_kwargs):
+            msg = "executor shutdown"
+            raise RuntimeError(msg)
+
+    test_sem = threading.Semaphore(1)
+    monkeypatch.setattr(page_meta, "_meta_sync_semaphore", test_sem)
+    monkeypatch.setattr(page_meta, "_get_meta_sync_executor", FailingExecutor)
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+    resp = client.get("/submit-fail")
+    assert resp.status_code == 200
+    assert "<title>Fallback</title>" in resp.text
+    assert test_sem.acquire(blocking=False) is True
+    test_sem.release()
+
+
+def test_state_registries_and_dynamic_args_isolated_preserving_existing():
+    """Temporary states and dynamic route args are cleaned up while pre-existing entries survive."""
+    context = RegistrationContext.ensure_context()
+
+    class PreExistingState(rx.State):
+        keep_me: str = "persisted"
+
+    pre_existing_app = rx.App()
+    pre_existing_app.add_page(lambda: rx.text("Pre"), route="/pre/[keep_arg]")
+
+    pre_base_states = dict(context.base_states)
+    pre_substates = set(context.base_state_substates.get(rx.State.get_full_name(), ()))
+    pre_event_handlers = dict(context.event_handlers)
+    pre_dynamic_args = dict(rx.State._dynamic_route_arg_types())
+    pre_dynamic_name = PreExistingState.__name__
+    assert pre_existing_app is context._app
+    assert PreExistingState.get_full_name() in pre_base_states
+    assert "keep_arg" in pre_dynamic_args
+    assert hasattr(istate_dynamic, pre_dynamic_name)
+
+    with _snapshot_state_registries(), context.fork() as forked_ctx:
+
+        class TempIsolatedState(rx.State):
+            temp_val: str = "temp"
+
+            @rx.event
+            def temp_load(self):
+                self.temp_val = "loaded"
+
+        temp_app = rx.App()
+        temp_app.add_page(
+            lambda: rx.text("Temp"),
+            route="/temp/[slug]/[[section]]/[[...splat]]",
+            on_load=TempIsolatedState.temp_load,
+        )
+        assert TempIsolatedState.get_full_name() in forked_ctx.base_states
+        assert "slug" in rx.State._dynamic_route_arg_types()
+        assert "section" in rx.State._dynamic_route_arg_types()
+        assert "splat" in rx.State._dynamic_route_arg_types()
+        assert hasattr(istate_dynamic, TempIsolatedState.__name__)
+
+    # Temporary entries and dynamic route args are completely removed.
+    assert dict(context.base_states) == pre_base_states
+    assert (
+        set(context.base_state_substates.get(rx.State.get_full_name(), ()))
+        == pre_substates
+    )
+    assert dict(context.event_handlers) == pre_event_handlers
+    assert context._app is pre_existing_app
+    assert dict(rx.State._dynamic_route_arg_types()) == pre_dynamic_args
+    for removed_arg in ("slug", "section", "splat"):
+        assert removed_arg not in rx.State.computed_vars
+        assert removed_arg not in rx.State.vars
+        assert not hasattr(rx.State, removed_arg)
+    assert not hasattr(istate_dynamic, TempIsolatedState.__name__)
+
+    # Pre-existing entries and dynamic route args remain intact.
+    assert PreExistingState.get_full_name() in context.base_states
+    assert "keep_arg" in rx.State._dynamic_route_arg_types()
+    assert hasattr(rx.State, "keep_arg")
+    assert hasattr(istate_dynamic, pre_dynamic_name)
+
+
+def test_inject_html_meta_handles_whitespace_in_raw_block_closing_tags():
+    """Whitespace and newlines in script/style closing tags do not break head scanning."""
+    html_text = (
+        "<!doctype html><html><head>"
+        '<script>const x = "</head>";</script \n>'
+        '<style>.example::after { content: "</head>"; }</style \n>'
+        "<title>Old Title</title>"
+        "</head><body></body></html>"
+    )
+
+    updated = inject_html_meta(
+        html_text,
+        title="New Title",
+        description="New Description",
+    )
+
+    assert updated == (
+        "<!doctype html><html><head>"
+        '<script>const x = "</head>";</script \n>'
+        '<style>.example::after { content: "</head>"; }</style \n>'
+        "<title>New Title</title>"
+        '<meta name="description" content="New Description"/>'
+        "</head><body></body></html>"
+    )
+
+
+def test_empty_page_title_uses_default_title(tmp_path):
+    """An empty page title is treated as unset and uses the default title."""
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Empty Title"),
+        route="/empty-title",
+        title="",
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head>"
+        "<title>404: Page not found</title>"
+        "</head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: is_fallback,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    response = client.get("/empty-title")
+
+    assert response.status_code == 200
+    assert response.text == (
+        "<!doctype html><html><head>"
+        "<title>Testapp | Empty-Title</title>"
+        "</head><body>404</body></html>"
+    )
+
+
+def test_chained_on_load_events_preserve_python_argument_types(tmp_path):
+    """Chained EventSpec arguments preserve int, bool, None, and state-backed types."""
+
+    class TypedArgState(rx.State):
+        count: int = 1
+        state_step: int = 3
+        state_flag: bool = True
+        state_none: str | None = None
+        summary: str = ""
+        title: str = "Initial"
+
+        @rx.event
+        def start(self):
+            yield TypedArgState.increment(2)
+            yield TypedArgState.apply_typed(
+                TypedArgState.state_step,
+                False,
+                None,
+                TypedArgState.state_flag,
+                TypedArgState.state_none,
+                f"step-{TypedArgState.state_step}",
+            )
+
+        @rx.event
+        def increment(self, delta: int):
+            assert type(delta) is int
+            self.count += delta
+
+        @rx.event
+        def apply_typed(
+            self,
+            step: int,
+            lit_flag: bool,
+            lit_none: str | None,
+            st_flag: bool,
+            st_none: str | None,
+            label: str,
+        ):
+            assert type(step) is int
+            assert lit_flag is False
+            assert lit_none is None
+            assert st_flag is True
+            assert st_none is None
+            assert label == "step-3"
+            self.title = f"Count={self.count + step}"
+            self.summary = label
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Typed"),
+        route="/typed",
+        title=TypedArgState.title,
+        description=TypedArgState.summary,
+        on_load=TypedArgState.start,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    resp = client.get("/typed")
+    assert resp.status_code == 200
+    assert resp.text == (
+        "<!doctype html><html><head>"
+        "<title>Count=6</title>"
+        '<meta name="description" content="step-3"/>'
+        "</head><body>404</body></html>"
+    )
+
+
+def test_chained_event_with_unresolved_arg_is_skipped(tmp_path, caplog):
+    """Chained EventSpec with an unresolvable argument logs and is skipped."""
+
+    class UnresolvedArgState(rx.State):
+        flag: bool = True
+        called: bool = False
+        title: str = "Safe Fallback"
+
+        @rx.event
+        def start(self):
+            yield UnresolvedArgState.consume(rx.cond(UnresolvedArgState.flag, "a", "b"))
+
+        @rx.event
+        def consume(self, val: str):
+            self.called = True
+            self.title = f"Should Not Run: {val}"
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Unresolved"),
+        route="/unresolved",
+        title=UnresolvedArgState.title,
+        on_load=UnresolvedArgState.start,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    resp = client.get("/unresolved")
+    assert resp.status_code == 200
+    assert resp.text == (
+        "<!doctype html><html><head>"
+        "<title>Safe Fallback</title>"
+        "</head><body>404</body></html>"
+    )
+    assert "cannot resolve argument" in caplog.text
+
+
+def test_inject_html_meta_handles_end_tags_with_attributes_and_slashes():
+    """Browser-recognized script/style end tags with attributes or slashes are respected."""
+    html_text = (
+        "<!doctype html><html><head>"
+        "<!-- </head> -->"
+        '<script>const a = "</scriptx></head>";</SCRIPT data-end="1"\n>'
+        '<style>.x::after { content: "</head>"; }</style/attr>'
+        "<title>Old</title>"
+        "</HEAD ><body></body></html>"
+    )
+    updated = inject_html_meta(
+        html_text,
+        title="New Title",
+        description="New Desc",
+    )
+    assert updated == (
+        "<!doctype html><html><head>"
+        "<!-- </head> -->"
+        '<script>const a = "</scriptx></head>";</SCRIPT data-end="1"\n>'
+        '<style>.x::after { content: "</head>"; }</style/attr>'
+        "<title>New Title</title>"
+        '<meta name="description" content="New Desc"/>'
+        "</HEAD ><body></body></html>"
     )

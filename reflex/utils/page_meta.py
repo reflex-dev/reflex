@@ -7,9 +7,11 @@ import html
 import inspect
 import logging
 import re
+import threading
 from collections import deque
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from reflex_base import constants
 from reflex_base.components.component import Component
@@ -30,17 +32,88 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_RAW_HTML_BLOCK_PATTERN = (
+    r"<!--.*?-->|"
+    r"<script\b[^>]*>.*?</script(?:>|[\s/][^>]*>)|"
+    r"<style\b[^>]*>.*?</style(?:>|[\s/][^>]*>)"
+)
 _HEAD_CLOSE_SCAN_RE = re.compile(
-    r"<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|(</head\s*>)",
+    rf"{_RAW_HTML_BLOCK_PATTERN}|(</head(?:>|[\s/][^>]*>))",
     re.IGNORECASE | re.DOTALL,
 )
 _RAW_HTML_BLOCK_RE = re.compile(
-    r"<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>",
+    _RAW_HTML_BLOCK_PATTERN,
     re.IGNORECASE | re.DOTALL,
 )
 _TITLE_TAG_RE = re.compile(r"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
 _META_TAG_RE = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 _META_ON_LOAD_TIMEOUT_SECONDS = 5.0
+_META_SYNC_MAX_WORKERS = 4
+_UNRESOLVED = object()
+_meta_sync_lock = threading.Lock()
+_meta_sync_executor: ThreadPoolExecutor | None = None
+_meta_sync_semaphore = threading.Semaphore(_META_SYNC_MAX_WORKERS)
+_T = TypeVar("_T")
+
+
+def _get_meta_sync_executor() -> ThreadPoolExecutor:
+    """Return the lazily initialized bounded executor for sync metadata handlers.
+
+    Returns:
+        The shared ``ThreadPoolExecutor``.
+    """
+    global _meta_sync_executor
+    if _meta_sync_executor is None:
+        with _meta_sync_lock:
+            if _meta_sync_executor is None:
+                _meta_sync_executor = ThreadPoolExecutor(
+                    max_workers=_META_SYNC_MAX_WORKERS,
+                    thread_name_prefix="reflex-meta-on-load",
+                )
+    return _meta_sync_executor
+
+
+async def _run_in_meta_sync_pool(
+    fn: Callable[[], _T],
+    *,
+    route: str,
+    label: str,
+) -> tuple[bool, _T | None]:
+    """Run a synchronous callable in the bounded metadata worker pool.
+
+    Uses a non-blocking semaphore so timed-out worker threads still count
+    against capacity until they exit, preventing unbounded queueing or thread
+    creation.
+
+    Args:
+        fn: The zero-argument synchronous callable to run.
+        route: The matched route pattern (for logging).
+        label: Human-readable handler label (for logging).
+
+    Returns:
+        ``(acquired, result)``. ``acquired`` is False when all worker slots are
+        occupied and the call was skipped.
+    """
+    if not _meta_sync_semaphore.acquire(blocking=False):
+        logger.warning(
+            f"Metadata on_load sync worker capacity ({_META_SYNC_MAX_WORKERS}) "
+            f"exhausted while running {label} for route {route!r}; falling back."
+        )
+        return False, None
+
+    try:
+        future = _get_meta_sync_executor().submit(fn)
+    except Exception as err:
+        _meta_sync_semaphore.release()
+        logger.warning(
+            f"Failed to submit {label} for route {route!r} during metadata resolution: {err}"
+        )
+        return False, None
+
+    future.add_done_callback(lambda _: _meta_sync_semaphore.release())
+    return True, await asyncio.wrap_future(future)
+
+
 _ATTR_RE = re.compile(
     r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"""
 )
@@ -142,6 +215,56 @@ def _eval_meta_value(value: Any, root_state: BaseState | None) -> str | None:
     return None
 
 
+def _eval_event_arg(value: Any, root_state: BaseState | None) -> Any:
+    """Evaluate an EventSpec argument while preserving its Python type.
+
+    Args:
+        value: The raw or Var-wrapped event argument.
+        root_state: An initialized root state instance, or None if not needed.
+
+    Returns:
+        The resolved Python value, or ``_UNRESOLVED`` if it cannot be
+        resolved server-side.
+    """
+    if isinstance(value, str):
+        if constants.REFLEX_VAR_OPENING_TAG not in value:
+            return value
+        var = Var.create(value)
+        if isinstance(var, LiteralVar):
+            return value
+        value = var
+
+    if not isinstance(value, Var):
+        return value
+
+    if isinstance(value, LiteralVar):
+        return value._var_value
+
+    if isinstance(value, ConcatVarOperation):
+        parts: list[str] = []
+        for item in value._var_value:
+            resolved = _eval_event_arg(item, root_state)
+            if resolved is _UNRESOLVED:
+                return _UNRESOLVED
+            parts.append("" if resolved is None else str(resolved))
+        return "".join(parts)
+
+    if root_state is not None:
+        var_data = value._get_all_var_data()
+        if var_data and len(var_data.field_dependencies) == 1:
+            state_name, fields = next(iter(var_data.field_dependencies.items()))
+            if len(fields) == 1:
+                field_name = fields[0]
+                base_var = getattr(value, "_original", value)
+                if base_var._js_expr.endswith(f".{field_name}{FIELD_MARKER}"):
+                    if state_name == root_state.get_full_name():
+                        substate = root_state
+                    else:
+                        substate = root_state.get_substate(state_name.split("."))
+                    return getattr(substate, field_name)
+    return _UNRESOLVED
+
+
 def _decode_scope_headers(scope: Scope) -> dict[str, str]:
     """Decode ASGI scope headers into a lowercase-keyed dict.
 
@@ -237,45 +360,74 @@ async def _run_on_load_for_meta(
     root_state: BaseState,
     route: str,
     timeout_seconds: float | None = None,
-) -> None:
+) -> bool:
     """Execute a route's on_load handlers on an ephemeral state.
 
     Supports sync/async functions, generators/async generators, chained
     EventSpecs/EventHandlers, and EventCallbacks, bounded by ``timeout_seconds``.
-    Errors and timeouts are logged and swallowed so the initial HTML response
-    is still served.
+    Errors are logged and swallowed; timeouts or exhausted worker capacity
+    return ``False`` so the caller abandons ``root_state`` instead of reading
+    from a state that a worker thread may still be mutating.
 
     Args:
         app: The Reflex App instance.
         root_state: The ephemeral root state.
         route: The matched route pattern.
         timeout_seconds: Maximum total seconds allowed for on_load execution.
+
+    Returns:
+        True if all on_load handlers completed (or none existed), False if
+        execution timed out or was skipped due to exhausted worker capacity.
     """
     initial_events = app._load_events.get(route, ())
     if not initial_events:
-        return
+        return True
+
+    aborted = False
 
     async def _execute() -> None:
+        nonlocal aborted
         queue: deque[Any] = deque(initial_events)
         budget = 32
         while queue and budget > 0:
             load_event = queue.popleft()
             if isinstance(load_event, EventSpec):
                 handler = load_event.handler
-                args = tuple(
-                    _eval_meta_value(arg_val, root_state)
-                    if isinstance(arg_val, Var)
-                    else arg_val
-                    for _, arg_val in load_event.args
-                )
+                resolved_args: list[Any] = []
+                unresolved_arg = False
+                for arg_name, arg_val in load_event.args:
+                    resolved = _eval_event_arg(arg_val, root_state)
+                    if resolved is _UNRESOLVED:
+                        logger.warning(
+                            f"Skipping chained event {handler.fn.__qualname__} "
+                            f"for route {route!r}: cannot resolve argument "
+                            f"{arg_name!r} server-side."
+                        )
+                        unresolved_arg = True
+                        break
+                    resolved_args.append(resolved)
+                if unresolved_arg:
+                    continue
+                args = tuple(resolved_args)
             elif isinstance(load_event, EventHandler):
                 handler = load_event
                 args = ()
             elif isinstance(load_event, EventCallback):
                 try:
-                    cb_result = load_event()
-                    if inspect.isawaitable(cb_result):
-                        cb_result = await cb_result
+                    cb_func = getattr(load_event, "func", load_event)
+                    if inspect.iscoroutinefunction(cb_func):
+                        cb_result = await load_event()
+                    else:
+                        acquired, cb_result = await _run_in_meta_sync_pool(
+                            load_event,
+                            route=route,
+                            label="on_load callback",
+                        )
+                        if not acquired:
+                            aborted = True
+                            return
+                        if inspect.isawaitable(cb_result):
+                            cb_result = await cb_result
                     budget = _enqueue_returned_events(queue, cb_result, budget)
                 except Exception as err:
                     logger.warning(
@@ -295,18 +447,56 @@ async def _run_on_load_for_meta(
                     target_state = root_state
                 else:
                     target_state = root_state.get_substate(state_name.split("."))
-                result = handler.fn(target_state, *args)
-                if inspect.isasyncgen(result):
-                    async for yielded in result:
-                        budget = _enqueue_returned_events(queue, yielded, budget)
-                elif inspect.isawaitable(result):
-                    awaited = await result
-                    budget = _enqueue_returned_events(queue, awaited, budget)
-                elif inspect.isgenerator(result):
-                    for yielded in result:
-                        budget = _enqueue_returned_events(queue, yielded, budget)
+
+                if inspect.iscoroutinefunction(
+                    handler.fn
+                ) or inspect.isasyncgenfunction(handler.fn):
+                    result = handler.fn(target_state, *args)
+                    if inspect.isasyncgen(result):
+                        async for yielded in result:
+                            budget = _enqueue_returned_events(queue, yielded, budget)
+                    elif inspect.isawaitable(result):
+                        awaited = await result
+                        budget = _enqueue_returned_events(queue, awaited, budget)
+                    else:
+                        budget = _enqueue_returned_events(queue, result, budget)
                 else:
-                    budget = _enqueue_returned_events(queue, result, budget)
+
+                    def _invoke_sync(
+                        fn: Callable[..., Any] = handler.fn,
+                        state: BaseState = target_state,
+                        call_args: tuple[Any, ...] = args,
+                    ) -> tuple[str, Any]:
+                        res = fn(state, *call_args)
+                        if inspect.isgenerator(res):
+                            return ("gen", list(res))
+                        if inspect.isawaitable(res) or inspect.isasyncgen(res):
+                            return ("async", res)
+                        return ("value", res)
+
+                    acquired, sync_outcome = await _run_in_meta_sync_pool(
+                        _invoke_sync,
+                        route=route,
+                        label=handler.fn.__qualname__,
+                    )
+                    if not acquired or sync_outcome is None:
+                        aborted = True
+                        return
+                    kind, payload = sync_outcome
+                    if kind == "gen":
+                        for yielded in payload:
+                            budget = _enqueue_returned_events(queue, yielded, budget)
+                    elif kind == "async":
+                        if inspect.isasyncgen(payload):
+                            async for yielded in payload:
+                                budget = _enqueue_returned_events(
+                                    queue, yielded, budget
+                                )
+                        elif inspect.isawaitable(payload):
+                            awaited = await payload
+                            budget = _enqueue_returned_events(queue, awaited, budget)
+                    else:
+                        budget = _enqueue_returned_events(queue, payload, budget)
             except Exception as err:
                 logger.warning(
                     f"Failed to run on_load handler {handler.fn.__qualname__} "
@@ -323,6 +513,8 @@ async def _run_on_load_for_meta(
             f"Timed out after {effective_timeout}s running on_load handlers "
             f"for route {route!r} during metadata resolution."
         )
+        return False
+    return not aborted
 
 
 def _parse_meta_attrs(tag: str) -> dict[str, str]:
@@ -623,11 +815,17 @@ async def resolve_page_html_meta(
         root_state = app._state(_reflex_internal_init=True)
         router_data = _build_router_data(route, request_path, scope)
         root_state._update_router_vars(router_data, {})
-        await _run_on_load_for_meta(app, root_state, route)
+        completed = await _run_on_load_for_meta(app, root_state, route)
+        if not completed:
+            # Abandon the state passed to a timed-out or skipped worker thread
+            # and build a fresh state for fallback evaluation so the event loop
+            # never reads fields concurrently with a still-running worker.
+            root_state = app._state(_reflex_internal_init=True)
+            root_state._update_router_vars(router_data, {})
 
     raw_title = (
         page.title
-        if page.title is not None
+        if is_page_meta_set(page.title)
         else make_default_page_title(app_name, route)
     )
     resolved_title = _eval_meta_value(raw_title, root_state)

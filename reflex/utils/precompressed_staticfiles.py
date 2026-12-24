@@ -372,4 +372,6 @@ class PrecompressedStaticFiles(StaticFiles):
                         status_code=200,
                         headers={"Cache-Control": "no-store"},
                     )
+            if self.is_not_modified(response.headers, Headers(scope=scope)):
+                return NotModifiedResponse(response.headers)
         return response
