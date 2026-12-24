@@ -384,6 +384,24 @@ def test_isinstance_accepts_unchecked_protocol() -> None:
     assert not _isinstance(object(), CheckedReader, nested=1, treat_var_as_type=False)
 
 
+@pytest.mark.parametrize("typed_dict", [typing.TypedDict, TypedDict])
+def test_typehint_issubclass_typed_dict_superclass(typed_dict: Any) -> None:
+    """A TypedDict superclass is compared by its fields instead of raising."""
+    base = typed_dict("base", {"a": int})
+    child = typed_dict("child", {"a": int, "b": str})
+    optional = typed_dict("optional", {"a": int}, total=False)
+    other = typed_dict("other", {"a": str})
+
+    assert typehint_issubclass(child, base)
+    assert not typehint_issubclass(base, child)
+    assert not typehint_issubclass(optional, base)
+    assert not typehint_issubclass(other, base)
+    for plain in (int, dict, type(None)):
+        assert not typehint_issubclass(plain, base)
+    assert typehint_issubclass(str | None, str | base | None)
+    assert not typehint_issubclass(str | None, str | base)
+
+
 @pytest.mark.parametrize("alias_cls", _type_alias_types())
 def test_typehint_issubclass_resolves_type_alias(alias_cls: type) -> None:
     """typehint_issubclass resolves TypeAliasType on either side.
