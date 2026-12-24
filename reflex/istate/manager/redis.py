@@ -87,6 +87,10 @@ return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
 """
 
 
+# Raised when redis cannot be reached or written to.
+_UNREACHABLE_ERRORS = (RedisConnectionError, RedisTimeoutError, ReadOnlyError)
+
+
 async def enable_keyspace_notifications(
     redis: Redis, events: str = NOTIFY_KEYSPACE_EVENTS
 ) -> None:
@@ -316,9 +320,13 @@ class StateManagerRedis(StateManager):
     _cached_state_handoffs: dict[str, asyncio.Event] = dataclasses.field(
         default_factory=dict, init=False
     )
+    # Releases of locks whose acquisition may have succeeded without a reply.
+    _lock_releases: set[asyncio.Task] = dataclasses.field(
+        default_factory=set, init=False
+    )
     # Lock IDs whose acquisition failed because redis could not be reached or
-    # written. Their release and deregistration are skipped: they would most
-    # likely fail the same way, often after another round of retries.
+    # written. Their caller neither releases nor deregisters them: that would
+    # most likely fail the same way, often after another round of retries.
     _unreachable_lock_ids: set[bytes] = dataclasses.field(
         default_factory=set, init=False
     )
@@ -1032,11 +1040,18 @@ class StateManagerRedis(StateManager):
         """
         with self._note_unreachable(lock_id):
             acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-            return bool(
-                await acquire(
-                    _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+            try:
+                return bool(
+                    await acquire(
+                        _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+                    )
                 )
-            )
+            except (RedisConnectionError, RedisTimeoutError) as err:
+                # Only the reply may have been lost. A pool without a free
+                # connection never sent the command, though.
+                if err.args != ("No connection available.",):
+                    self._release_lock_in_background(lock_key, lock_id)
+                raise
 
     @contextlib.contextmanager
     def _note_unreachable(self, lock_id: bytes) -> Iterator[None]:
@@ -1053,7 +1068,7 @@ class StateManagerRedis(StateManager):
         """
         try:
             yield
-        except (RedisConnectionError, RedisTimeoutError, ReadOnlyError):
+        except _UNREACHABLE_ERRORS:
             self._unreachable_lock_ids.add(lock_id)
             raise
 
@@ -1260,19 +1275,20 @@ class StateManagerRedis(StateManager):
             # Waiters that leave while this one awaits count it as staying, so
             # deregister again once they are gone. A cancellation of this
             # cleanup, or redis being unreachable, leaves the registration to
-            # expire with its pexpire.
-            while (
-                self._n_lock_waiters(lock_key) <= 1
-                and lock_id not in self._unreachable_lock_ids
-            ):
-                await cast(
-                    "Awaitable[int]",
-                    self.redis.srem(lock_key + b"_waiters", self._instance_id),
-                )
-                if self._n_lock_waiters(lock_key) <= 1:
-                    break
-                # A waiter that queued meanwhile may have registered before the SREM.
-                await self._register_lock_contender(lock_key)
+            # expire with its pexpire, without failing a caller that got the lock.
+            with contextlib.suppress(*_UNREACHABLE_ERRORS):
+                while (
+                    self._n_lock_waiters(lock_key) <= 1
+                    and lock_id not in self._unreachable_lock_ids
+                ):
+                    await cast(
+                        "Awaitable[int]",
+                        self.redis.srem(lock_key + b"_waiters", self._instance_id),
+                    )
+                    if self._n_lock_waiters(lock_key) <= 1:
+                        break
+                    # A waiter that queued meanwhile may have registered before the SREM.
+                    await self._register_lock_contender(lock_key)
 
     async def _register_lock_contender(self, lock_key: bytes) -> None:
         """Register this instance as a contender for a lock for one lock expiration.
@@ -1413,7 +1429,7 @@ class StateManagerRedis(StateManager):
                 # The acquisition could not reach or write to redis, so a
                 # release would most likely fail the same way, often after
                 # another round of retries. A lock taken by an acquire whose
-                # reply was lost expires on its own.
+                # reply was lost is released in the background.
                 self._unreachable_lock_ids.discard(lock_id)
             else:
                 # A cancelled acquisition can have set the lock without
@@ -1472,6 +1488,32 @@ class StateManagerRedis(StateManager):
             await asyncio.shield(release(_RELEASE_LOCK_SCRIPT, 1, lock_key, lock_id))
             raise
 
+    def _release_lock_in_background(self, lock_key: bytes, lock_id: bytes) -> None:
+        """Release a lock that may be held, without making the caller wait.
+
+        If redis stays unreachable, the lock expires on its own.
+
+        Args:
+            lock_key: The redis key for the lock.
+            lock_id: The ID of the lock to release.
+        """
+        release = asyncio.create_task(
+            self._release_lock(lock_key, lock_id),
+            name=f"reflex_lock_release|{lock_key.decode()}|{lock_id.decode()}",
+        )
+        self._lock_releases.add(release)
+        release.add_done_callback(self._on_lock_released)
+
+    def _on_lock_released(self, release: asyncio.Task) -> None:
+        """Forget a finished background release and log its failure.
+
+        Args:
+            release: The finished release task.
+        """
+        self._lock_releases.discard(release)
+        if not release.cancelled() and (error := release.exception()) is not None:
+            logger.debug(f"{release.get_name()} failed: {error!r}")
+
     async def close(self):
         """Explicitly close the redis connection and connection_pool.
 
@@ -1494,6 +1536,7 @@ class StateManagerRedis(StateManager):
             await asyncio.gather(*self._local_leases.values(), return_exceptions=True)
             # Leases cancelled before they started flush in their own tasks.
             await asyncio.gather(*self._lease_cleanups, return_exceptions=True)
+            await asyncio.gather(*self._lock_releases, return_exceptions=True)
         finally:
             await self.redis.aclose(close_connection_pool=True)
 
