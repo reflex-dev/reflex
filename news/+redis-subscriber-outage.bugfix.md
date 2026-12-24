@@ -1,0 +1,1 @@
+Keep the token manager's two Redis pub/sub subscribers retrying until Redis is back, instead of giving up after an outage of about half a minute. If Redis kept its data, clients connected before the outage then get state updates from other backend workers again.
