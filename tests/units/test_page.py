@@ -151,3 +151,43 @@ def test_page_namespace_unknown_attribute_raises():
     page_module = importlib.import_module("reflex.page")
     with pytest.raises(AttributeError, match=r"reflex\.page"):
         _ = page_module.definitely_not_an_attribute
+
+
+def test_page_decorator_accepts_var_image_and_meta(
+    clean_registration_context: RegistrationContext,
+):
+    """@rx.page accepts Var for title, description, image, and meta without error."""
+
+    class MetaState(State):
+        title: str = "Title"
+        description: str = "Desc"
+        image: str = "https://example.com/og.png"
+
+    @page(
+        route="/article/[slug]/",
+        title=MetaState.title,
+        description=MetaState.description,
+        image=MetaState.image,
+        meta=[
+            {"name": "og:image", "content": MetaState.image},
+            {"name": "title", "content": MetaState.title},
+        ],
+    )
+    def article():
+        return text("Article")
+
+    entries = [
+        kwargs
+        for fn, kwargs in clean_registration_context.decorated_pages
+        if fn is article
+    ]
+    assert len(entries) == 1
+    kwargs = entries[0]
+    assert kwargs["route"] == "/article/[slug]/"
+    assert kwargs["title"] is MetaState.title
+    assert kwargs["description"] is MetaState.description
+    assert kwargs["image"] is MetaState.image
+    assert kwargs["meta"] == [
+        {"name": "og:image", "content": MetaState.image},
+        {"name": "title", "content": MetaState.title},
+    ]
