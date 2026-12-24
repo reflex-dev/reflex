@@ -301,7 +301,15 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The item from the object.
         """
-        return object_get_operation(self.__getitem__(key), default)  # pyright: ignore[reportUnknownMemberType,reportAttributeAccessIssue]
+        from reflex_base.components.component import BaseComponent
+
+        value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType,reportAttributeAccessIssue]
+        if isinstance(default, BaseComponent):
+            from reflex_components_core.core.cond import cond
+
+            return cond(value.is_not_none(), value, default)  # pyright: ignore[reportUnknownMemberType,reportReturnType]
+
+        return object_get_operation(value, default)
 
     # NoReturn is used here to catch when key value is Any
     @overload
@@ -717,8 +725,10 @@ def object_get_operation(value: Var, default: Var | Any):
         The item, or the default.
     """
     return var_operation_return(
-        js_expression=f"({value!s} ?? {default!s})",
-        var_type=unionize(value._var_type, default._var_type),
+        js_expression=f"(({value!s}) ?? ({default!s}))",
+        var_type=unionize(
+            types.value_inside_optional(value._var_type), default._var_type
+        ),
     )
 
 

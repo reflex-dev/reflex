@@ -1545,7 +1545,7 @@ def test_object_operations():
 def test_object_get_returns_falsy_values():
     """ObjectVar.get returns a present falsy value and defaults a None or missing one."""
     counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
-    assert str(counts.get("a", 5)) == '(counts?.["a"] ?? 5)'
+    assert str(counts.get("a", 5)) == '((counts?.["a"]) ?? (5))'
 
     items = {"zero": 0, "empty": "", "off": False, "list": [], "dict": {}, "none": None}
     object_var = LiteralObjectVar.create(items)
@@ -1576,6 +1576,35 @@ def test_object_get_returns_falsy_values():
         "default",
         "default",
     ]
+
+
+def test_object_get_optional_value():
+    """Only the default can make a coalesced optional value nullable."""
+    links = Var(_js_expr="links", _var_type=dict[str, str | None]).to(ObjectVar)
+    href = links.get("home", "/")
+    assert href._var_type is str
+    assert links.get("home")._var_type == str | None
+    rx.link("Home", href=href)
+
+
+def test_object_get_component_default():
+    """A component fallback keeps the result usable as a component."""
+    slots = Var(_js_expr="slots", _var_type=dict[str, str]).to(ObjectVar)
+    header = slots.get("header", rx.text("fallback"))
+    assert isinstance(header, rx.Component)
+    rx.cond(True, header)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("expression", ["0 || 2", "1 && 2", "true ? 2 : 3"])
+def test_object_get_default_expression(expression: str):
+    """Evaluate the entire default expression only for missing items."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    default = Var(_js_expr=expression, _var_type=int)
+    assert _eval_js_lines([
+        f"{{ const counts = {{a: 0}}; console.log({counts.get(key, default)!s}); }}"
+        for key in ("a", "missing")
+    ]) == [0, 2]
 
 
 def test_var_component():
