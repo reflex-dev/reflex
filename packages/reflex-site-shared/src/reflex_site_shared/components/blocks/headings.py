@@ -317,7 +317,7 @@ def _image_size(path: Path) -> dict[str, int]:
             sideways = "exif" in image.info and image.getexif().get(
                 ExifTags.Base.Orientation, 1
             ) in {5, 6, 7, 8}
-    except (OSError, ValueError, SyntaxError):
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return {}
     if sideways:
         width, height = height, width

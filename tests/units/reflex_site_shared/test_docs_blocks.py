@@ -61,6 +61,13 @@ def test_only_readable_local_images_reserve_their_space(
     assert doc_image(src).custom_attrs == attrs
 
 
+def test_an_oversized_image_has_no_size(assets: Path, monkeypatch: pytest.MonkeyPatch):
+    """Pillow refuses an image of too many pixels with an error of its own."""
+    Image.new("RGB", (40, 30)).save(assets / "shot.png")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    assert doc_image("/shot.png").custom_attrs == {}
+
+
 def test_a_language_alias_has_the_styles_of_the_language():
     """Styles select a sample by its full language name."""
     assert str(code_block("x = 1", "py")) == str(code_block("x = 1", "python"))

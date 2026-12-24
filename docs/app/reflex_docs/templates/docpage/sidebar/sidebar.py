@@ -252,8 +252,11 @@ flat_items = framework_pages + platform_pages
 
 
 def get_prev_next(url):
-    """Get the previous and next links in the sidebar."""
-    url = url.strip("/")
+    """Get the previous and next links in the sidebar.
+
+    A page with older releases has the links of the changelog it continues.
+    """
+    url = _OLDER_CHANGELOG.sub(r"\1", f"/{url.strip('/')}").strip("/")
     pages = (
         platform_pages
         if sections.docs_section(url) == sections.PLATFORM

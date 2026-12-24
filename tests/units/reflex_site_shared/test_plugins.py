@@ -204,8 +204,14 @@ def test_paint_first_holds_the_modules_of_each_page(tmp_path: Path):
     plain = _PRELOAD.format("modulepreload") + tail
     (tmp_path / "plain.html").write_text(plain, encoding="utf-8")
     # The fallback is blank until its modules run, so it must not wait for a paint.
-    fallback = f'<script type="module" async="">{_ENTRY}</script>'
-    (tmp_path / "__spa-fallback.html").write_text(fallback, encoding="utf-8")
+    # React Router renames it to index.html when the site is below a path.
+    fallback = (
+        '<script>window.__reactRouterContext = {"ssr":false,"isSpaMode":true};'
+        f'</script><script type="module" async="">{_ENTRY}</script>'
+    )
+    fallbacks = [tmp_path / name for name in ("__spa-fallback.html", "index.html")]
+    for path in fallbacks:
+        path.write_text(fallback, encoding="utf-8")
 
     PaintFirstPlugin().post_build(static_dir=tmp_path)
 
@@ -214,7 +220,7 @@ def test_paint_first_holds_the_modules_of_each_page(tmp_path: Path):
         f"{_ENTRY}</script>{plugins._START_AFTER_PAINT}{tail}"
     )
     assert (tmp_path / "plain.html").read_text(encoding="utf-8") == plain
-    assert (tmp_path / "__spa-fallback.html").read_text(encoding="utf-8") == fallback
+    assert [path.read_text(encoding="utf-8") for path in fallbacks] == [fallback] * 2
 
 
 @_needs_node
@@ -322,7 +328,7 @@ const values = responsiveValues([
 ]);
 const rule = (selector, parent) => ({
   selector,
-  nodes: [{ value: selector.endsWith("-w") ? `var(--width-${selector.slice(1, 3)})` : "0" }],
+  nodes: [{ value: /-(w|m)$/.test(selector) ? `var(--size-${selector.slice(1, 3)})` : "0" }],
   get selectors() { return this.selector.split(", "); },
   set selectors(items) { this.selector = items.join(", "); },
   parent,
@@ -341,6 +347,8 @@ media(".md\\:rt-r-m-9");
 media(".lg\\:rt-r-m-3", ".lg\\:rt-r-mt-auto", ".lg\\:rt-r-w");
 media(".xs\\:rt-r-w");
 media(".xl\\:rt-r-w");
+// A margin is set by the first rule and applied by the second one.
+media(".lg\\:rt-r-m", ".lg\\:rt-r-m, .lg\\:rt-r-m-1");
 root.walkRules = (visit) =>
   root.nodes.flatMap((node) => node.nodes).forEach((node) => visit(node));
 pruneBreakpoints(root, values);
@@ -359,5 +367,31 @@ console.log(JSON.stringify([
             [".md\\:rt-r-m-9"],
             [".lg\\:rt-r-mt-auto", ".lg\\:rt-r-w"],
             [".xl\\:rt-r-w"],
+            [".lg\\:rt-r-m", ".lg\\:rt-r-m"],
         ],
+    ]
+
+
+@_needs_node
+def test_assets_are_scanned_when_a_wrapper_imports_radix():
+    """Breakpoints can pass through local components on their way to Radix."""
+    module = plugins._SOURCE_DIR / plugins._PRUNE_BREAKPOINTS
+    output = _run_node(
+        """
+const { radixSources } = await import(process.argv[1]);
+console.log(JSON.stringify(radixSources([
+  ["public/Page.jsx", 'import { Card } from "./Card";'],
+  ["public/Card.jsx", 'import { Layout } from "$/public/layout";'],
+  ["public/layout/index.jsx", 'import { Box } from "@radix-ui/themes";'],
+  ["public/Lazy.jsx", 'const Card = lazy(() => import("./Card.jsx"));'],
+  ["public/Button.tsx", 'const sizes = { sm: "px-4" };'],
+])));
+""",
+        module.as_uri(),
+    )
+    assert json.loads(output) == [
+        'import { Box } from "@radix-ui/themes";',
+        'import { Layout } from "$/public/layout";',
+        'import { Card } from "./Card";',
+        'const Card = lazy(() => import("./Card.jsx"));',
     ]

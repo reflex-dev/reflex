@@ -11,7 +11,7 @@ from typing import Any
 from reflex_base.config import get_config
 from reflex_base.plugins import Plugin
 
-from reflex.constants import Dirs, ReactRouter
+from reflex.constants import Dirs
 from reflex_site_shared.docs import DocsPage, DocsSiteConfig, discover_docs
 from reflex_site_shared.docs.markdown import strip_doc_tests
 
@@ -62,6 +62,10 @@ _START_AFTER_PAINT = """<script>(() => {
   }).observe({ type: "paint", buffered: true });
   setTimeout(start, 2000);
 })();</script>"""
+
+
+# React Router's own note in the page that serves unmatched routes.
+_SPA_FALLBACK_MARKER = '"isSpaMode":true'
 
 
 def _start_after_paint(html: str) -> str:
@@ -266,10 +270,11 @@ class PaintFirstPlugin(Plugin):
             context: Post-build plugin context containing ``static_dir``.
         """
         for path in Path(context["static_dir"]).rglob("*.html"):
-            # It is blank until its modules run, so there is no paint to wait for.
-            if path.name == ReactRouter.SPA_FALLBACK:
-                continue
             html = path.read_text(encoding="utf-8")
+            # It is blank until its modules run, so there is no paint to wait for.
+            # A site below a path has it at index.html, which becomes 404.html.
+            if _SPA_FALLBACK_MARKER in html:
+                continue
             if (page := _start_after_paint(html)) != html:
                 path.write_text(page, encoding="utf-8")
 

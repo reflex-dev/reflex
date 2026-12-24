@@ -596,3 +596,17 @@ def test_platform_pager_stays_within_the_platform_tab():
     ]
     assert get_prev_next("/platform/") == (None, platform_pages[1])
     assert get_prev_next(platform_pages[-1].link) == (platform_pages[-2], None)
+
+
+def test_older_releases_have_the_pager_of_their_changelog():
+    """Every page that continues a changelog leads on to the same neighbors."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import get_prev_next
+
+    for changelog, older in (
+        ("/changelog/", "/changelog/older"),
+        ("/changelog/reflex-base/", "/changelog/reflex-base-older"),
+    ):
+        links = get_prev_next(changelog)
+        assert links != (None, None)
+        for route in (f"{older}/", f"{older}-2/", f"{older}-3/"):
+            assert get_prev_next(route) == links
