@@ -3884,3 +3884,41 @@ async def test_health_probe_does_not_retry(
         assert client.connection_pool.connection_kwargs["retry"].get_retries() == 0
     finally:
         await prerequisites.close_health_redis()
+
+
+def test_process_directory_skips_virtualenvs(temp_directory):
+    """Files in a virtualenv inside the app are left untouched."""
+    venv = temp_directory / ".venv"
+    venv.mkdir()
+    (venv / "pyvenv.cfg").touch()
+    vendored = venv / "lib" / "site-packages" / "pkg.py"
+    vendored.parent.mkdir(parents=True)
+    vendored.write_text("from foo import thing\n")
+    plain_venv = temp_directory / "env"
+    plain_venv.mkdir()
+    (plain_venv / "pyvenv.cfg").touch()
+    (plain_venv / "other.py").write_text("from foo import thing\n")
+    app_file = temp_directory / "foo" / "foo.py"
+    app_file.parent.mkdir()
+    app_file.write_text("from foo import thing\n")
+
+    process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
+
+    assert vendored.read_text() == "from foo import thing\n"
+    assert (plain_venv / "other.py").read_text() == "from foo import thing\n"
+    assert app_file.read_text() == "from bar import thing\n"
+
+
+def test_process_directory_renames_app_at_virtualenv_root(temp_directory):
+    """Creating a virtualenv with python -m venv . must not hide the app."""
+    (temp_directory / "pyvenv.cfg").touch()
+    config = temp_directory / "rxconfig.py"
+    config.write_text('config = rx.Config(app_name="foo")\n')
+    app_file = temp_directory / "foo" / "foo.py"
+    app_file.parent.mkdir()
+    app_file.write_text("from foo import thing\n")
+
+    process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
+
+    assert config.read_text() == 'config = rx.Config(app_name="bar")\n'
+    assert app_file.read_text() == "from bar import thing\n"
