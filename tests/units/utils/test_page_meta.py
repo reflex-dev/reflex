@@ -886,6 +886,43 @@ def test_sync_handler_and_sync_generator_timeout_and_success(tmp_path, monkeypat
         release_slow.set()
 
 
+def test_sync_meta_pool_propagates_and_isolates_contextvars(monkeypatch):
+    """Sync metadata workers inherit their caller's ContextVar context."""
+    import asyncio
+    import contextvars
+
+    from reflex.utils import page_meta
+
+    request_id = contextvars.ContextVar("request_id", default="missing")
+
+    async def run_with_context(value: str) -> str:
+        token = request_id.set(value)
+        try:
+            acquired, result = await page_meta._run_in_meta_sync_pool(
+                request_id.get,
+                route="/context",
+                label="contextvar-test",
+            )
+            assert acquired is True
+            assert request_id.get() == value
+            assert result == value
+            assert result is not None
+            return result
+        finally:
+            request_id.reset(token)
+
+    async def run_concurrently():
+        return await asyncio.gather(
+            run_with_context("request-1"),
+            run_with_context("request-2"),
+        )
+
+    results = asyncio.run(run_concurrently())
+
+    assert results == ["request-1", "request-2"]
+    assert request_id.get() == "missing"
+
+
 def test_concurrent_blocking_sync_requests_and_capacity_exhaustion(
     tmp_path, monkeypatch
 ):
@@ -1040,6 +1077,8 @@ def test_timeout_abandons_mutated_state_and_does_not_leak_permits(
 
         release_worker.set()
         assert worker_finished.wait(timeout=2.0)
+        assert test_sem.acquire(timeout=2.0) is True
+        test_sem.release()
 
         # Once the worker exits, the permit is released and a subsequent request succeeds.
         monkeypatch.setattr(page_meta, "_META_ON_LOAD_TIMEOUT_SECONDS", 1.0)
@@ -1380,3 +1419,50 @@ def test_inject_html_meta_handles_end_tags_with_attributes_and_slashes():
         '<meta name="description" content="New Desc"/>'
         "</HEAD ><body></body></html>"
     )
+
+
+def test_partial_sync_on_load_handler_updates_title(tmp_path, caplog):
+    """Synchronous on_load EventHandler wrapping functools.partial runs without AttributeError."""
+    from reflex_base.event import EventHandler
+
+    class PartialState(rx.State):
+        title: str = "Initial Title"
+
+    def _set_title(state: PartialState, new_title: str) -> None:
+        state.title = new_title
+
+    partial_handler = EventHandler(
+        fn=functools.partial(_set_title, new_title="Partial Updated Title"),
+        state=PartialState,
+    )
+
+    app = rx.App()
+    app.add_page(
+        lambda: rx.text("Partial"),
+        route="/partial",
+        title=PartialState.title,
+        on_load=partial_handler,
+    )
+
+    (tmp_path / "404.html").write_text(
+        "<!doctype html><html><head><title>404: Page not found</title></head><body>404</body></html>",
+        encoding="utf-8",
+    )
+
+    static_app = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=app.router,
+        html_transformer=functools.partial(resolve_page_html_meta, app, "TestApp"),
+        should_transform_html=lambda route, is_fallback: True,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_app)]))
+
+    resp = client.get("/partial")
+    assert resp.status_code == 200
+    assert resp.text == (
+        "<!doctype html><html><head>"
+        "<title>Partial Updated Title</title>"
+        "</head><body>404</body></html>"
+    )
+    assert "__qualname__" not in caplog.text

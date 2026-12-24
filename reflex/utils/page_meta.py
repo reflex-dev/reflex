@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import html
 import inspect
 import logging
@@ -101,12 +102,15 @@ async def _run_in_meta_sync_pool(
         )
         return False, None
 
+    context = contextvars.copy_context()
+
     try:
-        future = _get_meta_sync_executor().submit(fn)
+        future = _get_meta_sync_executor().submit(context.run, fn)
     except Exception as err:
         _meta_sync_semaphore.release()
         logger.warning(
-            f"Failed to submit {label} for route {route!r} during metadata resolution: {err}"
+            f"Failed to submit {label} for route {route!r} "
+            f"during metadata resolution: {err}"
         )
         return False, None
 
@@ -477,7 +481,7 @@ async def _run_on_load_for_meta(
                     acquired, sync_outcome = await _run_in_meta_sync_pool(
                         _invoke_sync,
                         route=route,
-                        label=handler.fn.__qualname__,
+                        label=getattr(handler.fn, "__qualname__", repr(handler.fn)),
                     )
                     if not acquired or sync_outcome is None:
                         aborted = True
