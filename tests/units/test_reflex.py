@@ -1478,24 +1478,165 @@ def test_run_prod_force_exits_on_a_later_repeat(tmp_path, sig):
                 os.kill(worker, signal.SIGKILL)
 
 
-@pytest.mark.parametrize("use_granian", [True, False])
-def test_run_prod_takes_signals_for_granian_only(
-    mocker: MockerFixture, patched_production_startup, use_granian: bool
-):
-    """Only a granian backend, which runs in this process, gets the force path.
+_STUCK_PROD_SUBPROCESS_SCRIPT = """
+import os, signal, subprocess, sys, time
+from unittest import mock
 
-    A gunicorn or uvicorn server is a subprocess: the run keeps the signal
-    handlers it had and passes no shutdown callback.
-    """
-    mocker.patch("reflex.utils.exec.should_use_granian", return_value=use_granian)
+from reflex_base import constants
+
+from reflex import reflex
+from reflex.utils import exec, processes, telemetry
+
+CHILD_CODE = '''
+import os, signal, subprocess, sys, time
+stopped = False
+def handle_term(*_):
+    global stopped
+    stopped = True
+signal.signal(signal.SIGTERM, handle_term)
+worker = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(60)"],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+)
+print(f"ready:{os.getpid()}:{worker.pid}", flush=True)
+if os.environ.get("STUCK_CLEANUP"):
+    while True:
+        time.sleep(1)
+while not stopped:
+    time.sleep(0.05)
+worker.terminate()
+worker.wait()
+'''
+
+
+def fake_new_process(args, **kwargs):
+    return subprocess.Popen(
+        [sys.executable, "-c", CHILD_CODE],
+        env={**os.environ, **(kwargs.get("env") or {})},
+    )
+
+
+with (
+    mock.patch.object(reflex, "get_config"),
+    mock.patch.object(reflex, "_skip_compile"),
+    mock.patch.object(telemetry, "_process_event"),
+    mock.patch.object(exec, "notify_app_running"),
+    mock.patch.object(exec, "notify_frontend"),
+    mock.patch.object(exec, "get_app_instance", return_value="app:app"),
+    mock.patch.object(exec, "_get_backend_workers", return_value=1),
+    mock.patch.object(processes, "new_process", fake_new_process),
+):
+    reflex._run_prod(constants.RunningMode.BACKEND_ONLY, 8000, "127.0.0.1")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+def test_run_prod_subprocess_force_exits_on_a_later_repeat(tmp_path, sig):
+    """Gunicorn/uvicorn subprocess backend forwards shutdown and forces on repeat."""
+    script = tmp_path / "stuck_subproc_prod.py"
+    script.write_text(_STUCK_PROD_SUBPROCESS_SCRIPT)
+    proc = subprocess.Popen(
+        [sys.executable, str(script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        env={
+            **os.environ,
+            environment.REFLEX_USE_GRANIAN.name: "false",
+            "STUCK_CLEANUP": "1",
+        },
+    )
+    pids: list[int] = []
+    try:
+        line = _read_line(proc)
+        assert line.startswith("ready:"), line
+        _, master_pid, worker_pid = line.strip().split(":")
+        pids = [int(master_pid), int(worker_pid)]
+
+        proc.send_signal(sig)
+        # First signal must wait for the master rather than exiting at once; a
+        # repeat inside the ignore window is dropped.
+        time.sleep(0.2)
+        assert proc.poll() is None
+        proc.send_signal(sig)
+        time.sleep(0.3)
+        assert proc.poll() is None
+
+        time.sleep(reflex._REPEAT_IGNORE_SECONDS)
+        proc.send_signal(sig)
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 128 + sig
+        assert proc.stderr is not None
+        assert proc.stderr.read() == b"Forced exit: the cleanup did not finish.\n"
+        for pid in pids:
+            _assert_gone(pid, f"the forced exit left subprocess {pid} running")
+    finally:
+        proc.kill()
+        proc.wait()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+def test_run_prod_subprocess_exits_zero_on_clean_shutdown(tmp_path, sig):
+    """A single SIGINT or SIGTERM stops the subprocess backend cleanly and exits 0."""
+    script = tmp_path / "clean_subproc_prod.py"
+    script.write_text(_STUCK_PROD_SUBPROCESS_SCRIPT)
+    env = {**os.environ, environment.REFLEX_USE_GRANIAN.name: "false"}
+    env.pop("STUCK_CLEANUP", None)
+    proc = subprocess.Popen(
+        [sys.executable, str(script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        env=env,
+    )
+    pids: list[int] = []
+    try:
+        line = _read_line(proc)
+        assert line.startswith("ready:"), line
+        _, master_pid, worker_pid = line.strip().split(":")
+        pids = [int(master_pid), int(worker_pid)]
+
+        proc.send_signal(sig)
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 0
+        for pid in pids:
+            _assert_gone(pid, f"clean shutdown left subprocess {pid} running")
+    finally:
+        proc.kill()
+        proc.wait()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize(
+    ("runner_name", "running_mode", "launcher"),
+    [
+        ("_run_prod", constants.RunningMode.BACKEND_ONLY, "backend_prod"),
+        ("_run_prod", constants.RunningMode.FRONTEND_ONLY, "frontend"),
+        ("_run_preview", constants.RunningMode.FRONTEND_ONLY, "frontend"),
+    ],
+)
+def test_run_prod_takes_signals(
+    mocker: MockerFixture,
+    patched_production_startup,
+    runner_name: str,
+    running_mode: constants.RunningMode,
+    launcher: str,
+):
+    """Production and frontend-only preview runs install ``_shutdown_signals``."""
     before = signal.getsignal(signal.SIGINT)
     seen = []
 
     def serve(*_args, on_shutdown):
-        """Record what the backend runs under.
+        """Record the active signal state while the server runs.
 
         Args:
-            _args: The backend's positional arguments, unused.
+            _args: The server positional arguments, unused.
             on_shutdown: The shutdown callback the run passed.
         """
         seen.append((
@@ -1503,11 +1644,11 @@ def test_run_prod_takes_signals_for_granian_only(
             on_shutdown is None,
         ))
 
-    patched_production_startup["backend_prod"].side_effect = serve
+    patched_production_startup[launcher].side_effect = serve
 
-    reflex._run_prod(constants.RunningMode.BACKEND_ONLY, 8000, "127.0.0.1")
+    getattr(reflex, runner_name)(running_mode, 8000, "127.0.0.1")
 
-    assert seen == [(not use_granian, not use_granian)]
+    assert seen == [(False, False)]
     assert signal.getsignal(signal.SIGINT) is before
 
 
@@ -2056,3 +2197,32 @@ def test_backend_only_startup_does_not_lock_frontend(
     )
     if runner_name == "_run_preview":
         patched_production_startup["mount_frontend"].assert_called_once_with(False)
+
+
+@pytest.mark.parametrize(
+    ("env", "mode", "reload_active"),
+    [
+        (constants.Env.DEV, constants.RunningMode.FULLSTACK, True),
+        (constants.Env.PREVIEW, constants.RunningMode.FULLSTACK, True),
+        (constants.Env.PROD, constants.RunningMode.FULLSTACK, False),
+        (constants.Env.DEV, constants.RunningMode.BACKEND_ONLY, False),
+        (constants.Env.DEV, constants.RunningMode.FRONTEND_ONLY, False),
+    ],
+)
+def test_run_exports_reload_flag_before_initial_compile(
+    env, mode, reload_active, monkeypatch, mocker
+):
+    """The forkserver inherits its environment before the backend starts."""
+    from reflex.utils import exec
+
+    monkeypatch.setenv("REFLEX_BACKEND_START_METHOD", "forkserver")
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "0")
+    flag = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE
+    monkeypatch.setenv(flag.name, str(not reload_active))
+    monkeypatch.setenv("REFLEX_ENV_MODE", "dev")
+    monkeypatch.setenv(environment.REFLEX_GENERATED_SECRET_KEY.name, "")
+    mocker.patch.object(reflex, "get_config")
+    mocker.patch.object(exec, "output_system_info", side_effect=SystemExit)
+    with pytest.raises(SystemExit):
+        reflex._run(env=env, running_mode=mode)
+    assert flag.get() is reload_active

@@ -263,6 +263,28 @@ def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, 
     assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
 
 
+def test_compile_app_backend_only_does_not_ask_the_app_to_compile(tmp_path, mocker):
+    """Backend-only startup evaluates pages without consulting compile markers.
+
+    Args:
+        tmp_path: Temporary backend directory.
+        mocker: Backend path and compile probe doubles.
+    """
+    from reflex.app import App
+
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
+    app = App(enable_state=False)
+    app.add_page(lambda: rx.el.div("Report"), route="/report")
+    should_compile = mocker.patch.object(app, "_should_compile", return_value=True)
+
+    assert compiler.compile_app(app, use_rich=False, backend_only=True) is False
+
+    assert should_compile.call_count == 0
+    assert app._pages == {}
+    assert app._evaluated_pages == {"report", constants.Page404.SLUG}
+    assert not (tmp_path / constants.Dirs.STATEFUL_PAGES).exists()
+
+
 @pytest.mark.parametrize(
     ("fields", "test_default", "test_rest"),
     [
@@ -2928,7 +2950,13 @@ def test_incremental_compile_runs_plugin_outputs(
         compile_daemon, "compiled_in_predicting_child", return_value=False
     )
     (tmp_path / "page.txt").write_text("base!")
+    # Older manifests can omit PostCSS even when a removed plugin edited it.
+    postcss = tmp_path / constants.Dirs.POSTCSS_JS
+    postcss.write_text("stale")
     assert compiler.compile_app(app, use_rich=False)
+    assert postcss.read_text() == (
+        constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+    ).read_text(encoding="utf-8")
     assert (tmp_path / "asset.txt").read_text() == "asset"
     assert (tmp_path / "task.txt").read_text() == "task"
     assert (tmp_path / "page.txt").read_text() == ("new!" if fresh_page else "base!")
