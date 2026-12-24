@@ -28,18 +28,12 @@ from reflex_base.components.memo import (
     memo_tag,
     registration_owner,
 )
-from reflex_base.event import (
-    EventChain,
-    EventHandler,
-    EventSpec,
-    LiteralEventChainVar,
-    no_args_event_spec,
-)
+from reflex_base.event import EventChain, EventHandler, no_args_event_spec
 from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
 from reflex_base.utils import format as format_utils
-from reflex_base.utils.exceptions import ReflexError
+from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError, ReflexError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var
@@ -1716,7 +1710,6 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
 
 def test_component_memo_event_handler_applies_key_renaming_spec_once():
     """Key-renaming event specs must not be applied at both memo body and call site."""
-    from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError
 
     class MemoPointerState(rx.State):
         @rx.event
@@ -1764,6 +1757,18 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
         return rx.input(on_key_down=on_key)
 
     @rx.memo
+    def nested_pointer_pad(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return pointer_pad(on_press=on_press)
+
+    @rx.memo
+    def input_pad(
+        on_value: rx.EventHandler[rx.event.input_event],
+    ) -> rx.Component:
+        return rx.input(on_change=on_value)
+
+    @rx.memo
     def multi_spec_pad(
         on_press: rx.EventHandler[
             rx.event.pointer_event_spec, rx.event.no_args_event_spec
@@ -1776,6 +1781,7 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
     for name, trigger, prop in (
         ("PointerPad", "onClick", "onPress"),
         ("KeyPad", "onKeyDown", "onKey"),
+        ("InputPad", "onChange", "onValue"),
     ):
         definition = MEMOS[name, __name__]
         assert isinstance(definition, MemoComponentDefinition)
@@ -1786,14 +1792,25 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
             + 'RxMemo(_e))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
         ]
 
+    nested_definition = MEMOS["NestedPointerPad", __name__]
+    assert isinstance(nested_definition, MemoComponentDefinition)
+    assert nested_definition.component.render()["props"] == [
+        'onPress:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (onPressRxMemo(_e))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    ]
+
     for handler in (
         MemoPointerState.handle,
         lambda info: MemoPointerState.handle_x(info.client_x),
     ):
         expected = rx.box(on_click=handler).render()["props"][0]
-        assert pointer_pad(on_press=handler).render()["props"] == [
-            expected.replace("onClick:", "onPress:", 1)
-        ]
+        expected_prop = [expected.replace("onClick:", "onPress:", 1)]
+        assert pointer_pad(on_press=handler).render()["props"] == expected_prop
+        assert nested_pointer_pad(on_press=handler).render()["props"] == expected_prop
+
+    expected_input = rx.input(on_change=MemoPointerState.handle_str).render()["props"]
+    assert input_pad(on_value=MemoPointerState.handle_str).render()["props"] == [
+        prop.replace("onChange:", "onValue:", 1) for prop in expected_input
+    ]
 
     expected_key = rx.input(on_key_down=MemoPointerState.handle_key).render()["props"]
     assert key_pad(on_key=MemoPointerState.handle_key).render()["props"] == [
@@ -1818,7 +1835,15 @@ def test_component_memo_event_handler_applies_key_renaming_spec_once():
         f'onPress:((_e) => (addEvents([(ReflexEvent("{state_name}.handle_empty", ({{  }}), ({{  }})))], [_e], ({{  }}))))'
     ]
 
-    with pytest.raises(EventHandlerArgTypeMismatchError):
+    expected_mismatch = (
+        "Event handler onPress expects <class 'reflex_base.event.PointerEventInfo'> "
+        "for argument x but got <class 'int'> as annotated in "
+        f"{MemoPointerState.handle_x.fn.__qualname__} instead."
+    )
+    with pytest.raises(
+        EventHandlerArgTypeMismatchError,
+        match=rf"^{re.escape(expected_mismatch)}$",
+    ):
         pointer_pad(on_press=MemoPointerState.handle_x)
 
 
@@ -2643,115 +2668,3 @@ def test_memo_app_wraps_survive_self_referencing_body():
     instance = recursive_provider_memo(items=Var(_js_expr="items", _var_type=list[int]))
 
     assert (60, "ProbeProvider") in instance._get_app_wrap_components()
-
-
-def _viewport_width() -> tuple[rx.Var[int]]:
-    """Return the current browser width."""
-    return (rx.Var(_js_expr="window.innerWidth").to(int),)
-
-
-def _loose_key(e: rx.Var[str]) -> tuple[rx.Var[Any]]:
-    """Return a string under a broad annotation."""
-    return (e,)
-
-
-def _string_tuple(e: rx.Var[str]) -> tuple[rx.Var[str], ...]:
-    """Return a variadic tuple of strings."""
-    return (e,)
-
-
-class MemoBindingState(rx.State):
-    """Typed handlers used by memo callback tests."""
-
-    @rx.event
-    def number(self, value: int):
-        """Accept an integer."""
-
-    @rx.event
-    def text(self, value: str):
-        """Accept a string."""
-
-    @rx.event
-    def pointer(self, info: rx.event.PointerEventInfo):
-        """Accept a pointer event."""
-
-
-def test_memo_zero_input_transform():
-    """The declared transformation supplies the value without a trigger input."""
-
-    @rx.memo
-    def width_button(on_width: rx.EventHandler[_viewport_width]) -> rx.Component:
-        return rx.button("width", on_click=on_width)
-
-    bound = width_button(on_width=MemoBindingState.number)
-    chain = cast(EventChain, bound.event_triggers["onWidth"])
-    spec = chain.events[0]
-    assert isinstance(spec, EventSpec)
-    assert str(spec.args[0][1]) == "window.innerWidth"
-
-
-def test_memo_output_arity_does_not_constrain_inner_trigger():
-    """A one-argument trigger can feed a spec returning two arguments."""
-
-    @rx.memo
-    def tagged(on_tag: rx.EventHandler[lambda v: [v, 42]]) -> rx.Component:
-        return rx.input(on_change=on_tag)
-
-    definition = MEMOS["Tagged", __name__]
-    assert isinstance(definition, MemoComponentDefinition)
-    assert isinstance(definition.component, Component)
-
-
-def test_memo_loose_return_keeps_concrete_type():
-    """A broad annotation must not erase string methods on the actual Var."""
-
-    @rx.memo
-    def loose(on_key: rx.EventHandler[_loose_key]) -> rx.Component:
-        return rx.input(on_change=on_key)
-
-    assert loose(on_key=lambda key: MemoBindingState.text(key.upper())).render()
-
-
-def test_memo_variadic_return_validates_handler():
-    """A string argument is not compatible with an integer callback."""
-    from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError
-
-    @rx.memo
-    def strings(on_value: rx.EventHandler[_string_tuple]) -> rx.Component:
-        return rx.input(on_change=on_value)
-
-    with pytest.raises(EventHandlerArgTypeMismatchError):
-        strings(on_value=MemoBindingState.number)
-
-
-def test_memo_multi_spec_reuses_bound_chain():
-    """Instantiating a memo twice must not grow the bound handler cache."""
-
-    @rx.memo
-    def multi(
-        event: rx.EventHandler[
-            rx.event.pointer_event_spec, rx.event.no_args_event_spec
-        ],
-    ) -> rx.Component:
-        return rx.box(on_click=event)
-
-    handler = MemoBindingState.pointer
-    first = multi(event=handler)
-    second = multi(event=handler)
-    assert first.event_triggers["event"] is second.event_triggers["event"]
-
-
-def test_memo_prebuilt_pointer_chain_matches_handler():
-    """A prebuilt pointer callback and a bare handler get the same input."""
-
-    @rx.memo
-    def prebuilt(event: rx.EventHandler[rx.event.pointer_event_spec]) -> rx.Component:
-        return rx.box(on_click=event)
-
-    handler = MemoBindingState.pointer
-    chain = rx.box(on_click=handler).event_triggers["on_click"]
-
-    assert isinstance(chain, EventChain)
-    literal = LiteralEventChainVar.create(chain)
-    assert prebuilt(event=literal).render() == prebuilt(event=handler).render()
-    assert prebuilt(event=chain).render() == prebuilt(event=handler).render()

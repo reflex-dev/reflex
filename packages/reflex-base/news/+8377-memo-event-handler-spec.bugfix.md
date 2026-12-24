@@ -1,1 +1,1 @@
-Event handlers passed to `@rx.memo` component props with key-renaming or multi-argument specs now receive all arguments intact instead of re-applying the spec at the call site.
+An `@rx.memo` event handler prop bound to a trigger with the same spec, such as `rx.EventHandler[rx.event.pointer_event_spec]` on `on_click`, no longer applies the spec twice, which delivered `None` for the fields the spec renames.

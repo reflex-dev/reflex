@@ -295,6 +295,7 @@ BACKGROUND_TASK_MARKER = "_reflex_background_task"
 SUPERSEDES_MARKER = "_reflex_supersedes"
 EVENT_ACTIONS_MARKER = "_rx_event_actions"
 _UNDECORATED_STATE_METHOD_MARKER = "_rx_undecorated_state_method"
+_MEMO_EVENT_SPEC_MARKER = "_rx_memo_spec"
 # How to fix a reference to an undecorated state method; ends its error.
 _UNDECORATED_STATE_METHOD_HINT = (
     "Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, "
@@ -2787,6 +2788,14 @@ def event_args_signature(value: Var) -> tuple[str, ...]:
     return signature[: last + 1]
 
 
+def _args_spec_params_and_signature(
+    arg_spec: ArgsSpec,
+) -> tuple[list[str], tuple[str, ...]]:
+    """Return the positional parameter names and JS arg names for an ArgsSpec."""
+    names = inspect.getfullargspec(arg_spec).args
+    return names, tuple(f"_{name}" for name in names)
+
+
 @lru_cache
 def parse_args_spec(arg_spec: ArgsSpec | Sequence[ArgsSpec]):
     """Parse the args provided in the ArgsSpec of an event trigger.
@@ -2804,8 +2813,7 @@ def parse_args_spec(arg_spec: ArgsSpec | Sequence[ArgsSpec]):
     else:
         annotations = [get_type_hints(arg_spec)]
 
-    spec = inspect.getfullargspec(arg_spec)
-    signature = tuple(f"_{l_arg}" for l_arg in spec.args)
+    spec_args, signature = _args_spec_params_and_signature(arg_spec)
 
     return list(
         arg_spec(*[
@@ -2814,7 +2822,7 @@ def parse_args_spec(arg_spec: ArgsSpec | Sequence[ArgsSpec]):
                     resolve_annotation(annotations[0], l_arg, spec=arg_spec)
                 )
             )
-            for l_arg, name in zip(spec.args, signature, strict=True)
+            for l_arg, name in zip(spec_args, signature, strict=True)
         ])
     ), annotations
 
@@ -3050,12 +3058,14 @@ def call_event_fn(
     # If a memo prop and its inner trigger share a spec, forward the raw
     # trigger inputs. The bound prop applies the transformation once. Different
     # specs still compose in order, as for an ordinary callback.
-    primary = arg_spec[0] if isinstance(arg_spec, Sequence) else arg_spec
+    memo_spec = getattr(fn, _MEMO_EVENT_SPEC_MARKER, None)
     if (
-        isinstance(fn, types.FunctionType)
-        and getattr(fn, "_rx_memo_spec", None) is primary
+        memo_spec is not None
+        and isinstance(fn, types.FunctionType)
+        and memo_spec
+        is (primary := arg_spec[0] if isinstance(arg_spec, Sequence) else arg_spec)
     ):
-        signature = tuple(f"_{name}" for name in parameters)
+        _, signature = _args_spec_params_and_signature(primary)
         parsed_args = [
             EventArgVar(_js_expr=name, _signature=signature) for name in signature
         ]
@@ -3930,6 +3940,7 @@ class EventNamespace:
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
+    _MEMO_EVENT_SPEC_MARKER = _MEMO_EVENT_SPEC_MARKER
     _UNDECORATED_STATE_METHOD_HINT = _UNDECORATED_STATE_METHOD_HINT
     FORM_DATA = FORM_DATA
     FORM_SUBMIT_MAPPING = FORM_SUBMIT_MAPPING
