@@ -97,6 +97,36 @@ as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp` and
 `/_reflex/event/...`, and a proxy that forwards the prefix needs no change for
 the backend routes that later releases add under it.
 
+An ASGI server can also start the backend directly, for example to manage its
+own workers. This is a backend-only run: the workers serve the backend and
+never compile or write the frontend, so build it with
+`reflex export --frontend-only` and serve it separately, with the same
+`REFLEX_API_URL` and `REFLEX_DEPLOY_URL` settings as above. Give all workers
+the same `REFLEX_SECRET_KEY`, and Redis to share state between them.
+
+An ASGI server has no `--env` option, so set `REFLEX_ENV_MODE=prod` yourself.
+Only do this when the backend is started outside the `reflex` CLI: `reflex run`
+and `reflex export` set the mode from their `--env` option, and setting the
+variable alongside them is not supported.
+
+```bash
+# REFLEX_SECRET_KEY comes from your secret store, the same for every worker.
+REFLEX_ENV_MODE=prod REFLEX_REDIS_URL=redis://localhost:6379 \
+    uvicorn --factory --workers 3 --port 8000 your_app_name.your_app_name:app
+```
+
+With Granian, use the same environment variables:
+
+```bash
+REFLEX_ENV_MODE=prod REFLEX_REDIS_URL=redis://localhost:6379 \
+    granian --interface asgi --factory --workers 3 --port 8000 \
+    your_app_name.your_app_name:app
+```
+
+Each direct ASGI worker evaluates all pages once at startup to register
+state classes, even if a previous deployment left build files in `.web`.
+This does not compile the frontend or install frontend packages.
+
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,
 but a 0.9 instance discards state saved by 0.10, so a rolling deploy that runs
