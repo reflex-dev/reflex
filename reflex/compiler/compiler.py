@@ -291,6 +291,7 @@ def _compile_contexts(
     disable_react_owner_stacks = (
         not is_prod_mode() and not environment.REFLEX_REACT_OWNER_STACKS.get()
     )
+    # Without state, no update reaches the frontend to decode.
     if state is None:
         return templates.context_template(
             is_dev_mode=not is_prod_mode(),
@@ -305,7 +306,7 @@ def _compile_contexts(
         state_schema = state._to_frontend_schema()
     else:
         initial_state, client_storage, schema_entries = contexts_snapshot
-        initial_state_json = utils._serialize_initial_state(
+        initial_state_json = utils._encode_initial_state(
             initial_state, component_imports=component_imports
         )
         state_schema = _hash_frontend_schema(schema_entries)

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, get_args, get_origin
 from urllib.parse import urlparse
 
 from reflex_base import constants
+from reflex_base.compiler.templates import EncodedInitialState
 from reflex_base.components.client_state_context import (
     local_client_state_names,
     scoped_memo_wrapper,
@@ -54,7 +55,14 @@ from reflex.istate.storage import (
     LocalStorage,
     SessionStorage,
 )
-from reflex.state import BaseState, _frontend_schema_entries, cache_initial_snapshot
+from reflex.state import (
+    BaseState,
+    _encode_state_update,
+    _frontend_schema_entries,
+    _state_update_decoders,
+    _state_update_encoders,
+    cache_initial_snapshot,
+)
 from reflex.utils import path_ops
 from reflex.utils.exec import is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -300,9 +308,39 @@ def _serialize_initial_state(
     return format.json_dumps(initial_state, default=serialize_initial_value)
 
 
+def _encode_initial_state(
+    initial_state: dict, *, component_imports: ParsedImportDict | None = None
+) -> str | EncodedInitialState:
+    """Serialize initial state for the contexts file.
+
+    The initial state is encoded as the delta of a state update, like every
+    update the backend sends. With decoders configured, the whole encoded
+    update is serialized for them to decode, not only its delta.
+
+    Args:
+        initial_state: The compiled initial-state mapping.
+        component_imports: Optional accumulator for frontend package installation.
+
+    Returns:
+        The serialized initial-state JSON or, with decoders, its encoded
+        update.
+    """
+    update = _encode_state_update({"delta": initial_state}, _state_update_encoders())
+    if not (decoders := _state_update_decoders()):
+        return _serialize_initial_state(
+            update["delta"], component_imports=component_imports
+        )
+    return EncodedInitialState(
+        update_json=_serialize_initial_state(
+            update, component_imports=component_imports
+        ),
+        decoders=decoders,
+    )
+
+
 def _compile_initial_state(
     state: type[BaseState], *, component_imports: ParsedImportDict | None = None
-) -> tuple[dict, str]:
+) -> tuple[dict, str | EncodedInitialState]:
     """Compile and serialize initial state while discovering component imports.
 
     Args:
@@ -310,10 +348,11 @@ def _compile_initial_state(
         component_imports: Optional accumulator for frontend package installation.
 
     Returns:
-        The initial state dictionary and its serialized JSON.
+        The initial state dictionary, and its serialized JSON or, with
+        decoders, its encoded update.
     """
     initial_state = compile_state(state)
-    return initial_state, _serialize_initial_state(
+    return initial_state, _encode_initial_state(
         initial_state, component_imports=component_imports
     )
 
