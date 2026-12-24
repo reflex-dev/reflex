@@ -39,6 +39,11 @@ EmptyContext = StateModificationContext()
 class StateManager(ABC):
     """A class to manage many client states."""
 
+    _session_last_renewed: dict[str, tuple[float, int]] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    _next_session_renewal_cleanup: float = dataclasses.field(default=0.0, init=False)
+
     @property
     def state(self):
         """The state class.
@@ -115,6 +120,67 @@ class StateManager(ABC):
 
             return BaseStateToken.from_legacy_token(token, root_state=State)  # type: ignore[return-value]
         return token
+
+    def _should_renew_session(
+        self,
+        token: StateToken,
+        token_expiration: int,
+        now: float,
+        *,
+        required_lifetime: float = 0,
+    ) -> bool:
+        """Check whether the session's full state tree needs a TTL renewal.
+
+        Args:
+            token: The token identifying the session.
+            token_expiration: The configured session lifetime in seconds.
+            now: The current monotonic time.
+            required_lifetime: How long a queued write must be protected.
+
+        Returns:
+            Whether the entire session tree should be renewed.
+        """
+        if not isinstance(token, BaseStateToken):
+            return False
+        last_renewed = self._session_last_renewed.get(token.lock_key)
+        if last_renewed is None or last_renewed[1] != token_expiration:
+            return True
+        elapsed = now - last_renewed[0]
+        # Renew once per tenth of the TTL, without letting queued writes reach expiry.
+        return (
+            elapsed >= token_expiration / 10
+            or elapsed + required_lifetime >= token_expiration
+        )
+
+    def _mark_session_renewed(
+        self, token: StateToken, token_expiration: int, now: float
+    ) -> None:
+        """Record a successful full-tree renewal and discard expired entries.
+
+        Args:
+            token: The token identifying the session.
+            token_expiration: The configured session lifetime in seconds.
+            now: The current monotonic time.
+        """
+        if not isinstance(token, BaseStateToken):
+            return
+        self._session_last_renewed[token.lock_key] = (now, token_expiration)
+        if now >= self._next_session_renewal_cleanup:
+            for ident, (last_renewed, lifetime) in list(
+                self._session_last_renewed.items()
+            ):
+                if now - last_renewed > lifetime:
+                    del self._session_last_renewed[ident]
+            self._next_session_renewal_cleanup = now + max(token_expiration / 2, 1)
+
+    def _forget_session_renewal(self, token: StateToken) -> None:
+        """Forget renewal bookkeeping for a session that was purged.
+
+        Args:
+            token: The token identifying the session.
+        """
+        if isinstance(token, BaseStateToken):
+            self._session_last_renewed.pop(token.lock_key, None)
 
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")

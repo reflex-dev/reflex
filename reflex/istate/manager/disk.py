@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
@@ -9,10 +10,18 @@ import os
 import threading
 import time
 from _thread import LockType
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import md5
 from pathlib import Path
-from typing import Any, Generic, cast
+from typing import Any, Generic, TypeVar, cast
 from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
@@ -34,6 +43,12 @@ from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+# Threads that read state files. Unpickling holds the GIL, so more readers
+# would only take turns from the event loop.
+_READ_THREADS = 2
 
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
@@ -93,6 +108,50 @@ def _mark_replacement_state_touched(cached_state: object, state: object) -> None
         _mark_state_tree_touched(state)
 
 
+def _state_tree_classes(state_cls: type[BaseState]) -> list[type[BaseState]]:
+    """List a state class and every state class below it, parents first.
+
+    Args:
+        state_cls: The root of the tree.
+
+    Returns:
+        The state classes of the tree.
+    """
+    classes = [state_cls]
+    for substate in state_cls.get_substates():
+        classes.extend(_state_tree_classes(substate))
+    return classes
+
+
+def _populate_substates(
+    state: BaseState,
+    root_state: BaseState,
+    stored: Mapping[type[BaseState], BaseState | None],
+    drop_cached_vars: bool,
+) -> None:
+    """Swap the stored substates into a freshly instantiated tree, recursively.
+
+    Args:
+        state: The state whose substates to populate.
+        root_state: The root state of the tree holding the fresh instances.
+        stored: The stored state of each class, None where nothing is stored.
+        drop_cached_vars: Whether stored states drop their cached var values.
+    """
+    for substate in state.get_substates():
+        fresh_instance = root_state._get_state_from_cache(substate)
+        instance = stored.get(substate)
+        if instance is not None:
+            # Ensure all substates exist, even if they weren't serialized previously.
+            instance.substates = fresh_instance.substates
+            if drop_cached_vars:
+                _drop_cached_var_values(instance)
+        else:
+            instance = fresh_instance
+        state.substates[substate.get_name()] = instance
+        instance.parent_state = state
+        _populate_substates(instance, root_state, stored, drop_cached_vars)
+
+
 @dataclasses.dataclass
 class StateManagerDisk(StateManager):
     """A state manager that stores states on disk."""
@@ -124,12 +183,22 @@ class StateManagerDisk(StateManager):
         init=False,
     )
     _write_queue_task: asyncio.Task | None = None
+    _write_queue_stop: asyncio.Event = dataclasses.field(
+        default_factory=asyncio.Event, init=False
+    )
     _write_debounce_seconds: float = dataclasses.field(
         default_factory=lambda: state_manager_disk_debounce().total_seconds()
     )
     # Whether states read from disk drop their cached var values.
     _drop_stale_cached_vars: bool = dataclasses.field(
         default_factory=_dev_hot_reload_active, init=False
+    )
+
+    # Reads state files, apart from the loop's default executor: app code fills
+    # that one with its own blocking calls (rx.run_in_thread, asyncio.to_thread)
+    # and the first event of a client must not wait behind them.
+    _read_executor: ThreadPoolExecutor | None = dataclasses.field(
+        default=None, init=False, repr=False
     )
 
     # Earliest time.monotonic() at which a state file on disk can expire.
@@ -234,8 +303,51 @@ class StateManagerDisk(StateManager):
             self.states_directory / f"{md5(str(token).encode()).hexdigest()}.pkl"
         ).absolute()
 
+    def _read_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE | None:
+        """Read and unpickle a stored state, blocking the calling thread.
+
+        Args:
+            token: The token identifying the state.
+
+        Returns:
+            The stored state, or None if it is missing or cannot be read.
+        """
+        path = self.token_path(token)
+        try:
+            try:
+                file = path.open(mode="rb")
+            except FileNotFoundError:
+                # Nothing is stored for a new client.
+                return None
+            with file:
+                return token.deserialize(fp=file)
+        except Exception as exc:
+            # The caller starts over from a fresh state.
+            logger.debug("Could not load the state stored in %s: %r", path, exc)
+            return None
+
+    async def _run_read(self, read: Callable[[], T]) -> T:
+        """Run a blocking read in the reader threads, in the caller's context.
+
+        Args:
+            read: The function that reads from disk.
+
+        Returns:
+            What the function returned.
+        """
+        if self._read_executor is None:
+            self._read_executor = ThreadPoolExecutor(
+                max_workers=_READ_THREADS, thread_name_prefix="reflex-disk-state"
+            )
+        return await asyncio.get_running_loop().run_in_executor(
+            self._read_executor, contextvars.copy_context().run, read
+        )
+
     async def load_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE | None:
         """Load a state object based on the provided token.
+
+        The file read and unpickle run in a worker thread so a cache miss does
+        not block the event loop.
 
         Args:
             token: The token used to identify the state object.
@@ -243,42 +355,42 @@ class StateManagerDisk(StateManager):
         Returns:
             The loaded state object or None.
         """
-        token_path = self.token_path(token)
+        return await self._run_read(functools.partial(self._read_state, token))
 
-        if token_path.exists():
-            try:
-                with token_path.open(mode="rb") as file:
-                    return token.deserialize(fp=file)
-            except Exception:
-                pass
-        return None
+    async def _load_states(
+        self, token: BaseStateToken, state_classes: Sequence[type[BaseState]]
+    ) -> dict[type[BaseState], BaseState | None]:
+        """Load the stored states of several state classes of a session.
+
+        All the files are read in one worker thread hop: handing each one to
+        the thread pool on its own costs more than reading a small state.
+
+        Args:
+            token: A token of the session.
+            state_classes: The state classes to load.
+
+        Returns:
+            The stored state of each class, None where nothing is stored.
+        """
+        tokens = [token.with_cls(state_cls) for state_cls in state_classes]
+        stored = await self._run_read(lambda: [self._read_state(t) for t in tokens])
+        return dict(zip(state_classes, stored, strict=True))
 
     async def populate_substates(
         self, token: BaseStateToken, state: BaseState, root_state: BaseState
     ):
         """Populate the substates of a state object.
 
+        The stored substates are all read in one worker thread hop.
+
         Args:
             token: The token used to identify the state object.
             state: The state object to populate.
             root_state: The root state object.
         """
-        for substate in state.get_substates():
-            substate_token = token.with_cls(substate)
-
-            fresh_instance = await root_state.get_state(substate)
-            instance = await self.load_state(substate_token)
-            if instance is not None:
-                # Ensure all substates exist, even if they weren't serialized previously.
-                instance.substates = fresh_instance.substates
-                if self._drop_stale_cached_vars:
-                    _drop_cached_var_values(instance)
-            else:
-                instance = fresh_instance
-            state.substates[substate.get_name()] = instance
-            instance.parent_state = state
-
-            await self.populate_substates(token, instance, root_state)
+        substate_classes = _state_tree_classes(type(state))[1:]
+        stored = await self._load_states(token, substate_classes)
+        _populate_substates(state, root_state, stored, self._drop_stale_cached_vars)
 
     @override
     async def get_state(
@@ -304,7 +416,9 @@ class StateManagerDisk(StateManager):
         if isinstance(token, BaseStateToken):
             # Find the root state
             root_state_cls = token.cls.get_root_state()
-            root_state = await self.load_state(token.with_cls(root_state_cls))
+            # Read the whole tree in one worker thread hop rather than one per state.
+            stored = await self._load_states(token, _state_tree_classes(root_state_cls))
+            root_state = stored[root_state_cls]
             # Create a new root state tree with all substates instantiated.
             fresh_root_state = root_state_cls(_reflex_internal_init=True)
             if root_state is None:
@@ -317,15 +431,17 @@ class StateManagerDisk(StateManager):
                 root_state.substates = fresh_root_state.substates
                 if self._drop_stale_cached_vars:
                     _drop_cached_var_values(root_state)
-            await self.populate_substates(token, root_state, root_state)
-            self.states[token.cache_key] = root_state
-            return cast(TOKEN_TYPE, root_state)
+            _populate_substates(
+                root_state, root_state, stored, self._drop_stale_cached_vars
+            )
+            # The disk reads yield to the event loop, so a concurrent get_state or
+            # modify_state may have cached this state meanwhile; keep that one.
+            return cast(TOKEN_TYPE, self.states.setdefault(token.cache_key, root_state))
         # For non-BaseState tokens, if the deserialized state is None, we create a new instance using the token's cls.
         state = await self.load_state(token)
         if state is None:
             state = token.cls()
-        self.states[token.cache_key] = state
-        return cast(TOKEN_TYPE, state)
+        return cast(TOKEN_TYPE, self.states.setdefault(token.cache_key, state))
 
     async def set_state_for_substate(
         self, token: StateToken[TOKEN_TYPE], substate: TOKEN_TYPE
@@ -335,8 +451,15 @@ class StateManagerDisk(StateManager):
         Args:
             token: The token used to identify the state object.
             substate: The substate to set.
+
+        Raises:
+            Exception: The first write error after attempting all substates.
         """
-        session_files = self._session_files(token)
+        token_expiration = self.token_expiration
+        renew_session = self._should_renew_session(
+            token, token_expiration, time.monotonic()
+        )
+        session_files = self._session_files(token) if renew_session else []
         writes: list[tuple[Path, bytes]] = []
         dirty: list[BaseState] = []
         written: list[BaseState] = []
@@ -362,6 +485,8 @@ class StateManagerDisk(StateManager):
                     # The disk manager reuses these instances without deserializing them.
                     for state in written:
                         state._was_persisted = True
+            if session_files:
+                self._mark_session_renewed(token, token_expiration, time.monotonic())
         except BaseException:
             # A later save must retry any state whose write may not have landed.
             for state in dirty:
@@ -389,15 +514,22 @@ class StateManagerDisk(StateManager):
             session_files: The paths that need renewal if they exist.
         """
         with self._state_files_lock:
+            first_error: OSError | None = None
             if writes:
                 self.states_directory.mkdir(parents=True, exist_ok=True)
                 for path, payload in writes:
-                    _atomic_write_bytes(path, payload)
+                    try:
+                        _atomic_write_bytes(path, payload)
+                    except OSError as exc:
+                        if first_error is None:
+                            first_error = exc
             if session_files:
                 now = time.time()
                 for path in session_files:
                     with contextlib.suppress(FileNotFoundError):
                         os.utime(path, (now, now))
+            if writes and first_error is not None:
+                raise first_error
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
@@ -419,6 +551,7 @@ class StateManagerDisk(StateManager):
         """
         self._token_last_touched.pop(token.cache_key, None)
         self._states_locks.pop(token.lock_key, None)
+        self._forget_session_renewal(token)
         state = self.states.pop(token.cache_key, None)
         if state is not None and isinstance(token, BaseStateToken):
             _release_state_tree(state)
@@ -428,17 +561,16 @@ class StateManagerDisk(StateManager):
         now = time.time()
         if self._write_queue:
             # There are still items in the queue, schedule another run.
-            next_write_in = max(
+            delay = max(
                 0,
                 min(
                     self._write_debounce_seconds - (now - item.timestamp)
                     for item in self._write_queue.values()
                 ),
             )
-            await asyncio.sleep(next_write_in)
         elif self._write_debounce_seconds > 0:
             # No items left, wait a bit before checking again.
-            await asyncio.sleep(self._write_debounce_seconds)
+            delay = self._write_debounce_seconds
         else:
             # Debounce is disabled, so sleep until the next unlocked token expiration.
             oldest_token_last_touch = min(
@@ -449,8 +581,11 @@ class StateManagerDisk(StateManager):
                 ),
                 default=now,
             )
-            next_expiration_in = self.token_expiration - (now - oldest_token_last_touch)
-            await asyncio.sleep(next_expiration_in)
+            delay = self.token_expiration - (now - oldest_token_last_touch)
+
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(delay):
+                await self._write_queue_stop.wait()
 
     async def _process_write_queue(self):
         """Long running task that checks for states to write to disk.
@@ -458,7 +593,7 @@ class StateManagerDisk(StateManager):
         Raises:
             asyncio.CancelledError: When the task is cancelled.
         """
-        while True:
+        while not self._write_queue_stop.is_set():
             try:
                 now = time.time()
                 # sort the _write_queue by oldest timestamp and exclude items younger than debounce time
@@ -498,29 +633,36 @@ class StateManagerDisk(StateManager):
                     return
                 await self._process_write_queue_delay()
 
+        await self._flush_write_queue()
+
     async def _flush_write_queue(self):
-        """Flush any remaining items in the write queue to disk."""
-        outstanding_items = list(self._write_queue.values())
-        n_outstanding_items = len(outstanding_items)
-        self._write_queue.clear()
-        # When the task is cancelled, write all remaining items to disk.
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: writing {n_outstanding_items} remaining items to disk"
-        )
-        for item in outstanding_items:
-            await self.set_state_for_substate(
-                item.token,
-                item.state,
-            )
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: Finished writing {n_outstanding_items} items"
-        )
+        """Flush all queued states before propagating the first write failure.
+
+        Raises:
+            Exception: The first error encountered while flushing a state.
+        """
+        first_error: Exception | None = None
+        while self._write_queue:
+            # Saves during disk I/O go into the next batch, including updates
+            # to a token whose previous value is still being written.
+            batch, self._write_queue = self._write_queue, {}
+            logger.debug("Flushing %d queued states to disk", len(batch))
+            for item in batch.values():
+                try:
+                    await self.set_state_for_substate(item.token, item.state)
+                except Exception as exc:
+                    # Keep only one traceback if the entire disk is full.
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     async def _schedule_process_write_queue(self):
         """Schedule the write queue processing task if not already running."""
         if self._write_queue_task is None or self._write_queue_task.done():
             async with self._state_manager_lock:
                 if self._write_queue_task is None or self._write_queue_task.done():
+                    self._write_queue_stop = asyncio.Event()
                     self._write_queue_task = asyncio.create_task(
                         self._process_write_queue(),
                         name="StateManagerDisk|WriteQueueProcessor",
@@ -557,12 +699,23 @@ class StateManagerDisk(StateManager):
             else:
                 queued_item.state = state
             try:
-                if queued_item is None and (
-                    session_files := self._session_files(token)
+                token_expiration = self.token_expiration
+                if (
+                    queued_item is None
+                    and self._should_renew_session(
+                        token,
+                        token_expiration,
+                        time.monotonic(),
+                        required_lifetime=self._write_debounce_seconds,
+                    )
+                    and (session_files := self._session_files(token))
                 ):
                     # Keep persisted siblings alive before the queued write runs.
                     await run_in_thread(
                         functools.partial(self._save_state_files, [], session_files)
+                    )
+                    self._mark_session_renewed(
+                        token, token_expiration, time.monotonic()
                     )
             finally:
                 await self._schedule_process_write_queue()
@@ -608,13 +761,36 @@ class StateManagerDisk(StateManager):
             await self.set_state(token, state, **context)
 
     async def close(self):
-        """Close the state manager, flushing any pending writes to disk."""
+        """Wait for in-flight and queued disk writes to finish.
+
+        Cancelling the caller stops the wait without cancelling the writer.
+
+        Raises:
+            asyncio.CancelledError: If the caller is cancelled during shutdown.
+            Exception: The first write error after flushing the remaining states.
+        """
+        if self._read_executor is not None:
+            # Reads already handed over still finish; a later read starts new threads.
+            self._read_executor.shutdown(wait=False)
+            self._read_executor = None
+
         async with self._state_manager_lock:
-            if self._write_queue_task:
-                self._write_queue_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self._write_queue_task
-                self._write_queue_task = None
+            task = self._write_queue_task
+            if task is not None:
+                self._write_queue_stop.set()
+
+        if task is not None:
+            try:
+                # wait() keeps cancellation of the caller and writer independent.
+                await asyncio.wait({task})
+                if not task.cancelled():
+                    task.result()
+            finally:
+                # A concurrent save may have already started another writer.
+                if task.done() and self._write_queue_task is task:
+                    self._write_queue_task = None
+
+        async with self._state_manager_lock:
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
