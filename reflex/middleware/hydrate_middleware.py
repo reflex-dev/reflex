@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from reflex_base import constants
 from reflex_base.event import Event, get_hydrate_event
 from reflex_base.state.delta import _resolve_delta
+from reflex_base.state.patch import set_enabled
 
 from reflex.middleware.middleware import Middleware
 from reflex.state import BaseState, StateUpdate
@@ -47,6 +48,8 @@ class HydrateMiddleware(Middleware):
         delta = await _resolve_delta(state.dict())
         # since a full dict was captured, clean any dirtiness
         state._clean()
+        # This event comes from a client that does not apply patches.
+        set_enabled(state, False)
 
         # Return the state update.
         return StateUpdate(delta=delta, events=[])

@@ -221,6 +221,9 @@ An `on_unmount=State.removed(item)` in an unkeyed loop reports the last item, no
 Set `key` on the component that the render function returns to a value that is unique and stable for each item, such as `key=item` for a list of distinct strings or `key=item.id` as in the todo example above.
 Reflex warns at compile time when an item keyed by its index has lifecycle events or hooks.
 
+A stable key also makes insertions and removals cheaper in long lists.
+Items that did not change are not rendered again, but an item keyed by its index is when its position changes.
+
 ## Dictionaries
 
 Items in a dictionary are passed to the render function as key-value pairs.

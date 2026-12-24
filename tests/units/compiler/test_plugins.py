@@ -1405,7 +1405,7 @@ def test_foreach_item_lifecycle_gets_loop_var_without_auto_memoization() -> None
     loop = next(d for d in definitions if d.startswith("Foreach_"))
     item = next(d for d in definitions if d.startswith("Text_"))
 
-    before_loop, _, loop_body = loop.partition("Array.prototype.map.call(")
+    before_loop, _, loop_body = loop.partition("foreach_0(")
     assert "item_rx_state_" not in before_loop
     assert "itemRxState:item_rx_state_" in loop_body
     signature, _, body = item.partition("memo((")[2].partition("=> {")

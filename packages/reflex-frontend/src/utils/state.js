@@ -650,6 +650,104 @@ const replaceEqualDeep = (prev, next) => {
 };
 
 /**
+ * The changed items of a large list or object, sent in place of the whole value.
+ */
+class ValuePatch {
+  /**
+   * @param {any} removed For a list, the replaced range as `[start, removed,
+   * inserted]` or null; for an object, the removed keys.
+   * @param {Record<string, any>} changed The other changed items, by their index
+   * or key in the new value.
+   */
+  constructor(removed, changed) {
+    this.removed = removed;
+    this.changed = changed;
+  }
+
+  /**
+   * Apply the patch, keeping the identity of the items it does not name.
+   * @param {any} value The value the patch was made for.
+   * @returns {any} The new value.
+   */
+  apply(value) {
+    if (Array.isArray(value)) {
+      const [start, removed, inserted] = this.removed ?? [0, 0, []];
+      const next =
+        this.removed === null
+          ? value.slice()
+          : value
+              .slice(0, start)
+              .concat(inserted, value.slice(start + removed));
+      for (const index in this.changed) {
+        next[index] = replaceEqualDeep(next[index], this.changed[index]);
+      }
+      return next;
+    }
+    const entries = new Map(Object.entries(value));
+    for (const key of this.removed) {
+      entries.delete(key);
+    }
+    for (const [key, item] of Object.entries(this.changed)) {
+      entries.set(key, replaceEqualDeep(entries.get(key), item));
+    }
+    // fromEntries defines a "__proto__" key as an own property, like JSON.parse.
+    return Object.fromEntries(entries);
+  }
+}
+
+// The revision held of each large var, by its full name, or null while the
+// whole value was asked for again.
+/** @type {Map<string, number | null>} */
+const varRevisions = new Map();
+
+/**
+ * Add the patches of an update to its delta.
+ * @param {any} update The update from the backend.
+ * @returns {[Record<string, any> | undefined, string[]]} The delta to apply,
+ * and the vars whose patch was made for a value this page does not hold.
+ */
+const readDelta = (update) => {
+  let { delta } = update;
+  /** @type {string[]} */
+  const missed = [];
+  if (varRevisions.size > 0) {
+    for (const substate in delta) {
+      for (const key in delta[substate]) {
+        varRevisions.delete(`${substate}.${key}`);
+      }
+    }
+  }
+  for (const substate in update.revisions) {
+    for (const key in update.revisions[substate]) {
+      varRevisions.set(`${substate}.${key}`, update.revisions[substate][key]);
+    }
+  }
+  if (update.patches === undefined) {
+    return [delta, missed];
+  }
+  delta = { ...delta };
+  for (const substate in update.patches) {
+    const values = { ...delta[substate] };
+    for (const key in update.patches[substate]) {
+      const name = `${substate}.${key}`;
+      const [base, revision, removed, changed] = update.patches[substate][key];
+      const held = varRevisions.get(name);
+      if (held === base) {
+        varRevisions.set(name, revision);
+        values[key] = new ValuePatch(removed, changed);
+      } else if (held !== null) {
+        varRevisions.set(name, null);
+        missed.push(name);
+      }
+    }
+    if (Object.keys(values).length > 0) {
+      delta[substate] = values;
+    }
+  }
+  return [delta, missed];
+};
+
+/**
  * Apply a delta to the state.
  *
  * Unchanged values keep their previous identity, and a delta that changes
@@ -662,7 +760,13 @@ export const applyDelta = (state, delta) => {
   let out;
   for (const key in delta) {
     const own = Object.hasOwn(state, key);
-    const value = own ? replaceEqualDeep(state[key], delta[key]) : delta[key];
+    const change = delta[key];
+    let value = change;
+    if (change instanceof ValuePatch) {
+      value = change.apply(state[key]);
+    } else if (own) {
+      value = replaceEqualDeep(state[key], change);
+    }
     if (!own || !Object.is(value, state[key])) {
       out ??= { ...state };
       out[key] = value;
@@ -1303,6 +1407,10 @@ export const applyEvent = async (event, socket, navigate, params) => {
         `No state ${event.payload.state} is mounted to dispatch a value to.`,
       );
     } else {
+      // The next patch is made for the value this one replaces.
+      for (const key in event.payload.delta) {
+        varRevisions.delete(`${event.payload.state}.${key}`);
+      }
       dispatchSubstate(event.payload.delta);
     }
     return;
@@ -2094,8 +2202,18 @@ export const connect = async (
 
   // On each received message, queue the updates and events.
   socket.current.on("event", (update) => {
+    const [received, missed] = readDelta(update);
+    if (missed.length > 0) {
+      queueEvents(
+        [ReflexEvent(app.resend_vars_event, { vars: missed })],
+        socket,
+        false,
+        navigate,
+        params,
+      ).catch(reportStateUpdateError);
+    }
     // Skip unknown substates in both reducer and client-storage updates.
-    const delta = withoutUnknownSubstates(update.delta);
+    const delta = withoutUnknownSubstates(received);
     try {
       if (delta) {
         for (const substate in delta) {

@@ -73,6 +73,9 @@ class CompileVars(SimpleNamespace):
     # The key of the CONNECT auth packet that carries the backend root url the
     # page resolved, which only the browser knows behind same-origin detection.
     CONNECT_AUTH_BACKEND_URL = "backend_url"
+    # The payload key of hydrate_and_load telling that the frontend applies
+    # patches of large vars; it is passed as a keyword argument.
+    PAYLOAD_PATCHES = "patches"
     # Payload keys of hydrate_and_load / update_vars_internal; they are passed
     # through as handler kwargs, so they must match those parameter names.
     PAYLOAD_VARS = "vars"
@@ -93,6 +96,8 @@ class CompileVars(SimpleNamespace):
     UPDATE_VARS_INTERNAL = (
         "reflex___state____update_vars_internal_state.update_vars_internal"
     )
+    # The name of the internal event asking for vars whose patch was missed.
+    RESEND_VARS = "reflex___state____update_vars_internal_state.resend_vars"
     # The name of the frontend event exception state
     FRONTEND_EXCEPTION_STATE = "reflex___state____frontend_event_exception_state"
     # The full name of the frontend exception state

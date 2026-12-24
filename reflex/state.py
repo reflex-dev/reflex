@@ -44,6 +44,7 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state import patch
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
@@ -519,6 +520,10 @@ class BaseState(StateNode, state_root=True):
         # How many in-place changes its mutable values took; a flush that
         # suspended compares it, since such a change keeps the value's identity.
         _mutations: int = field(default=0, is_var=False)
+        # What the browser holds of the values changed since they were sent.
+        _patch_bases: builtins.dict[str, patch.PatchBase] = field(
+            default_factory=builtins.dict, is_var=False
+        )
 
     # The routing path that triggered the state
     router_data: builtins.dict[str, Any] = field(
@@ -2150,6 +2155,7 @@ class State(BaseState):
         self,
         vars: dict[str, Any] | None = None,
         hashes: list[str] | None = None,
+        patches: bool = False,
     ) -> list[Event | EventSpec | event.EventCallback] | None:
         """Hydrate the frontend and queue the current page's on_load handlers.
 
@@ -2179,6 +2185,7 @@ class State(BaseState):
                 state name order. States whose hash matches the backend's
                 default snapshot only get the vars that differ from it;
                 everything else is sent in full.
+            patches: Whether the frontend applies patches of large vars.
 
         Returns:
             The events the backend exception handler returned for a computed var
@@ -2190,6 +2197,7 @@ class State(BaseState):
         self._reset_client_storage()
         applied = await _apply_client_storage_vars(self, vars) if vars else []
         self._clean()
+        patch.set_enabled(self, patches)
         # The snapshot must carry is_hydrated=False: the frontend skips
         # writing client storage for a delta that is not yet hydrated, and
         # the reset defaults above must not be written back to the browser.
@@ -2206,6 +2214,8 @@ class State(BaseState):
                 # Include the guard and values changed while resolving the snapshot.
                 for state_name, changes in (await self._get_resolved_delta()).items():
                     delta.setdefault(state_name, {}).update(changes)
+                if patches:
+                    patch.track_snapshot(self, delta)
                 await ctx.emit_delta(delta=delta)
                 # Follow-up corrections must be allowed to write browser storage.
                 self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
@@ -2641,6 +2651,22 @@ class UpdateVarsInternalState(State):
         """
         await _apply_client_storage_vars(self, vars)
 
+    async def resend_vars(self, vars: list[str]) -> None:
+        """Send vars whole to a frontend that missed an update of them.
+
+        Args:
+            vars: The fully qualified var names.
+        """
+        for var in vars:
+            state_name, _, var_name = var.rpartition(".")
+            var_name = var_name.removesuffix(FIELD_MARKER)
+            state_cls = State.get_class_substate(state_name)
+            if var_name in state_cls.base_vars:
+                state = await self.get_state(state_cls)
+                patch.forget(state, var_name)
+                state.dirty_vars.add(var_name)
+                state._mark_ancestors_dirty()
+
 
 class OnLoadInternalState(State):
     """Substate for handling on_load event enumeration.
@@ -2837,7 +2863,13 @@ def serialize_state_update(update: StateUpdate) -> dict:
     # twice as fast as looping over them with getattr.
     serialized = {}
     if update.delta:
-        serialized["delta"] = update.delta
+        delta, patches, revisions = patch.split_patches(update.delta)
+        if delta:
+            serialized["delta"] = delta
+        if patches:
+            serialized["patches"] = patches
+        if revisions:
+            serialized["revisions"] = revisions
     if update.events:
         serialized["events"] = update.events
     if update.final:

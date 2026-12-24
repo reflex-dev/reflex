@@ -360,7 +360,7 @@ def test_memoize_wrappers_dedupe_passthrough_with_different_children() -> None:
 @pytest.mark.parametrize(
     ("special_form", "body_marker"),
     [
-        ("foreach", "Array.prototype.map.call"),
+        ("foreach", "foreach_0("),
     ],
 )
 def test_special_form_memo_wrappers_render_structural_body(
@@ -538,7 +538,7 @@ def test_foreach_item_hooks_run_in_a_wrapper_called_in_the_loop(
     prop = format_utils.to_camel_case(loop_var)
     assert f"{prop}:{loop_var}" in wrappers.partition("memo((")[2].partition("=> {")[0]
     assert hook_marker in wrappers
-    before_loop, _, loop_body = foreach.partition("Array.prototype.map.call(")
+    before_loop, _, loop_body = foreach.partition("foreach_0(")
     assert loop_var not in before_loop
     assert hook_marker not in foreach
     assert f"{prop}:{loop_var}" in loop_body
@@ -580,7 +580,7 @@ def test_foreach_item_key_state_is_declared_where_the_key_is_read() -> None:
         )
     )
 
-    before_loop, _, loop_body = foreach.partition("Array.prototype.map.call(")
+    before_loop, _, loop_body = foreach.partition("foreach_0(")
     other_state = OtherMemoState.get_full_name().replace(".", "__")
     assert f"const {other_state} = useStateContext(" in before_loop
     assert f"key:({other_state}.prefix" in loop_body
@@ -607,7 +607,7 @@ def test_foreach_form_submit_handler_receives_loop_index() -> None:
     form = next(d for d in wrappers.split("\nexport const ") if d.startswith("Form_"))
     signature = form.partition("memo((")[2].partition("=> {")[0]
     assert "indexRxState:index_rx_state_" in signature
-    before_loop, _, loop_body = foreach.partition("Array.prototype.map.call(")
+    before_loop, _, loop_body = foreach.partition("foreach_0(")
     assert "index_rx_state_" not in before_loop
     assert "indexRxState:index_rx_state_" in loop_body
 
@@ -3958,10 +3958,11 @@ def test_memo_body_foreach_item_hooks_compile_into_a_wrapper() -> None:
             "Memo = /*#__PURE__*/ (() => {",
             "const Memo = memo(({items:itemsRxMemo}) => {",
             "    ",
+            "    const foreach_0 = useForeach()",
             "    return(",
-            '        jsx("ul",{},Array.prototype.map.call(itemsRxMemo ?? [],'
+            '        jsx("ul",{},foreach_0(itemsRxMemo,'
             "((item_rx_state_,index)=>(jsx(Wrapper,{itemRxState:item_rx_state_,"
-            "key:item_rx_state_},item_rx_state_)))))",
+            "key:item_rx_state_},item_rx_state_))),[],false))",
             "    )",
             "});",
             'Memo.displayName = "Loop";',
@@ -4111,9 +4112,9 @@ _SET_ONE = (
             ),
             [
                 (
-                    "        Array.prototype.map.call(itemsRxMemo ?? [],"
+                    "        foreach_0(itemsRxMemo,"
                     "((item__rx_state_,index)=>(jsx(Wrapper,{itemRxState:"
-                    'item__rx_state_,key:item__rx_state_},"x"))))'
+                    'item__rx_state_,key:item__rx_state_},"x"))),[],false)'
                 ),
             ],
             "itemRxState:item__rx_state_, ",
@@ -4159,6 +4160,11 @@ def test_memo_scope_owns_client_state_used_only_under_a_branch_or_loop(
             '["cs$0"])))(({show:showRxMemo, which:whichRxMemo, items:itemsRxMemo})'
             " => {",
             "    ",
+            *(
+                ["    const foreach_0 = useForeach()"]
+                if any("foreach_0(" in line for line in memo_lines)
+                else []
+            ),
             "    return(",
             *memo_lines,
             "    )",
