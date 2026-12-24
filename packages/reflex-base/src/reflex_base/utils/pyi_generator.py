@@ -1697,25 +1697,18 @@ class PyiGenerator:
             max_workers > 1 and "fork" in multiprocessing.get_all_start_methods()
         )
 
-        if not use_parallel:
-            # Serial fallback: _scan_file handles its own imports.
-            for file in files:
-                result = _scan_file(file)
-                if result is not None:
-                    self.written_files.append(result)
-            return
-
         raise_on_failed_imports_key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
         raise_on_failed_imports = os.getenv(raise_on_failed_imports_key)
 
+        # Preserve the existing defaults for callers outside the build hooks.
         raise_if_failed_imports = (
             interpret_boolean_env(raise_on_failed_imports, raise_on_failed_imports_key)
-            if raise_on_failed_imports is not None
-            else False
+            if raise_on_failed_imports
+            else not use_parallel
         )
 
-        # Pre-import all modules sequentially to populate sys.modules
-        # so forked workers inherit the cache and skip redundant imports.
+        # Check imports before either scan so the opt-out only skips import
+        # failures. Forked workers also inherit the populated module cache.
         importable_files: list[Path] = []
         for file in files:
             module_import = _path_to_module_name(file)
@@ -1726,6 +1719,13 @@ class PyiGenerator:
                 logger.exception(f"Failed to import {module_import}")
                 if raise_if_failed_imports:
                     raise
+
+        if not use_parallel:
+            for file in importable_files:
+                result = _scan_file(file)
+                if result is not None:
+                    self.written_files.append(result)
+            return
 
         # Generate stubs in parallel using forked worker processes.
         ctx = multiprocessing.get_context("fork")

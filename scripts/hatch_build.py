@@ -1,6 +1,7 @@
 """Custom build hook for Hatch."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -44,15 +45,14 @@ class CustomBuilder(BuildHookInterface):
         """
         return (
             pathlib.Path(self.directory)
-            / f".reflex-{self.metadata.version}.pyi_generated"
+            / f".reflex-{self.metadata.version}.strict.pyi_generated"
         )
 
     def stubs_are_complete(self) -> bool:
         """Report whether every stub this package ships is already present.
 
-        The generator logs and skips a module it cannot import, so a failed run
-        can leave some stubs written and others missing. `pyi_hashes.json` names
-        the full set.
+        A generator run that fails partway can leave some stubs written and
+        others missing. `pyi_hashes.json` names the full set.
 
         Returns:
             Whether every expected stub exists.
@@ -79,6 +79,9 @@ class CustomBuilder(BuildHookInterface):
         if self.target_name == "sdist":
             self.prepare_sdist(build_data)
 
+        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
+        strict = os.getenv(key) or "1"
+        marker = self.marker()
         # An editable install builds against the working tree, so regenerating
         # would replace the developer's stubs with whatever the installing
         # environment resolves to. A fresh checkout has none — they are
@@ -88,20 +91,25 @@ class CustomBuilder(BuildHookInterface):
         if version == "editable":
             if self.stubs_are_complete():
                 return
-        elif self.marker().exists():
+        elif strict == "1" and marker.exists():
             return
 
         if not (pathlib.Path(self.root) / "scripts").exists():
             return
 
+        # Only a successful strict build can certify the current stubs.
+        marker.unlink(missing_ok=True)
         for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi"):
             file.unlink(missing_ok=True)
 
         subprocess.run(
             [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
             check=True,
+            # Fail the build rather than ship it without a module's stub.
+            env={**os.environ, key: strict},
         )
-        self.marker().touch()
+        if strict == "1":
+            marker.touch()
 
     def finalize(
         self, version: str, build_data: dict[str, Any], artifact_path: str

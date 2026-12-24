@@ -138,6 +138,7 @@ from reflex.utils import (
 from reflex.utils.exec import (
     get_backend_compile_trigger,
     get_compile_context,
+    is_in_app_harness,
     is_prod_mode,
     is_testing_env,
     should_prerender_routes,
@@ -947,6 +948,16 @@ class App(MiddlewareMixin, LifespanMixin):
     # that already compiled and skips re-evaluation.
     _evaluated_pages: set[str] = dataclasses.field(default_factory=set)
 
+    # The ASGI app __call__ built. Building it runs the plugins' post_compile
+    # hooks and mounts onto the api and a Starlette api_transformer, none of
+    # which can be repeated, so an app instance builds it once.
+    _asgi_app: ASGIApp | None = None
+
+    # How many lifecycle plugins have completed post_compile. A hook that raises
+    # leaves the count, so the next call resumes at it rather than repeating
+    # the hooks before it.
+    _post_compiled_plugins: int = 0
+
     # The backend API object.
     _api: Starlette | None = None
 
@@ -1257,10 +1268,27 @@ class App(MiddlewareMixin, LifespanMixin):
         return f"<App state={self._state.__name__ if self._state else None}>"
 
     def __call__(self) -> ASGIApp:
-        """Run the backend api instance.
+        """Compile the app and build its ASGI app, once per app instance.
+
+        A later call returns the ASGI app the first one built, without
+        compiling again or running plugin hooks.
+
+        The frontend is compiled only when the framework asks for it, as the
+        ``reflex run`` dev backend does. Any other start, such as an ASGI server
+        running the app directly, only evaluates the pages the backend needs.
 
         Returns:
-            The backend api.
+            The backend ASGI app.
+        """
+        if self._asgi_app is None:
+            self._asgi_app = self._build_asgi_app()
+        return self._asgi_app
+
+    def _build_asgi_app(self) -> ASGIApp:
+        """Compile the app, run plugin post_compile hooks and wrap the backend api.
+
+        Returns:
+            The backend ASGI app.
 
         Raises:
             ValueError: If the app has not been initialized.
@@ -1278,6 +1306,13 @@ class App(MiddlewareMixin, LifespanMixin):
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
             serving=True,
+            # Reflex workers use the normal compile decision, including an
+            # explicit skip after a build. A bare ASGI server has no such build.
+            backend_only=not (
+                environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.get()
+                or environment.REFLEX_SKIP_COMPILE.get()
+                or is_in_app_harness()
+            ),
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
@@ -1294,8 +1329,9 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        for plugin in self._lifecycle_plugins():
+        for plugin in self._lifecycle_plugins()[self._post_compiled_plugins :]:
             plugin.post_compile(app=self)
+            self._post_compiled_plugins += 1
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
         GLOBAL_CACHE.clear()
@@ -2252,6 +2288,7 @@ class App(MiddlewareMixin, LifespanMixin):
         trigger: CompileTrigger | None = None,
         compile_initial_state: bool = True,
         serving: bool = False,
+        backend_only: bool = False,
     ):
         """Compile the app and output it to the pages folder.
 
@@ -2264,6 +2301,8 @@ class App(MiddlewareMixin, LifespanMixin):
             compile_initial_state: Whether a skipped compile still serializes
                 the initial state.
             serving: Whether this process serves the app after compiling.
+            backend_only: Whether to skip the frontend compile and evaluate
+                only the pages the backend needs.
 
         Raises:
             ReflexRuntimeError: When any page uses state, but no rx.State subclass is defined.
@@ -2288,6 +2327,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         use_rich=use_rich,
                         compile_initial_state=compile_initial_state,
                         serving=serving,
+                        backend_only=backend_only,
                     )
                     return
 
@@ -2301,6 +2341,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             use_rich=use_rich,
                             compile_initial_state=compile_initial_state,
                             serving=serving,
+                            backend_only=backend_only,
                         )
                     except Exception as exc:
                         ctx.set_exception(exc)

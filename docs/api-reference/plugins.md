@@ -495,7 +495,7 @@ class Plugin:
 | Hook | Runs |
 | --- | --- |
 | `post_frontend_compile(app=...)` | Once a compile has written the whole frontend: every page, the app wraps and the initial state. It does not run on a dry run (`reflex compile --dry`), or on a backend start that skips the frontend compile. |
-| `post_compile(app=...)` | On every backend start. |
+| `post_compile(app=...)` | On every backend start, at most once per app: calling the app again returns the ASGI app it already built, so the hook can add middleware or routes without checking for its own earlier call. A hook that raises runs again the next time the app is called, so it should validate before it changes the app. |
 
 A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
 

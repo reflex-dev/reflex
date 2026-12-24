@@ -333,7 +333,7 @@ def _serialize_initial_state(
             if component_imports is not None:
                 for library, fields in value_imports.items():
                     component_imports.setdefault(library, []).extend(fields)
-        return serializers.serialize(value)
+        return serializers.serialize_snapshot(value, default=serialize_initial_value)
 
     return format.json_dumps(initial_state, default=serialize_initial_value)
 

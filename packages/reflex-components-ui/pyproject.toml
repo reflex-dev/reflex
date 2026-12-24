@@ -39,13 +39,8 @@ artifacts = ["/src/**/*.pyi"]
 include = ["/src", "/js/src", "/hatch_build.py"]
 
 [tool.hatch.build.hooks.reflex-pyi]
-dependencies = [
-    "ruff",
-    "reflex-base",
-    "reflex-components-core",
-    "reflex-components-lucide",
-    "reflex-components-sonner",
-]
+dependencies = ["ruff", "reflex-components-sonner"]
+require-runtime-dependencies = true
 
 # Embeds js/src, the javascript the components are compiled against, which the
 # plugin copies into a project's web directory.

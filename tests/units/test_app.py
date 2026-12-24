@@ -48,6 +48,7 @@ from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
+from reflex_base.plugins.base import PostCompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
@@ -74,6 +75,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from typing_extensions import Unpack
 
 import reflex as rx
 from reflex import constants
@@ -92,6 +94,7 @@ from reflex.app import (
     _sio_loads,
     _SocketSession,
     default_overlay_component,
+    ping,
 )
 from reflex.compiler import compiler
 from reflex.compiler.compiler import (
@@ -109,6 +112,7 @@ from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
+from reflex.middleware.middleware import Middleware
 from reflex.model import Model
 from reflex.session_middleware import SessionMiddleware
 from reflex.state import (
@@ -4534,6 +4538,129 @@ def test_call_app():
     assert api.app.app.app is app._api
 
 
+class _GateMiddleware(Middleware):
+    """A middleware a plugin installs from post_compile."""
+
+    async def preprocess(self, app: App, state: BaseState, event: Event) -> None:
+        """Let every event through.
+
+        Args:
+            app: The app.
+            state: The state.
+            event: The event.
+        """
+
+
+@dataclasses.dataclass
+class _GatePlugin(Plugin):
+    """Installs a middleware and a route from post_compile, failing its first calls."""
+
+    failures: int = 0
+    calls: int = 0
+
+    def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
+        """Install the gate, unless this call is one of the configured failures.
+
+        Args:
+            context: The hook context.
+
+        Raises:
+            ValueError: While ``failures`` calls have not yet been made.
+        """
+        self.calls += 1
+        if self.calls <= self.failures:
+            msg = "misconfigured"
+            raise ValueError(msg)
+        app = context["app"]
+        assert app._api is not None
+        app.add_middleware(_GateMiddleware())
+        app._api.add_route("/_gate", ping, methods=["GET"])
+
+
+def _app_with_plugins(mocker: MockerFixture, *plugins: Plugin) -> App:
+    """Create an app whose config lists the given plugins.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        plugins: The plugins to configure.
+
+    Returns:
+        An app with ``_compile`` mocked out.
+    """
+    conf = rx.Config(app_name="testing", plugins=list(plugins))
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app = App()
+    app._compile = unittest.mock.Mock()
+    return app
+
+
+def _plugin_mutations(app: App) -> tuple[int, list[tuple[str, str]]]:
+    """Summarize what plugin post_compile hooks added to the app.
+
+    Args:
+        app: The app.
+
+    Returns:
+        The number of gate middlewares, and the gate and upload routes in order.
+    """
+    assert app._api is not None
+    return (
+        sum(isinstance(middleware, _GateMiddleware) for middleware in app._middlewares),
+        [
+            (type(route).__name__, route.path)
+            for route in app._api.routes
+            if isinstance(route, (Mount, Route))
+            and route.path in ("/_gate", "/_upload")
+        ],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_builds_asgi_app_once(mocker: MockerFixture):
+    """A second call returns the first ASGI app, without compiling or running hooks.
+
+    Compiling again without the hooks would leave plugins unaware of what the
+    second compile found; running the hooks again would repeat what they add.
+    """
+    plugin = _GatePlugin()
+    app = _app_with_plugins(mocker, plugin)
+    compile_mock = mocker.patch.object(app, "_compile")
+
+    first = app()
+    second = app()
+
+    assert second is first
+    assert compile_mock.call_count == 1
+    assert plugin.calls == 1
+    assert _plugin_mutations(app) == (
+        1,
+        [("Route", "/_upload"), ("Mount", "/_upload"), ("Route", "/_gate")],
+    )
+
+
+@pytest.mark.usefixtures("upload_enabled")
+def test_call_app_resumes_post_compile_after_failure(mocker: MockerFixture):
+    """A hook that raised runs again; the hooks before it, the implicit one too, do not."""
+    first_plugin = _GatePlugin()
+    failing_plugin = _GatePlugin(failures=1)
+    app = _app_with_plugins(mocker, first_plugin, failing_plugin)
+
+    with pytest.raises(ValueError, match=r"^misconfigured$"):
+        app()
+    app()
+
+    assert (first_plugin.calls, failing_plugin.calls) == (1, 2)
+    assert _plugin_mutations(app) == (
+        2,
+        [
+            ("Route", "/_upload"),
+            ("Mount", "/_upload"),
+            ("Route", "/_gate"),
+            ("Route", "/_gate"),
+        ],
+    )
+
+
 def _probe_worker_token_identity(app: App, redis: AsyncMock, sender: Connection):
     """Run the server startup path in a forked worker and report its identities and delta routing.
 
@@ -6250,6 +6377,120 @@ def test_call_marks_later_dev_backend_worker_as_hot_reload(
 
     compile_mock.assert_called_once()
     assert compile_mock.call_args.kwargs["trigger"] == "hot_reload"
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_asgi_start_with_existing_build_metadata(
+    compilable_app: tuple[App, Path], monkeypatch: pytest.MonkeyPatch, managed: bool
+):
+    """Only a worker started against a known build can reuse its page list.
+
+    Args:
+        compilable_app: App and web directory from the previous deployment.
+        monkeypatch: Isolates worker settings.
+        managed: Whether Reflex explicitly skipped compilation after a build.
+    """
+    app, web_dir = compilable_app
+    monkeypatch.delenv(constants.APP_HARNESS_FLAG, raising=False)
+    monkeypatch.delenv(environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, raising=False)
+    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, str(managed))
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    routes = ["index"] if managed else []
+    marker.write_text(json.dumps(routes))
+    (web_dir / constants.Dirs.BUNDLED_LIBRARIES).write_text("[]")
+
+    def index():
+        """Create state on a route that used to be static.
+
+        Returns:
+            A component bound to the new local state.
+        """
+
+        class FormerlyStaticPageState(rx.State):
+            value: int = 0
+
+        return rx.el.div(FormerlyStaticPageState.value)
+
+    app.add_page(index, route="/")
+    app.add_page(lambda: rx.el.div("About"), route="/about")
+    app()
+
+    assert set(app._stateful_pages) == {"index"}
+    assert app._evaluated_pages == (
+        {"index"} if managed else {"index", "about", constants.Page404.SLUG}
+    )
+    assert json.loads(marker.read_text()) == routes
+    cast("Mock", app._get_frontend_packages).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("compiles_frontend", "nocompile", "route_files", "leftover"),
+    [
+        pytest.param(None, False, [], [], id="asgi-server"),
+        pytest.param("false", False, [], [], id="flag-off"),
+        pytest.param(None, True, [], ["nocompile"], id="asgi-server-stale-marker"),
+        pytest.param(
+            "true", True, [], [".reflex_dev_backend_started"], id="first-dev-worker"
+        ),
+        pytest.param(
+            "harness", False, ["[404]._index.jsx", "_index.jsx"], [], id="app-harness"
+        ),
+        pytest.param(
+            "true", False, ["[404]._index.jsx", "_index.jsx"], [], id="hot-reload"
+        ),
+    ],
+)
+def test_call_compiles_frontend_only_when_asked(
+    compilable_app: tuple[App, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    compiles_frontend: str | None,
+    nocompile: bool,
+    route_files: list[str],
+    leftover: list[str],
+):
+    """Evaluate pages without compiling the frontend unless requested.
+
+    Args:
+        compilable_app: App and web directory.
+        monkeypatch: Environment overrides.
+        compiles_frontend: Initial value of the worker flag.
+        nocompile: Whether a marker exists before startup.
+        route_files: Expected frontend route files.
+        leftover: Expected remaining markers.
+    """
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    flag = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
+    monkeypatch.delenv(constants.APP_HARNESS_FLAG, raising=False)
+    if compiles_frontend == "harness":
+        monkeypatch.setenv(constants.APP_HARNESS_FLAG, "true")
+    if compiles_frontend in (None, "harness"):
+        monkeypatch.delenv(flag, raising=False)
+    else:
+        monkeypatch.setenv(flag, compiles_frontend)
+    app, web_dir = compilable_app
+    if nocompile:
+        (web_dir / constants.NOCOMPILE_FILE).touch()
+    app.add_page(lambda: rx.el.div("Index"), route="/")
+
+    app()
+
+    routes_dir = web_dir / constants.Dirs.PAGES / constants.Dirs.ROUTES
+    assert sorted(path.name for path in routes_dir.glob("*")) == route_files
+    assert cast("Mock", app._get_frontend_packages).called is bool(route_files)
+    assert sorted(app._evaluated_pages) == [constants.Page404.SLUG, "index"]
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
+    if compiles_frontend in (None, "false"):
+        assert not marker.exists()
+    else:
+        assert json.loads(marker.read_text()) == []
+    if not route_files:
+        # Only the expected markers and fixture files remain outside the backend.
+        assert sorted(
+            path.relative_to(web_dir).as_posix()
+            for path in web_dir.rglob("*")
+            if path.is_file() and path.parent.name != constants.Dirs.BACKEND
+        ) == [*leftover, "package.json", "postcss.config.js"]
 
 
 def test_decode_asgi_headers():
