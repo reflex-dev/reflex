@@ -32,20 +32,170 @@ class MomentDelta:
     milliseconds: int | None = dataclasses.field(default=None)
 
 
-def _locale_module(locale: Var[str] | None) -> str | None:
-    """Return the moment locale module that a locale prop requires.
+# Every locale of the pinned moment version, one module each. The combined
+# moment/min/locales would define the locales again that literal props import
+# from moment/locale/*, and moment warns when a locale is defined twice.
+_ALL_LOCALE_MODULES: list[str | ImportVar] = [
+    f"moment/locale/{name}"
+    for name in (
+        "af",
+        "am-et",
+        "ar",
+        "ar-dz",
+        "ar-kw",
+        "ar-ly",
+        "ar-ma",
+        "ar-ps",
+        "ar-sa",
+        "ar-tn",
+        "az",
+        "be",
+        "bg",
+        "bm",
+        "bn",
+        "bn-bd",
+        "bo",
+        "br",
+        "bs",
+        "ca",
+        "cs",
+        "cv",
+        "cy",
+        "da",
+        "de",
+        "de-at",
+        "de-ch",
+        "dv",
+        "el",
+        "en-au",
+        "en-ca",
+        "en-gb",
+        "en-ie",
+        "en-il",
+        "en-in",
+        "en-nz",
+        "en-sg",
+        "eo",
+        "es",
+        "es-do",
+        "es-mx",
+        "es-us",
+        "et",
+        "eu",
+        "fa",
+        "fi",
+        "fil",
+        "fo",
+        "fr",
+        "fr-ca",
+        "fr-ch",
+        "fy",
+        "ga",
+        "gd",
+        "gl",
+        "gom-deva",
+        "gom-latn",
+        "gu",
+        "he",
+        "hi",
+        "hr",
+        "hu",
+        "hy-am",
+        "id",
+        "is",
+        "it",
+        "it-ch",
+        "ja",
+        "jv",
+        "ka",
+        "kk",
+        "km",
+        "kn",
+        "ko",
+        "ku",
+        "ku-kmr",
+        "ky",
+        "lb",
+        "lo",
+        "lt",
+        "lv",
+        "me",
+        "mi",
+        "mk",
+        "ml",
+        "mn",
+        "mr",
+        "ms",
+        "ms-my",
+        "mt",
+        "my",
+        "nb",
+        "ne",
+        "nl",
+        "nl-be",
+        "nn",
+        "oc-lnc",
+        "pa-in",
+        "pl",
+        "ps",
+        "pt",
+        "pt-br",
+        "ro",
+        "ru",
+        "sd",
+        "se",
+        "si",
+        "sk",
+        "sl",
+        "sq",
+        "sr",
+        "sr-cyrl",
+        "ss",
+        "sv",
+        "sw",
+        "ta",
+        "te",
+        "tet",
+        "tg",
+        "th",
+        "tk",
+        "tl-ph",
+        "tlh",
+        "tr",
+        "tzl",
+        "tzm",
+        "tzm-latn",
+        "ug-cn",
+        "uk",
+        "ur",
+        "uz",
+        "uz-latn",
+        "vi",
+        "x-pseudo",
+        "yo",
+        "zh-cn",
+        "zh-hk",
+        "zh-mo",
+        "zh-tw",
+    )
+]
+
+
+def _locale_module(locale: Var[str] | None) -> str | list[str | ImportVar] | None:
+    """Return the moment locale module or modules that a locale prop requires.
 
     Args:
         locale: The locale prop, if set.
 
     Returns:
-        The locale module, or None when the built-in English locale suffices.
+        One module for a literal locale, every module for a reactive one, or
+        None when the built-in English locale suffices.
     """
     if isinstance(locale, LiteralVar):
         if locale._var_value == "en":
             return None
         return f"moment/locale/{locale._var_value}"
-    return None if locale is None else "moment/min/locales"
+    return None if locale is None else _ALL_LOCALE_MODULES
 
 
 def _locale_timezone_imports(
