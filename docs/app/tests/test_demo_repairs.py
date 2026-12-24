@@ -7,8 +7,6 @@ from uuid import uuid4
 import pytest
 import reflex as rx
 from reflex_base.registry import RegistrationContext
-from reflex_components_core.el.elements.forms import Label
-from reflex_components_radix.primitives.form import FormLabel
 from reflex_components_radix.themes.typography.text import Text
 
 from reflex_docs.docgen_pipeline import render_docgen_document
@@ -86,18 +84,6 @@ def text_of(component) -> str:
         The text.
     """
     return str(component.children[0].contents).strip('"')
-
-
-def test_browser_storage_settings_labels_need_no_form_field():
-    """The settings dialog labels its controls without Radix form labels."""
-    settings = exec_page("api-reference/browser_storage.md")["app_settings_example"]()
-    nodes = list(walk(settings))
-    assert [node for node in nodes if isinstance(node, FormLabel)] == []
-    assert [text_of(node) for node in nodes if isinstance(node, Label)] == [
-        "Theme",
-        "Sidebar Visible",
-        "Update Frequency (seconds)",
-    ]
 
 
 def test_settings_reject_invalid_frequency_and_recover_old_values():

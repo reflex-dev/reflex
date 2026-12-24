@@ -190,6 +190,8 @@ Let's create a scatter plot of random data. We'll also allow the user to randomi
 
 Matplotlib sets the chart colors, so we render both light and dark versions when the data changes. We store the PNG data URLs returned by the Pyplot serializer and use `rx.color_mode_cond` to select one. Switching themes or reloading the page reuses the images without running Matplotlib again.
 
+`pyplot(State.fig)` also works, where `fig` is an `rx.var` that returns a `Figure`. This example stores the images instead, to avoid extra Matplotlib renders.
+
 ```python demo exec
 import random
 
