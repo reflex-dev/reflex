@@ -98,8 +98,10 @@ def test_report_matches_repo_frames_by_resolved_path(
             frozen,
             (str(repo / "tests" / ".." / "reflex" / "state.py"), 10, "f"),
         ],
-        "test": [(str(repo / "tests" / "units" / "test_state.py"), 20, "test_f")],
+        # This test file's name contains the script's, and is not the script.
+        "test": [(__file__, 20, "test_f")],
         "third": [frozen],
+        "driver": [frozen, (blockbuster_audit.__file__, 30, "main")],
     }
     monkeypatch.setattr(blockbuster_audit, "_findings", {})
     monkeypatch.setattr(blockbuster_audit, "_counts", defaultdict(int))
@@ -110,13 +112,16 @@ def test_report_matches_repo_frames_by_resolved_path(
 
     out = tmp_path / "report.txt"
     assert blockbuster_audit.report(out) == 3
-    assert [
-        line for line in out.read_text().splitlines() if line.startswith("===")
-    ] == [
-        "=== [REFLEX] reflex  x1  innermost: reflex/state.py:10 f",
-        "=== [TEST] test  x1  innermost: tests/units/test_state.py:20 test_f",
-        "=== [3RDPARTY] third  x1  innermost: <frozen runpy>:1 _run_code",
-    ]
+    assert out.read_text() == (
+        "\n=== [REFLEX] reflex  x1  innermost: reflex/state.py:10 f\n"
+        "    <frozen runpy>:1  _run_code\n"
+        "    reflex/state.py:10  f\n"
+        "\n=== [TEST] test  x1  innermost: "
+        "tests/units/test_blockbuster_audit.py:20 test_f\n"
+        "    tests/units/test_blockbuster_audit.py:20  test_f\n"
+        "\n=== [3RDPARTY] third  x1  innermost: <frozen runpy>:1 _run_code\n"
+        "    <frozen runpy>:1  _run_code"
+    )
 
 
 def test_recording_wrapper_records_each_loop_call_once(
@@ -152,6 +157,40 @@ def test_recording_wrapper_records_each_loop_call_once(
     }
     assert [name for name, _ in blockbuster_audit._findings] == ["outer", "inner"]
     assert blockbuster_audit._recording.active is False
+
+
+def test_recorded_call_sites_stay_distinct(monkeypatch: pytest.MonkeyPatch):
+    """Two callers of one blocking function are two findings.
+
+    This file's path contains the script's name, which must not drop its frames
+    from what tells call sites apart.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(blockbuster_audit, "_findings", {})
+    monkeypatch.setattr(blockbuster_audit, "_counts", defaultdict(int))
+    read = blockbuster_audit._wrap_blocking_recording(
+        [], [], lambda: "read", "os.stat", [], lambda: False
+    )
+
+    def first_site() -> str:
+        return read()
+
+    def second_site() -> str:
+        return read()
+
+    async def on_loop() -> None:  # noqa: RUF029
+        first_site()
+        second_site()
+        second_site()
+
+    asyncio.run(on_loop())
+
+    assert {
+        (name, frames[-1][2]): blockbuster_audit._counts[name, sig]
+        for (name, sig), frames in blockbuster_audit._findings.items()
+    } == {("os.stat", "first_site"): 1, ("os.stat", "second_site"): 2}
 
 
 def _fake_blockbuster(monkeypatch: pytest.MonkeyPatch, **attrs: object) -> ModuleType:

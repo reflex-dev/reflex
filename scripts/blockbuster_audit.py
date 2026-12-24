@@ -54,6 +54,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROOT = Path(tempfile.gettempdir()) / "bb_audit"
+# This script's frames: its recorder, and the driver that runs the app.
+_OWN_FILES = {__file__, str(Path(__file__).resolve())}
 _lock = threading.Lock()
 _findings: dict[tuple, list[tuple[str, int, str]]] = {}
 _counts: dict[tuple, int] = defaultdict(int)
@@ -66,7 +68,7 @@ def _record(func_name: str, frame) -> None:
         frames.append((f.f_code.co_filename, f.f_lineno, f.f_code.co_name))
         f = f.f_back
     frames.reverse()
-    sig = tuple((fn, name) for fn, _, name in frames if "blockbuster" not in fn)
+    sig = tuple((fn, name) for fn, _, name in frames if fn not in _OWN_FILES)
     key = (func_name, sig)
     with _lock:
         _counts[key] += 1
@@ -178,7 +180,7 @@ def report(path: str | Path) -> int:
     out = []
     written = 0
     for (func_name, sig), frames in items:
-        if any(Path(__file__).name in fn for fn, _, _ in frames):
+        if any(fn in _OWN_FILES for fn, _, _ in frames):
             continue  # driver noise: playwright's sync API runs a loop in the main thread
         repo_frames = [fr for fr in frames if is_repo(fr[0])]
         innermost = repo_frames[-1] if repo_frames else frames[-1]
