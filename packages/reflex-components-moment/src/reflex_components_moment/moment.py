@@ -85,7 +85,7 @@ _ALL_LOCALE_MODULES: list[str | ImportVar] = [
         "fa",
         "fi",
         "fil",
-        "fo",
+        "fo",  # codespell:ignore
         "fr",
         "fr-ca",
         "fr-ch",
