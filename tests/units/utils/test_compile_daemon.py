@@ -59,6 +59,23 @@ def test_missed_changes_includes_new_sources_and_assets(tmp_path):
     assert {source, asset} <= compile_daemon._missed_changes(before, after)
 
 
+def test_missed_changes_includes_the_configured_assets(tmp_path, monkeypatch):
+    """The assets directory the config names is watched, not the default one."""
+    config = rx.Config(app_name="site", assets_dir=Path("site/assets"))
+    monkeypatch.setattr(compile_daemon, "get_config", lambda: config)
+    assets = tmp_path / "site" / "assets"
+    assets.mkdir(parents=True)
+    other = tmp_path / "assets"
+    other.mkdir()
+    state = compile_daemon._WatchState(roots=[tmp_path], root=tmp_path)
+    before = compile_daemon._dependency_snapshot(state)
+    asset = assets / "image.txt"
+    asset.write_text("new asset")
+    (other / "image.txt").write_text("another app's asset")
+    after = compile_daemon._dependency_snapshot(state)
+    assert compile_daemon._missed_changes(before, after) == {asset}
+
+
 def test_next_changes_catches_edit_before_watcher_starts(tmp_path, monkeypatch):
     """Reconcile the previous snapshot after the watcher has subscribed."""
     import watchfiles

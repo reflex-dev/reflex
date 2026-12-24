@@ -845,9 +845,10 @@ class EnvironmentVariables:
     REFLEX_USE_SYSTEM_BUN: EnvVar[bool] = env_var(False)
 
     # Whether to write the lockfiles of a frontend install back to the app's
-    # reflex.lock/ directory. They are always read from it. Disable when the app
-    # runs from a checkout that must stay unchanged, e.g. under a test harness.
-    # Generated lockfiles stay in .web and can be reused across compiles.
+    # lockfile_dir (reflex.lock/ by default). They are always read from it.
+    # Disable when the app runs from a checkout that must stay unchanged, e.g.
+    # under a test harness. Generated lockfiles stay in .web and can be reused
+    # across compiles.
     REFLEX_PERSIST_LOCKFILES: EnvVar[bool] = env_var(True)
 
     # The working directory for the frontend directory.
