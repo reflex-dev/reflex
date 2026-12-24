@@ -94,13 +94,23 @@ class CustomBuilder(BuildHookInterface):
         if not (pathlib.Path(self.root) / "scripts").exists():
             return
 
-        for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi"):
+        stubs = {
+            file: file.read_bytes()
+            for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi")
+        }
+        for file in stubs:
             file.unlink(missing_ok=True)
 
-        subprocess.run(
-            [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
-            check=True,
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
+                check=True,
+            )
+        except BaseException:
+            # The stubs are gitignored, so nothing else could bring them back.
+            for file, content in stubs.items():
+                file.write_bytes(content)
+            raise
         self.marker().touch()
 
     def finalize(

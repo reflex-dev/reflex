@@ -61,15 +61,22 @@ class ReflexPyiBuildHook(BuildHookInterface):
             # Pre-generated .pyi files in the sdist will be used.
             return
 
-        for file in src_dir.rglob("*.pyi"):
+        stubs = {file: file.read_bytes() for file in src_dir.rglob("*.pyi")}
+        for file in stubs:
             file.unlink(missing_ok=True)
 
         # Run from src/ so _path_to_module_name produces valid import names
         # (e.g. "reflex_components_core.core.banner" instead of
         # "packages.reflex-components-core.src.reflex_components_core.core.banner").
-        subprocess.run(
-            [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
-            cwd=src_dir.parent,
-            check=True,
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
+                cwd=src_dir.parent,
+                check=True,
+            )
+        except BaseException:
+            # The stubs are gitignored, so nothing else could bring them back.
+            for file, content in stubs.items():
+                file.write_bytes(content)
+            raise
         self._marker().touch()

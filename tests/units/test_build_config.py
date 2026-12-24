@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import shutil
+import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
@@ -20,6 +21,9 @@ REPO_ROOT = Path(__file__).parents[2]
 # The build hook that regenerates the stubs. The sdist ships it so that the
 # wheel can be built from the sdist; the wheel itself has no use for it.
 BUILD_HOOK = "scripts/hatch_build.py"
+
+# The build hook that regenerates the component packages' stubs.
+STUB_PACKAGE_HOOK = "packages/hatch-reflex-pyi/src/hatch_reflex_pyi/plugin.py"
 
 # Everything the reflex distributions are meant to ship: the package and its
 # generated stubs.
@@ -328,6 +332,75 @@ def test_build_hook_ignores_marker_for_incomplete_editable_build(
     hook.initialize("editable", {})
 
     assert runs
+
+
+def stub_package_hook(root: Path, directory: Path):
+    """Load the component packages' build hook and instantiate it against a root.
+
+    Args:
+        root: The project root the hook runs against.
+        directory: The build output directory.
+
+    Returns:
+        The hook instance bound to `root`.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "hatch_reflex_pyi_plugin", REPO_ROOT / STUB_PACKAGE_HOOK
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "fake-pkg"\nversion = "0.0.0"\n'
+        '[tool.hatch.build]\nartifacts = ["/src/**/*.pyi"]\n'
+    )
+    builder = WheelBuilder(str(root))
+    return module.ReflexPyiBuildHook(
+        str(root), {}, builder.config, builder.metadata, str(directory), "wheel"
+    )
+
+
+@pytest.mark.parametrize("source", ["reflex", "component", "component_sdist"])
+def test_stubs_survive_a_failed_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+):
+    """Existing stubs are only replaced once the generator has succeeded."""
+    monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "1")
+    root = tmp_path / "project"
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    package = root / ("reflex/experimental" if source == "reflex" else "src/fake_pkg")
+    package.mkdir(parents=True)
+    (package.parent / "__init__.py").touch()
+    (package / "__init__.py").touch()
+    (package / "working.py").write_text("VALUE = 1\n")
+    (package / "broken.py").write_text("import missing_build_dependency\n")
+    (package / "working.pyi").write_text("# shipped")
+    (package / "removed.pyi").write_text("# stale")
+
+    if source == "reflex":
+        (root / "scripts").mkdir()
+        hook = build_hook(root, directory)[1]
+    else:
+        hook = stub_package_hook(root, directory)
+    if source == "component_sdist":
+        sdist = next(SdistBuilder(str(root)).build(directory=str(directory)))
+        with tarfile.open(sdist) as archive:
+            archive.extractall(tmp_path, filter="data")
+        root = tmp_path / "fake_pkg-0.0.0"
+        package = root / "src" / "fake_pkg"
+        hook = stub_package_hook(root, directory)
+    monkeypatch.chdir(root)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        hook.initialize("standard", {})
+    assert (package / "working.pyi").read_text() == "# shipped"
+    assert (package / "removed.pyi").read_text() == "# stale"
+
+    (package / "broken.py").write_text("")
+    hook.initialize("standard", {})
+    assert not (package / "removed.pyi").exists()
 
 
 REFLEX_BASE = REPO_ROOT / "packages" / "reflex-base"
