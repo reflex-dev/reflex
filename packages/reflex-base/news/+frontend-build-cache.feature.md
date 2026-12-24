@@ -1,0 +1,1 @@
+Add the `REFLEX_FRONTEND_BUILD_CACHE` environment option for opting into local reuse of deterministic production frontend builds, and `REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV` to name environment variables that cache treats as not being build inputs. Both are unset by default.

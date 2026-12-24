@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import importlib.metadata
 import json
 import shutil
@@ -2807,7 +2808,7 @@ def test_install_drops_nothing_for_a_custom_named_bun_binary(
 
 @pytest.mark.usefixtures("install_packages_env")
 def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, caplog):
-    """A frozen-lockfile mismatch surfaces a 'delete reflex.lock/package.json' hint."""
+    """A frozen-lockfile mismatch surfaces a markup-free 'delete reflex.lock' hint."""
 
     class _FakeProcess:
         returncode = 1
@@ -2828,8 +2829,16 @@ def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, 
     with pytest.raises(SystemExit):
         js_runtimes._run_initial_install("bun", env={}, frozen_lockfile=True)
 
-    assert "out of sync" in caplog.text
-    assert constants.Bun.ROOT_LOCKFILE_DIR in caplog.text
+    message = (
+        "The persisted lockfile is out of sync with the recovered package.json. "
+        f"Delete the {Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR} directory "
+        "and rerun so Reflex regenerates it from scratch."
+    )
+    # Plain text: a backend outside the reflex CLI has no handler to render markup.
+    assert [
+        (record.getMessage(), getattr(record, "rich", False))
+        for record in caplog.records
+    ] == [(message, False)]
 
 
 @pytest.mark.usefixtures("install_packages_env")
@@ -3516,6 +3525,62 @@ def test_redis_clients_have_no_socket_timeout(
     for client in (default, capped, prerequisites.get_redis_sync()):
         assert client is not None
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
+
+
+@pytest.mark.parametrize(
+    "get_client",
+    [prerequisites.get_redis, prerequisites.get_redis_sync],
+    ids=["async", "sync"],
+)
+def test_redis_clients_pin_driver_version(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch, get_client: Callable
+):
+    """Creating a redis connection must not look the library version up.
+
+    redis-py 7.2 to 8.1 resolve their version through importlib.metadata for
+    every new connection unless it is passed in, which scans sys.path on the
+    event loop.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        get_client: The function that builds the redis client.
+    """
+    import redis
+
+    def _lookup():
+        pytest.fail("redis-py resolved its version while creating a connection")
+
+    monkeypatch.setattr("redis.utils.get_lib_version", _lookup)
+
+    client = get_client()
+    assert client is not None
+    connection = client.connection_pool.make_connection()
+    driver_info = getattr(connection, "driver_info", None)
+    lib_version = (
+        driver_info.lib_version if driver_info is not None else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+    )
+    assert lib_version == redis.__version__
+
+
+def test_redis_driver_version_is_not_pinned_without_driver_info(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """redis-py before 7.2 has no driver_info module, and needs no pin.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    import_module = importlib.import_module
+
+    def without_driver_info(name: str, package: str | None = None):
+        if name == "redis.driver_info":
+            raise ModuleNotFoundError(name=name)
+        return import_module(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", without_driver_info)
+
+    assert prerequisites._redis_driver_kwargs() == {}
 
 
 @pytest.mark.parametrize(

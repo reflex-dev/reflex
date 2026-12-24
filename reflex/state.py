@@ -67,7 +67,7 @@ from reflex_base.utils.exceptions import (
 )
 from reflex_base.utils.exceptions import ImmutableStateError as ImmutableStateError
 from reflex_base.utils.log import dedupe_once
-from reflex_base.utils.serializers import serializer
+from reflex_base.utils.serializers import serialize_snapshot, serializer
 from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
 from reflex_base.vars.base import (
@@ -1567,10 +1567,32 @@ class BaseState(StateNode, state_root=True):
         # Client-side storage is reset during hydrate so that clearing cookies
         # on the browser also resets the values on the backend.
         fields = self.get_fields()
+        has_storage = False
         for prop_name in self.base_vars:
             field = fields[prop_name]
-            if self._is_client_storage(field):
-                setattr(self, prop_name, field.default_value())
+            if not self._is_client_storage(field):
+                continue
+            has_storage = True
+            default = field.default_value()
+            if getattr(self, prop_name) != default:
+                setattr(self, prop_name, default)
+            elif prop_name in self._var_dependencies:
+                # Preserve the hydrate refresh of cached dependents without
+                # emitting an unchanged storage field in the delta.
+                self._mark_dirty((prop_name,))
+
+        # A snapshot also reads defaults into the instance. Only renew
+        # mixed substates that actually have a stored record to keep alive.
+        if (
+            has_storage
+            and self._was_persisted
+            and not self._was_touched
+            and any(
+                field._owner is type(self) and not self._is_client_storage(field)
+                for field in fields.values()
+            )
+        ):
+            self._was_touched = True
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():
@@ -2298,10 +2320,7 @@ def state_snapshot_hashes(snapshot: Delta) -> list[str]:
     names = sorted(snapshot)
     return [
         _short_digest("\n".join(names)),
-        *(
-            _short_digest(format.json_dumps(snapshot[state_name]))
-            for state_name in names
-        ),
+        *(_short_digest(_serialize_var(snapshot[state_name])) for state_name in names),
     ]
 
 
@@ -2323,6 +2342,11 @@ class _InitialSnapshot:
 _initial_snapshot_cache: dict[type[BaseState], _InitialSnapshot] = {}
 
 
+# Shared by every var of every hydrate: building an encoder per call costs more
+# than encoding a small value.
+_snapshot_encoder = json.JSONEncoder(ensure_ascii=False, default=serialize_snapshot)
+
+
 def _serialize_var(value: Any) -> str:
     """Serialize a var value exactly as it reaches the frontend.
 
@@ -2335,7 +2359,7 @@ def _serialize_var(value: Any) -> str:
     Returns:
         The JSON text of the value.
     """
-    return format.json_dumps(value)
+    return _snapshot_encoder.encode(value)
 
 
 def cache_initial_snapshot(root_cls: type[BaseState], snapshot: Delta) -> None:
