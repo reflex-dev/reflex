@@ -311,8 +311,9 @@ class RadixBreakpointsPlugin(Plugin):
     """Ship only the responsive Radix Themes classes that the app uses.
 
     Production builds read the compiled pages, so a responsive prop keeps
-    working whether its value is literal or a ``Var``. An object of breakpoints
-    that exists only in state is not visible to the build.
+    working whether its value is literal or a ``Var``. The build does not see an
+    object of breakpoints that exists only in state, or one inside an installed
+    npm package. Leave this plugin out of a site that relies on either.
     """
 
     def get_static_assets(self, **context: Any) -> tuple[tuple[Path, str], ...]:
