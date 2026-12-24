@@ -136,6 +136,19 @@ rx.data_table(
 
 Search is case-insensitive and matches partial strings. When combined with pagination, search results are automatically paginated.
 
+## Large tables
+
+A table that shows more than 500 rows at once, such as one without pagination, renders only the rows in view and replaces them as the user scrolls. The browser's own search (Ctrl+F) and printing then only cover those rows. Use the table's `search`, or set `virtual=False` to render every row:
+
+```python
+rx.data_table(
+    data=nba_data,
+    virtual=False,
+)
+```
+
+All rows are still sent to the browser. For very large data, send one [page](/docs/library/tables-and-data-grids/table/#pagination) at a time with `rx.table`.
+
 ## Styling
 
 The table takes its colors from the app's theme, so it follows light and dark mode.
@@ -156,7 +169,7 @@ The theme's rules use one class plus the part's class, so a rule in your own sty
 
 ## Complete Example with State
 
-The example below builds a data table from rows and columns stored in state. Any event handler that updates `TableState.data` re-renders the table.
+The example below builds a data table from rows and columns stored in state. Any event handler that updates `TableState.data` updates the table, which keeps the user's current page, sort and search.
 
 ```python
 import reflex as rx

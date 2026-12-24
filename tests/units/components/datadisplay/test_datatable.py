@@ -144,17 +144,25 @@ def test_serialize_dataframe_turns_pandas_na_into_null(dtype, first):
     assert "null" in str(rx.data_table(data=frame))
 
 
-def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
-    """gridjs-react treats every prop as Grid.js config, so the class name that
-    carries the component's style has to go on a wrapping div instead.
+def test_grid_is_rendered_by_the_module_of_reflex():
+    """Reflex's own wrapper updates Grid.js in place, unlike gridjs-react, and
+    puts the class name that carries the component's style on a div around it.
     """
-    table = DataTable.create(data=[["a", 1]], columns=["x", "y"])
+    table = DataTable.create(data=[["a", 1]], columns=["x", "y"], virtual=False)
     assert table._get_dynamic_imports() == (
-        "const DataTableGrid = ClientSide(() => import('gridjs-react').then("
-        "(mod) => ({ className, gridClassName, ...props }) => jsx('div', "
-        "{ className }, jsx(mod.Grid, gridClassName === undefined ? props : "
-        '{ ...props, className: gridClassName }))), "DataTableGrid")'
+        "const DataTableGrid = ClientSide(() => "
+        "import('$/components/reflex/data_table').then((mod) => mod.Grid), "
+        '"DataTableGrid")'
     )
+    assert table.render()["props"] == [
+        'columns:["x", "y"]',
+        'data:[["a", 1]]',
+        "virtual:false",
+    ]
+    assert {name for name in table._get_imports() if name.startswith("gridjs")} == {
+        "gridjs@6.2.0",
+        "gridjs-react@6.1.1",
+    }
 
 
 def test_dict_class_name_is_passed_to_grid_js():
