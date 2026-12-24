@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).parents[2]
 # wheel can be built from the sdist; the wheel itself has no use for it.
 BUILD_HOOK = "scripts/hatch_build.py"
 
-# The build hook that regenerates the component packages' stubs.
+# The build hook the component packages share.
 STUB_PACKAGE_HOOK = "packages/hatch-reflex-pyi/src/hatch_reflex_pyi/plugin.py"
 
 # Everything the reflex distributions are meant to ship: the package and its
@@ -243,8 +243,8 @@ EXPECTED_STUBS = ["reflex/__init__.pyi", "reflex/experimental/memo.pyi"]
         # A fresh clone has no stubs — they are gitignored — so the editable
         # install that `uv sync` performs is what creates them.
         ("editable", [], True),
-        # The generator logs and skips a module it cannot import, so a failed
-        # run leaves a partial set that must not suppress the next one.
+        # A generator run that fails partway leaves a partial set that must not
+        # suppress the next one.
         ("editable", EXPECTED_STUBS[:1], True),
         ("standard", EXPECTED_STUBS, True),
     ],
@@ -359,6 +359,53 @@ def stub_package_hook(root: Path, directory: Path):
     return module.ReflexPyiBuildHook(
         str(root), {}, builder.config, builder.metadata, str(directory), "wheel"
     )
+
+
+@pytest.mark.parametrize("hook_path", [BUILD_HOOK, STUB_PACKAGE_HOOK])
+@pytest.mark.parametrize("setting", [None, "", "after_opt_out"])
+def test_build_fails_when_a_module_cannot_be_imported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook_path: str, setting: str | None
+):
+    """A stub that cannot be generated must not be silently left out of the build."""
+    monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", raising=False)
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    if hook_path == BUILD_HOOK:
+        (tmp_path / "scripts").mkdir()
+        package = tmp_path / "reflex" / "experimental"
+        hook = build_hook(tmp_path, directory)[1]
+        marker = hook.marker()
+    else:
+        package = tmp_path / "src" / "fake_pkg"
+        hook = stub_package_hook(tmp_path, directory)
+        marker = hook._marker()
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    if hook_path == BUILD_HOOK:
+        (package.parent / "__init__.py").touch()
+    # Two modules, since a single one is never handed to the worker pool.
+    (package / "working.py").write_text("VALUE = 1\n")
+    (package / "broken.py").write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).with_suffix('.attempted').touch()\n"
+        "import missing_build_dependency\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    attempted = package / "broken.attempted"
+    if setting == "after_opt_out":
+        monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "0")
+        hook.initialize("standard", {})
+        attempted.unlink()
+        monkeypatch.delenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS")
+    elif setting == "":
+        monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        hook.initialize("standard", {})
+
+    assert attempted.exists()
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("source", ["reflex", "component", "component_sdist"])

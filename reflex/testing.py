@@ -141,6 +141,7 @@ class AppHarness:
     backend: uvicorn.Server | None = None
     _frontends: list[WebDriver] = dataclasses.field(default_factory=list)
     _registry_token: contextvars.Token[RegistrationContext] | None = None
+    _previous_harness_flag: str | None = dataclasses.field(default=None, init=False)
     _froze_heap: bool = False
     _base_registration_context: ClassVar[RegistrationContext] | None = None
 
@@ -303,6 +304,9 @@ class AppHarness:
                 )
             new_registration_context = AppHarness._base_registration_context.fork()
             self._registry_token = RegistrationContext.set(new_registration_context)
+            self._previous_harness_flag = os.environ.get(
+                reflex.constants.APP_HARNESS_FLAG
+            )
             # ensure config and app are reloaded when testing different app
             config = reload_config()
             # Ensure the AppHarness test does not skip State assignment due to running via pytest
@@ -555,6 +559,12 @@ class AppHarness:
         # Only a harness that registered an app of its own has states to forget;
         # otherwise they would be the caller's.
         if self._registry_token is not None:
+            if self._previous_harness_flag is None:
+                os.environ.pop(reflex.constants.APP_HARNESS_FLAG, None)
+            else:
+                os.environ[reflex.constants.APP_HARNESS_FLAG] = (
+                    self._previous_harness_flag
+                )
             self._reload_state_module()
             RegistrationContext.reset(self._registry_token)
             self._registry_token = None
