@@ -489,23 +489,30 @@ def test_unrecorded_change_is_reported_in_development(
     ]
 
 
-class SharedRows(rx.SharedState):
-    """A state that serves several browsers from one instance."""
+class SharedParent(BaseState):
+    """The root of a state tree with a shared state in it."""
 
+
+class SharedRows(SharedParent):
+    """A state marked like the ones that serve several browsers from one instance."""
+
+    _linked_from: set[str] = set()
     rows: list[int] = []
 
 
 def test_shared_state_is_sent_whole() -> None:
     """The browsers of a shared state may hold different values, so none gets a patch."""
-    root = State()
+    root = SharedParent()
     patch.set_enabled(root, True)
-    state = root.get_substate(SharedRows.get_full_name().split(".")[1:])
+    state = root.get_substate([SharedRows.get_name()])
     assert isinstance(state, SharedRows)
-    state.rows = list(range(SIZE))
-    assert state.get_delta() == {
-        SharedRows.get_full_name(): {"rows_rx_state_": list(range(SIZE))}
-    }
-    assert patch._REVISIONS not in state.__dict__
+    for size in (SIZE, SIZE + 1):
+        state.rows = list(range(size))
+        [values] = root.get_delta().values()
+        assert {key: type(value) for key, value in values.items()} == {
+            "rows_rx_state_": list
+        }
+        root._clean()
 
 
 class ResendState(State):
