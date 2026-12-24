@@ -23,6 +23,9 @@ dependencies = [
   "reflex-build-sdk[httpx2] >= 0.1.9",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 

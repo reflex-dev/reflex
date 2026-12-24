@@ -277,7 +277,7 @@ Only the backend's endpoint calls the feedback handler. A tab could otherwise se
 | Option | Default | |
 | --- | --- | --- |
 | `on_feedback_received` | `REFLEX_FEEDBACK_HANDLER`, then Reflex Build's | The background event handler that receives each submission, or its import path. |
-| `max_duration` | `600` | Seconds of video after which the recording stops and is sent. The toolbar counts down. |
+| `max_duration` | `600` | Seconds of video after which the recording stops and is sent. The default toolbar shows a countdown during the last 30 seconds. |
 | `microphone` | `True` | Whether to ask for the microphone. |
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
 | `ui` | `ui.feedback_ui` | A function that returns the UI, or its import path. See [Customizing the UI](#customizing-the-feedback-ui). |
@@ -288,9 +288,9 @@ In an app Reflex Build deploys or previews, which runs with `REFLEX_APP_ID` and 
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 
-You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. Open a pin to edit or delete its note.
+You can drag **Feedback** out of the way. The browser remembers its position. While recording, select **Add comment** and drag to mark an area in blue. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. Open a pin to edit or delete its note.
 
-Click the timer to minimize the toolbar. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. While this question is open, custom pause and send actions have no effect. If tab sharing ends before you answer, the recording stays in the browser until you select **Send** or **Discard**. If you mute the microphone, it stays muted when you continue after a reload. **Stop & send** submits the recording and shows the result in the same place.
+Outside drawing mode, press **Esc** to minimize the toolbar. Click the microphone or its level meter to mute. The toolbar warns you when 30 seconds remain and shows the countdown even when minimized. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. While this question is open, custom pause and send actions have no effect. If tab sharing ends before you answer, the recording stays in the browser until you select **Send** or **Discard**. If you mute the microphone, it stays muted when you continue after a reload. **Stop & send** submits the recording and shows the result in the same place.
 
 #### Customizing the feedback UI
 
@@ -491,7 +491,7 @@ class Plugin:
 | Hook | Runs |
 | --- | --- |
 | `post_frontend_compile(app=...)` | Once a compile has written the whole frontend: every page, the app wraps and the initial state. It does not run on a dry run (`reflex compile --dry`), or on a backend start that skips the frontend compile. |
-| `post_compile(app=...)` | On every backend start. |
+| `post_compile(app=...)` | On every backend start, at most once per app: calling the app again returns the ASGI app it already built, so the hook can add middleware or routes without checking for its own earlier call. A hook that raises runs again the next time the app is called, so it should validate before it changes the app. |
 
 A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
 

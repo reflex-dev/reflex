@@ -1,0 +1,1 @@
+Update Base UI to 1.10.0 for improved popup focus and controlled select values. Menu filter inputs now manage their own `name` and `form` attributes and no longer submit the search query with an enclosing form.

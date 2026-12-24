@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from functools import lru_cache
 from mimetypes import guess_type
 from os import PathLike
@@ -29,6 +30,23 @@ _SUPPORTED_ENCODINGS: dict[str, _EncodingFormat] = {
     "brotli": _EncodingFormat(content_encoding="br", suffix=".br"),
     "zstd": _EncodingFormat(content_encoding="zstd", suffix=".zst"),
 }
+
+
+@dataclass(slots=True)
+class _RequestLookup:
+    """The request a path lookup runs for and the sidecars found for it."""
+
+    scope: Scope
+    sidecars: dict[str, tuple[str, str, os.stat_result] | None] = field(
+        default_factory=dict
+    )
+
+
+# Set by get_response for the path lookups Starlette runs in worker threads,
+# which anyio starts in a copy of the calling task's context.
+_request_lookup: ContextVar[_RequestLookup | None] = ContextVar(
+    "_request_lookup", default=None
+)
 
 
 @lru_cache(maxsize=64)
@@ -129,6 +147,28 @@ class PrecompressedStaticFiles(StaticFiles):
                 break
         return best
 
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        """Resolve ``path`` and pick its sidecar in the same worker thread call.
+
+        Starlette runs this in a worker thread, so the sidecar stats stay off
+        the event loop without a thread hop of their own.
+
+        Args:
+            path: The requested relative file path.
+
+        Returns:
+            The resolved path and its stat result, None when it does not exist.
+        """
+        full_path, stat_result = super().lookup_path(path)
+        lookup = _request_lookup.get()
+        if (
+            lookup is not None
+            and stat_result is not None
+            and stat.S_ISREG(stat_result.st_mode)
+        ):
+            lookup.sidecars[full_path] = self._select_sidecar(full_path, lookup.scope)
+        return full_path, stat_result
+
     def file_response(
         self,
         full_path: str | PathLike[str],
@@ -158,7 +198,13 @@ class PrecompressedStaticFiles(StaticFiles):
 
         if self._encodings:
             response_headers["Vary"] = "Accept-Encoding"
-            sidecar = self._select_sidecar(full_path, scope)
+            lookup = _request_lookup.get()
+            path_str = os.fspath(full_path)
+            if lookup is not None and path_str in lookup.sidecars:
+                sidecar = lookup.sidecars[path_str]
+            else:
+                # Called outside get_response: no lookup ran for this request.
+                sidecar = self._select_sidecar(full_path, scope)
             if sidecar is not None:
                 content_encoding, response_path, response_stat = sidecar
                 response_headers["Content-Encoding"] = content_encoding
@@ -179,6 +225,27 @@ class PrecompressedStaticFiles(StaticFiles):
 
         The trailing-slash redirect for a directory is made relative, so it
         does not depend on the Host header.
+
+        The sidecar for each file Starlette looks up is picked by
+        ``lookup_path``, in the worker thread that already stats the file.
+
+        Args:
+            path: The requested relative file path.
+            scope: The ASGI request scope.
+
+        Returns:
+            The resolved static response for the request.
+        """
+        if not self._encodings:
+            return await self._get_response(path, scope)
+        token = _request_lookup.set(_RequestLookup(scope))
+        try:
+            return await self._get_response(path, scope)
+        finally:
+            _request_lookup.reset(token)
+
+    async def _get_response(self, path: str, scope: Scope) -> Response:
+        """Serve ``path`` with the redirect and 404.html fallback handling.
 
         Args:
             path: The requested relative file path.

@@ -302,7 +302,7 @@ def test_sort_by_population_but_not_country(demo):
 
 ## Row Selection
 
-Row Selection is enabled using the `row_selection` attribute. Setting it to `multiple` allows users to select multiple rows at a time. You can use the `checkbox_selection` column definition attribute to render checkboxes for selection.
+Row Selection is enabled using the `row_selection` attribute. Setting its `mode` to `"multiRow"` allows users to select multiple rows at a time, and renders a selection column of checkboxes by default.
 
 ```python demo exec
 import reflex as rx
@@ -313,7 +313,7 @@ import pandas as pd
 df = pd.read_csv("data/gapminder2007.csv")
 
 column_defs = [
-    {"field": "country", "checkboxSelection": True},
+    {"field": "country"},
     {"field": "pop", "headerName": "Population"},
     {"field": "continent"},
 ]
@@ -324,29 +324,18 @@ def ag_grid_simple_row_selection():
         id="ag_grid_basic_row_selection",
         row_data=df.to_dict("records"),
         column_defs=column_defs,
-        row_selection={"mode": "multiple"},
+        row_selection={"mode": "multiRow"},
         width="100%",
         height="40vh",
     )
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="No selection checkboxes render: AG Grid 36 ignores checkboxSelection"
-    " with row_selection={'mode': 'multiple'}",
-)
 def test_select_multiple_rows_with_checkboxes(demo):
     albania = demo.get_by_role("row", name=re.compile("Albania"))
     algeria = demo.get_by_role("row", name=re.compile("Algeria"))
     expect(albania).to_be_visible()
     expect(algeria).to_be_visible()
-    if (
-        not albania.get_by_role("checkbox").count()
-        and not algeria.get_by_role("checkbox").count()
-    ):
-        raise KnownDemoError("Both rows lack selection checkboxes")
     expect(albania.get_by_role("checkbox")).to_have_count(1)
     albania.get_by_role("checkbox").check()
     algeria.get_by_role("checkbox").check()
@@ -752,7 +741,7 @@ import pandas as pd
 df = pd.read_csv("data/gapminder2007.csv")
 
 column_defs = [
-    {"field": "country", "checkboxSelection": True},
+    {"field": "country"},
     {"field": "pop"},
     {"field": "continent"},
 ]
@@ -765,7 +754,7 @@ def ag_grid_api_simple():
             id="ag_grid_basic_row_selection",
             row_data=df.to_dict("records"),
             column_defs=column_defs,
-            row_selection="single",
+            row_selection={"mode": "multiRow"},
             width="100%",
             height="40vh",
         ),

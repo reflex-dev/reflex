@@ -1069,10 +1069,11 @@ function resumeClock(s, now) {
 /** @param {Session} s */
 function scheduleLimit(s) {
   // A timer rather than the frame loop, which pauses while the tab is hidden.
-  s.limitTimer = window.setTimeout(
-    () => void sendFeedback(),
-    s.limitMs - recordedMs(s),
-  );
+  s.limitTimer = window.setTimeout(() => {
+    // The limit can fire before the next clock update.
+    publish({ timeLeft: 0 });
+    void sendFeedback();
+  }, s.limitMs - recordedMs(s));
 }
 
 /** Pause while the default controls ask whether to discard the recording. */
