@@ -1,0 +1,1 @@
+Stop logging the "Passing None to a Var that is not explicitly marked as Optional" warning when `rx.el.textarea`, `rx.el.select`, or `rx.el.input` receives an optional `default_value` or `default_checked` from state.

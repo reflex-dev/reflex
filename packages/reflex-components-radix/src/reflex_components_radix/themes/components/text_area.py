@@ -50,7 +50,7 @@ class TextArea(RadixThemesComponent, elements.Textarea):
         doc="Automatically focuses the textarea when the page loads"
     )
 
-    default_value: Var[str] = field(
+    default_value: Var[str | None] = field(
         doc="The default value of the textarea when initially rendered"
     )
 

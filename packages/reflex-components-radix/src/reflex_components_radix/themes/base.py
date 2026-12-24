@@ -9,8 +9,10 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.constants import Dirs
 from reflex_base.utils.imports import ImportDict, ImportVar
+from reflex_base.utils.types import is_optional
 from reflex_base.vars.base import Var
 from reflex_base.vars.function import FunctionStringVar
+from reflex_base.vars.number import ternary_operation
 from reflex_components_core.core.breakpoints import Responsive
 
 LiteralAlign = Literal["start", "center", "end", "baseline", "stretch"]
@@ -94,6 +96,24 @@ class RadixLoadingProp(Component):
     loading: Var[bool] = field(
         doc="If set, show an rx.spinner instead of the component children."
     )
+
+
+def normalize_optional_prop(value: Any) -> Any:
+    """Map JS null on an optional Var to undefined for uncontrolled Radix defaults.
+
+    Args:
+        value: The prop value passed to a component.
+
+    Returns:
+        The normalized prop value, converting runtime null on optional Vars to undefined.
+    """
+    if isinstance(value, Var) and is_optional(value._var_type):
+        return ternary_operation(
+            value != Var.create(None),
+            value,
+            Var(_js_expr="undefined", _var_type=None),
+        )
+    return value
 
 
 class RadixThemesComponent(Component):
