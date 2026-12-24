@@ -165,6 +165,12 @@ class _Rate(float, enum.Enum):
     HALF = 0.5
 
 
+class _Shifted(int):
+    @property
+    def real(self) -> int:
+        return 99
+
+
 class _Price(Decimal, enum.Enum):
     BASE = "1.10"
 
@@ -176,6 +182,7 @@ class _Price(Decimal, enum.Enum):
         (_Priority.NEGATIVE, "-2"),
         (_Rate.HALF, "0.5"),
         (_Price.BASE, "1.10"),
+        (_Shifted(3), "3"),
         ([_Priority.LOW], "[1]"),
         ({_Priority.LOW: _Rate.HALF}, "({ [1] : 0.5 })"),
     ],

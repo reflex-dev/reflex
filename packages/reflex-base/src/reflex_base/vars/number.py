@@ -1058,8 +1058,10 @@ class LiteralNumberVar(LiteralVar[NUMBER_T], NumberVar[NUMBER_T]):
         # `str` of a `class Level(int, Enum)` member is its name, not its number.
         elif isinstance(value, decimal.Decimal):
             js_expr = str(decimal.Decimal(value))
+        elif isinstance(value, float):
+            js_expr = float.__repr__(value)
         else:
-            js_expr = str(value.real)
+            js_expr = int.__repr__(value)
 
         return cls(
             _js_expr=js_expr,
