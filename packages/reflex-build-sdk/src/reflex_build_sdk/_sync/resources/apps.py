@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from reflex_build_sdk._base import path_segment
+from reflex_build_sdk._sync.resources.agents import Agents
 from reflex_build_sdk._sync.resources.connections import Connections
 from reflex_build_sdk._sync.resources.databases import Database
 from reflex_build_sdk._sync.resources.environments import Environments
@@ -284,6 +285,8 @@ class Domains:
 class Apps:
     """Manage apps, their lifecycle, deployment history and logs."""
 
+    # Start and resume agent runs owned by this app.
+    agents: Agents
     # Manage the secrets exposed to an app as environment variables.
     secrets: Secrets
     # Serve apps at custom domains.
@@ -306,6 +309,7 @@ class Apps:
             client: The client that sends the requests.
         """
         self._client = client
+        self.agents = Agents(client)
         self.secrets = Secrets(client)
         self.domains = Domains(client)
         self.environments = Environments(client)

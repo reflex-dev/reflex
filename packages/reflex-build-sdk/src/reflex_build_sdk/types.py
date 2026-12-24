@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from reflex_build_sdk._decode import json_name
 
@@ -1136,3 +1136,70 @@ class SecurityReviewJob:
     result: SecurityReviewResult | None = None
     # Why the review failed, when it did.
     error: str | None = None
+
+
+AgentModel = Literal["gpt-5.6-luna", "gpt-5.6-terra"]
+NativeTool = Literal["linear_search_issues"]
+
+
+class AppTool(TypedDict):
+    """Description and argument schema for a tool implemented by the app."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+class AgentRequest(TypedDict):
+    """A request to start or resume one invocation of a workflow agent."""
+
+    workflow: str
+    key: list[str | int | float | bool]
+    step: str
+    iteration: NotRequired[int]
+    name: str
+    instructions: str
+    model: NotRequired[AgentModel]
+    end_user: NotRequired[str | None]
+    input: dict[str, Any]
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+    tools: NotRequired[list[AppTool]]
+    native_tools: NotRequired[list[NativeTool]]
+    max_turns: NotRequired[int]
+    timeout_seconds: NotRequired[int]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolCall:
+    """A pending request for the app to run or approve a tool."""
+
+    id: uuid.UUID
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentRun:
+    """Progress, usage and result of a managed agent invocation."""
+
+    id: uuid.UUID
+    status: Literal["queued", "running", "waiting", "completed", "failed", "cancelled"]
+    turns: int
+    input_tokens: int
+    output_tokens: int
+    pending: ToolCall | None
+    output: dict[str, Any] | None
+    error: str | None
+    created_at: datetime.datetime
+    expires_at: datetime.datetime
+    finished_at: datetime.datetime | None
+
+    @property
+    def done(self) -> bool:
+        """Whether the run has reached a terminal state.
+
+        Returns:
+            True on success, failure or cancellation.
+        """
+        return self.status in ("completed", "failed", "cancelled")

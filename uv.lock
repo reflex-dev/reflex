@@ -4104,7 +4104,7 @@ dev = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "reflex-bench" },
-    { name = "reflex-build-sdk", extra = ["aiohttp", "httpx", "httpx2", "triggers"] },
+    { name = "reflex-build-sdk", extra = ["agents", "aiohttp", "httpx", "httpx2", "triggers"] },
     { name = "reflex-docgen" },
     { name = "reflex-feedback" },
     { name = "reflex-otel" },
@@ -4203,7 +4203,7 @@ dev = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "reflex-bench", editable = "packages/reflex-bench" },
-    { name = "reflex-build-sdk", extras = ["aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
+    { name = "reflex-build-sdk", extras = ["agents", "aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-feedback", editable = "packages/reflex-feedback" },
     { name = "reflex-otel", editable = "packages/reflex-otel" },
@@ -4277,6 +4277,9 @@ name = "reflex-build-sdk"
 source = { editable = "packages/reflex-build-sdk" }
 
 [package.optional-dependencies]
+agents = [
+    { name = "pydantic" },
+]
 aiohttp = [
     { name = "aiohttp" },
 ]
@@ -4296,8 +4299,9 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'triggers'", specifier = ">=48.0" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.25.1,<1.0" },
     { name = "httpx2", marker = "extra == 'httpx2'", specifier = ">=2.0.0,<3.0" },
+    { name = "pydantic", marker = "extra == 'agents'", specifier = ">=2.12.0,<3.0" },
 ]
-provides-extras = ["aiohttp", "httpx", "httpx2", "triggers"]
+provides-extras = ["agents", "aiohttp", "httpx", "httpx2", "triggers"]
 
 [[package]]
 name = "reflex-components-code"

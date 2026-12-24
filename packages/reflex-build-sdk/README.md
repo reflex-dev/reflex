@@ -159,6 +159,105 @@ async with AsyncReflexBuild() as client:
 
 `client.apps.feedback` sends a recording an app's user made with `reflex-feedback` to the app's owner: it reserves the recording, uploads each file it names straight to storage, and completes it. It needs the app's own token, and Reflex Build refuses it unless the app's owner turned feedback on. `reflex-feedback` sends feedback this way by default in an app Reflex Build deploys or previews.
 
+## Managed agents in workflows
+
+In an app with managed agents enabled, install `reflex-build-sdk[agents,httpx]` alongside `reflex-workflow`. The helper reads `REFLEX_APP_ID` and the app's `REFLEX_ACCESS_TOKEN`. Only tool descriptions and schemas go into the agent definition. Handlers run in the app.
+
+This step looks up a product, uses its SKU to check stock, then saves a typed answer. Use simple Pydantic object models with required fields. The service accepts a restricted JSON schema without references, patterns, formats or combinators. Represent timestamps as strings.
+
+```python
+from datetime import timedelta
+from uuid import UUID
+
+from pydantic import BaseModel
+from reflex_build_sdk.agents import Agent, Tool
+from reflex_workflow import step, wake_in
+
+
+class Item(BaseModel):
+    item_id: str
+
+
+class StockQuery(BaseModel):
+    sku: str
+
+
+class Answer(BaseModel):
+    product: str
+    available: int
+
+
+async def lookup_product(args: Item, call_id: UUID):
+    return {"42": {"product": "Canvas backpack", "sku": "BP42"}}[args.item_id]
+
+
+async def check_stock(args: StockQuery, call_id: UUID):
+    return {"available": {"BP42": 7}[args.sku]}
+
+
+inventory = Agent(
+    name="inventory",
+    instructions="Look up the item, then check stock using its SKU.",
+    input_type=Item,
+    output_type=Answer,
+    tools=(
+        Tool(
+            name="lookup_product",
+            description="Find an item and its SKU.",
+            parameters=Item,
+            handler=lookup_product,
+        ),
+        Tool(
+            name="check_stock",
+            description="Read the available quantity.",
+            parameters=StockQuery,
+            handler=check_stock,
+        ),
+    ),
+    max_turns=8,
+)
+```
+
+In an existing `InventoryCheck` workflow with persisted `item_id`, `answer` and `error` fields, the step runs as follows.
+
+```python
+@step
+async def find(self):
+    run = await inventory.advance(self, step="find", input=Item(item_id=self.item_id))
+    if not run.done:
+        return wake_in(InventoryCheck.find, timedelta(seconds=3))
+    if run.status != "completed":
+        self.error = run.error or run.status
+        return None
+    self.answer = inventory.result(run).model_dump(mode="json")
+    return InventoryCheck.save_answer
+```
+
+Every wake supplies the same workflow table, primary key, step, iteration, input and agent definition. The server returns the existing run. A changed request for the same identity raises `ConflictError`. Increment `iteration` for a deliberate repeat. Pass an opaque `end_user` identifier for the initiating user when known.
+
+Each call to `advance` handles at most one pending tool. The service records the result before the next model turn. The default budget is eight turns, with the last reserved for the answer. A workflow can resume after a restart, including during a tool wait. A handler can be called again if the app stops after a write and before delivering the result. **Deduplicate side effects by the UUID passed to the handler.** Return a JSON value or a Pydantic model of at most 16 KiB. A handler exception fails the call without forwarding the exception text.
+
+For an approval, omit the tool's handler. When `run.pending` is present, persist the run and call IDs and wait for an authorized decision. The wait counts toward `timeout_seconds` (600 by default). An approval step can submit the validated result explicitly.
+
+```python
+import os
+
+from reflex_build_sdk import AsyncReflexBuild
+
+
+async def answer_tool(run_id, call_id, approved, result):
+    async with AsyncReflexBuild() as client:
+        agents = client.apps.agents
+        app_id = os.environ["REFLEX_APP_ID"]
+        if approved:
+            return await agents.submit(app_id, run_id, call_id, output=result)
+        return await agents.submit(app_id, run_id, call_id, failed=True)
+```
+
+Retrying an identical reply is safe. A different answer for the same call raises `ConflictError`. Call `get(app_id, run_id)` to check progress or `cancel(app_id, run_id)` to stop future turns. A turn in flight can still incur usage.
+
+Both `ReflexBuild` and `AsyncReflexBuild` expose `client.apps.agents`. To supply JSON schemas directly, use `start(app_id, request)` with an `AgentRequest` from `reflex_build_sdk.types`. These resource methods work without Pydantic.
+
 ## Receiving trigger deliveries
 
 A trigger in a Reflex Build project feeds events to entry points an app declares. The platform POSTs them in batches to the app's `/_triggers` route, signed in the [Standard Webhooks](https://www.standardwebhooks.com/) format, and reads one result per event from the reply. It signs with an Ed25519 key of the app's own (`v1a`) and ships the app only its public half, in `REFLEX_TRIGGER_PUBLIC_KEY`, so nothing the app holds can sign a delivery another app, or another environment of the same app, would accept. It can also sign with an ML-DSA-65 key (`v1m65`), designed to resist quantum attacks, and ship that public half in `REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`. `reflex_build_sdk.triggers` is that protocol. Verifying needs `cryptography` 48 or later, which the `triggers` extra installs (`reflex-build-sdk[triggers]`):
