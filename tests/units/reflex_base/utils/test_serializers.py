@@ -7,14 +7,17 @@ import json
 import subprocess
 import sys
 import weakref
+from enum import IntEnum
+from functools import partial
 from unittest import mock
 
 import pytest
 from reflex_base import constants
+from reflex_base.constants.base import LogLevel
 from reflex_base.environment import environment
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.object import ObjectVar
 
 pytest.importorskip("sqlalchemy")
@@ -1281,6 +1284,98 @@ def test_serializer_caches_release_classes_past_their_size():
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+
+
+_snapshot_json = partial(json_dumps, default=serializers.serialize_snapshot)
+
+
+def test_snapshot_preserves_custom_set_serializer():
+    """A registered serializer takes precedence over default set ordering."""
+
+    class Tags(set):
+        pass
+
+    try:
+
+        @serializers.serializer
+        def serialize_tags(value: Tags) -> str:
+            return "custom"
+
+        assert _snapshot_json(Tags({2, 1})) == '"custom"'
+        assert _snapshot_json({"tags": [Tags({2, 1})]}) == '{"tags": ["custom"]}'
+    finally:
+        serializers.SERIALIZERS.pop(Tags)
+        serializers.SERIALIZER_TYPES.pop(Tags)
+        serializers.get_serializer.cache_clear()
+        serializers.get_serializer_type.cache_clear()
+
+
+def test_set_serialization_order():
+    """Only unordered collections are reordered, including nested frozensets."""
+    assert _snapshot_json({10, 2, 1}) == "[1, 2, 10]"
+    assert _snapshot_json(frozenset({"z", "a"})) == '["a", "z"]'
+    assert _snapshot_json({10.0, 9.0, 2.5}) == "[2.5, 9.0, 10.0]"
+    # Anything else sorts by its serialized form.
+    assert _snapshot_json({1, "two"}) == '["two", 1]'
+    assert _snapshot_json({1.5, 10}) == "[1.5, 10]"
+    assert _snapshot_json({float("nan"), 1.0}) == "[1.0, NaN]"
+    assert _snapshot_json({(10, "a"), (2, "b")}) == '[[10, "a"], [2, "b"]]'
+    assert (
+        _snapshot_json({frozenset({"d", "a"}), frozenset({"c", "b"})})
+        == '[["a", "d"], ["b", "c"]]'
+    )
+    assert _snapshot_json(["z", "a", "z"]) == '["z", "a", "z"]'
+
+
+def test_sorted_set_orders_like_a_snapshot():
+    """A set literal keeps its elements, in the order a snapshot gives them."""
+    assert serializers.sorted_set({10.0, 9.0, 2.5}) == [2.5, 9.0, 10.0]
+    assert serializers.sorted_set({(10, "a"), (2, "b")}) == [(10, "a"), (2, "b")]
+    assert serializers.sorted_set({frozenset({"b", "a"}), 1, "two"}) == [
+        "two",
+        1,
+        frozenset({"a", "b"}),
+    ]
+    # A string enum's own ordering fails against a plain string.
+    ordered = serializers.sorted_set({LogLevel.DEBUG, "custom"})
+    assert ordered == ["custom", "debug"]
+    assert ordered[1] is LogLevel.DEBUG
+    assert str(LiteralVar.create({LogLevel.DEBUG, "custom"})) == '["custom", "debug"]'
+
+
+def test_set_serialization_orders_int_enums_numerically():
+    """Integer enums and ordinary integers should share the same ordering."""
+
+    class Number(IntEnum):
+        TWO = 2
+        TEN = 10
+
+    assert _snapshot_json({Number.TEN, Number.TWO}) == "[2, 10]"
+    assert _snapshot_json(frozenset({Number.TWO, 10})) == "[2, 10]"
+
+
+def test_set_serialization_uses_string_values_for_log_levels():
+    """Sorting string enums must not invoke their custom comparisons."""
+    assert _snapshot_json({LogLevel.DEBUG, "custom"}) == '["custom", "debug"]'
+    assert (
+        _snapshot_json(frozenset({LogLevel.WARNING, "custom"}))
+        == '["custom", "warning"]'
+    )
+
+
+def test_nested_frozensets_are_serialized_once():
+    """Sorting a parent must not make the encoder serialize its children again."""
+    value: frozenset = frozenset({0})
+    expected = "[0]"
+    for number in range(1, 13):
+        value = frozenset({number, value})
+        expected = f"[{number}, {expected}]"
+
+    with mock.patch.object(
+        serializers, "serialize_snapshot", wraps=serializers.serialize_snapshot
+    ) as serialize:
+        assert json.dumps(value, default=serialize) == expected
+        assert serialize.call_count == 13
 
 
 @pytest.mark.parametrize(

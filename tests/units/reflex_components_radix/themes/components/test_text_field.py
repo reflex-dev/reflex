@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import pytest
@@ -108,3 +109,24 @@ def test_hidden_input_keeps_a_display_from_a_style_var():
 
     assert list(text_field.style) == [HIDDEN_INPUT_WRAPPER, "&"]
     assert text_field.style["&"].equals(style)
+
+
+def test_optional_default_value_does_not_warn(caplog: pytest.LogCaptureFixture):
+    """An optional default_value renders without the None deprecation warning.
+
+    https://github.com/reflex-dev/reflex/issues/2147
+
+    Args:
+        caplog: Pytest log capture fixture.
+    """
+    default_value = Var(_js_expr="maybe_default", _var_type=str | None)
+
+    with caplog.at_level(logging.WARNING):
+        text_field = TextFieldRoot.create(default_value=default_value)
+
+    assert [record.getMessage() for record in caplog.records] == []
+    assert text_field.render() == {
+        "name": "RadixThemesTextField.Root",
+        "props": ["defaultValue:maybe_default"],
+        "children": [],
+    }
