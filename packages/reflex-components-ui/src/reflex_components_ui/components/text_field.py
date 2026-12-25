@@ -231,7 +231,7 @@ class TextFieldRoot(UIComponent, elements.Input):
         doc='The autocomplete hint, e.g. "off", "on" or "email". True and False become "on" and "off".'
     )
 
-    default_value: Var[str] = field(
+    default_value: Var[str | None] = field(
         doc="The value of the input when initially rendered."
     )
 
