@@ -165,7 +165,11 @@ def window_state_demo():
         rx.button("Update Values", on_click=WindowState.get_client_values),
         rx.text(f"Scroll Position: {WindowState.scroll_position.to_string()}"),
         rx.text("window.location:"),
-        rx.text_area(value=WindowState.location.to_string(), is_read_only=True),
+        rx.text_area(
+            value=WindowState.location.to_string(),
+            is_read_only=True,
+            aria_label="Browser location",
+        ),
         on_mount=WindowState.get_client_values,
     )
 ```

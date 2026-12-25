@@ -37,7 +37,7 @@ def lucide_icons() -> rx.Component:
             [name, LUCIDE_ICON_FILENAME_OVERRIDE.get(name, format.to_kebab_case(name))]
             for name in LUCIDE_ICON_LIST
         ],
-        input_class_name="relative box-border border-border-subtle focus:border-border-strong focus:border-1 bg-muted p-[0.5rem_0.75rem] border rounded-xl font-base text-muted-foreground placeholder:text-subtle-foreground outline-none focus:outline-none w-full mb-2 pl-10",
+        input_class_name="relative box-border border-border-subtle focus:border-border-strong focus:border-1 bg-muted p-[0.5rem_0.75rem] border rounded-full font-base text-muted-foreground placeholder:text-subtle-foreground outline-none focus:outline-none w-full mb-2 pl-10",
         grid_class_name="flex flex-wrap justify-start gap-4 mb-4",
         tile_class_name="flex items-center justify-center rounded-md hover:bg-accent transition-bg p-2 cursor-pointer",
         on_copy=lambda name: [

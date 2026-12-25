@@ -142,7 +142,7 @@ def select(label, items, value, on_change):
     return rx.flex(
         rx.text(label),
         rx.select.root(
-            rx.select.trigger(),
+            rx.select.trigger(aria_label=label),
             rx.select.content(*[rx.select.item(item, value=item) for item in items]),
             value=value,
             on_change=on_change,

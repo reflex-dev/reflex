@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 0 334 267" width="278" height="222">
+<path d="M178 31V235" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<circle cx="178" cy="31" r="2.1" fill="var(--dl-art-dot)"/>
+<circle cx="178" cy="235" r="2.1" fill="var(--dl-art-dot)"/>
+<ellipse class="dl-art-ring-low" cx="178" cy="185" rx="62" ry="23" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-dasharray="1 3"/>
+<ellipse class="dl-art-ring" cx="178" cy="167" rx="79" ry="30" fill="none" stroke="var(--dl-art-soft)" stroke-width="1.16"/>
+<ellipse cx="178" cy="149" rx="95" ry="36" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16"/>
+<g transform="translate(178 149) scale(1 .3789)">
+<g class="dl-art-orbit">
+<g transform="translate(-81.92 48.11)"><ellipse class="dl-art-orbit-back" rx="2.4" ry="6.33" fill="var(--dl-art-line)"/></g>
+<g transform="translate(72.77 -61.09)"><ellipse class="dl-art-orbit-back" rx="2.4" ry="6.33" fill="var(--dl-art-line)"/></g>
+</g>
+</g>
+<g class="dl-art-planet">
+<ellipse cx="178" cy="103" rx="49" ry="49" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.2"/>
+<path d="M129 103a49 25.48 0 0 0 98 0" fill="none" stroke="var(--dl-art-soft)" stroke-linecap="round"/>
+<path class="dl-art-meridian" d="M178 54a25.48 49 0 0 1 0 98" fill="none" stroke="var(--dl-art-soft)" stroke-linecap="round"/>
+</g>
+</svg>

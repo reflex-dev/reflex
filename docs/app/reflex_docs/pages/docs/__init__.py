@@ -18,6 +18,8 @@ from reflex_docs.changelogs import (
     changelog_page_title,
     discover_changelogs,
     normalize_changelog,
+    older_releases_name,
+    split_changelog,
 )
 from reflex_docs.components.docpage.guides.renderer import GuideTransformer
 from reflex_docs.docgen_pipeline import (
@@ -36,6 +38,8 @@ from reflex_docs.templates.docpage import docpage
 from reflex_docs.utils.acronyms import uppercase_acronyms
 from reflex_docs.whitelist import _check_whitelisted_path
 
+from .api_reference_index import api_reference_index
+from .api_reference_layout import ReferencePageTransformer
 from .apiref import pages as apiref_pages
 from .cloud_cliref import pages as cloud_cliref_pages
 from .library import library
@@ -199,6 +203,13 @@ doc_page_sources: dict[str, str] = {}
 
 # The heading spells the term with a hyphen, which the filename cannot.
 FAN_OUT_DOC = "docs/workflows/fan_out.md"
+
+# Markdown pages drawn with the generated API reference's rows and code cards.
+_REFERENCE_LAYOUT_ROUTES = frozenset({
+    "/api-reference/cli/",
+    "/api-reference/event-triggers/",
+    "/api-reference/special-events/",
+})
 
 manual_titles = {
     # Keep public links stable when the Platform guide has outgrown its slug.
@@ -452,16 +463,59 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
 
     Changelog markdown ships without a meaningful top-level heading, so the
     canonical page title is normalized in and the table of contents is limited
-    to version headings.
+    to version headings. A long changelog continues on pages of its own.
+
+    Args:
+        doc: The virtual path of the changelog page.
+        actual_path: The path of the changelog.
+        resolved: The page's route and title.
+
+    Returns:
+        The changelog page, then the pages with its older releases.
     """
+    source = normalize_changelog(
+        Path(actual_path).read_text(encoding="utf-8"), resolved.display_title
+    )
+    groups = split_changelog(source)
+    package = "reflex" if doc.endswith("/index.md") else Path(doc).stem
+    names = [older_releases_name(package, index) for index in range(1, len(groups))]
+    routes = [resolved.route, *(f"/changelog/{name}/" for name in names)]
+    docs = [doc, *(f"{CHANGELOG_VIRTUAL_PREFIX}{name}.md" for name in names)]
+    links = [
+        f"[{group.span}](/docs{route})"
+        for group, route in zip(groups, routes, strict=False)
+    ]
 
-    def comp(_actual=actual_path, _title=resolved.display_title):
-        source = normalize_changelog(Path(_actual).read_text(encoding="utf-8"), _title)
-        toc, body = render_markdown_with_toc(source)
-        toc = [(level, text) for level, text in toc if level <= 2]
-        return ((toc, source), body)
+    def page(index: int):
+        title = groups[index].title if groups else resolved.display_title
+        content = source
+        if len(groups) > 1:
+            notices = []
+            if newer := links[:index]:
+                notices.append(f"Newer releases: {', '.join(newer)}.")
+            if older := links[index + 1 :]:
+                notices.append(f"Older releases: {', '.join(older)}.")
+            content = (
+                f"# {title}\n\n{groups[index].releases.rstrip()}\n\n"
+                f"{' '.join(notices)}\n"
+            )
 
-    return make_docpage(resolved.route, resolved.display_title, doc, comp, actual_path)
+        def comp(_content=content):
+            toc, body = render_markdown_with_toc(_content)
+            toc = [(level, text) for level, text in toc if level <= 2]
+            return ((toc, _content), body)
+
+        description = (
+            f"Read the {package} release notes for {groups[index].span}, including "
+            "new features, bug fixes, and breaking changes."
+            if index
+            else None
+        )
+        return make_docpage(
+            routes[index], title, docs[index], comp, actual_path, description
+        )
+
+    return tuple(page(index) for index in range(len(routes)))
 
 
 def _library_components(path: str) -> LibraryComponents:
@@ -554,8 +608,14 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     except Exception:
         doc_text = None
 
+    # Only the flag is captured: page fingerprints reject the resolved record.
+    is_reference = resolved.route in _REFERENCE_LAYOUT_ROUTES
+
     def comp(_actual=actual_path, _virtual=virtual_doc, _content=doc_text):
         toc = get_docgen_toc(_actual)
+        if is_reference:
+            # Members are rows on these pages, too many to list beside them.
+            toc = [entry for entry in toc if entry[0] < 3]
         doc_content = (
             _content
             if _content is not None
@@ -564,7 +624,9 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
         body, faq_script = render_docgen_document(
             virtual_filepath=_virtual,
             actual_filepath=_actual,
-            transformer_cls=GuideTransformer,
+            transformer_cls=(
+                ReferencePageTransformer if is_reference else GuideTransformer
+            ),
         )
         if faq_script is not None:
             body = rx.fragment(body, faq_script)
@@ -629,6 +691,7 @@ doc_routes = [
     library,
     overview,
     *components_previews_pages,
+    api_reference_index,
     *apiref_pages,
     *cloud_cliref_pages,
 ]

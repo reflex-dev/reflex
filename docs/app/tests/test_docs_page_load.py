@@ -17,14 +17,7 @@ INTER_STACK = "Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-ser
     "family,variable,expected_stack,size,ascent,descent",
     [
         ("Inter", "--font-sans", INTER_STACK, "107.71%", "89.94%", "22.4%"),
-        (
-            "Geist",
-            "--font-heading",
-            f"Geist, 'Geist Fallback', 'Geist Roboto Fallback', {INTER_STACK}",
-            "105.08%",
-            "95.64%",
-            "28.07%",
-        ),
+        ("Inter", "--font-heading", INTER_STACK, "107.71%", "89.94%", "22.4%"),
     ],
 )
 def test_roboto_fallback(

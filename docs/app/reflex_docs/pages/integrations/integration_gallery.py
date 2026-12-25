@@ -2,120 +2,129 @@ import reflex as rx
 import reflex_components_internal as ui
 from reflex_site_shared.integrations import get_integration_logo_url
 
+from reflex_docs.pages.library_previews import link_card
+
 from .integration_list import get_integration_path, integration_logo_name
 from .integration_request import request_integration_dialog
 
 selected_filter = rx.client_state("All", name="selected_filter")
 
 FilterOptions = [
-    {"name": "AI", "icon": "BotIcon"},
-    {"name": "DevTools", "icon": "WorkflowSquare10Icon"},
-    {"name": "Data Infrastructure", "icon": "DatabaseAddIcon"},
-    {"name": "Authentication", "icon": "LockPasswordIcon"},
-    {"name": "Communication", "icon": "SentIcon"},
-    {"name": "All", "icon": "CellsIcon"},
+    {"name": "All"},
+    {"name": "AI"},
+    {"name": "DevTools"},
+    {"name": "Data Infrastructure"},
+    {"name": "Authentication"},
+    {"name": "Communication"},
 ]
 
 
-def integration_filter_button(data: dict):
-    active = selected_filter.value == data["name"]
-    active_pill = (
-        "border-primary bg-primary text-primary-foreground hover:bg-primary-hover"
-    )
-    inactive_pill = "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+def integration_filter_button(data: dict) -> rx.Component:
+    """Render a pill that shows only one kind of integration.
 
+    Args:
+        data: The filter option.
+
+    Returns:
+        A toggle button exposing its pressed state.
+    """
     return rx.el.button(
-        ui.icon(icon=data["icon"], size=16, aria_hidden=True),
-        rx.el.span(data["name"]),
+        data["name"],
         type="button",
-        aria_pressed=active,
-        class_name="docs-integration-filter inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-normal leading-5 transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring "
-        + rx.cond(active, active_pill, inactive_pill).to(str),
+        aria_pressed=selected_filter.value == data["name"],
+        class_name="docs-integration-filter",
         on_click=selected_filter.set(data["name"]),
     )
 
 
-def integration_filters():
+def integration_filters() -> rx.Component:
+    """Render the integration filters.
+
+    Returns:
+        A wrapping row of filter pills.
+    """
     return rx.el.div(
-        rx.el.div(
-            *[integration_filter_button(data) for data in FilterOptions],
-            class_name="flex flex-wrap items-center gap-2",
-        ),
-        class_name="docs-integration-filters w-full pb-8",
+        *[integration_filter_button(data) for data in FilterOptions],
+        class_name="docs-integration-filters",
     )
 
 
-def integration_gallery_cards(data):
-    integration_name = str(data["name"])
-    return rx.el.a(
-        rx.el.div(
-            rx.el.div(
-                ui.avatar.root(
-                    ui.avatar.image(
-                        src=rx.color_mode_cond(
-                            get_integration_logo_url(
-                                integration_logo_name(integration_name), "light"
-                            ),
-                            get_integration_logo_url(
-                                integration_logo_name(integration_name), "dark"
-                            ),
-                        ),
-                        alt=f"{integration_name} logo",
-                        unstyled=True,
-                        class_name="size-full",
-                    ),
-                    ui.avatar.fallback(
-                        data["name"][0],
-                        class_name="text-foreground text-xl font-normal uppercase size-full",
-                        unstyled=True,
-                    ),
-                    unstyled=True,
-                    class_name="size-8 flex items-center justify-center",
-                ),
-                rx.el.span(
-                    "Learn more",
-                    rx.icon("arrow-up-right", size=14, aria_hidden=True),
-                    class_name="flex items-center gap-1 text-sm text-muted-foreground",
-                ),
-                class_name="w-full flex flex-row items-center justify-between",
+def integration_logo(name: str) -> rx.Component:
+    """Render an integration's logo, which decorates its name, for the current theme.
+
+    Args:
+        name: Integration key.
+
+    Returns:
+        The logo, falling back to the integration's initial.
+    """
+    logo = integration_logo_name(name)
+    return ui.avatar.root(
+        ui.avatar.image(
+            src=rx.color_mode_cond(
+                get_integration_logo_url(logo, "light"),
+                get_integration_logo_url(logo, "dark"),
             ),
-            rx.el.div(
-                rx.el.h3(
-                    data["title"],
-                    class_name="font-heading text-xl font-normal leading-7 tracking-[-0.025em] text-foreground",
-                ),
-                rx.el.p(
-                    data["description"],
-                    class_name="text-sm font-normal leading-6 text-muted-foreground",
-                ),
-                class_name="flex min-w-0 flex-col gap-y-2",
-            ),
-            class_name="flex min-h-[13rem] w-full min-w-0 flex-col justify-between gap-y-6 rounded-[20px] border border-border-subtle bg-background p-6 transition-colors hover:bg-muted hover:border-border motion-reduce:transition-none",
+            unstyled=True,
+            class_name="size-full object-contain",
         ),
-        href=data["path"],
-        class_name="docs-integration-card group min-w-0 rounded-[20px] text-inherit hover:!text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring "
-        + rx.cond(
+        ui.avatar.fallback(
+            name[0],
+            class_name="size-full text-foreground text-base uppercase",
+            unstyled=True,
+        ),
+        unstyled=True,
+        class_name="size-6 shrink-0 flex items-center justify-center",
+    )
+
+
+def integration_gallery_card(data: dict) -> rx.Component:
+    """Link to an integration while its filter is selected.
+
+    Args:
+        data: Integration name, title, description, path and tag.
+
+    Returns:
+        The integration's card.
+    """
+    return rx.el.div(
+        link_card(
+            data["title"],
+            rx.fragment(
+                data["description"], rx.el.span(" Learn more", class_name="sr-only")
+            ),
+            data["path"],
+            integration_logo(data["name"]),
+        ),
+        class_name=rx.cond(
             (selected_filter.value == data["tags"]) | (selected_filter.value == "All"),
-            "flex",
+            "contents",
             "hidden",
         ),
     )
 
 
-def integration_gallery():
+def integration_gallery() -> rx.Component:
+    """List every integration as a card.
+
+    Returns:
+        A responsive grid of integration cards.
+    """
     return rx.el.div(
-        rx.el.div(
-            *[
-                integration_gallery_cards(next(iter(item.values())))
-                for item in get_integration_path()
-            ],
-            class_name="grid w-full min-w-0 grid-cols-1 gap-5 md:grid-cols-2",
-        ),
-        class_name="docs-integration-catalog w-full min-w-0",
+        *[
+            integration_gallery_card(next(iter(item.values())))
+            for item in get_integration_path()
+        ],
+        class_name="docs-browse-cards docs-integration-catalog",
     )
 
 
-def integration_request_form():
+def integration_request_form() -> rx.Component:
+    """Invite readers to ask for a missing integration.
+
+    Returns:
+        The question and the request dialog's trigger.
+    """
     return rx.el.div(
         rx.el.p("Missing an integration?"),
         rx.el.p(
@@ -123,5 +132,5 @@ def integration_request_form():
                 "Click ", request_integration_dialog(), " to tell us what you need."
             )
         ),
-        class_name="w-full flex flex-col items-center justify-center gap-y-1 py-10 text-center text-sm font-normal leading-6 text-muted-foreground",
+        class_name="flex w-full flex-wrap gap-x-1 pt-6 text-sm leading-5 text-muted-foreground",
     )

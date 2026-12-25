@@ -12,7 +12,7 @@ def definition(title, *children):
             color=rx.color("mauve", 12),
         ),
         *children,
-        color=rx.color("mauve", 10),
+        color=rx.color("mauve", 11),
         padding="1em",
         border=f"1px solid {rx.color('mauve', 4)}",
         background_color=rx.color("mauve", 2),

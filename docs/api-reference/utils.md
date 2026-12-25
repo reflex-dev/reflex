@@ -110,12 +110,12 @@ def run_in_thread_example():
             rx.button(
                 "Run Quick Task",
                 on_click=RunInThreadState.run_quick_task,
-                color_scheme="green",
+                color_scheme="indigo",
             ),
             rx.button(
                 "Run Slow Task (exceeds timeout)",
                 on_click=RunInThreadState.run_slow_task,
-                color_scheme="red",
+                color_scheme="plum",
             ),
         ),
         rx.vstack(

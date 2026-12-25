@@ -76,7 +76,7 @@ def payment_field(label: str, name: str, value: str, unit: str):
         ),
         rx.input(
             rx.input.slot(
-                rx.text(unit, size="2", color=rx.color("gray", 10)), side="right"
+                rx.text(unit, size="2", color=rx.color("gray", 11)), side="right"
             ),
             id=f"loan-{name}",
             name=name,

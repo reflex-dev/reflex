@@ -1,0 +1,1 @@
+Give the fields, images and icon buttons in live examples accessible names, keep headings in order, and raise the contrast of example colors that were hard to read, so docs pages work better with screen readers.

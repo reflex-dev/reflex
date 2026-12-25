@@ -2,7 +2,7 @@
 
 When wrapping a React component, you may need to define styles and imports that are specific to the component. This is done by defining the `add_styles` and `add_imports` methods in your component class.
 
-### Imports
+## Imports
 
 Sometimes, the component you are wrapping will need to import other components or libraries. This is done by defining the `add_imports` method in your component class.
 That method should return a dictionary of imports, where the keys are the names of the packages to import and the values are the names of the components or libraries to import.
@@ -34,7 +34,7 @@ class ComponentWithImports(MyBaseComponent):
 # The tag and library of the component will be automatically added to the imports. They do not need to be added again in `add_imports`.
 ```
 
-### Styles
+## Styles
 
 Styles are any CSS styles that need to be included in the component. The style will be added inline to the component, so you can use any CSS styles that are valid in React.
 

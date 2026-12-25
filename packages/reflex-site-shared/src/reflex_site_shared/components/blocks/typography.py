@@ -43,6 +43,7 @@ def definition(title: str, *children) -> rx.Component:
             "background_color": rx.color("mauve", 3),
         },
         align_items="start",
+        class_name="docs-definition",
     )
 
 

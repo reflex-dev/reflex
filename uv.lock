@@ -4687,6 +4687,7 @@ source = { editable = "packages/reflex-site-shared" }
 dependencies = [
     { name = "email-validator" },
     { name = "httpx2" },
+    { name = "pillow" },
     { name = "pyyaml" },
     { name = "reflex" },
     { name = "reflex-components-internal" },
@@ -4699,6 +4700,7 @@ dependencies = [
 requires-dist = [
     { name = "email-validator" },
     { name = "httpx2", specifier = ">=2.15.1,<3.0" },
+    { name = "pillow" },
     { name = "pyyaml" },
     { name = "reflex", editable = "." },
     { name = "reflex-components-internal", editable = "packages/reflex-components-internal" },

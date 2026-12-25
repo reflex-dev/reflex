@@ -1,17 +1,54 @@
 """Reference content shared by the component library and its Markdown exports."""
 
 import functools
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from enum import Enum
+from pathlib import Path
 from typing import TypeVar, get_args, get_origin, get_type_hints
 
 import reflex as rx
 from reflex.components.component import Component
 from reflex_components_core.el.elements.base import BaseHTML
+from reflex_components_core.el.elements.forms import Button as HTMLButton
 from reflex_docgen import PropDocumentation, generate_documentation
 
 from reflex_docs.utils.component_types import type_label
 from reflex_docs.utils.library import prop_value_type
+
+# The repr of an enum member, or of flags that are combined with "|".
+_ENUM_MEMBER = re.compile(r"<(\w+\.\w+(?:\|\w+)*): .*>", re.DOTALL)
+# The repr of an object or an absolute path, which differs between computers.
+_MACHINE_VALUE = re.compile(r"""<|(?:Posix|Windows)Path\(['"](?:/|\w:)""")
+
+
+def portable_default(default: object) -> str | None:
+    """Return a default value unless it only describes the building computer.
+
+    Args:
+        default: The default value, or its representation.
+
+    Returns:
+        The value as text, or None for an object or an absolute path.
+    """
+    if default is None or (isinstance(default, Path) and default.is_absolute()):
+        return None
+    text = repr(default) if isinstance(default, Enum) else str(default)
+    if member := _ENUM_MEMBER.fullmatch(text):
+        return member[1]
+    if isinstance(default, Enum):
+        return str(default)
+    return None if _MACHINE_VALUE.match(text) else text
+
+
+SHARED_PROPS_NOTE = (
+    "Components linked to this section accept these HTML props. Component-specific "
+    "additions and overrides are listed with each component."
+)
+PLAIN_ELEMENTS_NOTE = (
+    "These elements add no props or event triggers of their own. Each accepts the"
+)
 
 component_documentation = functools.cache(generate_documentation)
 
@@ -42,6 +79,7 @@ class ComponentReference:
     own_fields: tuple[PropDocumentation, ...]
     attributes: tuple[Entry, ...]
     has_shared: bool
+    default_events: tuple[str, ...]
 
 
 _PROP_DESCRIPTIONS = {
@@ -139,6 +177,9 @@ def component_reference(
         own_fields=own,
         attributes=attrs,
         has_shared=len(attrs) < len(inherited),
+        default_events=tuple(
+            handler.name for handler in doc.event_handlers if handler.is_inherited
+        ),
     )
     if name == "rx.select":
         return replace(
@@ -291,6 +332,32 @@ def split_props(
             ))
     ranked.sort(key=lambda entry: entry[:2])
     return tuple(prop for _, _, prop in ranked), tuple(global_props)
+
+
+def form_attribute_names(
+    component: type[Component], entries: Sequence[Entry]
+) -> frozenset[str]:
+    """Find the HTML form attributes that a props table can collapse.
+
+    Attributes such as ``form_action`` only matter to submit buttons, where they
+    would outnumber the component's own props.
+
+    Args:
+        component: The documented component.
+        entries: The component's props.
+
+    Returns:
+        The names to collapse, empty when there are too few to be worth hiding.
+    """
+    is_button = issubclass(component, HTMLButton)
+    names = frozenset(
+        entry.name
+        for entry in entries
+        if entry.name == "form"
+        or entry.name.startswith("form_")
+        or (is_button and entry.name in {"name", "type", "value"})
+    )
+    return names if len(names) > 2 else frozenset()
 
 
 def is_plain_html_element(

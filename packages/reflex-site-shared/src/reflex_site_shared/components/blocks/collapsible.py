@@ -30,31 +30,35 @@ def collapsible_box(
         rx.accordion.root(
             rx.accordion.item(
                 rx.accordion.header(
-                    rx.accordion.trigger(
-                        rx.hstack(
-                            *trigger_children,
-                            rx.accordion.icon(
-                                color=foreground,
-                                size=16,
-                                flex_shrink="0",
-                                margin_top="4px",
+                    # A callout is not a section, so its title stays out of the outline.
+                    rx.el.div(
+                        rx.accordion.trigger(
+                            rx.hstack(
+                                *trigger_children,
+                                rx.accordion.icon(
+                                    color=foreground,
+                                    size=16,
+                                    flex_shrink="0",
+                                    margin_top="4px",
+                                ),
+                                align_items="start",
+                                justify_content="left",
+                                text_align="left",
+                                spacing="2",
+                                width="100%",
                             ),
-                            align_items="start",
-                            justify_content="left",
-                            text_align="left",
-                            spacing="2",
-                            width="100%",
+                            padding="0px",
+                            font_size="15px",
+                            line_height="1.7",
+                            overflow_wrap="anywhere",
+                            style={"& code": {"font_size": "0.875em"}},
+                            color=f"{foreground} !important",
+                            background_color="transparent !important",
+                            border_radius="12px",
+                            _hover={},
                         ),
-                        padding="0px",
-                        font_size="15px",
-                        line_height="1.7",
-                        overflow_wrap="anywhere",
-                        style={"& code": {"font_size": "0.875em"}},
-                        color=f"{foreground} !important",
-                        background_color="transparent !important",
-                        border_radius="12px",
-                        _hover={},
                     ),
+                    as_child=True,
                 ),
                 body,
                 border_radius=item_border_radius,

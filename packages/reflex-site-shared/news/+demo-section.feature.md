@@ -1,0 +1,1 @@
+Docs markdown now wraps a heading, up to two paragraphs and the demo they introduce in a `docs-demo-section` element, so a site can place the demo's tabs beside the heading. `code_block` accepts `fold=False` to show a long sample in full.

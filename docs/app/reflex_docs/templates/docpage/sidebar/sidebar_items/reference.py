@@ -1,4 +1,4 @@
-from ..state import SideBarItem
+from ..state import SideBarBase, SideBarItem, SideBarSection
 from .item import create_item
 
 
@@ -39,7 +39,15 @@ def get_sidebar_items_api_reference():
     # A page added under docs/api-reference/ without a place in section_order
     # lands at the end rather than dropping out of the sidebar.
     routes += pages.values()
-    return [create_item(route) for route in routes]
+    items: list[SideBarBase] = [
+        SideBarSection(
+            names="API Reference",
+            alt_name_for_next_prev="",
+            link="/api-reference/",
+        ),
+    ]
+    items.extend(create_item(route) for route in routes)
+    return items
 
 
 api_reference = get_sidebar_items_api_reference()

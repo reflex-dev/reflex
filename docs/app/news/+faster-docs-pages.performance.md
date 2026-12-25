@@ -1,0 +1,1 @@
+Show docs pages sooner on slow connections: the text appears before the JavaScript downloads, a component page no longer loads the demos of every other component, and the uncompressed stylesheet is a third smaller.

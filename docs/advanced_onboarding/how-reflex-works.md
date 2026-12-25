@@ -33,7 +33,7 @@ class GithubState(rx.State):
 def index():
     return rx.hstack(
         rx.link(
-            rx.avatar(src=GithubState.profile_image),
+            rx.avatar(src=GithubState.profile_image, alt="GitHub profile"),
             href=GithubState.url,
         ),
         rx.input(
@@ -72,6 +72,7 @@ rx.el.a(
     rx.image(
         src="https://web.reflex-assets.dev/other/architecture.webp",
         alt="Reflex app architecture diagram",
+        custom_attrs={"width": 3016, "height": 1436},
     ),
     href="https://web.reflex-assets.dev/other/architecture.webp",
     target="_blank",
@@ -98,7 +99,7 @@ Reflex frontends are built using components that can be composed together to cre
 def index():
     return rx.hstack(
         rx.link(
-            rx.avatar(src=GithubState.profile_image),
+            rx.avatar(src=GithubState.profile_image, alt="GitHub profile"),
             href=GithubState.url,
         ),
         rx.input(
@@ -117,7 +118,7 @@ Under the hood, these components compile down to React components. For example, 
 ```jsx
 <HStack>
     <Link href={GithubState.url}>
-        <Avatar src={GithubState.profile_image}/>
+        <Avatar src={GithubState.profile_image} alt="GitHub profile"/>
     </Link>
     <Input
         placeholder="Your Github username"

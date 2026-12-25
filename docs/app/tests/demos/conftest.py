@@ -429,9 +429,13 @@ def demo(page: Page, request: pytest.FixtureRequest) -> Locator:
         request: The pytest fixture request.
 
     Returns:
-        A locator for the demo, scrolled into view so deferred demos mount.
+        A locator for the demo, revealed and scrolled into view so deferred
+        demos mount.
     """
     locator = page.locator(f'[{DEMO_TEST_ATTR}="{_demo_of(request).index}"]')
+    locator.evaluate(
+        "el => { while ((el = el.parentElement?.closest('details'))) el.open = true; }"
+    )
     # The wrapper takes no part in layout, so scroll to the demo's content.
     locator.evaluate("el => el.firstElementChild?.scrollIntoView({block: 'center'})")
     return locator

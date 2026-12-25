@@ -16,8 +16,7 @@ from reflex_docgen import generate_documentation
 
 from reflex_docs.component_reference import split_props
 from reflex_docs.pages.docs.component import api_reference_toc, component_docs
-from reflex_docs.pages.docs_landing.views.ai_builder import card
-from reflex_docs.pages.docs_landing.views.link_item import link_item
+from reflex_docs.pages.docs_landing.views.hero import quick_link
 from reflex_docs.templates.docpage import h3_comp
 from reflex_docs.templates.docpage.docpage import breadcrumb
 
@@ -29,18 +28,16 @@ def test_mobile_breadcrumb_drawer_has_a_named_button_trigger():
 
 
 def test_landing_card_link_has_an_accessible_name():
-    """Overlay links remain understandable without the surrounding visual card."""
-    rendered = str(link_item("BookOpen01Icon", "Learn Reflex", "Start here", "/intro/"))
-    assert "aria-label" in rendered and "Learn Reflex" in rendered
-
-
-def test_ai_card_focus_outline_is_inside_the_clipped_card():
-    """The overlay's focus indicator must fit within the rounded clipping box."""
-    rendered = str(
-        card("AI Builder", "Build an app", rx.text("Preview"), "/ai/", "blue")
-    )
-    assert "focus-visible:-outline-offset-4" in rendered
-    assert "focus-visible:outline-offset-4" not in rendered
+    """Stretched card links are named by their visible title."""
+    _icon, copy = quick_link(
+        "M5 12H19", "Learn Reflex", "Start here", "/intro/"
+    ).children
+    title, _description = copy.children
+    (link,) = title.children
+    label, arrow = link.children
+    assert type(link).__name__ == "ReactRouterLink"
+    assert str(label.contents) == '"Learn Reflex"'
+    assert arrow.custom_attrs["aria-hidden"] is True
 
 
 def test_deferred_demo_preserves_code_and_defers_only_the_preview():
@@ -59,17 +56,13 @@ def test_deferred_demo_preserves_code_and_defers_only_the_preview():
 
 @pytest.mark.parametrize("name", ["treemap", "sankeychart"])
 def test_chart_previews_are_bundled(name):
-    """Both theme previews exist locally instead of pointing at missing CDN files."""
-    from pathlib import Path
-
+    """Chart drawings are inlined and follow the theme instead of loading CDN files."""
     from reflex_docs.pages.library_previews import component_card
 
     rendered = str(component_card(name, f"/library/graphing/charts/{name}/", "charts"))
-    for mode in ("light", "dark"):
-        path = f"components_previews/charts/{mode}/{name}.svg"
-        assert (Path(__file__).parents[1] / "assets" / path).is_file()
-        assert path in rendered
-    assert "web.reflex-assets.dev/components_previews/charts" not in rendered
+    assert "<svg" in rendered
+    assert "var(--preview-ink)" in rendered
+    assert "components_previews" not in rendered
 
 
 def test_component_destinations_use_canonical_trailing_slash():
@@ -84,14 +77,20 @@ def test_component_destinations_use_canonical_trailing_slash():
     )
 
 
-def test_preview_cards_reserve_space_before_images_load():
-    """Lazy preview images must not shift the catalog when they arrive."""
+def test_preview_cards_reserve_space():
+    """Previews are inline drawings in a fixed-height stage, so nothing shifts."""
+    from pathlib import Path
+
     from reflex_docs.pages.library_previews import component_card
 
     rendered = str(
         component_card("avatar", "/library/data-display/avatar/", "data-display")
     )
-    assert "aspect-[320/232]" in rendered
+    assert "docs-library-card-preview" in rendered
+    assert '"img"' not in rendered
+    css = (Path(__file__).parents[1] / "assets/docs-browse.css").read_text()
+    stage = css.partition(".docs-library-card-preview {")[2].partition("}")[0]
+    assert "height: 120px;" in stage
 
 
 def test_multi_component_reference_shares_only_identical_html_props():
@@ -207,7 +206,7 @@ def test_generated_preview_keeps_wide_components_scrollable():
         {"Button": 'lambda **props: rx.button("Wide preview", width="400px", **props)'},
     )
     playground = rendered.children[2].children[0]
-    preview = playground.children[0]
+    preview = playground.children[0].children[0]
     assert "overflow-x-auto" in str(preview.class_name)
     assert "400px" in str(preview.children[0])
 
@@ -372,6 +371,24 @@ def test_props_table_lists_props_named_like_event_triggers(
     assert _prop_names(rendered.children[2].children[-1]) == expected
 
 
+def test_only_component_lists_its_props_and_events_in_the_toc():
+    """A page's one component gets anchors that no other heading can share."""
+    from reflex_docs.pages.docs.component import api_reference
+
+    button = (type(rx.button()), "rx.button")
+    entries = [(2, "API Reference"), (3, "rx.button")]
+    toc, section = api_reference([button], {})
+    assert toc == [*entries, (3, "Props"), (3, "Event Triggers")]
+    assert re.findall(r'id:"([^"]+)"', str(rx.fragment(*section))) == [
+        "props",
+        "event-triggers",
+    ]
+
+    toc, section = api_reference([button], {}, [(2, "Props")])
+    assert toc == entries
+    assert re.findall(r'id:"([^"]+)"', str(rx.fragment(*section))) == []
+
+
 def test_component_reference_headings_nest_under_api_reference():
     """Component headings sit one level below API Reference, on the page and in the TOC."""
     h3_tag = h3_comp(text="").tag
@@ -387,7 +404,7 @@ def test_component_reference_headings_nest_under_api_reference():
         pending.extend(node.children)
     assert headings == [
         ("h3", '"rx.button"'),
-        ('"h4"', '"Props"'),
+        ("h4", '"Props"'),
         ("h4", '"Event Triggers"'),
     ]
     assert api_reference_toc(["rx.button"], has_shared=False) == [

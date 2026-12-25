@@ -44,6 +44,7 @@ def client_storage_example():
             rx.input(
                 value=ClientStorageState.my_cookie,
                 on_change=ClientStorageState.set_my_cookie,
+                aria_label="my_cookie",
             ),
         ),
         rx.hstack(
@@ -51,6 +52,7 @@ def client_storage_example():
             rx.input(
                 value=ClientStorageState.my_local_storage,
                 on_change=ClientStorageState.set_my_local_storage,
+                aria_label="my_local_storage",
             ),
         ),
         rx.hstack(
@@ -58,6 +60,7 @@ def client_storage_example():
             rx.input(
                 value=ClientStorageState.custom_cookie,
                 on_change=ClientStorageState.set_custom_cookie,
+                aria_label="custom_cookie",
             ),
         ),
     )

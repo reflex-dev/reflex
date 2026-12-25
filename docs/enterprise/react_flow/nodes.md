@@ -218,6 +218,7 @@ def color_selector_node(
         rx.el.input(
             class_name="nodrag",
             type="color",
+            aria_label="Node color",
             on_change=CustomNodeState.on_change_color,
             default_value=data["color"],
         ),

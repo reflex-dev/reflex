@@ -224,13 +224,17 @@ def test_prerendered_pages_mark_their_section(route, tab, categories):
     run=False,
 )
 def test_agent_exports_match_every_published_page():
-    """Each indexed summary leads to the same article in all three formats."""
+    """Each indexed page leads to the same article in all three formats."""
     root = WEB / "build/client/docs"
     index = (root / "llms.txt").read_text()
     full = (root / "llms-full.txt").read_text()
     parts = re.split(r"^# [^\n]+\nSource: (.+)\n\n", full, flags=re.MULTILINE)
     sections = dict(zip(parts[1::2], parts[2::2], strict=True))
-    entries = re.findall(r"^- \[.+?\]\(([^)]+\.md)\): (.+)$", index, flags=re.MULTILINE)
+    # The sections before the page list repeat links to a few important pages.
+    index = index.partition("\n## Docs\n")[2]
+    entries = re.findall(
+        r"^- \[.+?\]\(([^)]+\.md)\)(?:: .+)?$", index, flags=re.MULTILINE
+    )
     expected = {
         urlsplit(node.text).path.rstrip("/") + ".md"
         if urlsplit(node.text).path != "/docs/"
@@ -238,10 +242,9 @@ def test_agent_exports_match_every_published_page():
         for node in ElementTree.parse(SITEMAP).iter()
         if node.tag.endswith("loc") and node.text
     }
-    assert {urlsplit(url).path for url, _ in entries} == expected
+    assert {urlsplit(url).path for url in entries} == expected
     assert len(entries) == len(expected)
-    for url, description in entries:
-        assert description.strip(), url
+    for url in entries:
         path = root / urlsplit(url).path.removeprefix("/docs/")
         page = path.read_text()
         assert (path.with_suffix("") / ".md").read_text() == page, url

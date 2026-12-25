@@ -20,7 +20,7 @@ def platform_screenshot(name: str, alt: str, max_width: int = 960) -> rx.Compone
         max_width: Maximum display width in CSS pixels.
 
     Returns:
-        A responsive image with the same border as other Platform illustrations.
+        A responsive image with the same outline as other Platform illustrations.
     """
     # PNG's IHDR stores the intrinsic dimensions as two big-endian integers.
     with (_SCREENSHOTS / f"{name}.png").open("rb") as image:
@@ -32,5 +32,5 @@ def platform_screenshot(name: str, alt: str, max_width: int = 960) -> rx.Compone
         loading="lazy",
         width=max_width,
         custom_attrs={"width": width, "height": height},
-        class_name="mx-auto mb-4 block h-auto max-w-full rounded-md border border-border",
+        class_name="docs-screenshot",
     )

@@ -35,7 +35,7 @@ def message_bubble(message: dict[str, str]) -> rx.Component:
             message["content"],
             class_name=rx.cond(
                 is_user,
-                "bg-blue-500 text-white rounded-lg px-4 py-2 max-w-md",
+                "bg-blue-600 text-white rounded-lg px-4 py-2 max-w-md",
                 "bg-gray-100 text-gray-900 rounded-lg px-4 py-2 max-w-md",
             ),
         ),
@@ -58,7 +58,7 @@ def chat_ui() -> rx.Component:
             rx.el.button(
                 "Send",
                 type="submit",
-                class_name="px-4 py-2 bg-blue-500 text-white rounded-lg",
+                class_name="px-4 py-2 bg-blue-600 text-white rounded-lg",
             ),
             on_submit=ChatUIState.send_message,
             reset_on_submit=True,

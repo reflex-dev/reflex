@@ -53,6 +53,8 @@ def docdemobox(*children, **props) -> rx.Component:
     return rx.box(
         *children,
         **props,
+        # The Markdown has the demo's source instead of its output.
+        data_markdown_ignore="",
         class_name="docs-demo-preview flex flex-col p-6 rounded-xl overflow-x-auto border border-border-subtle bg-muted items-center justify-center w-full",
     )
 

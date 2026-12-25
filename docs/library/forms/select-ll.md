@@ -23,7 +23,7 @@ Displays a list of options for the user to pick from, triggered by a button.
 
 ```python demo
 rx.select.root(
-    rx.select.trigger(),
+    rx.select.trigger(aria_label="Food"),
     rx.select.content(
         rx.select.group(
             rx.select.label("Fruits"),
@@ -68,7 +68,7 @@ It is possible to disable individual items in a `select` using the `disabled` pr
 
 ```python demo
 rx.select.root(
-    rx.select.trigger(placeholder="Select a Fruit"),
+    rx.select.trigger(placeholder="Select a Fruit", aria_label="Fruit"),
     rx.select.content(
         rx.select.group(
             rx.select.item("Apple", value="apple"),
@@ -93,7 +93,7 @@ To prevent the user from interacting with select entirely, set the `disabled` pr
 
 ```python demo
 rx.select.root(
-    rx.select.trigger(placeholder="This is Disabled"),
+    rx.select.trigger(placeholder="This is Disabled", aria_label="Fruit"),
     rx.select.content(
         rx.select.group(
             rx.select.item("Apple", value="apple"),
@@ -119,7 +119,7 @@ The `placeholder` prop in the `rx.select.trigger` specifies the content that wil
 
 ```python demo
 rx.select.root(
-    rx.select.trigger(placeholder="pick a fruit"),
+    rx.select.trigger(placeholder="pick a fruit", aria_label="Fruit"),
     rx.select.content(
         rx.select.group(
             rx.select.item("Apple", value="apple"),
@@ -143,7 +143,7 @@ The `default_value` should correspond to the `value` of a child `rx.select.item`
 
 ```python demo
 rx.select.root(
-    rx.select.trigger(),
+    rx.select.trigger(aria_label="Fruit"),
     rx.select.content(
         rx.select.group(
             rx.select.item("Apple", value="apple"),
@@ -190,7 +190,7 @@ class SelectState2(rx.State):
 def select_example2():
     return rx.vstack(
         rx.select.root(
-            rx.select.trigger(placeholder="No Selection"),
+            rx.select.trigger(placeholder="No Selection", aria_label="Fruit"),
             rx.select.content(
                 rx.select.group(
                     rx.foreach(
@@ -235,7 +235,7 @@ class SelectState8(rx.State):
 def select_example8():
     return rx.flex(
         rx.select.root(
-            rx.select.trigger(placeholder="No Selection"),
+            rx.select.trigger(placeholder="No Selection", aria_label="Fruit"),
             rx.select.content(
                 rx.select.group(
                     rx.select.item("Apple", value="apple"),
@@ -283,7 +283,7 @@ def form_select():
         rx.form.root(
             rx.flex(
                 rx.select.root(
-                    rx.select.trigger(),
+                    rx.select.trigger(aria_label="Food"),
                     rx.select.content(
                         rx.select.group(
                             rx.select.label("Fruits"),
@@ -356,7 +356,7 @@ rx.card(
             rx.flex(
                 rx.text("Color", size="2", margin_bottom="4px", color_scheme="gray"),
                 rx.select.root(
-                    rx.select.trigger(),
+                    rx.select.trigger(aria_label="Color"),
                     rx.select.content(
                         rx.select.group(
                             rx.select.item("Light", value="light"),
@@ -370,7 +370,7 @@ rx.card(
             rx.flex(
                 rx.text("Size", size="2", margin_bottom="4px", color_scheme="gray"),
                 rx.select.root(
-                    rx.select.trigger(),
+                    rx.select.trigger(aria_label="Size"),
                     rx.select.content(
                         rx.select.group(
                             rx.select.item("24", value="24"),

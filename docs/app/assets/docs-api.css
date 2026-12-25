@@ -1,0 +1,248 @@
+/* API reference, environment variable, CLI and event trigger pages. */
+.docs-article .api-reference-detail h1.docs-heading { margin-bottom: 0; }
+.api-reference-detail a:has(> h1):has(+ .api-path) { margin-bottom: 0; }
+.docs-article .api-reference-detail a:has(> h1) + p.docs-prose { font-size: 16px; line-height: 26px; }
+.docs-article .api-reference-detail h2.docs-heading {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 410;
+  line-height: 34px;
+  letter-spacing: -.024em;
+}
+.api-reference-detail a:has(> h2.docs-heading) { margin: 56px 0 20px; }
+.api-reference-detail .docs-prose + a:has(> h2.docs-heading) { margin-top: 48px; }
+.docs-article .api-reference-detail p.docs-prose:has(+ :is(.api-row, .api-code, [data-language])) { margin-bottom: 20px; }
+.docs-article .api-reference-detail p.docs-prose:has(+ .api-row) { margin-bottom: 24px; }
+.api-reference-detail a:has(> h2.docs-heading) > svg { margin: 0; }
+.api-reference-detail a:has(> h2.docs-heading) + .docs-prose { margin-top: -8px; }
+.docs-article .api-reference-detail .api-path {
+  margin: 8px 0 16px;
+  color: var(--subtle-foreground);
+  font: 400 13.5px/22px var(--font-jetbrains);
+  letter-spacing: -.16px;
+  overflow-wrap: anywhere;
+}
+
+.api-code {
+  margin-block: 16px;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--docs-hairline);
+}
+.api-code:has(+ .api-label, + div > .api-label) { margin-bottom: 0; }
+.api-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--secondary-text);
+  font: 400 13px/20px var(--font-sans);
+}
+.api-code-header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: static;
+  margin-right: -10px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.docs-reading-column .api-code-header button:hover { background: none; color: var(--foreground); }
+.api-code pre {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--code-text);
+  font: 400 14px/24px var(--font-jetbrains);
+  white-space: pre;
+  overflow-x: auto;
+}
+.api-code code { font: inherit; }
+.api-toggle .api-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.api-code-comment { color: var(--code-comment); }
+.api-code-string { color: var(--code-string); }
+.api-code-keyword { color: var(--code-keyword); }
+.api-example { margin-block: 32px 24px; padding: 28px; border-radius: 16px; }
+.api-example > .api-code {
+  margin: 0;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 7%), 0 10px 24px rgb(9 9 9 / 6%);
+}
+:is(.dark, .dark-theme) .api-example > .api-code { box-shadow: 0 0 0 1px rgb(255 255 255 / 12%), 0 12px 28px rgb(0 0 0 / 25%); }
+
+.api-row {
+  display: grid;
+  grid-template-columns: minmax(0, 284fr) minmax(0, 308fr);
+  gap: 24px;
+  padding-block: 16px;
+  border-top: 1px solid var(--border);
+}
+.api-row-name { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.docs-article .api-name {
+  margin: 0;
+  color: var(--foreground);
+  font: 500 13.5px/23px var(--font-jetbrains);
+  letter-spacing: -.16px;
+  overflow-wrap: anywhere;
+}
+.api-name a { color: inherit; text-decoration: none; }
+.api-type {
+  color: var(--code-type);
+  font: 400 12.5px/20px var(--font-jetbrains);
+  letter-spacing: -.16px;
+  overflow-wrap: anywhere;
+}
+.docs-article .api-text,
+.docs-article .api-text :is(p, li) {
+  margin: 0;
+  color: var(--secondary-text);
+  font: 400 15px/23px var(--font-sans);
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+.docs-article .api-text :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 8px; }
+.docs-article .api-text > :is(ul, ol) { margin-block: 8px 0; }
+.docs-article .api-text > :is(p, ul, ol) + :not(p, ul, ol) { margin-top: 16px; }
+.docs-article .api-text > :not(p, ul, ol) + * { margin-top: 16px; }
+.docs-article :is(.api-text, .api-default) code {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--foreground);
+  font-family: var(--font-jetbrains);
+  font-size: .9em;
+  font-weight: 400;
+  letter-spacing: -.16px;
+}
+.api-text a { color: var(--foreground); }
+.docs-article .api-default {
+  margin: 4px 0 0;
+  color: var(--subtle-foreground);
+  font: 400 13px/20px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.docs-article .api-label {
+  margin: 0;
+  padding-block: 28px 12px;
+  color: var(--foreground);
+  font: 500 15px/22px var(--font-sans);
+  letter-spacing: -.01em;
+}
+
+.api-toggle { position: relative; border-top: 1px solid var(--border); }
+.api-toggle > summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 16px 15px;
+  color: var(--secondary-text);
+  cursor: pointer;
+  list-style: none;
+}
+.api-toggle > summary::-webkit-details-marker { display: none; }
+.api-toggle > summary > svg { flex-shrink: 0; }
+.api-toggle:not([open]) > summary > .lucide-minus,
+.api-toggle[open] > summary > .lucide-plus { display: none; }
+.docs-article .api-toggle-label {
+  min-width: 0;
+  margin: 0;
+  color: var(--foreground);
+  font: 500 15px/24px var(--font-jetbrains);
+  letter-spacing: -.16px;
+  overflow-wrap: anywhere;
+}
+.docs-article .api-toggle-more > summary .api-toggle-label {
+  font: 450 15px/24px var(--font-sans);
+  letter-spacing: -.01em;
+}
+.api-toggle-label + .api-text { margin-top: 2px; }
+.api-toggle-method > .api-toggle-body { padding-bottom: 32px; }
+.api-toggle-body > :is(:first-child, .api-permalink + *) { margin-top: 0; }
+.api-toggle-body > :last-child { margin-bottom: 0; }
+.docs-article .api-toggle-body .docs-prose {
+  font-size: 15px;
+  line-height: 23px;
+}
+
+/* An event's example sits on grain, with its View and Code switch inside. */
+.api-toggle-body .rt-TabsRoot:has(> .docs-demo-header) { position: relative; }
+.api-toggle-body .docs-demo-header {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  width: auto;
+  margin: 0;
+}
+.docs-article .api-toggle-body .doc-demo-tab-card {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-image: var(--docs-wash);
+}
+.api-toggle-body .doc-demo-tab-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/docs/brand/grain.png') 0 0 / 192px 192px;
+  mix-blend-mode: overlay;
+  opacity: .8;
+  pointer-events: none;
+}
+.docs-article .api-toggle-body .doc-demo-tab-card .docs-demo-preview {
+  min-height: 208px;
+  padding-block: 56px;
+}
+.docs-article .api-toggle-body .doc-demo-tab-card:not(:has(> [data-state='active'] .docs-demo-preview)) {
+  padding-top: 56px;
+  background-image: none;
+}
+.docs-article .api-toggle-body .doc-demo-tab-card:not(:has(> [data-state='active'] .docs-demo-preview))::before { content: none; }
+.api-toggle-group > summary { padding-block: 20px; }
+p + .api-toggle-group { margin-top: 40px; }
+.docs-article .api-toggle-group > summary .api-toggle-label {
+  font: 430 22px/30px var(--font-sans);
+  letter-spacing: -.02em;
+}
+.api-toggle-group > .api-toggle-body { padding-bottom: 24px; }
+/* It sits in the margin, level with the name of the row that it links to. */
+.api-permalink {
+  position: absolute;
+  top: 16px;
+  left: -20px;
+  width: 20px;
+  color: var(--subtle-foreground);
+  font: 500 15px/24px var(--font-jetbrains);
+  opacity: 0;
+}
+.api-toggle-group > .api-toggle-body > .api-permalink { top: 20px; line-height: 30px; }
+.api-permalink:focus-visible { opacity: 1; }
+.api-reference-detail :is(h2, h3, [data-docs-demo] *)[id] { scroll-margin-top: calc(var(--docs-header-height) + var(--docs-bar-height) + 32px); }
+.api-reference-detail :is(summary, .api-name a, .api-permalink, .api-code button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .api-toggle > summary:hover { color: var(--foreground); }
+  .api-toggle > summary:hover + .api-toggle-body > .api-permalink,
+  .api-permalink:hover { opacity: 1; }
+  .api-name a:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .api-code button:hover { background: var(--accent); color: var(--foreground); }
+}
+@media (hover: none), (pointer: coarse) {
+  .api-permalink { width: 24px; padding-left: 7px; opacity: 1; }
+  .api-permalink::after { content: ''; position: absolute; inset: -10px 0; }
+}
+@media (max-width: 639px) {
+  .docs-article .api-reference-detail h2.docs-heading { font-size: 26px; line-height: 32px; }
+  .api-reference-detail a:has(> h2.docs-heading) { margin-top: 44px; }
+  .api-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .api-code-header { padding-inline: 16px; }
+  .api-code pre { padding-inline: 16px; font-size: 13px; }
+  .api-example { padding: 16px; }
+}

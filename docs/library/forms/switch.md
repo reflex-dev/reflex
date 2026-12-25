@@ -3,7 +3,7 @@ components:
   - rx.switch
 
 Switch: |
-  lambda **props: rx.switch(**props)
+  lambda **props: rx.switch(aria_label="Example switch", **props)
 ---
 
 ```python exec
@@ -29,7 +29,7 @@ class SwitchState(rx.State):
 
 def switch_intro():
     return rx.center(
-        rx.switch(on_change=SwitchState.set_end),
+        rx.switch(on_change=SwitchState.set_end, aria_label="Example switch"),
         rx.badge(SwitchState.value),
     )
 ```
@@ -67,11 +67,13 @@ def control_switch_example():
         rx.switch(
             checked=ControlSwitchState.checked,
             on_change=ControlSwitchState.change_checked,
+            aria_label="Controlled switch",
         ),
         rx.switch(
             checked=ControlSwitchState.checked,
             on_change=ControlSwitchState.change_checked,
             disabled=True,
+            aria_label="Disabled switch",
         ),
     )
 ```
@@ -109,7 +111,7 @@ def switch_form_example():
             rx.heading("Example Form", as_="h2"),
             rx.form.root(
                 rx.hstack(
-                    rx.switch(name="switch"),
+                    rx.switch(name="switch", aria_label="Example switch"),
                     rx.button("Submit", type="submit"),
                     width="100%",
                 ),

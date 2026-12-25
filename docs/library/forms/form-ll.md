@@ -158,17 +158,14 @@ In this example, `type="email"` on `rx.input` enables the browser's email format
 
 ## Form Anatomy
 
-```python eval notest
-rx.code_block(
-    """form.root(
+```python
+form.root(
     form.field(
         form.label(...),
         form.control(...),
         form.message(...),
     ),
     form.submit(...),
-)""",
-    language="python",
 )
 ```
 
@@ -219,10 +216,7 @@ def radix_form_submission_example():
         rx.form.root(
             rx.flex(
                 rx.flex(
-                    rx.checkbox(
-                        default_checked=True,
-                        name="box1",
-                    ),
+                    rx.checkbox(default_checked=True, name="box1", aria_label="Box 1"),
                     rx.text("box1 checkbox"),
                     direction="row",
                     spacing="2",
@@ -230,21 +224,21 @@ def radix_form_submission_example():
                 ),
                 rx.radio.root(
                     rx.flex(
-                        rx.radio.item(value="1"),
+                        rx.radio.item(value="1", aria_label="Option 1"),
                         "1",
                         direction="row",
                         align="center",
                         spacing="2",
                     ),
                     rx.flex(
-                        rx.radio.item(value="2"),
+                        rx.radio.item(value="2", aria_label="Option 2"),
                         "2",
                         direction="row",
                         align="center",
                         spacing="2",
                     ),
                     rx.flex(
-                        rx.radio.item(value="3"),
+                        rx.radio.item(value="3", aria_label="Option 3"),
                         "3",
                         direction="row",
                         align="center",
@@ -258,9 +252,7 @@ def radix_form_submission_example():
                     name="box3",
                 ),
                 rx.select.root(
-                    rx.select.trigger(
-                        placeholder="box4 select",
-                    ),
+                    rx.select.trigger(placeholder="box4 select", aria_label="Box 4"),
                     rx.select.content(
                         rx.select.group(
                             rx.select.item("Orange", value="orange"),
@@ -270,10 +262,7 @@ def radix_form_submission_example():
                     name="box4",
                 ),
                 rx.flex(
-                    rx.switch(
-                        default_checked=True,
-                        name="box5",
-                    ),
+                    rx.switch(default_checked=True, name="box5", aria_label="Box 5"),
                     "box5 switch",
                     spacing="2",
                     align="center",

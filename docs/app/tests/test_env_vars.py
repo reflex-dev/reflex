@@ -11,7 +11,7 @@ def test_page_names_the_module_the_class_is_defined_in():
     """The page shows where EnvironmentVariables lives, not a re-export path."""
     from reflex_docs.pages.docs.env_vars import env_vars_page
 
-    _toc, page = env_vars_page()
+    _, page = env_vars_page()
     rendered = str(page)
 
     assert (
@@ -33,8 +33,9 @@ def test_env_vars_toc_lists_sections_not_every_variable():
     """The table of contents stays scannable: one entry per section."""
     from reflex_docs.pages.docs.env_vars import env_vars_page
 
-    toc, _page = env_vars_page()
+    (toc, _source), _page = env_vars_page()
     assert toc == [
+        (1, "Environment Variables"),
         (2, "General"),
         (2, "Hot reload"),
         (2, "Frontend build"),
@@ -93,7 +94,7 @@ def test_intro_config_example_is_one_this_page_omits():
     """The intro's example of a config-only variable is not documented here."""
     from reflex_docs.pages.docs.env_vars import ENV_VARS_INTRO, EnvVarDocs
 
-    examples = re.findall(r"\(e\.g\. `([A-Z_]+)`\)", ENV_VARS_INTRO)
+    examples = re.findall(r"such as `([A-Z_]+)`", ENV_VARS_INTRO)
     assert examples == ["REFLEX_DB_URL"]
     assert "db_url" in {field.name for field in dataclasses.fields(Config)}
     documented = {field.name for field in EnvVarDocs.get_documented_fields()}

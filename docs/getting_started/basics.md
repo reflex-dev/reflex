@@ -84,7 +84,7 @@ Each component has props that are specific to that component. Check the docs for
 
 ```python demo exec
 def half_filled_progress():
-    return rx.progress(value=50)
+    return rx.progress(value=50, aria_label="Halfway")
 ```
 
 ```python test
@@ -257,7 +257,11 @@ class TextState(rx.State):
 def text_input():
     return rx.vstack(
         rx.heading(TextState.text, as_="h2"),
-        rx.input(default_value=TextState.text, on_blur=TextState.update_text),
+        rx.input(
+            default_value=TextState.text,
+            on_blur=TextState.update_text,
+            aria_label="Text",
+        ),
     )
 ```
 
@@ -445,7 +449,7 @@ def render_item(item: rx.Var[str]):
 
 
 def show_fruits():
-    return rx.box(
+    return rx.list.unordered(
         rx.foreach(ListState.items, render_item),
     )
 ```

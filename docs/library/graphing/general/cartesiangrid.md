@@ -1,4 +1,5 @@
 ---
+title: Cartesian Grid
 components:
   - rx.recharts.CartesianGrid
   # - rx.recharts.CartesianAxis

@@ -3,7 +3,7 @@
 import reflex as rx
 
 _ROW = "flex min-w-0 items-center gap-2 rounded-md px-2 py-2 text-sm leading-5 text-foreground"
-_INTERACTIVE = " hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+_INTERACTIVE = " hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 _BRANCH = "relative ml-4 border-l border-border pl-3 sm:ml-5 sm:pl-5"
 _ELBOW = "absolute top-[18px] -left-3 h-px w-3 bg-border sm:-left-5 sm:w-5"
 
@@ -12,7 +12,7 @@ def _kind(label: str) -> rx.Component:
     """Label the level or kind of resource in the example."""
     return rx.el.span(
         label,
-        class_name="ml-auto shrink-0 pl-1 text-xs font-normal text-muted-foreground",
+        class_name="ml-auto shrink-0 pl-1 text-[13px] font-normal text-[var(--subtle-foreground)]",
     )
 
 
@@ -131,5 +131,5 @@ def organization_example() -> rx.Component:
             class_name=_BRANCH,
         ),
         aria_label="Example organization and its projects",
-        class_name="m-0 mb-6 w-full rounded-xl border border-border bg-background p-2 sm:p-4",
+        class_name="docs-card m-0 mb-6 w-full p-2 sm:p-3",
     )

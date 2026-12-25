@@ -106,16 +106,19 @@ def event_arguments_example():
             default_value=ArgState.colors[0],
             on_blur=lambda c: ArgState.change_color(c, 0),
             bg=ArgState.colors[0],
+            aria_label="First color",
         ),
         rx.input(
             default_value=ArgState.colors[1],
             on_blur=lambda c: ArgState.change_color(c, 1),
             bg=ArgState.colors[1],
+            aria_label="Second color",
         ),
         rx.input(
             default_value=ArgState.colors[2],
             on_blur=lambda c: ArgState.change_color(c, 2),
             bg=ArgState.colors[2],
+            aria_label="Third color",
         ),
     )
 ```

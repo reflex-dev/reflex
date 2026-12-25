@@ -131,7 +131,7 @@ rx.markdown(State.trusted_markdown, sanitize=False)  # rendered as is
 
 ```python demo
 rx.markdown(
-    """Here is some **bold** text and an <img src="x" onerror="alert('XSS Attack!')">.""",
+    """Here is some **bold** text and an <img src="x" alt="Missing" onerror="alert('XSS Attack!')">.""",
     sanitize=True,
 )
 ```

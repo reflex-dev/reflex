@@ -80,7 +80,7 @@ Use the `variant` prop to control the visual style.
 
 ```python demo
 rx.flex(
-    rx.code("console.log()", variant="solid"),
+    rx.code("console.log()", variant="solid", color_scheme="indigo"),
     rx.code("console.log()", variant="soft"),
     rx.code("console.log()", variant="outline"),
     rx.code("console.log()", variant="ghost"),
@@ -107,8 +107,8 @@ Use the `color_scheme` prop to assign a specific color, ignoring the global them
 rx.flex(
     rx.code("console.log()", color_scheme="indigo"),
     rx.code("console.log()", color_scheme="crimson"),
-    rx.code("console.log()", color_scheme="orange"),
-    rx.code("console.log()", color_scheme="cyan"),
+    rx.code("console.log()", color_scheme="bronze"),
+    rx.code("console.log()", color_scheme="sky"),
     direction="column",
     spacing="2",
     align="start",
@@ -119,7 +119,7 @@ rx.flex(
 def test_code_color_schemes(demo):
     codes = demo.get_by_role("code")
     expect(codes).to_have_count(4)
-    for i, color in enumerate(["indigo", "crimson", "orange", "cyan"]):
+    for i, color in enumerate(["indigo", "crimson", "bronze", "sky"]):
         expect(codes.nth(i)).to_have_attribute("data-accent-color", color)
 ```
 
@@ -130,7 +130,7 @@ Use the `high_contrast` prop to increase color contrast with the background.
 ```python demo
 rx.flex(
     rx.flex(
-        rx.code("console.log()", variant="solid"),
+        rx.code("console.log()", variant="solid", color_scheme="indigo"),
         rx.code("console.log()", variant="soft"),
         rx.code("console.log()", variant="outline"),
         rx.code("console.log()", variant="ghost"),

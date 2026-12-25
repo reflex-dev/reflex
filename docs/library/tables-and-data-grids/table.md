@@ -375,6 +375,7 @@ def database_table_example():
             ["name", "email", "phone", "address"],
             placeholder="Sort By: Name",
             on_change=lambda value: DatabaseTableState.sort_values(value),
+            custom_attrs={"aria-label": "Sort by"},
         ),
         rx.input(
             placeholder="Search here...",
@@ -487,6 +488,7 @@ def in_memory_table_example():
             ["full_name", "email", "group"],
             placeholder="Sort By: full_name",
             on_change=InMemoryTableState.set_sort_value,
+            custom_attrs={"aria-label": "Sort by"},
         ),
         rx.input(
             placeholder="Search here...",
@@ -808,6 +810,7 @@ def loading_data_table_example_2():
             ["name", "email", "phone", "address"],
             placeholder="Sort By: Name",
             on_change=lambda value: DatabaseTableState2.sort_values(value),
+            custom_attrs={"aria-label": "Sort by"},
         ),
         rx.input(
             placeholder="Search here...",

@@ -28,7 +28,8 @@ _RENDER_DIAGRAM = rx.vars.FunctionStringVar.create(
                     securityLevel: 'strict',
                     suppressErrorRendering: true,
                     htmlLabels: false,
-                    theme: 'neutral'
+                    theme: 'neutral',
+                    fontFamily: 'var(--font-sans)'
                 });
                 const id = 'docs-diagram-' + crypto.randomUUID();
                 const {svg} = await mermaid.render(id, source);
@@ -59,9 +60,8 @@ def diagram(source: str, caption: str) -> rx.Component:
         _Diagram.create(
             aria_hidden=True,
             custom_attrs={"data-mermaid-source": source, "ref": _RENDER_DIAGRAM},
-            class_name="overflow-x-auto [&_svg]:mx-auto [&_svg]:h-auto dark:[&_svg]:invert",
         ),
-        rx.el.figcaption(caption, class_name="text-sm leading-5 text-muted-foreground"),
+        rx.el.figcaption(caption),
         custom_attrs={"data-docs-diagram": ""},
-        class_name="mb-5 flex flex-col gap-3 rounded-xl border border-border bg-card p-4",
+        class_name="docs-figure",
     )
