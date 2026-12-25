@@ -3310,6 +3310,17 @@ class ComputedVar(Var[RETURN_TYPE]):
                 "Set auto_deps=False and provide accurate deps=['var1', 'var2'] to suppress this warning."
             )
             return d, None
+        for state_cls in tracker.escaped:
+            # What was read is unknown: recompute too often over being stale.
+            names = state_cls.vars.keys() | state_cls.get_fields().keys()
+            if issubclass(objclass, state_cls):
+                names.discard(self._name)
+            tracker.dependencies.setdefault(state_cls.get_full_name(), set()).update(
+                names
+            )
+        if tracker.escaped:
+            # Any var added later may have been read as well.
+            return tracker.dependencies, None
         return tracker.dependencies, static_names.union(tracker.rebindable)
 
     def mark_dirty(self, instance: StateNode) -> None:
