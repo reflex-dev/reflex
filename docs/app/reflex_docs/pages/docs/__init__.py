@@ -482,7 +482,8 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
     routes = [resolved.route, *(f"/changelog/{name}/" for name in names)]
     docs = [doc, *(f"{CHANGELOG_VIRTUAL_PREFIX}{name}.md" for name in names)]
     links = [
-        f"[{group.span}]({route})" for group, route in zip(groups, routes, strict=False)
+        f"[{group.span}](/docs{route})"
+        for group, route in zip(groups, routes, strict=False)
     ]
 
     def page(index: int):

@@ -1,5 +1,6 @@
 """Tests for package changelog discovery and normalization."""
 
+import re
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -323,3 +324,34 @@ def test_older_releases_have_their_own_pages():
                 f"Read the {package} release notes for {group.span}, including new "
                 "features, bug fixes, and breaking changes."
             )
+
+
+def test_changelog_pages_link_to_each_other():
+    """Every page of a long changelog links to the served route of the others."""
+    from reflex_docs.pages.docs import _docs_dir, doc_routes
+
+    pages = {route.path: route for route in doc_routes}
+    for package, path in discover_changelogs(_docs_dir.parent).items():
+        title = changelog_page_title(package)
+        groups = split_changelog(normalize_changelog(path.read_text(), title))
+        if len(groups) < 2:
+            continue
+        main = "/changelog/" if package == "reflex" else f"/changelog/{package}/"
+        routes = [
+            main,
+            *(
+                f"/changelog/{older_releases_name(package, index)}/"
+                for index in range(1, len(groups))
+            ),
+        ]
+        links = [
+            (f"/docs{route}", group.span)
+            for route, group in zip(routes, groups, strict=True)
+        ]
+        spans = "|".join(re.escape(group.span) for group in groups)
+        for index, route in enumerate(routes):
+            rendered = str(pages[route].component())
+            assert re.findall(rf'href:"([^"]*)"\}},"({spans})"\)', rendered) == [
+                *links[:index],
+                *links[index + 1 :],
+            ]
