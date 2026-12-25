@@ -152,8 +152,13 @@ def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     assert table._get_dynamic_imports() == (
         "const DataTableGrid = ClientSide(() => import('gridjs-react').then("
         "(mod) => ({ className, gridClassName, ...props }) => jsx('div', "
-        "{ className }, jsx(mod.Grid, gridClassName === undefined ? props : "
-        '{ ...props, className: gridClassName }))), "DataTableGrid")'
+        "{ className }, jsx(mod.Grid, { ...props, "
+        "...(Array.isArray(props.columns) && Array.isArray(props.data) ? "
+        "{ columns: props.columns.map((col) => typeof col === 'string' && "
+        "props.data.some((row) => Object.hasOwn(row ?? {}, col)) ? "
+        "{ id: col, name: col } : col) } : {}), "
+        "...(gridClassName === undefined ? {} : "
+        '{ className: gridClassName }) }))), "DataTableGrid")'
     )
 
 

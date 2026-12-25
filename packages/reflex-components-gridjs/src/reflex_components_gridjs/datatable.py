@@ -199,6 +199,10 @@ class DataTable(Gridjs):
         that carries the component's style would be dropped. A dict class_name
         is Grid.js's own className option and reaches the grid as gridClassName.
 
+        Grid.js turns a string column into an id like "route" for "Route" and
+        reads dict rows by that id. A top-level string column that is a key of
+        any row gets its name as id instead, so its cells aren't blank.
+
         Returns:
             The dynamic import for the datatable component.
         """
@@ -208,9 +212,13 @@ class DataTable(Gridjs):
             .replace(
                 f"(mod) => mod.{self.tag}",
                 "(mod) => ({ className, gridClassName, ...props }) => "
-                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, "
-                "gridClassName === undefined ? props : "
-                "{ ...props, className: gridClassName }))",
+                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, {{ ...props, "
+                "...(Array.isArray(props.columns) && Array.isArray(props.data) ? "
+                "{ columns: props.columns.map((col) => typeof col === 'string' && "
+                "props.data.some((row) => Object.hasOwn(row ?? {}, col)) ? "
+                "{ id: col, name: col } : col) } : {}), "
+                "...(gridClassName === undefined ? {} : "
+                "{ className: gridClassName }) }))",
             )
         )
 
