@@ -34,6 +34,7 @@ from reflex_base.event import (
     args_specs_from_fields,
     no_args_event_spec,
     pointer_event_spec,
+    touch_event_spec,
 )
 from reflex_base.style import Style, format_as_emotion
 from reflex_base.utils import format, imports, types
@@ -717,6 +718,22 @@ DEFAULT_TRIGGERS_AND_DESC: Mapping[str, TriggerDefinition] = {
     EventTriggers.ON_SCROLL_END: TriggerDefinition(
         spec=no_args_event_spec,
         description="Fired when scrolling ends on the element.",
+    ),
+    EventTriggers.ON_TOUCH_START: TriggerDefinition(
+        spec=touch_event_spec,  # pyright: ignore [reportArgumentType]
+        description="Fired when the user puts a finger on the element.",
+    ),
+    EventTriggers.ON_TOUCH_MOVE: TriggerDefinition(
+        spec=touch_event_spec,  # pyright: ignore [reportArgumentType]
+        description="Fired when a finger that started on the element moves.",
+    ),
+    EventTriggers.ON_TOUCH_END: TriggerDefinition(
+        spec=touch_event_spec,  # pyright: ignore [reportArgumentType]
+        description="Fired when a finger that started on the element is lifted.",
+    ),
+    EventTriggers.ON_TOUCH_CANCEL: TriggerDefinition(
+        spec=touch_event_spec,  # pyright: ignore [reportArgumentType]
+        description="Fired when the browser interrupts a touch that started on the element, for example to scroll the page.",
     ),
     EventTriggers.ON_MOUNT: TriggerDefinition(
         spec=no_args_event_spec,

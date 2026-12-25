@@ -723,6 +723,10 @@ def test_get_event_triggers(component1, component2):
         EventTriggers.ON_MOUSE_UP,
         EventTriggers.ON_SCROLL,
         EventTriggers.ON_SCROLL_END,
+        EventTriggers.ON_TOUCH_START,
+        EventTriggers.ON_TOUCH_MOVE,
+        EventTriggers.ON_TOUCH_END,
+        EventTriggers.ON_TOUCH_CANCEL,
         EventTriggers.ON_MOUNT,
         EventTriggers.ON_UNMOUNT,
     }
