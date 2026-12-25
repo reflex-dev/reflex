@@ -94,9 +94,6 @@ def test_checkbox_form_submit(demo):
     expect(demo.get_by_role("checkbox")).not_to_be_checked()
 
 
-@pytest.mark.xfail(
-    raises=KnownDemoError, strict=True, reason="rx.checkbox drops the label prop"
-)
 def test_checkbox_form_label(demo):
     box = demo.get_by_role("checkbox")
     expect(box).to_be_visible()

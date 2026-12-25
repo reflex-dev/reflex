@@ -123,6 +123,8 @@ class HighLevelCheckbox(RadixThemesComponent):
     def create(cls, text: Var[str] = Var.create(""), **props) -> Component:
         """Create a checkbox with a label.
 
+        The label text can also be passed as the ``label`` prop.
+
         Args:
             text: The text of the label.
             **props: Additional properties to apply to the checkbox item.
@@ -130,6 +132,7 @@ class HighLevelCheckbox(RadixThemesComponent):
         Returns:
             The checkbox component with a label.
         """
+        text = props.pop("label", text)
         spacing = props.pop("spacing", "2")
         size = props.pop("size", "2")
         flex_props = {}
