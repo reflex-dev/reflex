@@ -46,6 +46,7 @@ if typing.TYPE_CHECKING:
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
+    from reflex.utils._redis_retry import FailFastRetry, FailFastRetrySync
 
 
 class AppInfo(NamedTuple):
@@ -261,23 +262,37 @@ def get_app(reload: bool = False) -> ModuleType:
 
         module = config.module
         sys.path.insert(0, getcwd())  # noqa: PTH109
-        app = (
-            __import__(module, fromlist=(constants.CompileVars.APP,))
-            if not config.app_module
-            else config.app_module
-        )
-        if reload:
-            from reflex.state import reload_state_module
+        from reflex.utils import compile_daemon
 
-            # Reset rx.State subclasses to avoid conflict when reloading.
-            reload_state_module(module=module)
+        if (
+            environment.REFLEX_COMPILE_CACHE.get()
+            and not environment.REFLEX_SKIP_COMPILE.get()
+            and compile_daemon.owns_compilation()
+        ):
+            from reflex.compiler import page_cache
 
-            reg_ctx = RegistrationContext.ensure_context()
-            reg_ctx.decorated_pages.clear()
-            object.__setattr__(reg_ctx, "_app", None)
+            page_cache.enable_read_tracking()
+            recorder = page_cache.record_app_import()
+        else:
+            recorder = contextlib.nullcontext()
+        with recorder:
+            app = (
+                __import__(module, fromlist=(constants.CompileVars.APP,))
+                if not config.app_module
+                else config.app_module
+            )
+            if reload:
+                from reflex.state import reload_state_module
 
-            # Reload the app module.
-            importlib.reload(app)
+                # Reset rx.State subclasses to avoid conflict when reloading.
+                reload_state_module(module=module)
+
+                reg_ctx = RegistrationContext.ensure_context()
+                reg_ctx.decorated_pages.clear()
+                object.__setattr__(reg_ctx, "_app", None)
+
+                # Reload the app module.
+                importlib.reload(app)
     except Exception as ex:
         telemetry.send_error(ex, context="frontend")
         raise
@@ -481,18 +496,34 @@ def _redis_pool_limits() -> tuple[int, float]:
     return max_connections, timeout
 
 
-def _redis_client_kwargs() -> dict[str, Any]:
+def _redis_client_kwargs(
+    retry_class: type[FailFastRetry | FailFastRetrySync],
+) -> dict[str, Any]:
     """Keyword arguments every redis client Reflex builds is created with.
 
-    Returns:
-        The retry policy and no socket timeout.
-    """
-    from redis.exceptions import RedisError
+    Args:
+        retry_class: The client's Retry class, FailFastRetry or FailFastRetrySync.
 
+    Returns:
+        The retry policy, no socket timeout and the pinned driver version.
+    """
+    from redis.backoff import EqualJitterBackoff
+    from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
+
+    # A Sentinel failover or a restarting server refuses connections, answers
+    # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
+    # 3-6 seconds rides that out while staying below the default lock
+    # expiration; any other error, authentication errors included, is
+    # deterministic and raised at once.
+    retry = retry_class(
+        EqualJitterBackoff(cap=1.0, base=0.1),
+        retries=8,
+        supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
+    )
     # A socket timeout makes redis-py send every command through
     # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
     # as the send completes, so a cancelled task can run on forever (#7026).
-    return {"retry_on_error": [RedisError], "socket_timeout": None}
+    return {"retry": retry, "socket_timeout": None, **_redis_driver_kwargs()}
 
 
 def get_redis() -> Redis | None:
@@ -507,17 +538,42 @@ def get_redis() -> Redis | None:
     """
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
+
+        from reflex.utils._redis_retry import FailFastRetry
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is None:
         return None
-    kwargs = _redis_client_kwargs()
+    kwargs = _redis_client_kwargs(FailFastRetry)
     max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
         redis_url, max_connections=max_connections, timeout=timeout, **kwargs
     )
     return Redis.from_pool(pool)
+
+
+def _redis_driver_kwargs() -> dict[str, Any]:
+    """Pin redis-py's own version so it is not resolved per connection.
+
+    redis-py 7.2 to 8.1 look their version up through ``importlib.metadata``
+    every time a connection object is created, which scans ``sys.path`` and
+    reads package metadata on the event loop. Passing the version up front
+    skips that lookup. Earlier releases resolve it once at import and later
+    ones cache it.
+
+    Returns:
+        Keyword arguments for the redis client constructor.
+    """
+    import redis
+
+    try:
+        # Imported dynamically: the module only exists in redis-py >= 7.2.
+        driver_info = importlib.import_module("redis.driver_info")
+    except ImportError:
+        # Releases without it resolve their version once, at import.
+        return {}
+    return {"driver_info": driver_info.DriverInfo(lib_version=redis.__version__)}
 
 
 def get_redis_sync() -> RedisSync | None:
@@ -528,11 +584,13 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
+
+        from reflex.utils._redis_retry import FailFastRetrySync
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(redis_url, **_redis_client_kwargs())
+        return RedisSync.from_url(redis_url, **_redis_client_kwargs(FailFastRetrySync))
     return None
 
 
@@ -568,8 +626,12 @@ def _get_health_redis() -> Redis | None:
         The asynchronous redis client, or None if redis is not configured.
     """
     global _health_redis
-    if _health_redis is None:
-        _health_redis = get_redis()
+    if _health_redis is None and (client := get_redis()) is not None:
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
+
+        client.set_retry(Retry(NoBackoff(), 0))
+        _health_redis = client
     return _health_redis
 
 

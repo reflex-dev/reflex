@@ -693,6 +693,7 @@ formatted_router_vars = {
         "client_token": "",
         "client_ip": "",
         "session_id": "",
+        "backend_url": "",
     },
     "rx_router_headers" + FIELD_MARKER: {
         "host": "",

@@ -17,7 +17,7 @@ from typing import (
     overload,
 )
 
-from reflex_base.utils import types
+from reflex_base.utils import serializers, types
 from reflex_base.utils.exceptions import VarAttributeError
 from reflex_base.utils.types import (
     GenericType,
@@ -29,6 +29,7 @@ from reflex_base.utils.types import (
 
 from .base import (
     CachedVarOperation,
+    CustomVarOperationReturn,
     LiteralVar,
     Var,
     VarData,
@@ -84,6 +85,16 @@ def _unserialized_property_error(var_type: GenericType, name: str) -> VarAttribu
     """
     if types.is_union(var_type):
         detail = f"union type '{var_type}' may not be included in serialized state."
+    elif (
+        isinstance(var_type, type)
+        and serializers.get_serializer(var_type)
+        is serializers.serialize_sqlalchemy_base
+    ):
+        detail = (
+            f"SQLAlchemy model '{var_type.__name__}' is not included in serialized "
+            "state. Register an `rx.serializer` for the model to include the "
+            "value, or access a mapped attribute instead."
+        )
     elif isinstance(var_type, type) and dataclasses.is_dataclass(var_type):
         detail = (
             f"dataclass '{var_type.__name__}' is not included in serialized state. "
@@ -108,6 +119,16 @@ if find_spec("pydantic"):
 
 class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
     """Base class for immutable object vars."""
+
+    def _or_empty(self) -> ObjectVar:
+        """View an optional object as an empty object while it holds None.
+
+        Returns:
+            The object, guarded against None if its type allows None.
+        """
+        if types.is_optional(self._var_type):
+            return object_or_empty_operation(self)
+        return self
 
     def _key_type(self) -> type:
         """Get the type of the keys of the object.
@@ -376,9 +397,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
                     )
                     raise VarAttributeError(msg)
                 return hybrid_var
-            if isinstance(descriptor, property) and types.is_unserialized_property(
-                fixed_type, name, descriptor
-            ):
+            if types.is_unserialized_property(fixed_type, name, descriptor):
                 raise _unserialized_property_error(fixed_type, name)
             attribute_type = get_attribute_access_type(var_type, name, descriptor)
         elif is_typeddict(fixed_type) or fixed_type in types.UnionTypes:
@@ -403,7 +422,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The result of the check.
         """
-        return object_has_own_property_operation(self, key)
+        return object_has_own_property_operation(self._or_empty(), key)
 
 
 class RestProp(ObjectVar[dict[str, Any]]):
@@ -691,6 +710,24 @@ class ObjectItemOperation(CachedVarOperation, Var):
             _object=object,
             _key=key if isinstance(key, Var) else LiteralVar.create(key),
         )
+
+
+@var_operation
+def object_or_empty_operation(
+    value: Var,
+) -> CustomVarOperationReturn[Mapping[Any, Any]]:
+    """View an optional object as an empty object while it holds None.
+
+    Args:
+        value: The optional object.
+
+    Returns:
+        The guarded object operation, typed without None.
+    """
+    return var_operation_return(
+        js_expression=f"({value!s} ?? {{}})",
+        var_type=types.value_inside_optional(value._var_type),
+    )
 
 
 @var_operation

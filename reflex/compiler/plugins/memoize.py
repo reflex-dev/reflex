@@ -9,9 +9,9 @@ see the original components and collect their imports/hooks as usual.
 
 Each unique subtree shape contributes:
 
-- One generated experimental memo component definition, compiled into a module
-  mirroring its source module under ``$/app_components/`` (or, when it can't be
-  mirrored, a per-memo module at ``$/utils/components/<name>``).
+- One generated memo component per source module and tag. Incremental builds use
+  ``$/utils/components/<name>``. Wrappers inside an explicit ``@rx.memo``
+  compile alongside their owner when its module can be mirrored.
 - ``useCallback`` hook lines for each non-lifecycle event trigger, emitted into
   the generated memo body so handler hooks stay inside that rendering domain.
 
@@ -400,6 +400,12 @@ def _scope_branch_hooks(
     return owned
 
 
+class _MemoBodyContext(PageContext):
+    """Temporary page context for wrappers owned by a user memo module."""
+
+    __slots__ = ()
+
+
 def scope_memo_body_hooks(
     definition: MemoComponentDefinition, compile_context: Any
 ) -> MemoComponentDefinition:
@@ -424,7 +430,7 @@ def scope_memo_body_hooks(
         The definition, or a copy whose body has wrapped descendants.
     """
     component = definition.component
-    page_context = PageContext(
+    page_context = _MemoBodyContext(
         name=definition.export_name,
         route=definition.python_name,
         root_component=component,
@@ -658,16 +664,23 @@ class MemoizeStatefulPlugin(Plugin):
         # tag is derived from the rendered memo body inside
         # ``create_passthrough_component_memo`` after the ``{children}`` hole
         # is substituted, so passthrough wrappers that differ only in their
-        # children collapse to a single definition.
+        # children collapse to a single definition. Page wrappers live in
+        # content-addressed files so a rewrite cannot clobber a reused page's
+        # memos. A wrapper in a user memo belongs to that memo's module, which
+        # is always rewritten as a unit.
         wrapper_factory, definition = create_passthrough_component_memo(
-            comp, source_module=page_context.source_module, scope_vars=scope_vars
+            comp,
+            source_module=page_context.source_module
+            if not compile_context.separate_page_memos
+            or isinstance(page_context, _MemoBodyContext)
+            else None,
+            scope_vars=scope_vars,
         )
         tag = definition.export_name
         compile_context.memoize_wrappers[tag] = None
-        # Key by (tag, source_module) so identical-rendering subtrees from
-        # different user modules each get their own entry and emit into the
-        # right mirrored memo file.
-        compile_context.auto_memo_components[tag, definition.source_module] = definition
+        key = (tag, definition.source_module)
+        compile_context.auto_memo_components[key] = definition
+        page_context.memo_uses[key] = definition
         # The body's hooks leave the page module, but the page still has to own
         # the local client state they use.
         page_context.client_state_names.update(

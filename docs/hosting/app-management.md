@@ -1,51 +1,53 @@
 # App Management
 
-Open **Deployments** and select an app to manage it. Each hosted app has **Deployment**, **Logs**, **History**, **Custom Domain**, and **Settings** pages.
+Open **Apps** in the project sidebar and select the app you want to manage. The controls depend on how you created the app.
 
-```python exec
-import reflex as rx
-```
+| Task | App built in a thread | App deployed from the CLI |
+| --- | --- | --- |
+| Check the live URL and status | Production → Live now | Deployment |
+| Review builds and roll back | Production → History | History |
+| Inspect runtime output | Observability → Logs | Logs |
+| Manage deployment stages | Production → Environments → Manage | Environments |
+| Configure a domain | Production → Domains | Custom domain |
+| Change machine size or regions | Production → Live now | Settings → Scale or Regions |
+| Change environment variables | Secrets | Settings → Secrets |
+
+See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) to publish changes saved in a thread. For an app on your computer, follow [Deploy from the CLI](/docs/hosting/deploy-quick-start/).
 
 ## Deployment
 
-The **Deployment** page shows the live URL, status, current deployment, domains, backend URL, app preview, RAM, CPU, Reflex and Python versions, and regions.
+For a CLI deployment, **Deployment** shows the live URL, status, current deployment, domains, backend URL, app preview, RAM, CPU, Reflex and Python versions, and regions.
 
-Use **Stop app** to stop the running deployment. The app becomes unavailable until it is deployed or started again.
+````md guide-frame
+![The CLI Deployment page with status, URLs, stop and pause controls, machine resources and regions.](/docs/platform-guides/cli.png)
 
-For a stopped app, select **Start app** to restart its latest deployment.
+Check the status and live URL before you pause or stop a deployment.
+````
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/deployment.webp",
-    alt="A running deployment with its app preview and resource summary",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Use **Stop app** to take the app offline and **Start app** to restart its latest deployment. In **Production**, the equivalent actions are **Stop** and **Start**. Stopping an app takes all its environments offline, including production.
 
-```md alert info
-# CLI commands to stop or start an app
-`reflex cloud apps stop [OPTIONS] [APP_ID]`
+Where available, **Pause** turns off the backend and shows visitors a paused page. Use **Resume** to bring it back without redeploying. Apps that serve their own frontend cannot display a paused page.
 
-`reflex cloud apps start [OPTIONS] [APP_ID]`
+Use the CLI to stop or start an app.
+
+```text
+reflex cloud apps stop [OPTIONS] [APP_ID]
+reflex cloud apps start [OPTIONS] [APP_ID]
 ```
 
 ## Logs
 
-Use **Logs** to search runtime output and filter by order, timezone, time range, and region. See [Logs](/docs/hosting/logs/) for the UI and CLI workflows.
+Use **Logs** to search runtime output and filter by order, timezone, time range, and region. See [Logs](/docs/hosting/logs/) for dashboard filters and CLI commands. Use [Observability](/docs/ai/app-lifecycle/observability/) to review traffic, errors, and traces where available.
 
 ## History and Rollback
 
-Every deployment appears under **History** with its deployment ID, state, actor, and timestamp. **Current** identifies the live deployment; older entries are **Historical**.
+Every deployment appears under **History** with its deployment ID, state, actor, and timestamp. **Current** marks the deployment selected for an environment, even if the app is paused or stopped. If you see **All environments**, select the target stage before comparing deployment IDs.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/history.webp",
-    alt="Current and historical deployments in the History page",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame
+![Deployment History with the current version and two older versions that can be rolled back.](/docs/platform-guides/history.png)
+
+Find the Current marker, then compare earlier versions by deployment ID.
+````
 
 Select a deployment ID to open its detail page. It shows the deployment note, domains, backend URL, Reflex and Python versions, deployment statistics, and build logs.
 
@@ -54,27 +56,25 @@ Select a deployment ID to open its detail page. It shows the deployment note, do
 A rollback redeploys a previous deployment's stored image and makes it current without rebuilding from source:
 
 1. Open **History**.
-2. Find a historical deployment with an enabled **Rollback deployment** action.
+2. Find an earlier deployment with rollback enabled and choose **Roll back to this deployment**.
 3. Review the **Current** and **Rollback target** deployment IDs in the confirmation dialog.
 4. Select **Rollback**. The app briefly restarts while Reflex switches versions.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/rollback_dialog.webp",
-    alt="Rollback confirmation comparing the current and target deployments",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame 528
+![Rollback confirmation with the current deployment and the proposed rollback target.](/docs/platform-guides/rollback.png)
+
+Confirm that Rollback target is the version you want to restore.
+````
 
 Rollback requires permission to deploy. It is available only when Reflex still has a compatible image for the current hosting provider and hosting mode. Wait for any active deployment to finish first.
 
-```md alert info
-# Projects with deployment approval
-Rollback is disabled while **Require approval to deploy** is enabled. Deploy the desired version through the normal approval workflow instead.
-```
+````md guide-callout note
+### Projects with deployment approval
 
-Use the same workflow from a historical deployment's detail page.
+Rollback is disabled while **Require approval to deploy** is enabled. Deploy the desired version and submit it for approval.
+````
+
+You can also select **Rollback** from a historical deployment's detail page.
 
 CLI equivalents:
 
@@ -92,7 +92,7 @@ Add a note at deploy time to make History easier to scan:
 reflex deploy --description "Update checkout validation"
 ```
 
-On a deployment detail page, select **Edit** next to **Notes** to update it. From the CLI, run:
+On a deployment detail page, select **Edit notes** next to **Notes** to update it. From the CLI, run:
 
 ```bash
 reflex cloud apps describe <DEPLOYMENT_ID> \
@@ -104,30 +104,27 @@ Pass an empty description to clear the note.
 
 ## Custom Domain
 
-Use **Custom Domain** to add a domain, copy the required DNS records, and check verification. See [Custom Domains](/docs/hosting/custom-domains/).
+Choose **Add your domain** in the **Domains** row under **Production**, or open **Custom domain** for a CLI deployment. Copy the required DNS records and check verification. See [Custom Domains](/docs/hosting/custom-domains/).
 
 ## Settings
 
-**Settings** contains five pages:
+For a CLI deployment, open **Settings** to manage the app. Available pages depend on the features enabled for your organization.
 
-- **General**: app name, description, hosting provider, and app ID.
+- **General** includes the app name, description, hosting provider, app ID, and weekly traffic report setting.
 - **Scale**: current CPU, memory, and VM type. See [Machine Types](/docs/hosting/machine-types/).
 - **Regions**: current deployment regions and the option to add another region. See [Regions](/docs/hosting/regions/).
-- **Secrets**: app environment variables and Sensitive mode. See [Secrets and Environment Variables](/docs/hosting/secrets-environment-vars/).
+- **Secrets**: app environment variables and value locking. See [Secrets and Environment Variables](/docs/hosting/secrets-environment-vars/).
 - **Danger**: permanent app deletion.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/settings.webp",
-    alt="General settings for a hosted Reflex app",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame
+![General app settings and the Scale, Regions, Secrets and Danger navigation for a CLI deployment.](/docs/platform-guides/cli-settings.png)
 
-Switching the hosting provider stops the app on its current provider. Redeploy it after the switch to bring it up on the new provider.
+Open General to check which provider currently hosts the app.
+````
 
-Delete an app from **Settings > Danger**, or from the CLI:
+[Switching the hosting provider](/docs/hosting/cloud-providers/#switching-providers) stops the app on its current provider. Redeploy it after the switch to bring it up on the new provider.
+
+For a CLI deployment, delete the app from **Settings → Danger** or use the CLI.
 
 ```bash
 reflex cloud apps delete <APP_ID>

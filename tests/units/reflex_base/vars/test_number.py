@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+import pytest
 from reflex_base.constants.base import Dirs
 from reflex_base.vars.base import Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
@@ -16,6 +17,75 @@ def test_exponent_parenthesizes_a_unary_base():
     assert str(-(x**2)) == "-((x ** 2))"
     assert str(x**-1) == "(x ** -1)"
     assert str(2**-x) == "(2 ** -(x))"
+
+
+def test_group_float_var_keeps_fraction_digits():
+    """Grouping without a precision keeps every digit, as Python does.
+
+    ``toLocaleString`` defaults to at most 3 fraction digits, which would
+    render ``0.000123`` as ``0`` and ``1234.56789`` as ``1,234.568``. A
+    significant-digit cap (rather than a fraction-digit cap) also keeps
+    tiny values such as ``1e-21`` from rounding to ``0``, while large
+    values such as ``13212312312.123123`` keep all their fraction digits.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{x:,}")) == (
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{x:_}")) == (
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', "_"))"""
+    )
+
+
+def test_group_negative_var_parenthesizes_the_value():
+    """Grouping a negated or literal var must not negate the formatted string.
+
+    Member access binds tighter than unary minus in JavaScript, so
+    ``-(x).toLocaleString(...)`` negates the resulting string and renders
+    ``NaN``, and a bare int literal (``1234.toLocaleString()``) is a
+    SyntaxError. The grouping form parenthesizes the value before
+    ``.toLocaleString``; the precision form (``:.2f``) passes it to
+    ``pyRound`` as an argument, which needs no parentheses.
+    """
+    x = Var(_js_expr="x").to(float)
+    assert str(Var.create(f"{-x:,}")) == (
+        """((-(x))?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{Var.create(1234):,}")) == (
+        """((1234)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        """.replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{-x:,.2f}")) == (
+        """(pyRound(-(x), 2)?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
+    )
+
+
+def test_group_optional_chain_var_stays_undefined():
+    """Grouping a possibly-undefined var must not throw in the browser.
+
+    ``rows[0].balance`` on an empty list compiles to an optional chain
+    that evaluates to ``undefined``. Parenthesizing the value for the
+    negative/literal fix would end that chain, so ``.toLocaleString``
+    would throw on ``undefined``; the call itself is optional-chained
+    so the whole expression stays ``undefined``. The precision form
+    (``:.2f``) gets the same result because ``pyRound`` returns ``undefined``
+    for a missing value.
+    """
+    balance = Var(_js_expr='rows?.[0]?.["balance"]').to(float)
+    assert str(Var.create(f"{balance:,}")) == (
+        """((rows?.[0]?.["balance"])?.toLocaleString('en-US', """
+        """{maximumSignificantDigits: 21}).replaceAll(',', ","))"""
+    )
+    assert str(Var.create(f"{balance:,.2f}")) == (
+        """(pyRound(rows?.[0]?.["balance"], 2)?.toLocaleString('en-US', ((decimals) => """
+        """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
+        """.replaceAll(',', ","))"""
+    )
 
 
 def test_modulo_takes_the_sign_of_the_divisor():
@@ -39,3 +109,47 @@ def test_decimal_modulo_keeps_the_sign_of_the_dividend():
     assert str(LiteralNumberVar.create(Decimal(-7)) % 3) == "(-7 % 3)"
     assert str(d % Var(_js_expr="x").to(int)) == "(d % x)"
     assert str(7 % d) == "(7 % d)"
+
+
+def test_round_uses_python_semantics():
+    """`round` rounds half to even and accepts negative digits, unlike Math.round and toFixed."""
+    x = Var(_js_expr="x").to(float)
+    assert str(round(x)) == "pyRound(x, 0)"
+    assert str(round(x, 2)) == "pyRound(x, 2)"
+    assert str(round(x, -1)) == "pyRound(x, -1)"
+    assert round(x)._var_type is int
+    assert round(x, 0)._var_type is float
+    flag = Var(_js_expr="flag").to(bool)
+    assert str(round(flag, 0)) == "pyRound(Number(flag), 0)"
+    assert round(flag, 0)._var_type is int
+    rounded = round(x)
+    var_data = rounded._get_all_var_data()
+    assert var_data is not None
+    assert [
+        import_var.tag for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
+    ] == ["pyRound"]
+
+
+@pytest.mark.parametrize(
+    ("spec", "decimals", "separator"),
+    [(".0f", 0, ""), (".2f", 2, ""), (",.2f", 2, ","), ("_.1f", 1, "_")],
+)
+def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: str):
+    """A decimal format rounds with pyRound, as toLocaleString shows 0.125 as 0.13, not 0.12."""
+    options = (
+        "((decimals) => ({minimumFractionDigits: decimals, "
+        f"maximumFractionDigits: decimals}}))({decimals})"
+    )
+    x = Var(_js_expr="x").to(float)
+    for value, js in ((x, "x"), (-x, "-(x)")):
+        formatted = Var.create(f"{value:{spec}}")
+        assert str(formatted) == (
+            f"(pyRound({js}, {decimals})?.toLocaleString('en-US', {options})"
+            f""".replaceAll(',', "{separator}"))"""
+        )
+        var_data = formatted._get_all_var_data()
+        assert var_data is not None
+        assert [
+            import_var.tag
+            for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
+        ] == ["pyRound"]

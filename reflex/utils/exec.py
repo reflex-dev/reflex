@@ -105,6 +105,34 @@ def get_package_json_and_hash(package_json_path: Path) -> tuple[PackageJson, str
     return (json_data, hash_object.hexdigest())
 
 
+def _read_package_json_and_hash(
+    package_json_path: Path,
+) -> tuple[PackageJson, str] | None:
+    """Get the content of package.json and its hash, if it can be read.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so a running
+    frontend can find it missing or partly written.
+
+    Args:
+        package_json_path: The path to the package.json file.
+
+    Returns:
+        The content and hash as from get_package_json_and_hash, or None when the
+        file cannot be read or its dependency sections cannot be compared.
+    """
+    try:
+        content, digest = get_package_json_and_hash(package_json_path)
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(content, dict) or not all(
+        isinstance(content.get(section, {}), dict)
+        for section in ("dependencies", "devDependencies")
+    ):
+        return None
+    return content, digest
+
+
 class PackageJson(TypedDict):
     """package.json content."""
 
@@ -263,6 +291,13 @@ def _frontend_dev_command() -> list[str]:
     ]
 
 
+# Session signing keys, which only the backend may read.
+_BACKEND_SECRET_ENV_VARS = (
+    environment.REFLEX_SECRET_KEY.name,
+    environment.REFLEX_GENERATED_SECRET_KEY.name,
+)
+
+
 def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Build the environment for the frontend toolchain processes.
 
@@ -271,13 +306,19 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     memory it touches during pre-bundling from staying resident for the life of
     the dev server or build. A value already present in ``environ`` wins.
 
+    The backend's session secret keys are left out, so no frontend output can
+    depend on them.
+
     Args:
         environ: The base environment.
 
     Returns:
         A copy of the environment for the vite/react-router processes.
     """
-    return {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    env = {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    for name in _BACKEND_SECRET_ENV_VARS:
+        env.pop(name, None)
+    return env
 
 
 # run_process_and_launch_url is assumed to be used
@@ -293,7 +334,7 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
     from reflex.utils import processes
 
     json_file_path = get_web_dir() / constants.PackageJson.PATH
-    last_content, last_hash = get_package_json_and_hash(json_file_path)
+    last = _read_package_json_and_hash(json_file_path)
     process = None
     first_run = True
 
@@ -322,17 +363,18 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
                 process,
                 expected_exit=lambda: _frontend_shutting_down,
             ):
-                new_content, new_hash = get_package_json_and_hash(json_file_path)
-                if new_hash != last_hash:
-                    dependencies_change, dev_dependencies_change = (
-                        get_different_packages(last_content, new_content)
-                    )
-                    last_content, last_hash = new_content, new_hash
-                    logger.info(
-                        f"Detected changes in package.json.\n"
-                        f"{format_change('Dependencies', dependencies_change)}"
-                        f"{format_change('Dev Dependencies', dev_dependencies_change)}"
-                    )
+                new = _read_package_json_and_hash(json_file_path)
+                if new is not None and (last is None or new[1] != last[1]):
+                    if last is not None:
+                        dependencies_change, dev_dependencies_change = (
+                            get_different_packages(last[0], new[0])
+                        )
+                        logger.info(
+                            f"Detected changes in package.json.\n"
+                            f"{format_change('Dependencies', dependencies_change)}"
+                            f"{format_change('Dev Dependencies', dev_dependencies_change)}"
+                        )
+                    last = new
 
                 match = re.search(constants.ReactRouter.FRONTEND_LISTENING_REGEX, line)
                 if match:
@@ -474,7 +516,9 @@ def _frontend_prod_app():
     return Starlette(routes=[get_frontend_mount()])
 
 
-def run_frontend_prod(host: str, port: int):
+def run_frontend_prod(
+    host: str, port: int, on_shutdown: Callable[[], None] | None = None
+):
     """Run the frontend in production mode by serving compiled static files.
 
     Uses the same granian/uvicorn infrastructure as the backend.
@@ -482,12 +526,18 @@ def run_frontend_prod(host: str, port: int):
     Args:
         host: The host to serve on.
         port: The port to serve on.
+        on_shutdown: Called when granian begins to shut down, before it waits
+            for its workers.
     """
     loglevel = get_config().loglevel.subprocess_level()
 
     if should_use_granian():
         run_granian_backend_prod(
-            host, port, loglevel, app_target=f"{__name__}:_frontend_prod_app"
+            host,
+            port,
+            loglevel,
+            app_target=f"{__name__}:_frontend_prod_app",
+            on_shutdown=on_shutdown,
         )
     else:
         run_uvicorn_backend_prod(
@@ -766,6 +816,13 @@ def run_uvicorn_backend(host: str, port: int, loglevel: LogLevel):
         log_level=loglevel.value,
         reload=True,
         reload_dirs=list(map(str, get_reload_paths())),
+        # uvicorn's reload filter defaults to *.py only, so markdown/data edits
+        # would never trigger a reload; include the content suffixes too.
+        reload_includes=(
+            ["*.py", "*.md", "*.mdx"]
+            if environment.REFLEX_COMPILE_CACHE.get()
+            else ["*.py"]
+        ),
         reload_delay=0.1,
     )
 
@@ -999,9 +1056,9 @@ def run_backend_prod(
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
         on_shutdown: Called when granian, which runs in this process, begins
-            to shut down, before it waits for its workers. Not called for
-            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
-            to the CLI kills shortly after, without waiting for its cleanup.
+            to shut down, before it waits for its workers. Not forwarded to
+            gunicorn or uvicorn: that server runs as a subprocess, so the
+            parent's signal handlers stay installed.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
@@ -1027,6 +1084,9 @@ def run_uvicorn_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+
+    Raises:
+        SystemExit: If the server process exits with a non-zero failure code.
     """
     import os
     import shlex
@@ -1069,14 +1129,26 @@ def run_uvicorn_backend_prod(
         *("--log-level", loglevel.value),
     ]
 
-    processes.new_process(
+    process = processes.new_process(
         command,
-        run=True,
         show_logs=True,
         env={
             environment.REFLEX_SKIP_COMPILE.name: "true"
         },  # skip compile for prod backend
     )
+    with process:
+        while True:
+            try:
+                returncode = process.wait()
+                break
+            except (KeyboardInterrupt, SystemExit):
+                # Forward SIGTERM so gunicorn stops its workers gracefully and
+                # keep waiting; on Windows, console Ctrl-C already reached the
+                # subprocess, and Popen.terminate() would hard-kill it.
+                if not constants.IS_WINDOWS and process.poll() is None:
+                    process.terminate()
+    if returncode not in processes.accepted_return_codes():
+        raise SystemExit(returncode if returncode > 0 else 128 - returncode)
 
 
 def _backend_start_method() -> str | None:
@@ -1216,6 +1288,11 @@ def run_granian_backend_prod(
             Args:
                 exit_code: The exit code to terminate with.
             """
+            # A signal sent to the process group stops the workers directly.
+            # Granian counts a worker that exits before it terminates it as a
+            # crash, which the time on_shutdown takes would otherwise allow.
+            for wrk in self.wrks:
+                wrk.interrupt_by_parent = True
             if on_shutdown is not None:
                 on_shutdown()
             super().shutdown(exit_code)

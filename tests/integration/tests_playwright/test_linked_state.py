@@ -35,6 +35,12 @@ def LinkedStateApp():
             self.n_changes += 1
 
         @rx.event
+        def bump_counter_then_changes(self):
+            self.counter += 1
+            yield
+            self.n_changes += 1
+
+        @rx.event
         async def link_to(self, token: str):
             await self._link_to(token)
 
@@ -73,6 +79,13 @@ def LinkedStateApp():
             if "token" in form_data:
                 await self.link_to(form_data["token"])
 
+    class SharedChild(SharedState):
+        child_counter: int = 0
+
+        @rx.event
+        def bump_child(self):
+            self.child_counter += 1
+
     class SharedNotes(rx.SharedState):
         note: str = ""
 
@@ -97,6 +110,20 @@ def LinkedStateApp():
         async def linked_to(self) -> str:
             shared = await self.get_state(SharedState)
             return shared._linked_to
+
+        @rx.var
+        async def counter_value(self) -> int:
+            return (await self.get_state(SharedState)).counter
+
+        @rx.var
+        async def child_value(self) -> int:
+            return (await self.get_state(SharedChild)).child_counter
+
+        @rx.event(background=True)
+        async def bump_child_bg(self):
+            async with self:
+                child = await self.get_state(SharedChild)
+                child.child_counter += 10
 
         @rx.event
         async def fetch_shared_note(self):
@@ -205,6 +232,23 @@ def LinkedStateApp():
                 "Link and increment",
                 on_click=SharedState.link_to_and_increment,
                 id="link-increment-button",
+            ),
+            rx.text(PrivateState.counter_value, id="counter-value"),
+            rx.button(
+                SharedChild.child_counter,
+                id="child-counter-button",
+                on_click=SharedChild.bump_child,
+            ),
+            rx.text(PrivateState.child_value, id="child-value"),
+            rx.button(
+                "Bump Child in Background",
+                on_click=PrivateState.bump_child_bg,
+                id="child-bg-button",
+            ),
+            rx.button(
+                "Bump Counter, Yield, Bump Changes",
+                on_click=SharedState.bump_counter_then_changes,
+                id="counter-then-changes-button",
             ),
             rx.text(SharedNotes.note, id="shared-note"),
             rx.button(
@@ -429,6 +473,95 @@ def test_linked_state(linked_state: AppHarness, tab_factory: Callable[[], Page])
         expect(page.locator("#counter-button")).to_have_text("48")
     tab1.locator("#link-increment-button").click()
     expect(counter1).to_have_text("1")
+
+
+def _expect_counters(page: Page, counter: int, child: int) -> None:
+    """Expect the counters of the shared state and its substate on a page.
+
+    Checks the vars themselves and the async computed vars that read them.
+
+    Args:
+        page: Playwright page.
+        counter: The expected counter of the shared state.
+        child: The expected counter of its substate.
+    """
+    expect(page.locator("#counter-button")).to_have_text(str(counter))
+    expect(page.locator("#counter-value")).to_have_text(str(counter))
+    expect(page.locator("#child-counter-button")).to_have_text(str(child))
+    expect(page.locator("#child-value")).to_have_text(str(child))
+
+
+def test_linked_substate_syncs_and_unlink_restores_private_values(
+    linked_state: AppHarness, tab_factory: Callable[[], Page]
+):
+    """A substate of a linked state is shared like it, and private again once unlinked.
+
+    Linking shows the shared substate, a change to it reaches the other linked
+    tab, and unlinking shows the private values of the state, of its substate
+    and of the async computed vars that read them. What a handler changed
+    before it yielded reaches the other linked tab as well.
+
+    Args:
+        linked_state: harness for the shared-state app.
+        tab_factory: factory that creates pages sharing local storage.
+    """
+    tab1, tab2 = tab_factory(), tab_factory()
+    for page, private in ((tab1, 1), (tab2, 2)):
+        page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
+        _expect_counters(page, counter=0, child=0)
+        for clicked in range(1, private + 1):
+            page.locator("#counter-button").click()
+            expect(page.locator("#counter-button")).to_have_text(str(clicked))
+            page.locator("#child-counter-button").click()
+            expect(page.locator("#child-counter-button")).to_have_text(str(clicked))
+        _expect_counters(page, counter=private, child=private)
+
+    shared_token = f"shared-child-{uuid.uuid4()}"
+    _submit(tab1, "#token-input", shared_token)
+    expect(tab1.locator("#linked-to")).to_have_text(shared_token)
+    _expect_counters(tab1, counter=0, child=0)
+    for clicked in range(1, 4):
+        tab1.locator("#child-counter-button").click()
+        expect(tab1.locator("#child-counter-button")).to_have_text(str(clicked))
+    _expect_counters(tab1, counter=0, child=3)
+
+    _submit(tab2, "#token-input", shared_token)
+    expect(tab2.locator("#linked-to")).to_have_text(shared_token)
+    _expect_counters(tab2, counter=0, child=3)
+
+    tab2.locator("#child-counter-button").click()
+    for page in (tab1, tab2):
+        _expect_counters(page, counter=0, child=4)
+    tab1.locator("#counter-button").click()
+    for page in (tab1, tab2):
+        _expect_counters(page, counter=1, child=4)
+    tab2.locator("#child-bg-button").click()
+    for page in (tab1, tab2):
+        _expect_counters(page, counter=1, child=14)
+
+    tab2.locator("#unlink-button").click()
+    expect(tab2.locator("#linked-to")).to_have_text("")
+    _expect_counters(tab2, counter=2, child=2)
+    tab2.locator("#child-counter-button").click()
+    _expect_counters(tab2, counter=2, child=3)
+    _expect_counters(tab1, counter=1, child=14)
+
+    for page, counter, child in ((tab2, 2, 3), (tab1, 1, 14)):
+        page.reload()
+        page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
+        _expect_counters(page, counter=counter, child=child)
+
+    _submit(tab2, "#token-input", shared_token)
+    expect(tab2.locator("#linked-to")).to_have_text(shared_token)
+    _expect_counters(tab2, counter=1, child=14)
+    tab1.locator("#child-counter-button").click()
+    for page in (tab1, tab2):
+        _expect_counters(page, counter=1, child=15)
+
+    tab2.locator("#counter-then-changes-button").click()
+    for page in (tab1, tab2):
+        _expect_counters(page, counter=2, child=15)
+        expect(page.locator("#n-changes")).to_have_text("1")
 
 
 def _open_linked_page(

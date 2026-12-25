@@ -445,3 +445,204 @@ def test_upload_callbacks(
     expect(page.locator("#upload-count")).to_have_text("2")
     expect(page.locator("#uploaded")).to_have_text("[]")
     assert not page_errors, f"Frontend raised unexpected errors: {page_errors}"
+
+
+def InlineToastInDialogApp():
+    """Place explicit, theme-styled toast providers in pages, tables and dialogs."""
+    from typing import Literal
+
+    import reflex as rx
+
+    class ThemeState(rx.State):
+        appearance: Literal["dark-theme", "light"] = "dark-theme"
+
+        @rx.event
+        def toggle_appearance(self):
+            """Switch the appearance around the provider's theme to light."""
+            self.appearance = "light"
+
+    def themed_provider(**props) -> rx.Component:
+        """Place a provider styled with the accent color beside a matching swatch.
+
+        Args:
+            **props: Extra props for the provider.
+
+        Returns:
+            The swatch, the provider and a button showing a toast.
+        """
+        return rx.fragment(
+            rx.box(id="accent-swatch", background=rx.color("accent", 3)),
+            rx.toast.provider(
+                toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
+                    style={"background": rx.color("accent", 3)}
+                ),
+                **props,
+            ),
+            rx.button(
+                "Show Page Toast",
+                on_click=rx.toast("Toast from the page", duration=30000),
+            ),
+        )
+
+    @rx.page("/")
+    def index():
+        # The provider's theme inherits its appearance from the element around it.
+        return rx.el.div(
+            rx.theme(
+                rx.container(
+                    themed_provider(alias="AppToaster"),
+                    rx.button(
+                        "Toggle Appearance", on_click=ThemeState.toggle_appearance
+                    ),
+                    rx.alert_dialog.root(
+                        rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
+                        rx.alert_dialog.content(
+                            rx.alert_dialog.title("Toast Dialog"),
+                            rx.alert_dialog.description(
+                                "Check the notification in a dialog."
+                            ),
+                            rx.button(
+                                "Show Dialog Toast",
+                                on_click=rx.toast(
+                                    "Toast from a dialog", duration=30000
+                                ),
+                            ),
+                            rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
+                        ),
+                    ),
+                ),
+                accent_color="grass",
+                custom_attrs={"data-testid": "provider-theme"},
+            ),
+            class_name=ThemeState.appearance,
+        )
+
+    @rx.page("/table")
+    def table():
+        return rx.table.root(
+            rx.table.body(
+                rx.table.row(rx.table.cell("Provider row"), rx.toast.provider())
+            )
+        )
+
+    app = rx.App(toaster=None)  # noqa: F841
+
+
+@pytest.fixture(scope="module")
+def inline_toast_app(
+    app_harness_env: type[AppHarness], tmp_path_factory
+) -> Generator[AppHarness, None, None]:
+    """Start the app with explicitly placed toast providers.
+
+    Args:
+        app_harness_env: Development or production application harness.
+        tmp_path_factory: Factory for isolated application directories.
+
+    Yields:
+        The running application.
+    """
+    with app_harness_env.create(
+        root=tmp_path_factory.mktemp("inline_toast_in_dialog"),
+        app_source=InlineToastInDialogApp,
+    ) as harness:
+        yield harness
+
+
+def accent_background(page: Page) -> str:
+    """Read the accent background of the swatch beside the provider.
+
+    Args:
+        page: The browser page.
+
+    Returns:
+        The swatch's computed background color, which is never transparent.
+    """
+    accent = page.locator("#accent-swatch").evaluate(
+        "(element) => getComputedStyle(element).backgroundColor"
+    )
+    assert accent != "rgba(0, 0, 0, 0)"
+    return accent
+
+
+def test_toast_renders_above_open_alert_dialog(
+    inline_toast_app: AppHarness, page: Page
+):
+    """An inline provider keeps its theme and shows toasts above a modal backdrop.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    page.goto(inline_toast_app.frontend_url)
+    accent = accent_background(page)
+    page.get_by_role("button", name="Open Toast Dialog").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Show Dialog Toast").click()
+
+    toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from a dialog")
+    expect(toast).to_have_attribute("data-mounted", "true")
+    expect(toast).to_have_css("background-color", accent)
+    assert toast.evaluate(
+        """async (element) => {
+            await Promise.all(element.getAnimations().map((animation) => animation.finished));
+            const bounds = element.getBoundingClientRect();
+            // Include the toast in hit-testing without changing the app's modal behavior.
+            const previous = element.style.pointerEvents;
+            element.style.pointerEvents = "auto";
+            try {
+                return document.elementFromPoint(
+                    bounds.left + bounds.width / 2, bounds.top + bounds.height / 2
+                )?.closest("[data-sonner-toast]") === element;
+            } finally {
+                element.style.pointerEvents = previous;
+            }
+        }"""
+    )
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Close Toast Dialog").click()
+    expect(dialog).not_to_be_visible()
+
+
+def test_inline_toast_follows_inherited_appearance(
+    inline_toast_app: AppHarness, page: Page
+):
+    """Toasts take the ``dark-theme`` appearance their theme inherits, and follow its changes.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    page.goto(inline_toast_app.frontend_url)
+    dark = accent_background(page)
+    page.get_by_role("button", name="Show Page Toast").click()
+    toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from the page")
+    expect(toast).to_have_css("background-color", dark)
+    # Only the theme's own element carries its attributes; the portal copies none else.
+    expect(page.get_by_test_id("provider-theme")).to_have_count(1)
+
+    page.get_by_role("button", name="Toggle Appearance").click()
+    expect(page.locator("#accent-swatch")).not_to_have_css("background-color", dark)
+    expect(toast).to_have_css("background-color", accent_background(page))
+
+
+def test_inline_toast_in_table_row_hydrates(inline_toast_app: AppHarness, page: Page):
+    """A provider placed in a table row leaves valid markup that hydrates cleanly.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(f"{inline_toast_app.frontend_url.rstrip('/')}/table")
+    expect(page.get_by_role("region", name="Notifications alt+T")).to_be_attached()
+    row = page.locator("tr").evaluate(
+        "(row) => [...row.children].map((child) => child.localName)"
+    )
+    assert errors == []
+    assert row == ["td", "template"]

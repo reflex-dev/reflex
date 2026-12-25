@@ -413,7 +413,6 @@ def _demo_form(
             rx.call_function(demo_form_open_cs.set(False)),
             *extra_on_submit,
         ],
-        data_default_form_id="965991",
         **props,
     )
     return rx.fragment(

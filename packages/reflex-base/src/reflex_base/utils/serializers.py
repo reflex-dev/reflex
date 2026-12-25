@@ -10,6 +10,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import sys
 import uuid
 import warnings
@@ -23,7 +24,9 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar, get_type_hints, overload
 from uuid import UUID
 
+from reflex_base import constants
 from reflex_base.constants.colors import Color
+from reflex_base.environment import _on_env_var_set, environment
 from reflex_base.utils import _serializer_types, types
 
 logger = logging.getLogger(__name__)
@@ -50,13 +53,48 @@ _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 _TYPE_CACHE_SIZE = 4096
 
 
+def _deserialize_timedelta(value: str) -> timedelta:
+    """Rebuild a timedelta from its serialized form, the output of str().
+
+    Args:
+        value: The serialized timedelta, such as "1 day, 2:03:04.000005".
+
+    Returns:
+        The timedelta.
+
+    Raises:
+        ValueError: If the value is not the output of str() for a timedelta.
+    """
+    try:
+        prefix, _, clock = value.rpartition(", ")
+        days = int(prefix.partition(" ")[0]) if prefix else 0
+        hours, minutes, remainder = clock.split(":", 2)
+        seconds, _, micros = remainder.partition(".")
+        result = timedelta(
+            days,
+            int(hours) * 3600 + int(minutes) * 60 + int(seconds),
+            int(micros or 0),
+        )
+    except (ValueError, OverflowError):
+        pass
+    else:
+        # Reject noncanonical formats and fields normalized by timedelta.
+        if str(result) == value:
+            return result
+    msg = f"Invalid timedelta format: {value!r}"
+    raise ValueError(msg)
+
+
 deserializers = {
     int: int,
     float: float,
     datetime: datetime.fromisoformat,
     date: date.fromisoformat,
     time: time.fromisoformat,
+    timedelta: _deserialize_timedelta,
     uuid.UUID: uuid.UUID,
+    decimal.Decimal: decimal.Decimal,
+    Path: Path,
 }
 
 
@@ -417,6 +455,51 @@ def serialize_set(value: set) -> list:
     return list(value)
 
 
+def _sorted_primitives(value: set | frozenset) -> list | None:
+    """Sort a set holding only ints, only strs or only floats.
+
+    The elements compare as their JSON primitives, never through a subclass's
+    own ordering: an enum may order its members differently, or fail against
+    a plain value.
+
+    Args:
+        value: The set.
+
+    Returns:
+        The elements in ascending order, or None for any other mix of types.
+    """
+    if all(isinstance(item, int) for item in value):
+        return sorted(value, key=int.__int__)
+    if all(isinstance(item, str) for item in value):
+        return sorted(value, key=str.__str__)
+    # NaN has no order, so a set holding one sorts by its serialized form.
+    if all(isinstance(item, float) for item in value) and not any(
+        map(math.isnan, value)
+    ):
+        return sorted(value, key=float.__float__)
+    return None
+
+
+def sorted_set(value: set | frozenset) -> list:
+    """Order a set for output that must be the same in every process.
+
+    A set's iteration order varies with the per-process hash seed; compiled
+    JSX embeds set literals, so a compile sorts them (a state delta does
+    not: its order carries no meaning and sorting costs on every update).
+
+    Args:
+        value: The set.
+
+    Returns:
+        The elements, sorted; elements that are not all ints, all strs or
+        all floats sort by their serialized form.
+    """
+    ordered = _sorted_primitives(value)
+    if ordered is not None:
+        return ordered
+    return sorted(value, key=json.JSONEncoder(default=serialize_snapshot).encode)
+
+
 @serializer
 def serialize_frozenset(value: frozenset) -> list:
     """Serialize a frozenset to a JSON serializable list.
@@ -428,6 +511,34 @@ def serialize_frozenset(value: frozenset) -> list:
         The serialized list.
     """
     return list(value)
+
+
+def serialize_snapshot(
+    value: Any, *, default: Serializer | None = None
+) -> SerializedType:
+    """Serialize initial state deterministically without sorting live updates.
+
+    Args:
+        value: A value that needs a JSON serializer.
+        default: The compiler's serializer for nested values, to collect imports.
+
+    Returns:
+        The serialized value, with unordered collections in stable order.
+    """
+    if not isinstance(value, (set, frozenset)) or get_serializer(type(value)) not in (
+        serialize_set,
+        serialize_frozenset,
+    ):
+        return serialize(value)
+
+    ordered = _sorted_primitives(value)
+    if ordered is not None:
+        return ordered
+
+    # Nested frozensets have no total order. Reuse the encoded sort keys so
+    # the outer encoder doesn't serialize each subtree a second time.
+    encode = json.JSONEncoder(default=default or serialize_snapshot).encode
+    return [json.loads(item) for item in sorted(map(encode, value))]
 
 
 @serializer
@@ -543,8 +654,13 @@ def format_dataframe_values(df: _serializer_types.DataFrame) -> list[list[Any]]:
     Returns:
         The dataframe as a list of lists.
     """
+    # pandas is already loaded when a DataFrame exists. Its NA marker has no JSON form, so send null.
+    na = sys.modules["pandas"].NA
     return [
-        [str(d) if isinstance(d, (list, tuple)) else d for d in data]
+        [
+            str(d) if isinstance(d, (list, tuple)) else None if d is na else d
+            for d in data
+        ]
         for data in list(df.to_numpy().tolist())
     ]
 
@@ -660,6 +776,20 @@ class _SQLAlchemyLayout(NamedTuple):
 _SQLALCHEMY_LAYOUTS: weakref.WeakKeyDictionary[type, _SQLAlchemyLayout] = (
     weakref.WeakKeyDictionary()
 )
+_WARNED_EXPIRED_SQLALCHEMY_MODELS: weakref.WeakSet[type] = weakref.WeakSet()
+
+
+@functools.cache
+def _in_dev_mode() -> bool:
+    """Return whether development warnings are enabled.
+
+    Returns:
+        Whether Reflex is in development mode.
+    """
+    return environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+
+
+_on_env_var_set(environment.REFLEX_ENV_MODE.name, _in_dev_mode.cache_clear)
 
 
 def _get_sqlalchemy_layout(cls: type) -> _SQLAlchemyLayout:
@@ -738,6 +868,23 @@ def _serialize_sqlalchemy_model(
     values = state.dict
     committed = state.committed_state
     has_identity_key = state.key is not None
+
+    if (
+        (expired_attributes := state.expired_attributes)
+        and has_identity_key
+        and layout.columns
+        and type(m) not in _WARNED_EXPIRED_SQLALCHEMY_MODELS
+        and _in_dev_mode()
+        and all(key in expired_attributes for key in layout.columns)
+    ):
+        logger.warning(
+            "SQLAlchemy model %s has all mapped columns expired and will serialize "
+            "without them. Set expire_on_commit=False or reload the model in an open "
+            "session before serializing it.",
+            type(m).__name__,
+        )
+        _WARNED_EXPIRED_SQLALCHEMY_MODELS.add(type(m))
+
     seen.add(id(m))
 
     try:

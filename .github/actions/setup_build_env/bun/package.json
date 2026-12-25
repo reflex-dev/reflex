@@ -1,0 +1,7 @@
+{
+  "name": "reflex-ci-bun",
+  "private": true,
+  "dependencies": {
+    "@oven/bun-linux-x64": "1.4.4"
+  }
+}

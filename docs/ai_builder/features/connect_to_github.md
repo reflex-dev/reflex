@@ -1,64 +1,69 @@
 ---
 tags: DevTools
-description: Connect Reflex Build to GitHub to version your app, sync code locally, and revert to previous checkpoints.
+description: Connect an app to a GitHub repository and check whether saving a thread opens a pull request or pushes to a branch.
 ---
 
 # Connecting to GitHub
 
-```python exec
-import reflex as rx
-```
+## Connect an app's main version
 
-Use this workflow to create and synchronize a GitHub repository for an individual Builder app through the `reflex-build` GitHub App. It gives the app a version history, lets you edit the code locally, and records each push as an ordinary Git commit.
+Connect a repository to keep an app's main version in sync with a branch. You need permission to edit the app and push project code. The connection applies to every thread on that app.
 
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/git_integration_connect.webp",
-        alt="Connecting a Reflex Build app to GitHub",
-        class_name="rounded-md h-auto mb-4",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-)
-```
+1. Under **Apps**, open the app and choose **Settings**.
+2. Find **Git repository** and select **Connect GitHub** if prompted.
+3. Choose a repository. Under **Branch main follows**, select the destination branch.
+4. Check the repository and branch before selecting **Connect**. Connecting can push the app's main version to that branch.
 
-The GitHub integration allows you to:
+````md guide-frame 960
+![Git repository in app settings, with Connect GitHub and the URL and token option.](/docs/platform-guides/settings.png)
 
-- Save your app progress as commits you control
-- Work on your code locally and push your local changes back to Reflex Build
-- Pull changes made elsewhere back into the editor
-- Revert to any previous version of your app
+Use Connect GitHub or enter a repository URL and token.
+````
+
+To authenticate with a token, choose **Use a URL and token instead**. Supply the repository's HTTPS URL, a token with repository write access, and the branch. Enter a username if the server requires it. A branch that does not exist is created from the app's main version. For GitHub, grant **Contents** read/write access to the selected repository. To save threads through pull requests, also grant **Pull requests** read/write access.
+
+After connecting, verify the repository name and branch. Check **Saving a thread** to see how your changes will reach the repository. GitHub, GitLab, Forgejo, and Gitea can open pull or merge requests when the credential allows it and the repository accepts merge commits. Other configurations, including Bitbucket, Azure DevOps, and plain Git, push directly to the selected branch. If a pull request is opened, follow it from the thread and finish the review in the repository. Use **Replace token** to rotate a credential for the same repository while retaining the thread's save history.
+
+You can also open **Git** in the thread's **Files** view, choose the repository and branch, and select **Connect with GitHub App**. This connects the app the thread started with. Save changes to main to send them to the repository. If Reflex flags an older connection that no longer syncs, check the destination before replacing it.
+
+To start a thread by cloning existing code, see [Project Repositories](/docs/ai/features/connect-to-git-providers/).
+
+## Sync from the editor
+
+For a thread that edits main directly, the editor may offer separate push and pull controls. To create a repository there, select **Connect to GitHub**, authorize the GitHub App, enter a **Project name**, review the visibility and branch, and select **Create GitHub repository**. The following sections describe that editor connection.
+
+To check the connection, compare the branch shown in the editor with the one you expect on GitHub. After your next push, open that branch on GitHub and confirm the latest commit contains the files you changed.
 
 ## How the Connection Works
 
-Reflex Build connects to GitHub through the `reflex-build` GitHub App using OAuth. The first time you connect, GitHub prompts you to install the app and authorize access. It then links your GitHub account to Reflex Build, which stores an encrypted access token and uses it to create repositories and push commits for you.
+Reflex connects to GitHub through the `reflex-build` GitHub App using OAuth. The first time you connect, GitHub prompts you to install the app and authorize access. It then links your GitHub account to Reflex, which stores an encrypted access token and uses it to create repositories and push commits for you.
 
-Pushes, pulls, and reverts use short-lived GitHub App installation tokens that Reflex Build requests as needed. Your personal OAuth token identifies you and refreshes access. Both are encrypted at rest.
+Pushes, pulls, and reverts use short-lived GitHub App installation tokens that Reflex requests as needed. Your personal OAuth token identifies you and refreshes access. Both are encrypted at rest.
 
 ## Team and Multi-User Access
 
-**Each user connects their own GitHub account.** Connections are stored per user; there is no shared or organization-level token. If one teammate connects GitHub, another teammate who wants to push or pull has to run the same connect flow and authorize the `reflex-build` app with their own account.
+**Each editor user authorizes their own GitHub account.** This authorization is separate from the app-wide repository setting described above. If one teammate connects GitHub, another teammate who wants to push or pull has to run the same connect flow and authorize the `reflex-build` app with their own account.
 
 Commits are attributed to the GitHub user who made them, and each person's access to a repository follows their own GitHub permissions.
 
-The GitHub App installation is separate from per-user authorization. An organization owner can install the `reflex-build` app once and choose which repositories it may access, which controls what is reachable from Reflex Build. Each user still authorizes the app once to link their own account before they can push or pull.
+The GitHub App installation is separate from per-user authorization. An organization owner can install the `reflex-build` app once and choose which repositories it may access, which controls what is reachable from Reflex. Each user still authorizes the app once to link their own account before they can push or pull.
 
 ## Where Repositories Are Created
 
-When you connect a Build app to GitHub, Reflex Build creates a Git repository for it:
+When you select **Create GitHub repository** in the editor, the GitHub App installation determines where the new repository is created.
 
 - If the `reflex-build` app is installed on a **GitHub organization**, the repository is created inside that organization.
 - Otherwise, the repository is created under your **personal GitHub account**.
 
-New repositories use the `main` branch and are private, unless you make them public when connecting.
+Check the repository visibility before creating it. Your plan determines whether private repositories are available.
 
 ## Pushing and Pulling Changes
 
-The GitHub popover in the editor syncs in both directions:
+The editor's GitHub menu offers three actions.
 
-- **Push**: commit the current state of your app and push it to GitHub.
-- **Pull**: fetch the latest commits from GitHub and update the files in the editor.
-- **Switch branch**: check out a different branch and sync its files into the editor.
+- **Push current changes** commits your edits and pushes them to GitHub.
+- **Pull latest changes** fetches commits from GitHub and updates the files in the editor.
+- **Switch branch** checks out another branch and syncs its files into the editor.
 
 You can also clone the repository, edit it locally, and push your changes back.
 

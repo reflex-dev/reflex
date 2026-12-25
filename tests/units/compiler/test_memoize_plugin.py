@@ -1250,10 +1250,11 @@ def test_passthrough_memo_definitions_are_not_shared_globally(monkeypatch) -> No
         fake_create_passthrough_component_memo,
     )
 
-    first_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
-    second_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
+    first_compile = CompileContext(pages=[])
+    second_compile = CompileContext(pages=[])
     page_context = cast(
-        PageContext, SimpleNamespace(source_module=None, client_state_names=set())
+        PageContext,
+        SimpleNamespace(source_module=None, memo_uses={}, client_state_names=set()),
     )
 
     MemoizeStatefulPlugin._build_wrapper(
@@ -1295,19 +1296,17 @@ def test_shared_subtree_across_pages_uses_same_tag() -> None:
         assert f"jsx({tag}," in output
 
 
-def test_shared_subtree_in_distinct_source_modules_emits_per_module() -> None:
-    """Identical subtrees in different user modules emit one memo per module.
+@pytest.mark.parametrize("incremental", [False, True])
+def test_shared_subtree_in_distinct_source_modules(incremental: bool) -> None:
+    """Only incremental compiles share a content-addressed auto memo.
 
-    Regression: the auto-memo registry was keyed by tag only, so when two
-    pages from different user modules produced the same memoizable subtree
-    (and therefore the same tag), the second registration overwrote the
-    first. Only the surviving definition's source module got a mirrored
-    memo file, leaving the other page importing a tag from a file that
-    never exported it.
+    Args:
+        incremental: Whether to isolate auto memos from source modules.
     """
     from reflex.compiler.compiler import compile_memo_components
 
     ctx = CompileContext(
+        separate_page_memos=incremental,
         pages=[
             FakePage(
                 route="/a",
@@ -1327,43 +1326,25 @@ def test_shared_subtree_in_distinct_source_modules_emits_per_module() -> None:
 
     assert len(ctx.memoize_wrappers) == 1
     tag = next(iter(ctx.memoize_wrappers))
-    # Both source modules survive registration as distinct entries.
-    assert set(ctx.auto_memo_components) == {
-        (tag, "memo_collision_test.module_a"),
-        (tag, "memo_collision_test.module_b"),
+    expected = {
+        route: f"memo_collision_test.module_{route[-1]}" if not incremental else None
+        for route in ("/a", "/b")
     }
-
-    # Each module emits and imports the tag under a per-module symbol so the
-    # two pages never collide on a shared JS identifier.
-    symbol_a = memo_paths.mirrored_symbol(tag, "memo_collision_test.module_a")
-    symbol_b = memo_paths.mirrored_symbol(tag, "memo_collision_test.module_b")
-    page_a_output = ctx.compiled_pages["/a"].output_code or ""
-    page_b_output = ctx.compiled_pages["/b"].output_code or ""
-    assert (
-        f'import {{{symbol_a}}} from "$/app_components/memo_collision_test/module_a"'
-        in page_a_output
-    )
-    assert (
-        f'import {{{symbol_b}}} from "$/app_components/memo_collision_test/module_b"'
-        in page_b_output
-    )
-
+    assert set(ctx.auto_memo_components) == {
+        (tag, module) for module in expected.values()
+    }
+    for route, module in expected.items():
+        assert set(ctx.compiled_pages[route].memo_uses) == {(tag, module)}
+        library, symbol = memo_paths.library_and_symbol(module, tag)
+        assert [
+            imp.tag for imp in ctx.compiled_pages[route].frontend_imports[library]
+        ] == [symbol]
     output_files, _ = compile_memo_components(
         memos=tuple(ctx.auto_memo_components.values()),
     )
-    emitted = {Path(path).as_posix(): code for path, code in output_files}
-
-    def find_emitted(suffix: str) -> str | None:
-        return next(
-            (code for path, code in emitted.items() if path.endswith(suffix)), None
-        )
-
-    matched_a = find_emitted("memo_collision_test/module_a.jsx")
-    matched_b = find_emitted("memo_collision_test/module_b.jsx")
-    assert matched_a is not None, f"missing module_a memo file in {sorted(emitted)}"
-    assert matched_b is not None, f"missing module_b memo file in {sorted(emitted)}"
-    assert f"const {symbol_a} = memo" in matched_a
-    assert f"const {symbol_b} = memo" in matched_b
+    assert {Path(path).name for path, _ in output_files} == (
+        {f"{tag}.jsx"} if incremental else {"module_a.jsx", "module_b.jsx"}
+    )
 
 
 def test_shared_parent_instance_across_pages_preserves_original() -> None:
@@ -1969,18 +1950,72 @@ def test_memoized_match_wrapper_receives_case_children_in_page_output() -> None:
     )
 
 
+_DIGEST = re.compile(r"_[0-9a-f]{32}")
+
+
+def _memo_files_without_digests(ctx: CompileContext) -> dict[str, str]:
+    """Compile the auto-memo definitions with content digests left out.
+
+    Args:
+        ctx: The compile context produced by ``_compile_single_page``.
+
+    Returns:
+        The code of each module by its file name, digests removed from both.
+    """
+    from reflex.compiler.compiler import compile_memo_components
+
+    files, _imports = compile_memo_components(
+        memos=tuple(ctx.auto_memo_components.values()),
+    )
+    return {
+        _DIGEST.sub("", Path(path).stem): _DIGEST.sub("", code) for path, code in files
+    }
+
+
+def _setter_button_module(setter_hook: str, on_click: str) -> str:
+    """The module of a memoized button whose ``on_click`` only sets client state.
+
+    Args:
+        setter_hook: The ``useClientStateSetter`` declaration.
+        on_click: The JS of the click handler.
+
+    Returns:
+        The module's code, digests removed.
+    """
+    return _code(
+        "",
+        'import {ReflexEvent,applyEventActions,isTrue,mergeSlotProps} from "$/utils/state"',
+        'import {addEvents} from "$/utils/context"',
+        'import {useClientStateSetter} from "$/utils/client_state"',
+        'import {Fragment,memo,useCallback,useEffect} from "react"',
+        'import {jsx} from "@emotion/react"',
+        *[""] * 6,
+        "export const Button_button = /*#__PURE__*/ (() => {",
+        "const Button_button = memo(({children, ...rest}) => {",
+        f"    {setter_hook}",
+        f"const on_click = useCallback({on_click})",
+        "    return(",
+        '        jsx("button",{...mergeSlotProps(rest, ({ onClick:on_click }))},children)',
+        "    )",
+        "});",
+        'Button_button.displayName = "Button";',
+        "return Button_button;",
+        "})();",
+        "",
+    )
+
+
 def test_client_state_setter_in_call_function_event_imports_hook() -> None:
     """A button whose ``on_click`` calls a ``ClientStateVar`` setter must memoize
-    and the resulting memo body must declare the ``useClientState`` hook and
-    import it from ``$/utils/client_state``.
+    and the resulting memo body must declare the ``useClientStateSetter`` hook
+    and import it from ``$/utils/client_state``.
 
     The setter is the local binding returned by the hook, so the memo body is
     only valid if ``ClientStateVar.set`` carries its own hook VarData. When it
     did not, the body referenced a setter that nothing declared, producing a
-    ``ReferenceError`` at runtime.
+    ``ReferenceError`` at runtime. The body never reads the value, so it does
+    not subscribe to it.
     """
-    from reflex.compiler.compiler import compile_memo_components
-
     counter = rx.client_state(0, name="counter")
 
     def page() -> Component:
@@ -1991,47 +2026,14 @@ def test_client_state_setter_in_call_function_event_imports_hook() -> None:
 
     ctx, _page_ctx = _compile_single_page(page)
 
-    assert len(ctx.memoize_wrappers) == 1, (
-        "Expected the button with a stateful on_click to be auto-memoized, "
-        f"got wrappers: {list(ctx.memoize_wrappers)}"
-    )
-    wrapper_tag = next(iter(ctx.memoize_wrappers))
-
-    memo_files, _memo_imports = compile_memo_components(
-        memos=tuple(ctx.auto_memo_components.values()),
-    )
-    memo_code = next(
-        code for path, code in memo_files if Path(path).name == f"{wrapper_tag}.jsx"
-    )
-
-    assert "counterRxClientStateSet(42)" in memo_code, (
-        "Expected the memo body to call the client-state setter.\n"
-        f"Memo code snippet: {memo_code[:2000]}"
-    )
-    assert 'useClientState(0, "counter", true)' in memo_code, (
-        "Expected the memo body to declare the client-state hook so the setter "
-        f"binding exists.\nMemo code snippet: {memo_code[:2000]}"
-    )
-
-    import_match = re.search(
-        r'^import\s*\{([^}]*)\}\s*from\s*"\$/utils/client_state"',
-        memo_code,
-        flags=re.MULTILINE,
-    )
-    assert import_match is not None, (
-        "Memo body must import from $/utils/client_state since it calls "
-        f"useClientState.\nMemo code snippet: {memo_code[:2000]}"
-    )
-    imported_names = {name.strip() for name in import_match.group(1).split(",")}
-    assert "useClientState" in imported_names, (
-        f"Memo body imports {imported_names!r} from $/utils/client_state but is "
-        f"missing 'useClientState'.\nMemo code snippet: {memo_code[:2000]}"
-    )
-
-    assert "refs['_client_state" not in memo_code, (
-        "Client state must no longer route through the global refs object.\n"
-        f"Memo code snippet: {memo_code[:2000]}"
-    )
+    assert _memo_files_without_digests(ctx) == {
+        "Button_button": _setter_button_module(
+            'const counterRxClientStateSet = useClientStateSetter(0, "counter", true)',
+            '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+            '(() => (counterRxClientStateSet(42))), ["callback"] : null }), ({  })))], '
+            "[_e], ({  })))), [counterRxClientStateSet]",
+        ),
+    }
 
 
 @pytest.mark.parametrize("is_global", [True, False])
@@ -2043,10 +2045,11 @@ def test_client_state_setter_only_sibling_memo_initializes_state(
     Regression (reflex-dev/reflex#7286): the setter used to reference the
     setter function without the hook defining it, so a button memo relied on a
     sibling rendering ``.value`` to initialize the state and threw when that
-    sibling was not mounted. The setter now carries the ``useClientState`` hook,
-    so a setter-only memo registers its own slot binding. That holds for scoped
-    vars too: the slot lives in the shared scope store, not in a private copy,
-    so a setter-only writer is seen by every reader in the scope.
+    sibling was not mounted. The setter now carries the ``useClientStateSetter``
+    hook, so a setter-only memo registers its own slot binding without
+    subscribing to the value. That holds for scoped vars too: the slot lives in
+    the shared scope store, not in a private copy, so a setter-only writer is
+    seen by every reader in the scope.
 
     Args:
         is_global: Whether the var is named (global) or scoped.
@@ -2060,22 +2063,41 @@ def test_client_state_setter_only_sibling_memo_initializes_state(
         )
 
     ctx, _page_ctx = _compile_single_page(page)
-    memo_code = _compile_memo_module_text(ctx)
-    button_memo = next(
-        chunk
-        for chunk in memo_code.split("export const ")
-        if chunk.startswith("Button_")
-    )
+
     # A global var passes ``true`` as the third argument; a scoped var omits it.
-    hook = re.search(
-        r'const \[[\w$]+, ([\w$]+RxClientStateSet)\] = useClientState\("a", "([\w$]+)"(, true)?\)',
-        button_memo,
-    )
-    assert hook is not None, button_memo
-    setter, name, global_flag = hook.groups()
-    assert (global_flag is not None) is is_global
-    assert name == shared._state_name
-    assert f'{setter}("b")' in button_memo
+    args = f'"a", "{shared._state_name}"' + (", true" if is_global else "")
+    getter, setter = shared._getter_name, shared._setter_name
+    assert _memo_files_without_digests(ctx) == {
+        "Bare_comp": _code(
+            "",
+            'import {isTrue} from "$/utils/state"',
+            'import {useClientState} from "$/utils/client_state"',
+            'import {jsx} from "@emotion/react"',
+            'import {Fragment,memo,useEffect} from "react"',
+            *[""] * 6,
+            "export const Bare_comp = /*#__PURE__*/ (() => {",
+            "const Bare_comp = memo(({children}) => {",
+            f"    const [{getter}] = useClientState({args})",
+            "    return(",
+            f"        {getter}",
+            "    )",
+            "});",
+            'Bare_comp.displayName = "Bare";',
+            "return Bare_comp;",
+            "})();",
+            "",
+        ),
+        "Button_button": _setter_button_module(
+            f"const {setter} = useClientStateSetter({args})",
+            f'((_e) => (((...args) => ((() => ({setter}("b")))(({{ ["button"] : '
+            '_e?.["button"], ["buttons"] : _e?.["buttons"], ["client_x"] : '
+            '_e?.["clientX"], ["client_y"] : _e?.["clientY"], ["alt_key"] : '
+            '_e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], ["meta_key"] : '
+            '_e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"], '
+            '["detail"] : _e?.["detail"] }), ...args)))(_e))), '
+            f"[{setter}]",
+        ),
+    }
 
 
 def test_debounce_input_memo_renders_react_debounce_wrapper() -> None:
@@ -4043,8 +4065,8 @@ _SET_ONE = (
     '_e?.["buttons"], ["client_x"] : _e?.["clientX"], ["client_y"] : '
     '_e?.["clientY"], ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : '
     '_e?.["ctrlKey"], ["meta_key"] : _e?.["metaKey"], ["shift_key"] : '
-    '_e?.["shiftKey"] }), ...args)))(_e))), [cs$0RxClientState, '
-    "cs$0RxClientStateSet])"
+    '_e?.["shiftKey"], ["detail"] : _e?.["detail"] }), ...args)))(_e))), '
+    "[cs$0RxClientStateSet])"
 )
 
 
@@ -4108,7 +4130,7 @@ def test_memo_scope_owns_client_state_used_only_under_a_branch_or_loop(
 ) -> None:
     """Client state used only under a branch or a loop stays per memo instance.
 
-    The wrapper takes the ``useClientState`` hook out of the memo function,
+    The wrapper takes the client state hook out of the memo function,
     which no longer names the state itself; the scope the memo opens must
     still own it, or every instance of the memo would share one slot. The
     wrapper opens no scope of its own, or every branch and item would get a
@@ -4148,7 +4170,7 @@ def test_memo_scope_owns_client_state_used_only_under_a_branch_or_loop(
             f"const Wrapper = memo(({{children, {wrapper_params}...rest}}) => {{",
             "    ",
             *_mount_effect(_PING),
-            'const [cs$0RxClientState, cs$0RxClientStateSet] = useClientState(0, "cs$0")',
+            'const cs$0RxClientStateSet = useClientStateSetter(0, "cs$0")',
             _SET_ONE,
             "    return(",
             f'        jsx("button",{{...mergeSlotProps(rest, ({{ {wrapper_props}'
