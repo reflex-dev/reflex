@@ -1055,6 +1055,9 @@ class LiteralNumberVar(LiteralVar[NUMBER_T], NumberVar[NUMBER_T]):
             js_expr = "Infinity" if value > 0 else "-Infinity"
         elif math.isnan(value):
             js_expr = "NaN"
+        # Proxies can pass isinstance checks but lack the native numeric storage.
+        elif value.__class__ is not type(value):
+            js_expr = str(value)
         # `str` of a `class Level(int, Enum)` member is its name, not its number.
         elif isinstance(value, decimal.Decimal):
             js_expr = str(decimal.Decimal(value))

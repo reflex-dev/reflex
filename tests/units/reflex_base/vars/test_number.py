@@ -7,6 +7,7 @@ import pytest
 from reflex_base.constants.base import Dirs
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
+from wrapt import ObjectProxy
 
 
 def test_exponent_parenthesizes_a_unary_base():
@@ -190,3 +191,11 @@ class _Price(Decimal, enum.Enum):
 def test_numeric_enum_member_renders_as_its_number(value: object, expected: str):
     """The name of a member of `class Priority(int, Enum)` is not defined in the browser."""
     assert str(LiteralVar.create(value)) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(1, "1"), (0.5, "0.5"), (Decimal("1.10"), "1.10")]
+)
+def test_proxied_numeric_literal(value: object, expected: str):
+    """Numeric proxies render like the underlying number."""
+    assert str(LiteralVar.create(ObjectProxy(value))) == expected
