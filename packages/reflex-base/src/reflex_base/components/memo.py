@@ -1038,7 +1038,10 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
             else current_args_spec
         )
         if current_primary_spec is not primary_spec:
-            args = primary_spec(*args)
+            if primary_spec is no_args_event_spec:
+                args = ()
+            else:
+                args = primary_spec(*args)
         return run_script(prop_callback.call(*args))
 
     return _placeholder
