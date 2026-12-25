@@ -862,6 +862,14 @@ def test_component_create_event_child(make_child, type_name, test_component):
             ),
             id="match_event_spec",
         ),
+        pytest.param(
+            lambda: rx.cond(EventChildState.show, rx.redirect("/a"), "fallback"),
+            id="cond_event_spec_or_str",
+        ),
+        pytest.param(
+            lambda: rx.cond(EventChildState.show, rx.redirect("/a"), None),
+            id="cond_event_spec_or_none",
+        ),
     ],
 )
 def test_component_create_event_var_child(make_child, test_component):
