@@ -1,0 +1,1 @@
+An `@rx.memo` event handler prop bound to a trigger with the same spec, such as `rx.EventHandler[rx.event.pointer_event_spec]` on `on_click`, no longer applies the spec twice, which delivered `None` for the fields the spec renames.

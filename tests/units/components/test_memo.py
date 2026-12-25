@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable
+from functools import update_wrapper
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from reflex_base.components.memo import (
     MemoParam,
     MemoParamKind,
     _analyze_params,
+    _event_handler_placeholder,
     _LazyBody,
     _MemoCallBinding,
     component_hash,
@@ -33,7 +35,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
 from reflex_base.utils import format as format_utils
-from reflex_base.utils.exceptions import ReflexError
+from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError, ReflexError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var
@@ -1706,6 +1708,157 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert "event" not in component.get_props()
     assert "event" in component.event_triggers
     assert isinstance(component.event_triggers["event"], EventChain)
+
+
+def test_wrapped_memo_callback_receives_typed_input():
+    """A wrapper needs the parsed input even if wraps copied the memo marker."""
+    placeholder = _event_handler_placeholder("onValueRxMemo", rx.event.input_event)
+
+    def wrapped(value):
+        return rx.console_log(value.upper())
+
+    update_wrapper(wrapped, placeholder)
+    expected = rx.input(on_change=lambda value: rx.console_log(value.upper()))
+    assert rx.input(on_change=wrapped).render()["props"] == expected.render()["props"]
+
+
+def test_component_memo_event_handler_applies_key_renaming_spec_once():
+    """Key-renaming event specs must not be applied at both memo body and call site."""
+
+    class MemoPointerState(rx.State):
+        @rx.event
+        def handle(self, info: rx.event.PointerEventInfo):
+            pass
+
+        @rx.event
+        def handle_x(self, x: int):
+            pass
+
+        @rx.event
+        def handle_key(self, key: str, info: rx.event.KeyInputInfo):
+            pass
+
+        @rx.event
+        def handle_str(self, value: str):
+            pass
+
+        @rx.event
+        def handle_empty(self):
+            pass
+
+    @rx.memo
+    def pointer_pad(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return rx.box("press", on_click=on_press)
+
+    @rx.memo
+    def key_pad(
+        on_key: rx.EventHandler[rx.event.key_event],
+    ) -> rx.Component:
+        return rx.input(on_key_down=on_key)
+
+    @rx.memo
+    def lambda_spec_pad(
+        on_val: rx.EventHandler[lambda e: [e]],
+    ) -> rx.Component:
+        return rx.input(on_change=on_val)
+
+    @rx.memo
+    def typed_lambda_spec_pad(
+        on_key: rx.EventHandler[lambda e: [e.to(str)]],
+    ) -> rx.Component:
+        return rx.input(on_key_down=on_key)
+
+    @rx.memo
+    def nested_pointer_pad(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return pointer_pad(on_press=on_press)
+
+    @rx.memo
+    def input_pad(
+        on_value: rx.EventHandler[rx.event.input_event],
+    ) -> rx.Component:
+        return rx.input(on_change=on_value)
+
+    @rx.memo
+    def multi_spec_pad(
+        on_press: rx.EventHandler[
+            rx.event.pointer_event_spec, rx.event.no_args_event_spec
+        ],
+    ) -> rx.Component:
+        return rx.box("press", on_click=on_press)
+
+    # Inner handlers forward the event itself. The ordinary callback on the
+    # outside owns the projection, exactly as if the memo were absent.
+    for name, trigger, prop in (
+        ("PointerPad", "onClick", "onPress"),
+        ("KeyPad", "onKeyDown", "onKey"),
+        ("InputPad", "onChange", "onValue"),
+    ):
+        definition = MEMOS[name, __name__]
+        assert isinstance(definition, MemoComponentDefinition)
+        assert definition.component.render()["props"] == [
+            trigger
+            + ':((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => ('
+            + prop
+            + 'RxMemo(_e))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+        ]
+
+    nested_definition = MEMOS["NestedPointerPad", __name__]
+    assert isinstance(nested_definition, MemoComponentDefinition)
+    assert nested_definition.component.render()["props"] == [
+        'onPress:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (onPressRxMemo(_e))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    ]
+
+    for handler in (
+        MemoPointerState.handle,
+        lambda info: MemoPointerState.handle_x(info.client_x),
+    ):
+        expected = rx.box(on_click=handler).render()["props"][0]
+        expected_prop = [expected.replace("onClick:", "onPress:", 1)]
+        assert pointer_pad(on_press=handler).render()["props"] == expected_prop
+        assert nested_pointer_pad(on_press=handler).render()["props"] == expected_prop
+
+    expected_input = rx.input(on_change=MemoPointerState.handle_str).render()["props"]
+    assert input_pad(on_value=MemoPointerState.handle_str).render()["props"] == [
+        prop.replace("onChange:", "onValue:", 1) for prop in expected_input
+    ]
+
+    expected_key = rx.input(on_key_down=MemoPointerState.handle_key).render()["props"]
+    assert key_pad(on_key=MemoPointerState.handle_key).render()["props"] == [
+        prop.replace("onKeyDown:", "onKey:", 1) for prop in expected_key
+    ]
+
+    state_name = MemoPointerState.get_full_name()
+    assert lambda_spec_pad(on_val=MemoPointerState.handle_str).render()["props"] == [
+        f'onVal:((_e) => (addEvents([(ReflexEvent("{state_name}.handle_str", ({{ ["value"] : _e }}), ({{  }})))], [_e], ({{  }}))))'
+    ]
+    assert typed_lambda_spec_pad(
+        on_key=lambda key: MemoPointerState.handle_str(key.upper())
+    ).render()["props"] == [
+        f'onKey:((_e) => (addEvents([(ReflexEvent("{state_name}.handle_str", ({{ ["value"] : _e.toUpperCase() }}), ({{  }})))], [_e], ({{  }}))))'
+    ]
+    assert typed_lambda_spec_pad(on_key=MemoPointerState.handle_x).render()[
+        "props"
+    ] == [
+        f'onKey:((_e) => (addEvents([(ReflexEvent("{state_name}.handle_x", ({{ ["x"] : _e }}), ({{  }})))], [_e], ({{  }}))))'
+    ]
+    assert multi_spec_pad(on_press=MemoPointerState.handle_empty).render()["props"] == [
+        f'onPress:((_e) => (addEvents([(ReflexEvent("{state_name}.handle_empty", ({{  }}), ({{  }})))], [_e], ({{  }}))))'
+    ]
+
+    expected_mismatch = (
+        "Event handler onPress expects <class 'reflex_base.event.PointerEventInfo'> "
+        "for argument x but got <class 'int'> as annotated in "
+        f"{MemoPointerState.handle_x.fn.__qualname__} instead."
+    )
+    with pytest.raises(
+        EventHandlerArgTypeMismatchError,
+        match=rf"^{re.escape(expected_mismatch)}$",
+    ):
+        pointer_pad(on_press=MemoPointerState.handle_x)
 
 
 def test_var_returning_memo_rejects_event_handler():
