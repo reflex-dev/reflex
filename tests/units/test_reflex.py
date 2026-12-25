@@ -2194,3 +2194,32 @@ def test_backend_only_startup_does_not_lock_frontend(
     )
     if runner_name == "_run_preview":
         patched_production_startup["mount_frontend"].assert_called_once_with(False)
+
+
+@pytest.mark.parametrize(
+    ("env", "mode", "reload_active"),
+    [
+        (constants.Env.DEV, constants.RunningMode.FULLSTACK, True),
+        (constants.Env.PREVIEW, constants.RunningMode.FULLSTACK, True),
+        (constants.Env.PROD, constants.RunningMode.FULLSTACK, False),
+        (constants.Env.DEV, constants.RunningMode.BACKEND_ONLY, False),
+        (constants.Env.DEV, constants.RunningMode.FRONTEND_ONLY, False),
+    ],
+)
+def test_run_exports_reload_flag_before_initial_compile(
+    env, mode, reload_active, monkeypatch, mocker
+):
+    """The forkserver inherits its environment before the backend starts."""
+    from reflex.utils import exec
+
+    monkeypatch.setenv("REFLEX_BACKEND_START_METHOD", "forkserver")
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "0")
+    flag = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE
+    monkeypatch.setenv(flag.name, str(not reload_active))
+    monkeypatch.setenv("REFLEX_ENV_MODE", "dev")
+    monkeypatch.setenv(environment.REFLEX_GENERATED_SECRET_KEY.name, "")
+    mocker.patch.object(reflex, "get_config")
+    mocker.patch.object(exec, "output_system_info", side_effect=SystemExit)
+    with pytest.raises(SystemExit):
+        reflex._run(env=env, running_mode=mode)
+    assert flag.get() is reload_active

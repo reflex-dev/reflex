@@ -510,6 +510,19 @@ def test_frontend_env_defaults_mimalloc_and_no_color():
     )
 
 
+def test_frontend_env_omits_backend_secret_keys():
+    """Session signing keys stay in the backend, out of the toolchain's reach."""
+    assert exec_utils.frontend_env({
+        "PATH": "/bin",
+        "REFLEX_SECRET_KEY": "a" * 64,
+        "__REFLEX_GENERATED_SECRET_KEY": "b" * 64,
+    }) == {
+        "PATH": "/bin",
+        "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        "NO_COLOR": "1",
+    }
+
+
 def test_with_development_condition_sets_node_options():
     """NODE_OPTIONS gains the development condition flag."""
     env = exec_utils._with_development_condition({})
