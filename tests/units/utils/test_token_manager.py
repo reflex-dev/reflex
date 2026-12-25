@@ -35,6 +35,80 @@ from reflex.utils.token_manager import (
 from tests.units.mock_redis import mock_redis
 
 
+async def test_concurrent_redis_claims(mocker: MockerFixture):
+    """Two workers racing on an absent key must each own a different token.
+
+    Args:
+        mocker: Mock fixture.
+    """
+    redis = mock_redis()
+    mocker.patch.object(redis, "exists", AsyncMock(return_value=False))
+    store = redis.set
+
+    async def delayed_set(*args, **kwargs):
+        """Let both workers reach the write before Redis processes either.
+
+        Returns:
+            The result of the Redis write.
+        """
+        await asyncio.sleep(0)
+        return await store(*args, **kwargs)
+
+    mocker.patch.object(redis, "set", delayed_set)
+    mocker.patch.object(RedisTokenManager, "_ensure_socket_record_task")
+    workers = [RedisTokenManager(redis) for _ in range(2)]
+    results = await asyncio.gather(
+        *(
+            worker.link_token_to_sid("shared", sid, token_factory=lambda: "replacement")
+            for worker, sid in zip(workers, ("a", "b"), strict=True)
+        )
+    )
+
+    assert results.count(None) == results.count("replacement") == 1
+    for worker, sid, result in zip(workers, ("a", "b"), results, strict=True):
+        token = result or "shared"
+        assert worker.sid_to_token == {sid: token}
+        record = SocketRecord(instance_id=worker.instance_id, sid=sid)
+        assert worker.token_to_socket == {token: record}
+        assert await redis.get(worker._get_redis_key(token)) == pickle.dumps(record)
+
+
+async def test_redis_claim_exhaustion(mocker: MockerFixture):
+    """Repeated conflicts must leave local mappings untouched.
+
+    Args:
+        mocker: Mock fixture.
+    """
+    redis = AsyncMock()
+    redis.set.return_value = None
+    manager = RedisTokenManager(redis)
+    mocker.patch.object(manager, "_ensure_socket_record_task")
+    factory = Mock(side_effect=["second", "third"])
+    with pytest.raises(RuntimeError) as exc:
+        await manager.link_token_to_sid("first", "sid", token_factory=factory)
+    assert str(exc.value) == "Redis failed to claim a unique token after 3 attempts"
+    assert redis.set.await_count == 3
+    assert manager.sid_to_token == manager.token_to_socket == {}
+
+
+async def test_redis_error_after_collision(mocker: MockerFixture):
+    """Local fallback must return the replacement after a rejected claim.
+
+    Args:
+        mocker: Mock fixture.
+    """
+    redis = AsyncMock()
+    redis.set.side_effect = [None, ConnectionError("unavailable")]
+    manager = RedisTokenManager(redis)
+    mocker.patch.object(manager, "_ensure_socket_record_task")
+    result = await manager.link_token_to_sid(
+        "taken", "sid", token_factory=lambda: "new"
+    )
+    assert redis.set.await_count == 2
+    assert result == "new"
+    assert manager.sid_to_token == {"sid": "new"}
+
+
 @pytest.mark.parametrize("backend", ["local", "redis", "redis-down"])
 async def test_duplicate_token_uses_session_bound_factory(
     mocker: MockerFixture, backend: str
@@ -53,9 +127,9 @@ async def test_duplicate_token_uses_session_bound_factory(
     else:
         redis = AsyncMock()
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
-        redis.exists.return_value = True
-        if backend == "redis-down":
-            redis.exists.side_effect = ConnectionError("unavailable")
+        redis.set.side_effect = (
+            ConnectionError("unavailable") if backend == "redis-down" else [None, True]
+        )
         manager = RedisTokenManager(redis)
         mocker.patch.object(manager, "_ensure_socket_record_task")
     manager.token_to_socket[token] = SocketRecord(
@@ -601,19 +675,17 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = False
+        mock_redis.set.return_value = True
 
         result = await manager.link_token_to_sid(token, sid)
 
         assert result is None
-        mock_redis.exists.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
-        )
+        mock_redis.exists.assert_not_called()
         mock_redis.set.assert_called_once_with(
             f"token_manager_socket_record_{token}",
             pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid)),
             ex=3600,
-            nx=False,
+            nx=True,
         )
         assert manager.token_to_socket[token].sid == sid
         assert manager.sid_to_token[sid] == token
@@ -646,7 +718,7 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = True
+        mock_redis.set.side_effect = [None, True]
 
         result = await manager.link_token_to_sid(token, sid)
 
@@ -654,14 +726,13 @@ class TestRedisTokenManager:
         assert result != token
         assert len(result) == 36  # UUID4 length
 
-        mock_redis.exists.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
-        )
-        mock_redis.set.assert_called_once_with(
+        mock_redis.exists.assert_not_called()
+        assert mock_redis.set.await_count == 2
+        mock_redis.set.assert_awaited_with(
             f"token_manager_socket_record_{result}",
             pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid)),
             ex=3600,
-            nx=False,
+            nx=True,
         )
         assert manager.token_to_sid[result] == sid
         assert manager.sid_to_token[sid] == result
@@ -674,7 +745,7 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.side_effect = Exception("Redis connection error")
+        mock_redis.set.side_effect = Exception("Redis connection error")
         token_factory = Mock(return_value="replacement-token")
 
         with patch.object(
@@ -699,7 +770,6 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = False
         mock_redis.set.side_effect = Exception("Redis set error")
 
         result = await manager.link_token_to_sid(token, sid)
@@ -843,7 +913,7 @@ class TestRedisTokenManager:
     ):
         """A late del notification for a relinked token must not break delivery."""
         token = "token1"
-        mock_redis.exists.return_value = False
+        mock_redis.set.return_value = True
         await manager.link_token_to_sid(token, "sid1")
         # Old socket disconnects; the client relinks before the notification arrives.
         await manager.disconnect_token(token, "sid1")
@@ -895,7 +965,7 @@ class TestRedisTokenManager:
             redis_error: Exception to test error handling.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.side_effect = redis_error
+        mock_redis.set.side_effect = redis_error
 
         with patch.object(
             LocalTokenManager, "link_token_to_sid", new_callable=AsyncMock

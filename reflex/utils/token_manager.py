@@ -451,6 +451,9 @@ class RedisTokenManager(LocalTokenManager):
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
+
+        Raises:
+            RuntimeError: If all three token claims conflict.
         """
         # Fast local check first (handles reconnections)
         if (
@@ -461,35 +464,28 @@ class RedisTokenManager(LocalTokenManager):
         # Make sure the update subscriber is running
         self._ensure_socket_record_task()
 
-        # Check Redis for cross-worker duplicates
-        redis_key = self._get_redis_key(token)
-
-        try:
-            token_exists_in_redis = await self.redis.exists(redis_key)
-        except Exception as e:
-            logger.error(f"Redis error checking token existence: {e}")
-            return await super().link_token_to_sid(
-                token, sid, token_factory=token_factory
-            )
-
+        socket_record = SocketRecord(instance_id=self.instance_id, sid=sid)
         new_token = None
-        if token_exists_in_redis:
-            # Duplicate exists somewhere - generate new token
-            token = new_token = token_factory()
+        for attempt in range(3):
+            if attempt:
+                token = new_token = token_factory()
+            claimed = await self._store_socket_record(token, socket_record, nx=True)
+            if claimed is None:
+                fallback = await super().link_token_to_sid(
+                    token, sid, token_factory=token_factory
+                )
+                return fallback if fallback is not None else new_token
+            if claimed:
+                self.token_to_socket[token] = socket_record
+                self.sid_to_token[sid] = token
+                return new_token
 
-        # Store in local dicts
-        socket_record = self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
-        )
-        self.sid_to_token[sid] = token
-
-        await self._store_socket_record(token, socket_record)
-        # Return the new token if one was generated
-        return new_token
+        msg = "Redis failed to claim a unique token after 3 attempts"
+        raise RuntimeError(msg)
 
     async def _store_socket_record(
         self, token: str, socket_record: SocketRecord, nx: bool = False
-    ) -> bool:
+    ) -> bool | None:
         """Store a socket record in Redis, logging errors instead of raising.
 
         Args:
@@ -498,7 +494,7 @@ class RedisTokenManager(LocalTokenManager):
             nx: Only store the record if the key does not already exist.
 
         Returns:
-            True if the record was stored, False if rejected (nx) or on error.
+            True on success, False on an NX conflict, or None on error.
         """
         try:
             return bool(
@@ -511,7 +507,7 @@ class RedisTokenManager(LocalTokenManager):
             )
         except Exception as e:
             logger.error(f"Redis error storing token: {e}")
-            return False
+            return None
 
     async def disconnect_token(self, token: str, sid: str) -> None:
         """Clean up token mapping when client disconnects.
