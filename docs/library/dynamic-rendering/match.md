@@ -303,8 +303,8 @@ def test_match_as_prop(demo):
     expect(badge).to_have_attribute("data-accent-color", "blue")
 ```
 
-In the example above, the background color property of the box component containing `State.value` changes to red when
-`state.value` is 1, blue when its 5, green when its 5, orange when its 15 and black for any other value.
+In the example above, the color scheme of the badge showing `MatchPropState.value` changes to red when
+the value is 1, blue when it is 2, purple when it is 6, orange when it is 10 and green for any other value.
 
 The example below also shows handling multiple conditions with the match component as props.
 

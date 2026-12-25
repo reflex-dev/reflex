@@ -238,80 +238,83 @@ class AppSettings(pydantic.BaseModel):
     theme: str = "light"
     sidebar_visible: bool = True
     update_frequency: int = 60
-    error_messages: list[str] = pydantic.Field(default_factory=list)
 
 
 class ComplexLocalStorageState(rx.State):
     data_raw: str = rx.LocalStorage("{}")
     data: AppSettings = AppSettings()
     settings_open: bool = False
+    error: str = ""
 
     @rx.event
-    def save_settings(self):
+    def set_open(self, is_open: bool):
+        self.settings_open = is_open
+        self.error = ""
+        if is_open:
+            try:
+                self.data = AppSettings.model_validate_json(self.data_raw)
+            except pydantic.ValidationError:
+                self.data = AppSettings()
+                self.error = "Saved settings are invalid. Save to replace them."
+
+    @rx.event
+    def save_settings(self, form_data: dict):
+        # Browsers omit unchecked switches from the submitted form.
+        form_data.setdefault("sidebar_visible", False)
+        try:
+            self.data = AppSettings.model_validate(form_data)
+        except pydantic.ValidationError:
+            self.error = "Enter a whole number of seconds."
+            return
         self.data_raw = self.data.model_dump_json()
         self.settings_open = False
-
-    @rx.event
-    def open_settings(self):
-        self.data = AppSettings.model_validate_json(self.data_raw)
-        self.settings_open = True
-
-    @rx.event
-    def set_field(self, field, value):
-        setattr(self.data, field, value)
 
 
 def app_settings():
     return rx.form.root(
-        rx.foreach(
-            ComplexLocalStorageState.data.error_messages,
-            rx.text,
-        ),
         rx.flex(
             rx.el.label(
                 "Theme",
                 rx.input(
-                    value=ComplexLocalStorageState.data.theme,
-                    on_change=lambda v: ComplexLocalStorageState.set_field("theme", v),
+                    name="theme", default_value=ComplexLocalStorageState.data.theme
                 ),
             ),
             rx.el.label(
                 "Sidebar Visible",
                 rx.switch(
-                    checked=ComplexLocalStorageState.data.sidebar_visible,
-                    on_change=lambda v: ComplexLocalStorageState.set_field(
-                        "sidebar_visible",
-                        v,
-                    ),
+                    name="sidebar_visible",
+                    default_checked=ComplexLocalStorageState.data.sidebar_visible,
                 ),
             ),
             rx.el.label(
                 "Update Frequency (seconds)",
                 rx.input(
-                    value=ComplexLocalStorageState.data.update_frequency,
-                    on_change=lambda v: ComplexLocalStorageState.set_field(
-                        "update_frequency",
-                        v,
-                    ),
+                    name="update_frequency",
+                    default_value=ComplexLocalStorageState.data.update_frequency.to_string(),
                 ),
             ),
-            rx.dialog.close(rx.button("Save", type="submit")),
+            rx.cond(
+                ComplexLocalStorageState.error,
+                rx.text(ComplexLocalStorageState.error, role="alert"),
+            ),
+            rx.button("Save", type="submit"),
             gap=2,
             direction="column",
         ),
-        on_submit=lambda _: ComplexLocalStorageState.save_settings(),
+        on_submit=ComplexLocalStorageState.save_settings,
+        reset_on_submit=False,
     )
 
 
 def app_settings_example():
     return rx.dialog.root(
-        rx.dialog.trigger(
-            rx.button("App Settings", on_click=ComplexLocalStorageState.open_settings),
-        ),
+        rx.dialog.trigger(rx.button("App Settings")),
         rx.dialog.content(
             rx.dialog.title("App Settings"),
             app_settings(),
         ),
+        open=ComplexLocalStorageState.settings_open,
+        on_open_change=ComplexLocalStorageState.set_open,
     )
 ```
 
@@ -325,6 +328,12 @@ def test_settings_persist_in_local_storage(demo, page):
     expect(
         dialog.get_by_role("textbox", name="Update Frequency (seconds)")
     ).to_have_value("60")
+    frequency = dialog.get_by_role("textbox", name="Update Frequency (seconds)")
+    frequency.clear()
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_have_text("Enter a whole number of seconds.")
+    frequency.fill("42")
+    dialog.get_by_role("switch", name="Sidebar Visible").click()
     theme.fill("dark")
     expect(theme).to_have_value("dark")
     dialog.get_by_role("button", name="Save").click()
@@ -338,6 +347,8 @@ def test_settings_persist_in_local_storage(demo, page):
     expect(
         page.get_by_role("dialog").get_by_role("textbox", name="Theme")
     ).to_have_value("dark")
+    expect(frequency).to_have_value("42")
+    expect(dialog.get_by_role("switch", name="Sidebar Visible")).not_to_be_checked()
 ```
 
 ## Comparison of Storage Types

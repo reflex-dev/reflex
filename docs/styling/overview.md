@@ -101,32 +101,26 @@ def test_gradient_text(demo):
     expect(text).to_have_css("font-weight", "700")
 ```
 
-Children components inherit inline styles unless they are overridden by their own inline styles.
+Child components inherit text styles such as `color` unless they set their own value. In this example, the first `rx.text` inherits blue from the box and the second sets its own color to red. A component such as `rx.button` sets its own text color by default, so it won't inherit the box's blue.
 
 ```python demo
 rx.box(
     rx.hstack(
-        rx.button("Default Button"),
-        rx.button("Red Button", color="red"),
+        rx.text("Default Text"),
+        rx.text("Red Text", color="red"),
     ),
     color="blue",
 )
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="rx.button sets its own text color, so Default Button stays white instead of inheriting the parent's blue as the docs claim.",
-)
 def test_children_inherit_inline_color(demo):
-    expect(demo.get_by_role("button", name="Red Button")).to_have_css(
+    expect(demo.get_by_text("Red Text", exact=True)).to_have_css(
         "color", "rgb(255, 0, 0)"
     )
-    default = demo.get_by_role("button", name="Default Button")
-    if default.evaluate("el => getComputedStyle(el).color") == "rgb(255, 255, 255)":
-        raise KnownDemoError("Default button stays white")
-    expect(default).to_have_css("color", "rgb(0, 0, 255)")
+    expect(demo.get_by_text("Default Text", exact=True)).to_have_css(
+        "color", "rgb(0, 0, 255)"
+    )
 ```
 
 ### Style Prop

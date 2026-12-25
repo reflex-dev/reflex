@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 import reflex as rx
+from matplotlib.figure import Figure
 from reflex.state import all_base_state_classes
 from reflex_base.registry import RegistrationContext
 
@@ -50,7 +51,7 @@ def test_roboto_fallback(
 
 # RegistrationContext isolates substates, but their names are process-global.
 @patch.dict(all_base_state_classes)
-def test_scatter_data_is_lazy():
+def test_scatter_data_is_lazy(monkeypatch):
     """The example starts empty and preserves its data across repeat mounts."""
     source = (APP.parent / "library/graphing/other-charts/pyplot.md").read_text()
     blocks = re.findall(
@@ -58,17 +59,40 @@ def test_scatter_data_is_lazy():
     )
     namespace: dict = {"__name__": __name__}
     with RegistrationContext(_config=rx.Config(app_name="reflex_docs")):
-        for block in blocks:
-            if (
-                "class PyplotState" in block
-                or "from matplotlib.figure import Figure" in block
-            ):
-                exec(block, namespace)
+        exec(next(block for block in blocks if "class PyplotState" in block), namespace)
+        saved = []
+        savefig = Figure.savefig
+
+        def record_savefig(fig, *args, **kwargs):
+            """Record the figure and save it with the original method.
+
+            Args:
+                fig: The figure to record and save.
+                *args: Positional arguments passed to savefig.
+                **kwargs: Keyword arguments passed to savefig.
+
+            Returns:
+                The result of the original savefig method.
+            """
+            saved.append(fig)
+            return savefig(fig, *args, **kwargs)
+
+        monkeypatch.setattr(Figure, "savefig", record_savefig)
         state = namespace["PyplotState"](_reflex_internal_init=True)
-        assert not state.plot_data and not state.scale
+        assert (state.fig_light, state.fig_dark) == (None, None)
+        assert saved == []
         state.load()
-        assert len(state.plot_data) == 2
-        assert len(state.scale) == state.num_points
-        scale = list(state.scale)
+        images = (state.fig_light, state.fig_dark)
+        assert len(saved) == 2
+        for image, figure in zip(images, saved, strict=True):
+            assert re.fullmatch(r"data:image/png;base64,[A-Za-z0-9+/]+=*", image)
+            series = figure.axes[0].collections
+            assert len(series) == 2
+            assert [len(points.get_offsets()) for points in series] == [
+                state.num_points
+            ] * 2
         state.load()
-        assert state.scale == scale
+        assert (state.fig_light, state.fig_dark) == images
+        assert len(saved) == 2
+        state.randomize()
+        assert len(saved) == 4
