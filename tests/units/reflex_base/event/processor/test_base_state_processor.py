@@ -81,7 +81,9 @@ from tests.units.token_manager_helpers import managed_tokens
 _STATE_REGISTRIES = (
     "vars",
     "computed_vars",
+    "_frontend_var_names",
     "_var_dependencies",
+    "_rebindable_dep_names",
     "_potentially_dirty_states",
     "_always_dirty_computed_vars",
     "_always_dirty_substates",
@@ -3211,6 +3213,422 @@ async def test_hydrate_and_load_reports_raising_var_like_an_event_error(
         {state_name: {hydrated_key: True}},
     ]
     assert emitted_events == []
+
+
+async def test_client_navigation_survives_raising_computed_vars(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Client-side navigation still hydrates when cached or uncached computed vars raise.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    class ItemState(State):
+        @rx.var
+        def item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad item"
+                raise ValueError(msg)
+            return f"item:{item_id}"
+
+        @rx.var
+        async def async_item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad item"
+                raise ValueError(msg)
+            return f"async:{item_id}"
+
+        @rx.var
+        def greeting(self) -> str:
+            return f"hi {self.item}"
+
+        @rx.var(cache=False)
+        def uncached_item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad item"
+                raise ValueError(msg)
+            return f"uncached:{item_id}"
+
+        @rx.var(cache=False)
+        async def async_uncached_item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad item"
+                raise ValueError(msg)
+            return f"async_uncached:{item_id}"
+
+        @rx.var
+        def route_label(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            return f"route:{item_id}"
+
+    wired_app.add_page(
+        lambda: rx.text(
+            ItemState.item,
+            ItemState.async_item,
+            ItemState.greeting,
+            ItemState.uncached_item,
+            ItemState.async_uncached_item,
+            ItemState.route_label,
+        ),
+        route="/item/[item_id]",
+    )
+    wired_app._compile_page("item/[item_id]")
+
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/fallback")
+
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+
+    view_one = _view("/item/[item_id]", "/item/1", item_id="1")
+    view_bad = _view("/item/[item_id]", "/item/bad", item_id="bad")
+    view_two = _view("/item/[item_id]", "/item/2", item_id="2")
+
+    async with real_base_state_processor as processor:
+        await _send(processor, token, _client_event(State.hydrate_and_load(), view_one))
+        assert errors == []
+        emitted_deltas.clear()
+        emitted_events.clear()
+
+        # Client-side navigation to /item/bad: all raising vars are dropped,
+        # healthy vars and is_hydrated=True are delivered, and one error is reported.
+        await _send(
+            processor,
+            token,
+            _client_event(OnLoadInternalState.on_load_internal(), view_bad),
+        )
+
+        assert [(type(e), e.args) for e in errors] == [(ValueError, ("bad item",))]
+        assert sent == [(ValueError, ("bad item",), "backend")]
+        state_name = State.get_full_name()
+        item_name = ItemState.get_full_name()
+        hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+        assert len(emitted_deltas) == 1
+        nav_delta = emitted_deltas[0][1]
+        assert nav_delta[state_name][hydrated_key] is True
+        assert nav_delta[state_name]["item_id" + FIELD_MARKER] == "bad"
+        assert nav_delta[item_name] == {"route_label" + FIELD_MARKER: "route:bad"}
+        redirect = Event.from_event_type(rx.redirect("/fallback"))[0]
+        assert [
+            [(e.name, e.payload) for e in events] for _, events in emitted_events
+        ] == [[(redirect.name, redirect.payload)]]
+
+        # Navigating onward to a valid route recomputes and delivers every var again.
+        errors.clear()
+        sent.clear()
+        emitted_deltas.clear()
+        emitted_events.clear()
+        await _send(
+            processor,
+            token,
+            _client_event(OnLoadInternalState.on_load_internal(), view_two),
+        )
+
+    assert errors == []
+    assert sent == []
+    assert len(emitted_deltas) == 1
+    good_delta = emitted_deltas[0][1]
+    assert good_delta[state_name][hydrated_key] is True
+    assert good_delta[state_name]["item_id" + FIELD_MARKER] == "2"
+    assert good_delta[item_name] == {
+        "item" + FIELD_MARKER: "item:2",
+        "async_item" + FIELD_MARKER: "async:2",
+        "greeting" + FIELD_MARKER: "hi item:2",
+        "uncached_item" + FIELD_MARKER: "uncached:2",
+        "async_uncached_item" + FIELD_MARKER: "async_uncached:2",
+        "route_label" + FIELD_MARKER: "route:2",
+    }
+    assert emitted_events == []
+
+
+@pytest.mark.parametrize(
+    ("handler_raises", "expected_logs"),
+    [
+        (False, []),
+        (
+            True,
+            [
+                (
+                    "reflex_base.event.processor.base_state_processor",
+                    logging.ERROR,
+                    (
+                        "The backend exception handler raised while reporting a "
+                        "computed var that page load left out:"
+                    ),
+                    "RuntimeError('handler broke')",
+                )
+            ],
+        ),
+    ],
+    ids=["handler_returns_none", "handler_raises"],
+)
+async def test_client_navigation_with_on_load_survives_raising_computed_vars(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_raises: bool,
+    expected_logs: list[tuple[str, int, str, str]],
+):
+    """Navigation on a page with on_load runs on_load and finishes hydrating when computed vars raise.
+
+    Covers both a route-dependent computed var raising during ``on_load_internal``
+    and an ``is_hydrated``-dependent computed var raising during ``set_is_hydrated``,
+    and confirms a raising exception handler is logged without stopping navigation.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        handler_raises: Whether the backend exception handler raises.
+        expected_logs: The error records expected in the log.
+    """
+
+    class PageState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad item"
+                raise ValueError(msg)
+            return f"item:{item_id}"
+
+        @rx.var
+        def hydrated_label(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if self.is_hydrated and item_id == "bad":
+                msg = "bad hydrated"
+                raise ValueError(msg)
+            return f"hydrated:{self.is_hydrated}"
+
+    wired_app.add_page(
+        lambda: rx.text(PageState.loads, PageState.item, PageState.hydrated_label),
+        route="/item/[item_id]",
+        on_load=PageState.on_load_handler,
+    )
+    wired_app._compile_page("item/[item_id]")
+
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+        if handler_raises:
+            msg = "handler broke"
+            raise RuntimeError(msg)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+
+    view_one = _view("/item/[item_id]", "/item/1", item_id="1")
+    view_bad = _view("/item/[item_id]", "/item/bad", item_id="bad")
+
+    async with real_base_state_processor as processor:
+        await _send(processor, token, _client_event(State.hydrate_and_load(), view_one))
+        assert handled == []
+        emitted_deltas.clear()
+        emitted_events.clear()
+        sent.clear()
+
+        with caplog.at_level(logging.ERROR):
+            await _send(
+                processor,
+                token,
+                _client_event(OnLoadInternalState.on_load_internal(), view_bad),
+            )
+
+    assert [(type(e), e.args) for e in handled] == [
+        (ValueError, ("bad item",)),
+        (ValueError, ("bad hydrated",)),
+    ]
+    assert sent == [
+        (ValueError, ("bad item",), "backend"),
+        (ValueError, ("bad hydrated",), "backend"),
+    ]
+    assert [
+        (r.name, r.levelno, r.getMessage(), repr(r.exc_info and r.exc_info[1]))
+        for r in caplog.records
+    ] == (expected_logs * 2 if handler_raises else [])
+    state_name = State.get_full_name()
+    page_name = PageState.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    assert len(emitted_deltas) == 3
+    assert emitted_deltas[0][1][state_name][hydrated_key] is False
+    assert emitted_deltas[0][1][state_name]["item_id" + FIELD_MARKER] == "bad"
+    assert emitted_deltas[0][1][page_name] == {
+        "hydrated_label" + FIELD_MARKER: "hydrated:False"
+    }
+    assert emitted_deltas[1][1] == {page_name: {"loads" + FIELD_MARKER: 2}}
+    assert emitted_deltas[2][1] == {state_name: {hydrated_key: True}}
+    assert emitted_events == []
+
+
+async def test_client_navigation_with_on_load_still_hydrates_for_raising_uncached_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+):
+    """A raising cache=False var does not stop set_is_hydrated on a page with on_load.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+    """
+
+    class UncachedPageState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var(cache=False)
+        def uncached_item(self) -> str:
+            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            if item_id == "bad":
+                msg = "bad uncached"
+                raise ValueError(msg)
+            return f"uncached:{item_id}"
+
+    wired_app.add_page(
+        lambda: rx.text(UncachedPageState.loads, UncachedPageState.uncached_item),
+        route="/item/[item_id]",
+        on_load=UncachedPageState.on_load_handler,
+    )
+    wired_app._compile_page("item/[item_id]")
+
+    errors: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = errors.append
+    wired_app.backend_exception_handler = errors.append
+
+    view_one = _view("/item/[item_id]", "/item/1", item_id="1")
+    view_bad = _view("/item/[item_id]", "/item/bad", item_id="bad")
+
+    async with real_base_state_processor as processor:
+        await _send(processor, token, _client_event(State.hydrate_and_load(), view_one))
+        assert errors == []
+        emitted_deltas.clear()
+
+        await _send(
+            processor,
+            token,
+            _client_event(OnLoadInternalState.on_load_internal(), view_bad),
+        )
+
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    assert len(emitted_deltas) == 2
+    assert emitted_deltas[0][1][state_name][hydrated_key] is False
+    assert emitted_deltas[0][1][state_name]["item_id" + FIELD_MARKER] == "bad"
+    assert emitted_deltas[1][1] == {state_name: {hydrated_key: True}}
+    assert [(type(e), e.args) for e in errors] == [(ValueError, ("bad uncached",))] * 3
+
+
+@pytest.mark.parametrize("cache", [True, False], ids=["cached", "uncached"])
+async def test_regular_event_still_fails_when_computed_var_raises(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    cache: bool,
+):
+    """Outside page loads, a raising computed var (cached or cache=False) still fails the event.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        cache: Whether the raising computed var is cached.
+    """
+
+    class BrokenEventState(State):
+        broken: bool = False
+        counter: int = 0
+
+        @event
+        def break_it(self):
+            self.broken = True
+            self.counter += 1
+
+        @rx.var(cache=cache)
+        def derived(self) -> str:
+            if self.broken:
+                msg = "boom"
+                raise ValueError(msg)
+            return "ok"
+
+    wired_app.add_page(
+        lambda: rx.text(BrokenEventState.counter, BrokenEventState.derived),
+        route="/",
+    )
+    wired_app._compile_page("index")
+
+    errors: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = errors.append
+    wired_app.backend_exception_handler = errors.append
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor, token, _client_event(State.hydrate_and_load(), _view("/"))
+        )
+        assert errors == []
+        emitted_deltas.clear()
+
+        with pytest.raises(ValueError, match=r"^boom$"):
+            await _send(
+                processor,
+                token,
+                _client_event(BrokenEventState.break_it(), _view("/")),
+            )
+
+    assert [(type(e), e.args) for e in errors] == [(ValueError, ("boom",))]
+    assert emitted_deltas == []
 
 
 async def test_hydrate_and_load_diffs_against_compiled_defaults(

@@ -75,6 +75,31 @@ class RaisingState(BaseState):
         return self.count * 2
 
 
+class RaisingUncachedState(BaseState):
+    """A state whose uncached computed vars raise while their keys are missing."""
+
+    _data: dict[str, str] = {}
+    count: int = 0
+
+    @rx.var(cache=False)
+    def uncached_user(self) -> str:
+        """Look the sync user up without caching.
+
+        Returns:
+            The sync user.
+        """
+        return self._data["user"]
+
+    @rx.var(cache=False)
+    async def async_uncached_user(self) -> str:
+        """Look the async user up without caching.
+
+        Returns:
+            The async user.
+        """
+        return self._data["async_user"]
+
+
 class AsyncParentState(BaseState):
     """A state whose async computed var is built into a delta before its substates."""
 
@@ -293,6 +318,74 @@ def test_build_delta_raises_for_raising_computed_var_outside_collection(
     assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED] * len(
         made
     )
+
+
+async def test_resolve_delta_leaves_out_raising_uncached_computed_vars_while_collecting():
+    """While errors are collected, resolve_delta drops raising cache=False vars and keeps last-sent records."""
+    state = RaisingUncachedState()
+    full_name = RaisingUncachedState.get_full_name()
+    state._data = {"user": "alice", "async_user": "alice"}
+
+    assert await state._get_resolved_delta() == {
+        full_name: {
+            "uncached_user" + FIELD_MARKER: "alice",
+            "async_uncached_user" + FIELD_MARKER: "alice",
+        }
+    }
+    state._clean()
+
+    # Now both uncached vars raise: collect their errors and keep healthy vars.
+    state.count = 2
+    state._data = {}
+    with _collecting_errors() as errors:
+        delta = await state._get_resolved_delta()
+    state._clean()
+
+    assert delta == {full_name: {"count" + FIELD_MARKER: 2}}
+    assert sorted((type(e), e.args) for e in errors) == [
+        (KeyError, ("async_user",)),
+        (KeyError, ("user",)),
+    ]
+
+    # The previous last-sent record was left untouched: returning to "alice"
+    # stays deduplicated, while moving to "bob" delivers the new value.
+    state._data = {"user": "alice", "async_user": "alice"}
+    assert await state._get_resolved_delta() == {}
+    state._clean()
+
+    state._data = {"user": "bob", "async_user": "bob"}
+    assert await state._get_resolved_delta() == {
+        full_name: {
+            "uncached_user" + FIELD_MARKER: "bob",
+            "async_uncached_user" + FIELD_MARKER: "bob",
+        }
+    }
+    state._clean()
+
+
+@pytest.mark.parametrize(
+    ("data", "missing_key"),
+    [
+        ({"async_user": "alice"}, "user"),
+        ({"user": "alice"}, "async_user"),
+    ],
+    ids=["sync_raises", "async_raises"],
+)
+async def test_resolve_delta_raises_for_raising_uncached_computed_var_outside_collection(
+    data: dict[str, str],
+    missing_key: str,
+):
+    """Outside error collection, raising sync or async cache=False vars still fail resolve_delta.
+
+    Args:
+        data: The state data with either the sync or async key missing.
+        missing_key: The missing key expected in the KeyError.
+    """
+    state = RaisingUncachedState()
+    state._data = data
+
+    with pytest.raises(KeyError, match=rf"^'{missing_key}'$"):
+        await state._get_resolved_delta()
 
 
 def test_build_delta_closes_its_coroutines_when_a_substate_raises(

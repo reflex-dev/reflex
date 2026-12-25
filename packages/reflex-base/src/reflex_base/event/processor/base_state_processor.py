@@ -41,6 +41,7 @@ from reflex_base.event.processor.event_processor import (
 )
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.state.delta import _snapshot_errors
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
@@ -84,6 +85,22 @@ def _connect_supersedes() -> tuple[str, str]:
     return (
         format_event_handler(State.event_handlers[CompileVars.HYDRATE_AND_LOAD]),
         format_event_handler(OnLoadInternalState.event_handlers["on_load_internal"]),
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _page_load_delta_events() -> frozenset[str]:
+    """Events whose deltas tolerate raising computed vars, like hydration.
+
+    Returns:
+        The full event names of ``on_load_internal`` and
+        ``OnLoadInternalState.set_is_hydrated``.
+    """
+    from reflex.state import OnLoadInternalState
+
+    return frozenset(
+        format_event_handler(OnLoadInternalState.event_handlers[name])
+        for name in ("on_load_internal", "set_is_hydrated")
     )
 
 
@@ -1199,6 +1216,8 @@ class BaseStateEventProcessor(EventProcessor):
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
+        snapshot_errors: list[Exception] | None = None
+        result = None
         # Get the state for the session exclusively. A regular handler shares
         # the lock with the tasks it starts, which it may be waiting for.
         async with ctx.modify_state(
@@ -1243,8 +1262,13 @@ class BaseStateEventProcessor(EventProcessor):
 
             # Process non-background events while holding the lock.
             if not registered_handler.handler.is_background:
+                if event.name in _page_load_delta_events():
+                    snapshot_errors = []
+                    errors_token = _snapshot_errors.set(snapshot_errors)
+                else:
+                    errors_token = None
                 try:
-                    return await process_event(
+                    result = await process_event(
                         handler=registered_handler.handler,
                         payload=event.payload,
                         state=substate,
@@ -1256,6 +1280,14 @@ class BaseStateEventProcessor(EventProcessor):
                         root_state, registered_handler.handler.fn.__qualname__
                     )
                     raise
+                finally:
+                    if errors_token is not None:
+                        _snapshot_errors.reset(errors_token)
+                if not snapshot_errors:
+                    return result
+        if snapshot_errors:
+            await self._report_snapshot_errors(snapshot_errors)
+            return result
         # Otherwise drop the state lock and start processing the background task,
         # whose state is read-only until entered. No root_state: the lock is no
         # longer held, and
@@ -1315,6 +1347,29 @@ class BaseStateEventProcessor(EventProcessor):
                         f"{registered_handler.handler.fn.__qualname__} raised:"
                     )
         return result
+
+    async def _report_snapshot_errors(self, errors: list[Exception]) -> None:
+        """Report the first computed-var error collected while loading a page.
+
+        Sends the first error to telemetry and the backend exception handler,
+        logging any exception the handler itself raises so that it cannot fail
+        the navigation.
+
+        Args:
+            errors: Exceptions collected while building the page-load delta.
+        """
+        if not errors:
+            return
+        from reflex.utils import telemetry
+
+        telemetry.send_error(errors[0], context="backend")
+        try:
+            await self._handle_backend_exception(errors[0])
+        except Exception:
+            logger.exception(
+                "The backend exception handler raised while reporting a computed var "
+                "that page load left out:"
+            )
 
     async def _handle_backend_exception(
         self, ex: Exception, ev_ctx: EventContext | None = None

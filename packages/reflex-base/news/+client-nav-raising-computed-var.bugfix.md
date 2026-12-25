@@ -1,0 +1,1 @@
+Client-side navigation now still delivers the new route and sets `is_hydrated` when a frontend computed var (cached or `cache=False`) raises: as on a full page load, the raising var is omitted from the navigation delta and reported to the backend exception handler.

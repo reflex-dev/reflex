@@ -50,11 +50,11 @@ _replay_client_storage: ContextVar[bool] = ContextVar(
 )
 
 
-# Collects the errors of frontend computed vars that raise while hydration
-# builds its snapshot and follow-up deltas, so that those leave them out instead
-# of failing as a whole; None outside of hydration. A computed var of any state
-# is evaluated there, so one that raises would otherwise break hydration of
-# every page.
+# Collects the errors of frontend computed vars that raise while hydration or
+# page navigation builds its snapshot and deltas, so that those leave them out
+# instead of failing as a whole; None outside of page loads. A computed var of
+# any state is evaluated there, so one that raises would otherwise break
+# hydration or navigation.
 _snapshot_errors: ContextVar[list[Exception] | None] = ContextVar(
     "_snapshot_errors", default=None
 )
@@ -307,6 +307,7 @@ async def _drop_unchanged_delta_value(
     state_name: str,
     key: str,
     pending: list[_DeltaRecord],
+    errors: list[Exception] | None = None,
 ) -> Any:
     """Await an async uncached computed var, dropping it if the value did not change.
 
@@ -317,15 +318,24 @@ async def _drop_unchanged_delta_value(
         state_name: The full name of the state the value belongs to.
         key: The delta key the resolved value is stored under.
         pending: The records to append to once the value is kept.
+        errors: If set, record an exception raised while computing the var and
+            drop its key instead of propagating.
 
     Returns:
         The resolved value, or ``_DROP_FROM_DELTA`` when it matches the last
-        value that was sent to the client.
+        value that was sent to the client or raised while errors are collected.
     """
+    try:
+        value = await cvar.__get__(instance, type(instance))  # pyright: ignore[reportCallIssue, reportArgumentType]
+    except Exception as err:
+        if errors is None:
+            raise
+        errors.append(err)
+        return _DROP_FROM_DELTA
     return _record_or_drop_delta_value(
         cvar,
         instance,
-        await cvar.__get__(instance, type(instance)),  # pyright: ignore[reportCallIssue, reportArgumentType]
+        value,
         token,
         state_name,
         key,
@@ -367,6 +377,7 @@ def build_delta(state: StateNode) -> Delta:
         else ""
     )
     full_name = state.get_full_name()
+    errors = _snapshot_errors.get()
     # Read stored fields straight from the instance dict; computed vars and
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
@@ -384,7 +395,7 @@ def build_delta(state: StateNode) -> Delta:
                     # Create the getter coroutine only when the wrapper is awaited:
                     # a filter may close the wrapper without ever starting it.
                     value = _drop_unchanged_delta_value(
-                        cvar, state, token, full_name, key, pending
+                        cvar, state, token, full_name, key, pending, errors
                     )
                     # An async value cannot be compared to what the client has
                     # until it is awaited, and a filter that withholds it closes
@@ -403,18 +414,27 @@ def build_delta(state: StateNode) -> Delta:
                         )
                     )
                 else:
-                    value = _record_or_drop_delta_value(
-                        cvar,
-                        state,
-                        state.get_value(prop),
-                        token,
-                        full_name,
-                        key,
-                        pending,
+                    raw = (
+                        state.get_value(prop)
+                        if errors is None
+                        else _snapshot_value(state, prop, errors)
+                    )
+                    value = (
+                        _DROP_FROM_DELTA
+                        if raw is _DROP_FROM_DELTA
+                        else _record_or_drop_delta_value(
+                            cvar,
+                            state,
+                            raw,
+                            token,
+                            full_name,
+                            key,
+                            pending,
+                        )
                     )
             elif prop in values:
                 value = values[prop]
-            elif (errors := _snapshot_errors.get()) is None:
+            elif errors is None:
                 value = state.get_value(prop)
             else:
                 value = _snapshot_value(state, prop, errors)
