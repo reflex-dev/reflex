@@ -132,7 +132,7 @@
   letter-spacing: -.01em;
 }
 
-.api-toggle { border-top: 1px solid var(--border); }
+.api-toggle { position: relative; border-top: 1px solid var(--border); }
 .api-toggle > summary {
   display: flex;
   align-items: center;
@@ -146,7 +146,6 @@
 .api-toggle > summary > svg { flex-shrink: 0; }
 .api-toggle:not([open]) > summary > .lucide-minus,
 .api-toggle[open] > summary > .lucide-plus { display: none; }
-.api-toggle-title { display: flex; align-items: baseline; gap: 8px; }
 .docs-article .api-toggle-label {
   min-width: 0;
   margin: 0;
@@ -159,9 +158,9 @@
   font: 450 15px/24px var(--font-sans);
   letter-spacing: -.01em;
 }
-.api-toggle-title + .api-text { margin-top: 2px; }
+.api-toggle-label + .api-text { margin-top: 2px; }
 .api-toggle-method > .api-toggle-body { padding-bottom: 32px; }
-.api-toggle-body > :first-child { margin-top: 0; }
+.api-toggle-body > :is(:first-child, .api-permalink + *) { margin-top: 0; }
 .api-toggle-body > :last-child { margin-bottom: 0; }
 .docs-article .api-toggle-body .docs-prose {
   font-size: 15px;
@@ -210,7 +209,17 @@ p + .api-toggle-group { margin-top: 40px; }
   letter-spacing: -.02em;
 }
 .api-toggle-group > .api-toggle-body { padding-bottom: 24px; }
-.api-permalink { color: var(--subtle-foreground); opacity: 0; }
+/* It sits in the margin, level with the name of the row that it links to. */
+.api-permalink {
+  position: absolute;
+  top: 16px;
+  left: -20px;
+  width: 20px;
+  color: var(--subtle-foreground);
+  font: 500 15px/24px var(--font-jetbrains);
+  opacity: 0;
+}
+.api-toggle-group > .api-toggle-body > .api-permalink { top: 20px; line-height: 30px; }
 .api-permalink:focus-visible { opacity: 1; }
 .api-reference-detail :is(h2, h3, [data-docs-demo] *)[id] { scroll-margin-top: calc(var(--docs-header-height) + var(--docs-bar-height) + 32px); }
 .api-reference-detail :is(summary, .api-name a, .api-permalink, .api-code button):focus-visible {
@@ -220,7 +229,8 @@ p + .api-toggle-group { margin-top: 40px; }
 }
 @media (hover: hover) and (pointer: fine) {
   .api-toggle > summary:hover { color: var(--foreground); }
-  .api-toggle > summary:hover .api-permalink { opacity: 1; }
+  .api-toggle > summary:hover + .api-toggle-body > .api-permalink,
+  .api-permalink:hover { opacity: 1; }
   .api-name a:hover { text-decoration: underline; text-underline-offset: 4px; }
   .api-code button:hover { background: var(--accent); color: var(--foreground); }
 }

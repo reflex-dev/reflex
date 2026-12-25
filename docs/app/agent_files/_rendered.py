@@ -93,6 +93,42 @@ class Document(HTMLParser):
         self.stack[-1].children.append(data)
 
 
+def _link_markdown(node: Element, content: str, destination: str, page_url: str) -> str:
+    """Convert a link, whose content is already Markdown, to Markdown."""
+    headings = [
+        heading for level in range(1, 7) for heading in node.find_all(f"h{level}")
+    ]
+    if headings:
+        # Keep heading permalink wrappers and linked workflow cards readable.
+        if destination.split("#")[0] == page_url and "#" in destination:
+            return content
+        label = node.attrs.get("aria-label") or headings[0].text().strip()
+        return f"{content}\n\n[{label}]({destination})\n\n"
+    label = " ".join(content.split()) or node.attrs.get("aria-label")
+    link = f"[{label}]({destination})" if label else ""
+    return f"\n\n{link}\n\n" if "\n" in content else link + " "
+
+
+def _table_markdown(node: Element, page_url: str) -> str:
+    """Convert a table to Markdown, padding its short rows."""
+    rows = [
+        [
+            " ".join(to_markdown(cell, page_url).split()).replace("|", r"\|")
+            for cell in row.children
+            if isinstance(cell, Element) and cell.tag in {"th", "td"}
+        ]
+        for row in node.find_all("tr")
+    ]
+    rows = [row for row in rows if row]
+    if not rows:
+        return ""
+    width = max(map(len, rows))
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    lines = ["| " + " | ".join(row) + " |" for row in rows]
+    lines.insert(1, "| " + " | ".join(["---"] * width) + " |")
+    return "\n\n" + "\n".join(lines) + "\n\n"
+
+
 def to_markdown(node: Element | str, page_url: str) -> str:
     """Convert semantic HTML to Markdown, retaining code, tables and destinations."""
     if isinstance(node, str):
@@ -133,19 +169,7 @@ def to_markdown(node: Element | str, page_url: str) -> str:
     if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
         return f"\n\n{'#' * int(node.tag[1])} {content.strip()}\n\n"
     if node.tag == "a" and (href := node.attrs.get("href")):
-        destination = urljoin(page_url, href)
-        headings = [
-            heading for level in range(1, 7) for heading in node.find_all(f"h{level}")
-        ]
-        if headings:
-            # Keep heading permalink wrappers and linked workflow cards readable.
-            if destination.split("#")[0] == page_url and "#" in destination:
-                return content
-            label = node.attrs.get("aria-label") or headings[0].text().strip()
-            return f"{content}\n\n[{label}]({destination})\n\n"
-        label = " ".join(content.split()) or node.attrs.get("aria-label")
-        link = f"[{label}]({destination})" if label else ""
-        return f"\n\n{link}\n\n" if "\n" in content else link + " "
+        return _link_markdown(node, content, urljoin(page_url, href), page_url)
     if node.tag == "img" and (src := node.attrs.get("src")):
         alt = node.attrs.get("alt") or ""
         return (
@@ -167,22 +191,7 @@ def to_markdown(node: Element | str, page_url: str) -> str:
     if node.tag == "br":
         return "\n"
     if node.tag == "table":
-        rows = [
-            [
-                " ".join(to_markdown(cell, page_url).split()).replace("|", r"\|")
-                for cell in row.children
-                if isinstance(cell, Element) and cell.tag in {"th", "td"}
-            ]
-            for row in node.find_all("tr")
-        ]
-        rows = [row for row in rows if row]
-        if not rows:
-            return ""
-        width = max(map(len, rows))
-        rows = [row + [""] * (width - len(row)) for row in rows]
-        lines = ["| " + " | ".join(row) + " |" for row in rows]
-        lines.insert(1, "| " + " | ".join(["---"] * width) + " |")
-        return "\n\n" + "\n".join(lines) + "\n\n"
+        return _table_markdown(node, page_url)
     if node.tag in {"p", "div", "section", "article", "main", "ul", "ol", "blockquote"}:
         return f"\n\n{content.strip()}\n\n" if content.strip() else ""
     return content

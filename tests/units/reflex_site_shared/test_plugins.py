@@ -255,6 +255,7 @@ let paints = true, removed = 0, report, timer;
 const held = { textContent: "entry", replaceWith: (entry) => started.push(entry) };
 const document = {
   visibilityState: "visible",
+  addEventListener() {},
   currentScript: { remove: () => removed++ },
   querySelectorAll: () => [link],
   querySelector: () => held,
@@ -287,6 +288,64 @@ console.log(JSON.stringify([states, removed, started[0]]));
         expected,
         1,
         {"type": "module", "async": True, "textContent": "entry"},
+    ]
+
+
+@_needs_node
+def test_paint_first_repeats_an_early_press_once_the_app_is_ready():
+    """Keep the last early press of a button, and leave other controls alone."""
+    script = plugins._START_AFTER_PAINT.removeprefix("<script>").removesuffix(
+        "</script>"
+    )
+    output = _run_node(
+        """
+const log = [];
+let press, tick, listening = true;
+const document = {
+  visibilityState: "visible",
+  currentScript: { remove() {} },
+  addEventListener: (type, listener) => { press = listener; },
+  removeEventListener: () => { listening = false; },
+  querySelectorAll: () => [],
+};
+class PerformanceObserver {
+  static supportedEntryTypes = ["paint"];
+  observe() {}
+}
+const window = { PerformanceObserver };
+const setTimeout = () => {};
+const setInterval = (callback) => { tick = callback; return 1; };
+const clearInterval = () => { tick = undefined; };
+const control = (tagName, name) => ({
+  tagName,
+  isConnected: true,
+  closest() { return this; },
+  click: () => log.push(`click ${name}`),
+});
+const tap = (target) =>
+  press({ target, preventDefault: () => log.push(`keep ${target.tagName}`) });
+eval(process.argv[1]);
+const search = control("BUTTON", "search"), menu = control("BUTTON", "menu");
+tap(control("A", "link"));
+tap(control("SUMMARY", "row"));
+tap(search);
+tap(menu);
+tick();
+document.__reactContainer$1 = {};
+search.__reactProps$1 = {};
+tick();
+menu.__reactProps$1 = {};
+tick();
+tap(menu);
+console.log(JSON.stringify([log, tick === undefined, listening]));
+""",
+        script,
+    )
+
+    assert json.loads(output) == [
+        ["keep BUTTON", "keep BUTTON", "click menu"],
+        True,
+        False,
     ]
 
 

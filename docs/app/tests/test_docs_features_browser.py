@@ -584,6 +584,11 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
         expect(chip).to_have_text(expected)
     else:
         chip = row.get_by_role("button", name=expected, exact=True)
+        # Focus opens the full type only once React has the button.
+        page.wait_for_function(
+            "el => Object.keys(el).some(key => key.startsWith('__reactProps$'))",
+            arg=chip.element_handle(),
+        )
         chip.focus()
         expect(
             page.locator("code:visible").filter(has_text=expected).last

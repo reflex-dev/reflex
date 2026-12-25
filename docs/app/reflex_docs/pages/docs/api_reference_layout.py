@@ -220,7 +220,7 @@ def permalink(name: str, slug: str) -> rx.Component:
         slug: The row's anchor.
 
     Returns:
-        A link shown while the row is hovered or focused.
+        A link shown beside the open row while it is hovered or focused.
     """
     return rx.el.a(
         "#", href=f"#{slug}", aria_label=f"Link to {name}", class_name="api-permalink"
@@ -256,11 +256,9 @@ def toggle(
     else:
         slug = label.lower().replace(" ", "-")
         tag = rx.el.h2 if level == 2 else rx.el.h3
-        heading = rx.el.div(
-            tag(label, id=slug, class_name="api-toggle-label"),
-            permalink(label, slug),
-            class_name="api-toggle-title",
-        )
+        heading = tag(label, id=slug, class_name="api-toggle-label")
+        # The summary is a control, so a link inside it would not be announced.
+        children = (permalink(label, slug), *children)
     return rx.el.details(
         rx.el.summary(
             rx.el.div(heading, summary or rx.fragment(), class_name="min-w-0 flex-1"),

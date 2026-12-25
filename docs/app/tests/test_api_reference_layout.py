@@ -24,6 +24,7 @@ from reflex_docs.pages.docs.api_reference_layout import (
     generate_class_reference,
     group_members,
     method_details,
+    permalink,
     render_reference,
     signature_parts,
     toggle,
@@ -259,11 +260,18 @@ def test_defaults_do_not_describe_the_building_computer():
     assert portable_default(access(0)) == "Access(0)"
 
 
+def test_toggle_links_to_its_row_from_outside_its_summary():
+    """A link inside the summary would be a control within a control."""
+    summary, body = toggle("Row", rx.el.p("Details"), size="group").children
+    assert "href" not in str(summary)
+    assert [str(child) for child in body.children] == [
+        str(permalink("Row", "row")),
+        str(rx.el.p("Details")),
+    ]
+
+
 def test_toggle_heading_follows_the_requested_level():
     """A row names itself one level below the section it sits in."""
-    headings = [
-        toggle("Row", level=level).children[0].children[0].children[0]
-        for level in (2, 3)
-    ]
+    headings = [toggle("Row", level=level).children[0].children[0] for level in (2, 3)]
 
     assert [heading.children[0].tag for heading in headings] == ["h2", "h3"]
