@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
+from reflex_build_sdk._async.resources.agents import AsyncAgents
 from reflex_build_sdk._async.resources.connections import AsyncConnections
 from reflex_build_sdk._async.resources.databases import AsyncDatabase
 from reflex_build_sdk._async.resources.environments import AsyncEnvironments
@@ -283,6 +284,8 @@ class AsyncDomains:
 class AsyncApps:
     """Manage apps, their lifecycle, deployment history and logs."""
 
+    # Start and resume agent runs owned by this app.
+    agents: AsyncAgents
     # Manage the secrets exposed to an app as environment variables.
     secrets: AsyncSecrets
     # Serve apps at custom domains.
@@ -305,6 +308,7 @@ class AsyncApps:
             client: The client that sends the requests.
         """
         self._client = client
+        self.agents = AsyncAgents(client)
         self.secrets = AsyncSecrets(client)
         self.domains = AsyncDomains(client)
         self.environments = AsyncEnvironments(client)

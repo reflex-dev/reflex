@@ -512,6 +512,262 @@
         "title": "AdminDeploymentListEntry",
         "type": "object"
       },
+      "AgentRequest": {
+        "additionalProperties": false,
+        "description": "One invocation. A retry must name the same parent, step and iteration.",
+        "properties": {
+          "end_user": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque app user identifier for per-user spending limits.",
+            "title": "End User"
+          },
+          "input": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Values supplied to the agent at the start of this run.",
+            "title": "Input",
+            "type": "object"
+          },
+          "input_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Object schema used to validate the initial input.",
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "instructions": {
+            "description": "Instructions sent to the model on every turn.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "iteration": {
+            "default": 0,
+            "description": "Increase for an intentional repeat of a step on the same row.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "key": {
+            "description": "JSON primary key values of the workflow row, in column order.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Key",
+            "type": "array"
+          },
+          "max_turns": {
+            "default": 8,
+            "description": "Maximum number of model responses for this invocation.",
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Turns",
+            "type": "integer"
+          },
+          "model": {
+            "default": "gpt-5.6-luna",
+            "description": "Approved Reflex AI chat model to use for this invocation.",
+            "enum": [
+              "gpt-5.6-luna",
+              "gpt-5.6-terra"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Name of the agent shown in the run's thread."
+          },
+          "native_tools": {
+            "description": "Allowed platform operations using this app's connections.",
+            "items": {
+              "$ref": "#/components/schemas/NativeName"
+            },
+            "maxItems": 1,
+            "title": "Native Tools",
+            "type": "array"
+          },
+          "output_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Object schema required of the final answer.",
+            "title": "Output Schema",
+            "type": "object"
+          },
+          "step": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Stable name of the invoking step."
+          },
+          "timeout_seconds": {
+            "default": 600,
+            "description": "Total time budget in seconds, including tool and approval waits.",
+            "maximum": 3600.0,
+            "minimum": 30.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "tools": {
+            "description": "Tools implemented in the app. Only their schemas travel to the platform.",
+            "items": {
+              "$ref": "#/components/schemas/AppTool"
+            },
+            "maxItems": 12,
+            "title": "Tools",
+            "type": "array"
+          },
+          "workflow": {
+            "description": "Table name returned by the parent workflow's as_parent().",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]{0,126}$",
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "key",
+          "step",
+          "name",
+          "instructions",
+          "input",
+          "input_schema",
+          "output_schema"
+        ],
+        "title": "AgentRequest",
+        "type": "object"
+      },
+      "AgentRun": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "description": "Time the platform accepted the invocation.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Public failure code, with provider and tool error details omitted.",
+            "title": "Error"
+          },
+          "expires_at": {
+            "description": "Deadline for model and tool work.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the worker recorded a terminal state, if available.",
+            "title": "Finished At"
+          },
+          "id": {
+            "description": "Stable identifier of this invocation and its thread.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "description": "Cumulative prompt tokens reported by the model.",
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Validated answer, present on successful completion."
+          },
+          "output_tokens": {
+            "description": "Cumulative completion tokens reported by the model.",
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolCall"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The single outstanding app tool call, present only while waiting."
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status",
+            "description": "Current state of the platform workflow."
+          },
+          "turns": {
+            "description": "Number of model responses processed so far.",
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "turns",
+          "input_tokens",
+          "output_tokens",
+          "pending",
+          "output",
+          "error",
+          "created_at",
+          "expires_at",
+          "finished_at"
+        ],
+        "title": "AgentRun",
+        "type": "object"
+      },
       "AppAudience": {
         "description": "Who an app will sign in.\n\nOnly ``PUBLIC`` admits somebody with no standing at all, which is why it is\nthe one mode a change *to* needs no session sweep: every other value can\nonly take admission away from somebody who holds it now, and a mode that\nrefuses the next sign-in while leaving the current one running is not the\ncontrol it says it is.\n\n``MEMBERS`` and ``INVITED`` are not ordered against each other. An invited\nstranger is not a member, and a member is not necessarily invited, so\n\"narrower\" is not a total order here and nothing tries to make it one --\nwhich is why the sweep asks what is being moved *to* rather than comparing\nthe two.",
         "enum": [
@@ -1693,6 +1949,37 @@
           "disable_secrets"
         ],
         "title": "AppSummaryResponse",
+        "type": "object"
+      },
+      "AppTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What this tool can do and when the model should use it.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "Unique tool name used to dispatch a call in the app."
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Object schema for the arguments the app accepts.",
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "parameters"
+        ],
+        "title": "AppTool",
         "type": "object"
       },
       "AppWeeklyReportParams": {
@@ -5924,6 +6211,7 @@
         "title": "InviteUserParams",
         "type": "object"
       },
+      "JsonValue": {},
       "ListAppsRequest": {
         "description": "Request model for listing apps.",
         "properties": {
@@ -6280,6 +6568,10 @@
         "title": "MultiEnvEnabledResponse",
         "type": "object"
       },
+      "Name": {
+        "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$",
+        "type": "string"
+      },
       "NamespaceAssignmentResponse": {
         "properties": {
           "applies_to": {
@@ -6357,6 +6649,10 @@
         "title": "NamespaceAssignmentResponse",
         "type": "object"
       },
+      "NativeName": {
+        "const": "linear_search_issues",
+        "type": "string"
+      },
       "NoCustomDomainResponse": {
         "description": "An app with no custom domain, which answers ``{}``.\n\nIts own arm rather than optional keys on the shape beside it, so \"no\ndomain\" is not the same answer as a domain described in part.",
         "properties": {},
@@ -6376,6 +6672,10 @@
           "detail"
         ],
         "title": "NoRunningDeploymentResponse",
+        "type": "object"
+      },
+      "Object": {
+        "additionalProperties": true,
         "type": "object"
       },
       "OrgAddMemberRequest": {
@@ -8552,6 +8852,17 @@
         "title": "SetProjectNamespaceParams",
         "type": "object"
       },
+      "Status": {
+        "enum": [
+          "queued",
+          "running",
+          "waiting",
+          "completed",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
+      },
       "TeamGrantResult": {
         "properties": {
           "role": {
@@ -9299,6 +9610,50 @@
           "token_id"
         ],
         "title": "TokenIdRequest",
+        "type": "object"
+      },
+      "ToolCall": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "$ref": "#/components/schemas/Object",
+            "description": "Arguments validated against the tool's parameter schema."
+          },
+          "id": {
+            "description": "Stable identifier to use for deduplication and when submitting the result.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the declared app tool to run.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "arguments"
+        ],
+        "title": "ToolCall",
+        "type": "object"
+      },
+      "ToolResult": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "default": false,
+            "description": "Stop the run without sending exception text to the model.",
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "output": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "JSON result of the app tool, at most 16 KiB. Omit on failure."
+          }
+        },
+        "title": "ToolResult",
         "type": "object"
       },
       "UpdateAppDescriptionParams": {
@@ -11394,6 +11749,306 @@
         "summary": "Get App Info",
         "tags": [
           "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/agent-runs": {
+      "post": {
+        "description": "Start or resume a block under a stable workflow, key, step and iteration.\n\nRepeat the same request after an interrupted app step. A different definition\nor input for the same invocation conflicts. The response includes token usage.\nNo tool implementation is sent.",
+        "operationId": "agent_runs_start_agent_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Agent Run",
+        "tags": [
+          "agent-runs"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/agent-runs/{run_id}": {
+      "get": {
+        "description": "Read progress, usage, a pending app tool or the final structured output.",
+        "operationId": "agent_runs_get_agent_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agent Run",
+        "tags": [
+          "agent-runs"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/agent-runs/{run_id}/cancel": {
+      "post": {
+        "description": "Stop further turns. Calls already sent may still incur usage.",
+        "operationId": "agent_runs_cancel_agent_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Agent Run",
+        "tags": [
+          "agent-runs"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/agent-runs/{run_id}/tools/{call_id}": {
+      "post": {
+        "description": "Answer one outstanding app tool and return current progress and usage.\n\nRetrying an identical reply is safe.",
+        "operationId": "agent_runs_submit_agent_tool_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Agent Tool Result",
+        "tags": [
+          "agent-runs"
         ]
       }
     },
