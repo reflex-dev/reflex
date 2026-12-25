@@ -25,6 +25,32 @@ config = rx.Config(
 
 See the [config reference](/docs/api-reference/config/) for all the parameters available.
 
+## Configuring an app in pyproject.toml
+
+An app can define its settings in the project root's `pyproject.toml`. Set
+`app_name` to the name of the app package. For example, this configuration
+loads `shop.shop` and serves the backend on port 8001 by default.
+
+```toml
+[tool.reflex]
+app_name = "shop"
+backend_port = 8001
+
+[tool.reflex.profiles.preview]
+backend_port = 8100
+```
+
+Set `REFLEX_PROFILE=preview` in the environment before running Reflex to
+select the preview profile. A profile replaces only the settings it lists.
+Individual environment settings such as `REFLEX_BACKEND_PORT` take precedence
+over both tables. Without a selected profile, Reflex uses the base table.
+
+For plugins with default constructors, use an array of fully qualified class
+names in `plugins`. Use `rxconfig.py` for Python expressions or plugin
+constructors with arguments. If both sources exist, Reflex loads the Python config.
+When converting an existing app, replace direct imports from `rxconfig` with
+`rx.config.get_config()` to read the active configuration.
+
 ## Event Loop Blocking Detection
 
 In development, Reflex warns when an event handler blocks the asyncio event loop near or beyond `event_loop_blocking_threshold` seconds (default `0.2`). The warning appears as soon as the threshold is reached, so a handler that never returns is reported too. It names the handler and the innermost line of your app's code in the blocking stack, then shows the stack as it was when the threshold was reached, which is one sample and not necessarily the slowest part. It recommends moving blocking I/O to a thread pool or using a non-blocking async API. When the loop responds again, a second line reports the total duration, which includes the state updates after the handler, such as computed vars.
