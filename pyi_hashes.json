@@ -118,7 +118,7 @@
   "packages/reflex-components-recharts/src/reflex_components_recharts/polar.pyi": "adc4db1a3ca7cd292b099ec4d97a4346",
   "packages/reflex-components-recharts/src/reflex_components_recharts/recharts.pyi": "c0d3538efd7b6a25bd533b5729c77509",
   "packages/reflex-components-sonner/src/reflex_components_sonner/toast.pyi": "71d43d509586ee7e1d28ff5557f5bf6e",
-  "reflex/__init__.pyi": "439216e7fb2be6c1e24dcc8750f32615",
+  "reflex/__init__.pyi": "decfcaf1c08af906536b2fe8af1abf13",
   "reflex/components/__init__.pyi": "9facd05a776d0641432696bbf8e34388",
   "reflex/experimental/memo.pyi": "7468a9491e05da50365995f5b9c90b4d"
 }
