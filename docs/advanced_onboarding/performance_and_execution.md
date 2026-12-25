@@ -103,7 +103,8 @@ The whole var is still sent when:
 - you change something nested inside an item, as in `self.rows[0]["tags"].append("new")`;
 - more than half of its items changed;
 - its items are tuples or other types that Reflex does not track changes of;
-- it belongs to an `rx.SharedState`, or it is a computed var;
+- it is a dict with keys that are not strings;
+- it belongs to an `rx.SharedState`, it is a computed var, or it is kept in a cookie or the browser's storage;
 - the browser does not hold it yet, or it has not been sent since the page was compiled with its default value.
 
 Reflex must see every change to an item. A change made through a plain Python reference, or through another var holding the same object, leaves the old item in the browser until that item is sent again. In development, Reflex logs an error when it finds such a change in a var of up to 10,000 items, and sends the whole var.

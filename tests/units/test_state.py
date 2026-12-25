@@ -8111,6 +8111,19 @@ def test_previous_release_pickle_keys_are_reserved():
             _backend_vars: dict = {}  # pyright: ignore[reportIncompatibleVariableOverride]
 
 
+def test_patch_revisions_name_is_reserved():
+    """A field cannot take the name the revisions of large vars are kept under."""
+    with pytest.raises(StateValueError) as err:
+
+        class ClashingRevisionsState(BaseState):
+            _patch_revisions: dict = {}  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    assert str(err.value) == (
+        "State name `_patch_revisions` is reserved by BaseState; use a different"
+        " name instead."
+    )
+
+
 def test_setstate_drops_inherited_fields():
     """The value of an inherited field lives on the parent state, not on the substate."""
 

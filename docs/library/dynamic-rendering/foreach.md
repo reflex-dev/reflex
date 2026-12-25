@@ -223,6 +223,7 @@ Reflex warns at compile time when an item keyed by its index has lifecycle event
 
 A stable key also makes insertions and removals cheaper in long lists.
 Items that did not change are not rendered again, but an item keyed by its index is when its position changes.
+Every item is still rendered again when another var the loop reads changes, and a loop inside another one renders all of its items when the outer item changes.
 
 ## Dictionaries
 
