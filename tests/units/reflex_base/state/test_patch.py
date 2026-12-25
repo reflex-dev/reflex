@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import dataclasses
+import gc
 import json
 import logging
 import operator
 import pickle
 import random
+import weakref
 from collections.abc import Callable
 from contextlib import nullcontext
 from types import MappingProxyType
@@ -19,7 +23,9 @@ from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.state import patch
 from reflex_base.state.delta import _suppress_delta_recording
+from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
+from reflex_base.utils.types import is_mutable_type
 
 import reflex as rx
 from reflex.middleware.hydrate_middleware import HydrateMiddleware
@@ -44,6 +50,14 @@ class TreeRow:
     children: list[TreeRow] = dataclasses.field(default_factory=list)
 
 
+@dataclasses.dataclass(slots=True)
+class SlottedRow:
+    """A row without an instance dict."""
+
+    name: str
+    extra: Any = None
+
+
 class PatchState(BaseState):
     """A state with large vars of each kind."""
 
@@ -52,6 +66,7 @@ class PatchState(BaseState):
     table: dict[str, dict[str, Any]] = {}
     records: list[Row] = []
     trees: list[TreeRow] = []
+    slotted: list[SlottedRow] = []
     pairs: list[tuple[int, int]] = []
 
     @rx.var
@@ -122,6 +137,7 @@ def state() -> PatchState:
     state.table = {f"k{i}": {"id": i} for i in range(SIZE)}
     state.records = [Row(f"r{i}") for i in range(SIZE)]
     state.trees = [TreeRow(f"t{i}") for i in range(SIZE)]
+    state.slotted = [SlottedRow(f"s{i}") for i in range(SIZE)]
     state.pairs = [(i, i) for i in range(SIZE)]
     return state
 
@@ -352,6 +368,98 @@ def test_browser_matches_after_change_that_is_hard_to_describe(
         assert held(browser, name) == encoded(getattr(state, name))
         assert list(held(browser, name)) == list(encoded(getattr(state, name)))
     assert browser.missed == []
+
+
+@pytest.mark.parametrize("mode", ["dev", "prod"])
+@pytest.mark.parametrize(
+    ("name", "hold", "edit"),
+    [
+        pytest.param(
+            "rows",
+            lambda s, rows: rows[1].update(child=rows[0]),
+            lambda s: s.rows[0].update(id="x"),
+            id="dict",
+        ),
+        pytest.param(
+            "rows",
+            lambda s, rows: rows[1].update(child=[{"deep": (rows[0],)}]),
+            lambda s: s.rows[0].update(id="x"),
+            id="deep",
+        ),
+        pytest.param(
+            "rows",
+            lambda s, rows: s.rows[1].update(child=s.rows[0]),
+            lambda s: s.rows[0].update(id="x"),
+            id="through-the-state",
+        ),
+        pytest.param(
+            "rows",
+            lambda s, rows: rows[1].update(child=rows[0]),
+            lambda s: (s.rows[0].update(id="x"), s.rows.pop(0)),
+            id="removed",
+        ),
+        pytest.param(
+            "table",
+            lambda s, rows: rows["k1"].update(child=rows["k0"]),
+            lambda s: s.table["k0"].update(id="x"),
+            id="dict-of-dicts",
+        ),
+        pytest.param(
+            "trees",
+            lambda s, rows: rows[1].children.append(rows[0]),
+            lambda s: setattr(s.trees[0], "name", "x"),
+            id="dataclass",
+        ),
+        pytest.param(
+            "slotted",
+            lambda s, rows: setattr(rows[1], "extra", rows[0]),
+            lambda s: setattr(s.slotted[0], "name", "x"),
+            id="slots",
+        ),
+    ],
+)
+def test_change_to_an_item_that_another_holds_updates_both(
+    state: PatchState,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+    name: str,
+    hold: Callable[[PatchState, Any], Any],
+    edit: Callable[[PatchState], Any],
+) -> None:
+    """A row inside another one is not left outdated, nor its change reported."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", mode)
+    hold(state, vars(state)[name])
+    browser = Browser()
+    send(state, browser)
+    edit(state)
+    with caplog.at_level(logging.ERROR, logger=patch.__name__):
+        message = send(state, browser)
+    assert "patches" not in message
+    assert held(browser, name) == encoded(getattr(state, name))
+    assert caplog.messages == []
+
+
+def test_rows_that_hold_themselves_do_not_hang(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cycle that a serializer would cut is walked once."""
+    rows = [SlottedRow(f"s{i}") for i in range(SIZE)]
+    rows[1].extra = [rows[1]]
+    assert patch._is_held(rows, [rows[0]]) is False
+    assert patch._is_held(rows, [rows[1]]) is True
+
+
+def test_rows_of_a_tree_type_are_patched(state: PatchState, browser: Browser) -> None:
+    """Rows that could hold each other, but do not, are sent one by one."""
+    key = "trees_rx_state_"
+    revision = browser.revisions[key]
+    state.trees[0].name = "x"
+    assert send(state, browser)["patches"] == {
+        PatchState.get_full_name(): {
+            key: [revision, revision + 1, None, {"0": {"name": "x", "children": []}}]
+        }
+    }
 
 
 @pytest.mark.parametrize("mode", ["dev", "prod"])
@@ -1084,3 +1192,116 @@ async def test_resend_vars_visits_only_the_states_asked_for(
     visited.clear()
     assert root.get_delta()[ResendSibling.get_full_name()] == {"count_rx_state_": 1}
     assert visited == [ResendSibling]
+
+
+@pytest.mark.parametrize("copied", [copy.copy, copy.deepcopy])
+async def test_override_may_copy_a_value(
+    state: PatchState,
+    browser: Browser,
+    monkeypatch: pytest.MonkeyPatch,
+    copied: Callable[[Any], Any],
+) -> None:
+    """A copy is a list like the var, and what an override makes of it is sent."""
+    get_delta = PatchState.get_delta
+    kinds = []
+
+    def without_first_row(self: PatchState) -> Any:
+        delta = get_delta(self)
+        values = delta[PatchState.get_full_name()]
+        for key in ("rows_rx_state_", "table_rx_state_"):
+            values[key] = copied(values[key])
+            kinds.append(type(values[key]))
+        values["rows_rx_state_"].pop(0)
+        return delta
+
+    monkeypatch.setattr(PatchState, "get_delta", without_first_row)
+    for i in (1, 2):
+        state.rows[i]["id"] = -1
+        state.table["k1"]["id"] = -i
+        browser.receive(await _resolved(state))
+        assert held(browser, "rows") == encoded(state.rows[1:])
+        assert held(browser, "table") == encoded(state.table)
+    assert kinds == [list, dict] * 2
+    assert browser.missed == []
+
+
+class Fragile:
+    """A value whose serializer can fail."""
+
+
+def test_state_loads_while_a_serializer_fails(
+    state: PatchState, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The check for unrecorded changes is skipped rather than the state lost."""
+    working = True
+
+    def serialize(value: Fragile) -> str:
+        if not working:
+            msg = "no context"
+            raise RuntimeError(msg)
+        return "fragile"
+
+    rx.serializer(serialize)
+    try:
+        state.rows[0]["fragile"] = Fragile()
+        browser = Browser()
+        send(state, browser)
+        stored = pickle.dumps(state)
+        working = False
+        state = pickle.loads(stored)
+        working = True
+        state.rows[1]["id"] = -1
+        with caplog.at_level(logging.ERROR, logger=patch.__name__):
+            message = send(state, browser)
+        assert [*message["patches"][PatchState.get_full_name()]] == ["rows_rx_state_"]
+        assert held(browser, "rows") == encoded(state.rows)
+        assert caplog.messages == []
+    finally:
+        serializers.SERIALIZERS.pop(Fragile)
+
+
+def test_row_types_are_not_kept(state: PatchState, browser: Browser) -> None:
+    """A row type made at runtime can go away with its rows."""
+    row_type = dataclasses.make_dataclass("Generated", [("id", int)])
+    out = patch._outgoing([row_type(i) for i in range(SIZE)], 1, None)
+    assert patch._is_patchable(out)
+    dropped = weakref.ref(row_type)
+    del out, row_type
+    # Bounded, unlike a cache of our own.
+    is_mutable_type.cache_clear()
+    gc.collect()
+    assert dropped() is None
+
+
+async def test_task_of_a_getter_does_not_keep_what_was_sent(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task started while a delta resolves holds none of its values afterwards."""
+    done = asyncio.Event()
+    tasks = []
+    collected = []
+
+    async def work() -> None:
+        collected.append(patch._sent.get())
+        await done.wait()
+
+    async def start() -> int:
+        tasks.append(asyncio.create_task(work()))
+        await asyncio.sleep(0)
+        return 1
+
+    get_delta = PatchState.get_delta
+
+    def with_async_var(self: PatchState) -> Any:
+        delta = get_delta(self)
+        delta[PatchState.get_full_name()]["extra"] = start()
+        return delta
+
+    monkeypatch.setattr(PatchState, "get_delta", with_async_var)
+    state.rows[0]["id"] = -1
+    try:
+        browser.receive(await _resolved(state))
+        assert collected == [[]]
+    finally:
+        done.set()
+        await asyncio.gather(*tasks)
