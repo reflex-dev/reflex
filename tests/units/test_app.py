@@ -8037,6 +8037,91 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
 
 
 @pytest.mark.asyncio
+async def test_event_namespace_trigger_event_drops_mismatched_arity(
+    event_namespace_with_processor_mock: EventNamespace,
+    mocker: MockerFixture,
+):
+    """Frames with too many or too few positional args are dropped without TypeError.
+
+    Args:
+        event_namespace_with_processor_mock: The event namespace fixture.
+        mocker: pytest-mock fixture.
+    """
+    ns = event_namespace_with_processor_mock
+    ns.emit = AsyncMock()
+    ns._token_manager = Mock(
+        sid_to_token={"sid1": "tok1"},
+        token_to_socket={},
+        instance_id="inst1",
+        disconnect_token=AsyncMock(),
+    )
+    ns._sessions = {}
+    ns.app.sio = Mock(get_environ=Mock(return_value=_connect_environ()))
+    ns.app.frontend_exception_handler = Mock()
+    debug_log = mocker.patch("reflex.app.logger.debug")
+    enqueue_mock = cast(AsyncMock, ns.app.event_processor.enqueue)
+
+    # Extra or missing positional arguments across real namespace handlers must be ignored.
+    await ns.trigger_event("event", "sid1", {"name": "s.h"}, 1, 2)
+    await ns.trigger_event("event", "sid1")
+    await ns.trigger_event("ping", "sid1", 1, 2)
+    await ns.trigger_event("client_error", "sid1", {"message": "x"}, 2)
+    await ns.trigger_event("result", "sid1", {"rid": "r1"}, 2)
+    await ns.trigger_event("session_refresh", "sid1", 1)
+    await ns.trigger_event("connect", "sid1")
+    await ns.trigger_event("connect", "sid1", {}, None, "extra")
+    await ns.trigger_event("disconnect", "sid1", "transport close", "extra")
+    await ns.trigger_event(123, "sid1")
+
+    enqueue_mock.assert_not_awaited()
+    ns.emit.assert_not_awaited()
+    cast(Mock, ns.app.frontend_exception_handler).assert_not_called()
+    cast(Mock, ns.app.event_processor._browser_calls.resolve).assert_not_called()
+    ns._token_manager.disconnect_token.assert_not_called()
+    assert debug_log.call_count == 10
+
+    # Valid arities (including 2-arg disconnect with reason) still dispatch normally.
+    await ns.trigger_event("ping", "sid1")
+    ns.emit.assert_awaited_once_with(str(constants.SocketEvent.PING), "pong", to="sid1")
+
+    task = await ns.trigger_event("disconnect", "sid1", "transport close")
+    if task is not None:
+        await task
+    ns._token_manager.disconnect_token.assert_awaited_once_with("tok1", "sid1")
+
+    # A 2-arg on_disconnect(sid, reason) must still drop a 3-arg frame.
+    seen_args: list[tuple[Any, ...]] = []
+
+    async def two_arg_disconnect(self: EventNamespace, sid: str, reason: Any) -> None:
+        await asyncio.sleep(0)
+        seen_args.append((sid, reason))
+
+    mocker.patch.object(
+        ns, "on_disconnect", two_arg_disconnect.__get__(ns, EventNamespace)
+    )
+    assert await ns.trigger_event("disconnect", "sid1", "reason", "extra") is None
+    assert seen_args == []
+
+
+@pytest.mark.asyncio
+async def test_event_namespace_trigger_event_propagates_internal_type_error(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A TypeError raised inside a handler body must not be swallowed as an arity mismatch."""
+    ns = event_namespace_with_processor_mock
+
+    async def failing_ping(self: EventNamespace, sid: str) -> None:
+        await asyncio.sleep(0)
+        msg = "internal handler failure"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(ns, "on_ping", failing_ping.__get__(ns, EventNamespace))
+    with pytest.raises(TypeError, match=r"^internal handler failure$"):
+        await ns.trigger_event("ping", "sid1")
+
+
+@pytest.mark.asyncio
 async def test_dropped_result_warning_names_an_unregistered_event(  # noqa: RUF029
     event_namespace_with_processor_mock: EventNamespace,
     mocker: MockerFixture,
