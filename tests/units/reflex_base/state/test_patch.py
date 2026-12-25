@@ -9,6 +9,7 @@ import operator
 import pickle
 import random
 from collections.abc import Callable
+from contextlib import nullcontext
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -896,6 +897,8 @@ class ResendState(State):
     stored: str = rx.LocalStorage("", sync=True)
     _secret: list[int] = []
     flag: bool = False
+    other: list[dict[str, Any]] = []
+    label: str = ""
 
     @rx.var
     def checked(self) -> int:
@@ -981,3 +984,57 @@ async def test_resend_vars_sends_whole_value(monkeypatch: pytest.MonkeyPatch) ->
     assert "flag" in state.dirty_vars
     with pytest.raises(ValueError, match=r"^flagged$"):
         root.get_delta()
+
+
+@pytest.mark.parametrize("raises", [False, True])
+async def test_resend_vars_leaves_other_changes_to_the_event(
+    raises: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What `get_delta` changes on its way is sent with the event, by a valid patch."""
+    root = State()
+    patch.set_enabled(root, True)
+    state = await root.get_state(ResendState)
+    state.rows = list(range(SIZE))
+    state.other = [{"id": i} for i in range(SIZE)]
+    browser = Browser()
+    name = ResendState.get_full_name()
+    get_delta = ResendState.get_delta
+
+    def send_event() -> dict[str, Any]:
+        message = browser.receive(StateUpdate(delta={name: root.get_delta()[name]}))
+        root._clean()
+        return message
+
+    send_event()
+    internal = await root.get_state(UpdateVarsInternalState)
+
+    class Context:
+        emit_delta_impl = True
+
+        async def emit_delta(self, delta: Any) -> None:
+            browser.receive(StateUpdate(delta=delta))
+
+    def changing(self: ResendState) -> Any:
+        self.other[2]["id"] = "late"
+        delta = get_delta(self)
+        self.label = "new"
+        if raises:
+            msg = "broken"
+            raise ValueError(msg)
+        return delta
+
+    monkeypatch.setattr(EventContext, "get", Context)
+    # As by a middleware.
+    state.other[0]["id"] = "early"
+    with monkeypatch.context() as during:
+        during.setattr(ResendState, "get_delta", changing)
+        with pytest.raises(ValueError, match=r"^broken$") if raises else nullcontext():
+            await internal.resend_vars([f"{name}.rows_rx_state_"])
+    message = send_event()
+    assert message["delta"][name]["label_rx_state_"] == "new"
+    assert held(browser, "other") == encoded(state.other)
+    assert held(browser, "rows") == encoded(state.rows)
+    assert browser.missed == []
+    state.other[1]["id"] = "patched"
+    assert "patches" in send_event()
+    assert held(browser, "other") == encoded(state.other)
