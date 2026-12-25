@@ -564,6 +564,10 @@ class BaseState(StateNode, state_root=True):
     # loading one of those cannot clash with a field.
     _backend_vars: ClassVar[None] = None
 
+    # Holds the revisions of large vars in the instance dict: reserved, so that
+    # a field cannot be mistaken for them.
+    _patch_revisions: ClassVar[None] = None
+
     def __init__(
         self,
         parent_state: BaseState | None = None,

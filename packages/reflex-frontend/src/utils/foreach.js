@@ -58,7 +58,8 @@ const createForeach = () => {
       }
       return render(item, i);
     });
-    items = next;
+    // A copy, as the page may change the array in place before the next render.
+    items = Array.prototype.slice.call(next);
     elements = rendered;
     lastDeps = deps;
     return rendered;

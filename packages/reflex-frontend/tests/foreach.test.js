@@ -109,6 +109,15 @@ test("the pairs of a dict are compared by key and value", async () => {
   expect(texts()).toEqual(["a", "B"]);
 });
 
+test("an array changed in place by the page renders its new items", async () => {
+  const { render, texts } = await mountList({ keyed: true });
+  const rows = rowsOf("a", "b");
+  await render({ rows });
+  rows[1] = { id: "B" };
+  expect(await render({ rows })).toEqual(["B"]);
+  expect(texts()).toEqual(["a", "B"]);
+});
+
 test("a missing or shrinking list renders what is there", async () => {
   const { render, texts } = await mountList({ keyed: true });
   await render({ rows: undefined });

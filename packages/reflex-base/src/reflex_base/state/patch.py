@@ -403,7 +403,12 @@ def outgoing(state: StateNode, name: str, value: Any) -> Any:
     """
     if type(value) not in (list, dict):
         return value
-    if len(value) < _MIN_ITEMS or (revisions := _revisions_of(state)) is None:
+    if (
+        len(value) < _MIN_ITEMS
+        or (revisions := _revisions_of(state)) is None
+        # The browser also writes these to its storage as they arrive.
+        or type(state)._is_client_storage(name)  # pyright: ignore[reportAttributeAccessIssue]
+    ):
         forget(state, name)
         return value
     base = state._patch_bases.get(name)
@@ -428,7 +433,7 @@ def confirm_sent(deliver: bool) -> Iterator[Callable[[Mapping[str, Any]], None]]
     """Match what a delta was built with against what is left of it.
 
     A ``get_delta`` override may drop or replace a value, which the browser then
-    does not hold.
+    does not hold. Nor does it hold anything of a delta that failed to build.
 
     Args:
         deliver: Whether the delta built in this block is sent at all.
@@ -447,6 +452,9 @@ def confirm_sent(deliver: bool) -> Iterator[Callable[[Mapping[str, Any]], None]]
     token = _sent.set(sent)
     try:
         yield confirm
+    except BaseException:
+        confirm({})
+        raise
     finally:
         _sent.reset(token)
 

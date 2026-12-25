@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from reflex_base.state import patch
+from reflex_base.state.delta import _suppress_delta_recording
 from reflex_base.utils.format import json_dumps
 
 import reflex as rx
@@ -441,6 +442,64 @@ async def test_value_withheld_by_override_is_sent_whole_later(
     state.rows[2]["id"] = -1
     assert "patches" in browser.receive(await _resolved(state))
     assert held(browser, "rows") == encoded(state.rows)
+
+
+async def test_failed_update_is_not_taken_for_sent(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After an update that could not be made, the next one is a whole value."""
+
+    async def fail() -> None:  # noqa: RUF029
+        msg = "computed var failed"
+        raise ValueError(msg)
+
+    get_delta = PatchState.get_delta
+    monkeypatch.setattr(
+        PatchState,
+        "get_delta",
+        lambda self: get_delta(self) | {"other": {"var": fail()}},
+    )
+    state.rows[0]["id"] = -1
+    with pytest.raises(ValueError, match=r"^computed var failed$"):
+        await _resolved(state)
+    monkeypatch.undo()
+    state.rows[1]["id"] = -1
+    message = browser.receive(await _resolved(state))
+    assert "patches" not in message
+    assert browser.missed == []
+    assert held(browser, "rows") == encoded(state.rows)
+
+
+async def test_discarded_update_is_not_taken_for_sent(
+    state: PatchState, browser: Browser
+) -> None:
+    """An update made only for its side effects leaves no revision behind."""
+    state.rows[0]["id"] = -1
+    with _suppress_delta_recording():
+        await _resolved(state)
+    state.rows[1]["id"] = -1
+    message = browser.receive(await _resolved(state))
+    assert "patches" not in message
+    assert browser.missed == []
+    assert held(browser, "rows") == encoded(state.rows)
+
+
+def test_client_storage_is_sent_whole() -> None:
+    """The browser writes the value it receives to its storage, never a patch."""
+
+    class StorageState(BaseState):
+        stored: list[int] = rx.LocalStorage([])  # pyright: ignore[reportArgumentType, reportAssignmentType]
+        plain: list[int] = []
+
+    state = StorageState()
+    patch.set_enabled(state, True)
+    state.stored = list(range(SIZE))
+    state.plain = list(range(SIZE))
+    [values] = state.get_delta().values()
+    assert {key: type(value) for key, value in values.items()} == {
+        "stored_rx_state_": list,
+        "plain_rx_state_": patch.OutgoingList,
+    }
 
 
 def test_change_never_sent_leads_to_whole_value(
