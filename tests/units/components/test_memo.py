@@ -1708,6 +1708,28 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert isinstance(component.event_triggers["event"], EventChain)
 
 
+def test_component_memo_event_handler_applies_spec_once_when_called_from_lambda():
+    """A lambda calling an event-handler prop forwards its already-parsed value."""
+
+    class State(rx.State):
+        @rx.event
+        def pressed(self, info: rx.event.PointerEventInfo):
+            pass
+
+    @rx.memo
+    def pad(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return rx.box("press", on_click=lambda info: on_press(info))
+
+    component = pad(on_press=State.pressed)
+    handler_name = format_utils.format_event_handler(State.pressed)
+
+    assert component.render()["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["info"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+
 def test_var_returning_memo_rejects_event_handler():
     """Var-returning memos should reject EventHandler params."""
     with pytest.raises(TypeError, match="component-returning"):
