@@ -169,7 +169,7 @@ The theme's rules use one class plus the part's class, so a rule in your own sty
 
 ## Complete Example with State
 
-The example below builds a data table from rows and columns stored in state. Any event handler that updates `TableState.data` updates the table, which keeps the user's current page, sort and search.
+The example below builds a data table from rows and columns stored in state. Any event handler that updates `TableState.data` updates the table, which keeps the user's sort, search and current page. If that page no longer has rows, the table shows the first one.
 
 ```python
 import reflex as rx

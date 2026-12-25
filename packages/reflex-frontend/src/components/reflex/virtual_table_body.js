@@ -105,6 +105,7 @@ export default function VirtualTableBody({
   /** @type {import("react").RefObject<(() => void) | undefined>} */
   const unlock = useRef(undefined);
   const [heights] = useState(() => new RowHeights(rowHeight));
+  heights.setExpected(rowHeight);
   heights.setRows(rows);
   const [range, setRange] = useState([0, INITIAL_ROWS]);
   // Render again when the rows out of view turn out to take another height.

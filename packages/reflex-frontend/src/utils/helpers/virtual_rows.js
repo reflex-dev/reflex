@@ -19,6 +19,7 @@ export class RowHeights {
    * that of the first row measured.
    */
   constructor(expected) {
+    this.expected = expected;
     this.estimate = expected ?? 44;
     this.estimated = expected !== undefined;
     /** @type {any[]} */
@@ -28,6 +29,18 @@ export class RowHeights {
     this.exceptions = new Map();
     /** @type {Float64Array | null} */
     this.offsets = null;
+  }
+
+  /**
+   * Start over if another height is expected.
+   * @param {number} [expected] The height, as for the constructor.
+   */
+  setExpected(expected) {
+    if (expected !== this.expected) {
+      this.expected = expected;
+      this.estimated = expected !== undefined;
+      this.reset(expected ?? this.estimate);
+    }
   }
 
   /** @param {any[]} rows The current rows. */

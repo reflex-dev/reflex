@@ -30,6 +30,11 @@ def Table():
             for i in range(1000)
         ]
         picked: str = ""
+        row_height: int = 40
+
+        @rx.event
+        def expect_higher_rows(self):
+            self.row_height = 90
 
         @rx.event
         def reverse(self):
@@ -47,6 +52,7 @@ def Table():
         return rx.box(
             rx.button("reverse", on_click=RowsState.reverse),
             rx.button("keep three", on_click=RowsState.keep_three),
+            rx.button("higher", on_click=RowsState.expect_higher_rows),
             rx.text(RowsState.picked, id="picked"),
             rx.table.root(
                 rx.table.header(
@@ -66,6 +72,7 @@ def Table():
                             key=row["id"].to(int),
                         ),
                     ),
+                    row_height=RowsState.row_height,
                     id="rows",
                 ),
                 **props,
@@ -274,6 +281,17 @@ def test_virtual_body(page: Page, table_app: AppHarness, route: str):
             if fraction == 1:
                 assert ids[-1] == 999
 
+    # The rows shown are measured again; the others take the new height.
+    page.get_by_role("button", name="higher").evaluate("(b) => b.click()")
+    page.wait_for_function(
+        "() => document.querySelector('#rows').offsetHeight > 80 * 900"
+    )
+    for fraction in (0.5, 1, 0):
+        shown = page.evaluate(VIRTUAL_ROWS, [fraction])
+        ids = shown["ids"]
+        assert ids == list(range(ids[0], ids[0] + len(ids)))
+        assert shown["covered"]
+        assert shown["width"] == width
     page.evaluate(VIRTUAL_ROWS, [0])
     page.get_by_role("button", name="reverse").click()
     expect(page.locator("#rows th").first).to_have_text("999")

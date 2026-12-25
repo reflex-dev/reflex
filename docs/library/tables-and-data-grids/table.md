@@ -1221,6 +1221,21 @@ def virtual_table_example():
     )
 ```
 
+```python test
+def test_virtual_rows(demo):
+    names = demo.get_by_role("rowheader")
+    expect(names.nth(1)).to_have_text("Customer 1")
+    expect(demo.get_by_role("table")).to_have_attribute("aria-rowcount", "1001")
+    demo.get_by_role("button", name="Sort by orders").click()
+    expect(names.nth(1)).to_have_text("Customer 100")
+    assert names.count() < 100
+    demo.locator(".rt-ScrollAreaViewport").evaluate(
+        "element => element.scrollTo(0, element.scrollHeight)"
+    )
+    expect(names.last).to_have_text("Customer 957")
+    assert names.count() < 100
+```
+
 Set `height` on `rx.table.root` to scroll the rows inside the table. Without it the rows follow the scrolling of the page.
 
 Rows may have different heights. Rows that were not in view yet are assumed to be as high as the first one; set `row_height` to a typical height in pixels if the first row is unusual. `overscan` is how many rows to render above and below the visible ones, 10 by default.

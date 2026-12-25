@@ -221,8 +221,23 @@ test("no data, then some, then none", async () => {
 
 test("the last of several quick changes is the one shown", async () => {
   await show({ columns: COLUMNS, data: data(1) });
+  await settle(["0|item 0"]);
+  // Each one is on the page before the grid gets to work on the one before it.
   for (const count of [5, 2, 4]) {
-    await show({ columns: COLUMNS, data: data(count) });
+    act(() =>
+      root.render(
+        createElement(
+          StrictMode,
+          null,
+          createElement(Grid, { columns: COLUMNS, data: data(count) }),
+        ),
+      ),
+    );
   }
-  await settle(data(4).map((row) => row.join("|")));
+  expect(text()).toEqual(["0|item 0"]);
+  const last = data(4).map((row) => row.join("|"));
+  await settle(last);
+  // Nor does an earlier one arrive late.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(text()).toEqual(last);
 });
