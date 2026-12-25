@@ -402,6 +402,27 @@ def test_typehint_issubclass_typed_dict_superclass(typed_dict: Any) -> None:
     assert not typehint_issubclass(str | None, str | base)
 
 
+def test_typehint_issubclass_typed_dict_resolved_fields() -> None:
+    """Qualifiers, metadata and type arguments are resolved before comparing."""
+    t = TypeVar("t")
+
+    class Base(TypedDict, Generic[t]):
+        a: t
+
+    class Child(TypedDict, Generic[t]):
+        a: Annotated[t, "meta"]
+        b: NotRequired[str]
+
+    class Plain(TypedDict):
+        a: Required[int]
+
+    assert typehint_issubclass(Child[int], Base[int])
+    assert typehint_issubclass(Child[int], Plain)
+    assert typehint_issubclass(Plain, Base[int])
+    assert not typehint_issubclass(Child[str], Base[int])
+    assert not typehint_issubclass(Plain, Base[str])
+
+
 @pytest.mark.parametrize("alias_cls", _type_alias_types())
 def test_typehint_issubclass_resolves_type_alias(alias_cls: type) -> None:
     """typehint_issubclass resolves TypeAliasType on either side.

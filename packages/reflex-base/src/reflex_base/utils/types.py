@@ -1849,6 +1849,18 @@ def typehint_issubclass(
     provided_type_origin = get_origin(possible_subclass)
     accepted_type_origin = get_origin(possible_superclass)
 
+    if is_typeddict(provided_type_origin or possible_subclass) and is_typeddict(
+        accepted_type_origin or possible_superclass
+    ):
+        # TypedDicts are structural, so compare their resolved fields.
+        return get_typed_dict_field_types(
+            possible_superclass
+        ).items() <= get_typed_dict_field_types(
+            possible_subclass
+        ).items() and get_required_typed_dict_keys(
+            possible_superclass
+        ) <= get_required_typed_dict_keys(possible_subclass)
+
     if provided_type_origin is None and accepted_type_origin is None:
         # In this case, we are dealing with a non-generic type, so we can use issubclass
         try:
@@ -1867,14 +1879,8 @@ def typehint_issubclass(
                     treat_any_as_subtype_of_everything=treat_any_as_subtype_of_everything,
                 )
             if is_typeddict(possible_superclass):
-                # TypedDicts reject ``issubclass``, so compare their fields.
-                return (
-                    is_typeddict(possible_subclass)
-                    and possible_superclass.__annotations__.items()
-                    <= possible_subclass.__annotations__.items()
-                    and possible_superclass.__required_keys__
-                    <= possible_subclass.__required_keys__
-                )
+                # TypedDicts reject ``issubclass``; two of them are compared above.
+                return False
             raise
 
     if treat_literals_as_union_of_types and is_literal(possible_superclass):
