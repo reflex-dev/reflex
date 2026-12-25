@@ -132,45 +132,66 @@ def replace_brackets_with_keywords(input_string: str) -> str:
     )
 
 
-def route_specificity(keyworded_route: str) -> tuple[int, int, int]:
-    """Get the specificity of a route with keywords.
+def get_route_branches(keyworded_route: str) -> list[list[str]]:
+    """Get the segments of a route with each optional one left out and filled in.
 
-    The smaller the number, the more specific the route is.
+    Example:
+        >>> get_route_branches("posts/__DOUBLE_SEGMENT__")
+        [['posts'], ['posts', '__SINGLE_SEGMENT__']]
 
     Args:
         keyworded_route: The route with keywords.
 
     Returns:
-        A tuple containing the counts of double catchall segments,
-        double segments, and single segments in the route.
+        The segments of every branch of the route.
     """
-    return (
-        keyworded_route.count(constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT),
-        keyworded_route.count(constants.RouteRegex.DOUBLE_SEGMENT),
-        keyworded_route.count(constants.RouteRegex.SINGLE_SEGMENT),
+    branches = [[]]
+    if keyworded_route == constants.PageNames.INDEX_ROUTE:
+        return branches
+    for part in keyworded_route.split("/"):
+        if part == constants.RouteRegex.DOUBLE_SEGMENT:
+            branches += [
+                [*branch, constants.RouteRegex.SINGLE_SEGMENT] for branch in branches
+            ]
+        else:
+            branches = [[*branch, part] for branch in branches]
+    return branches
+
+
+def get_branch_score(branch: list[str]) -> int:
+    """Get the specificity of a route branch.
+
+    The larger the number, the more specific the branch is. The values are the
+    ones React Router uses: 1 per segment, plus 10 if it is static or 3 if it is
+    dynamic, and 2 for a page or -2 for a catchall.
+
+    Args:
+        branch: The segments of the branch.
+
+    Returns:
+        The score of the branch.
+    """
+    if branch and branch[-1] == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:
+        return get_branch_score(branch[:-1]) - 3
+    return 2 + sum(
+        4 if part == constants.RouteRegex.SINGLE_SEGMENT else 11 for part in branch
     )
 
 
-def get_route_regex(keyworded_route: str) -> re.Pattern:
-    """Get the regex pattern for a route with keywords.
+def get_branch_regex(branch: list[str]) -> re.Pattern:
+    """Get the regex pattern for a route branch.
 
     Args:
-        keyworded_route: The route with keywords.
+        branch: The segments of the branch.
 
     Returns:
-        A compiled regex pattern for the route.
+        A compiled regex pattern for the branch.
     """
-    if keyworded_route == "index":
-        return re.compile(re.escape("/"))
-    path_parts = keyworded_route.split("/")
     regex_parts = []
-    for part in path_parts:
+    for part in branch:
         if part == constants.RouteRegex.SINGLE_SEGMENT:
             # Match a single segment (/slug)
             regex_parts.append(r"/[^/]+")
-        elif part == constants.RouteRegex.DOUBLE_SEGMENT:
-            # Match a single optional segment (/slug or nothing)
-            regex_parts.append(r"(/[^/]+)?")
         elif part == constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT:
             # The frontend compiles this to React Router's `*`, which matches the
             # route and its descendants only, so the segment separator is required.
@@ -188,6 +209,9 @@ def get_route_regex(keyworded_route: str) -> re.Pattern:
 def get_router(routes: list[str]) -> Callable[[str], str | None]:
     """Get a function that computes the route for a given path.
 
+    When several routes match a path, the function returns the one React Router
+    renders, so that ``on_load`` events run for the page the user sees.
+
     Args:
         routes: A list of routes to match against.
 
@@ -195,16 +219,22 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         A function that takes a path and returns the first matching route,
         or None if no match is found.
     """
+    from reflex.compiler.utils import get_page_import_specifier
+
     keyworded_routes = {
         replace_brackets_with_keywords(route): route for route in routes
     }
-    sorted_routes_by_specificity = sorted(
-        keyworded_routes.items(),
-        key=lambda item: route_specificity(item[0]),
-    )
+    ranked_branches = []
+    for keyworded_route, route in keyworded_routes.items():
+        # React Router breaks ties by the longest route file name.
+        file = get_page_import_specifier(route)
+        ranked_branches.extend(
+            (-get_branch_score(branch), -len(file), file, branch, route)
+            for branch in get_route_branches(keyworded_route)
+        )
     regexed_routes = [
-        (get_route_regex(keyworded_route), original_route)
-        for keyworded_route, original_route in sorted_routes_by_specificity
+        (get_branch_regex(branch), route)
+        for *_, branch, route in sorted(ranked_branches)
     ]
 
     @functools.lru_cache(maxsize=4096)
