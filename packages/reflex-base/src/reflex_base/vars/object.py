@@ -31,6 +31,7 @@ from .base import (
     CachedVarOperation,
     CustomVarOperationReturn,
     LiteralVar,
+    ToOperation,
     Var,
     VarData,
     cached_property_no_lock,
@@ -290,6 +291,10 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
     def get(self, key: Var | Any, default: Var | Any | None = None) -> Var:
         """Get an item from the object.
 
+        A present key's value is returned even when it is falsy (``0``, ``""``,
+        ``False``, an empty list or dict); a missing key or a ``None`` value falls
+        back to the default.
+
         Args:
             key: The key to get from the object.
             default: The default value if the key is not found.
@@ -297,18 +302,22 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The item from the object.
         """
-        from reflex_components_core.core.cond import cond
+        from reflex_base.components.component import BaseComponent
 
-        if default is None:
-            default = Var.create(None)
+        value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType,reportAttributeAccessIssue]
+        # Keep computed attributes intact and guard only actual item lookups.
+        item = value
+        if isinstance(item, ToOperation):
+            item = item._original
+        if isinstance(item, ObjectItemOperation):
+            value = _own_item(item)
 
-        value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportAttributeAccessIssue,reportUnknownMemberType]
+        if isinstance(default, BaseComponent):
+            from reflex_components_core.core.cond import cond
 
-        return cond(  # pyright: ignore[reportUnknownVariableType]
-            value,
-            value,
-            default,
-        )
+            return cond(value.is_not_none(), value, default)  # pyright: ignore[reportUnknownMemberType,reportReturnType]
+
+        return object_get_operation(value, default)
 
     # NoReturn is used here to catch when key value is Any
     @overload
@@ -710,6 +719,44 @@ class ObjectItemOperation(CachedVarOperation, Var):
             _object=object,
             _key=key if isinstance(key, Var) else LiteralVar.create(key),
         )
+
+
+@var_operation
+def _own_item(item: ObjectItemOperation):
+    """Read a dictionary entry without following the JavaScript prototype.
+
+    Args:
+        item: The typed lookup, including its object and key expressions.
+
+    Returns:
+        The own property value or undefined if absent.
+    """
+    return var_operation_return(
+        js_expression=(
+            "((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
+            f"(({item._object!s}), ({item._key!s}))"
+        ),
+        var_type=item._var_type,
+    )
+
+
+@var_operation
+def object_get_operation(value: Var, default: Var | Any):
+    """Get an object item, or a default when it is missing or None.
+
+    Args:
+        value: The object item.
+        default: The value to use when the item is null or undefined.
+
+    Returns:
+        The item, or the default.
+    """
+    return var_operation_return(
+        js_expression=f"(({value!s}) ?? ({default!s}))",
+        var_type=unionize(
+            types.value_inside_optional(value._var_type), default._var_type
+        ),
+    )
 
 
 @var_operation

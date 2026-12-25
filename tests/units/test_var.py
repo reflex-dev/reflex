@@ -1541,6 +1541,92 @@ def test_object_operations():
     )
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_object_get_returns_falsy_values():
+    """ObjectVar.get returns a present falsy value and defaults a None or missing one."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    assert str(counts.get("a", 5)) == (
+        "((((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
+        '((counts), ("a"))) ?? (5))'
+    )
+
+    items = {"zero": 0, "empty": "", "off": False, "list": [], "dict": {}, "none": None}
+    object_var = LiteralObjectVar.create(items)
+    gets = [
+        *(object_var.get(key, "default") for key in [*items, "absent"]),
+        object_var.get("absent"),
+        *(
+            Var(_js_expr=name, _var_type=dict[str, int])
+            .to(ObjectVar)
+            .get("absent", "default")
+            for name in ("missing", "nothing")
+        ),
+    ]
+    statements = [
+        "{ const missing = undefined, nothing = null; "
+        f"console.log(JSON.stringify({get!s})); }}"
+        for get in gets
+    ]
+    assert _eval_js_lines(statements) == [
+        0,
+        "",
+        False,
+        [],
+        {},
+        "default",
+        "default",
+        None,
+        "default",
+        "default",
+    ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_object_get_ignores_inherited_properties():
+    """Only own keys count, including when a dynamic key shadows a prototype name."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    key = Var(_js_expr="nextKey()", _var_type=str).to(str)
+    assert _eval_js_lines([
+        (
+            f"{{ const counts = {{}}; console.log(JSON.stringify([{counts.get('constructor', 5)!s}, {counts.get('toString', 6)!s}])); }}"
+        ),
+        (
+            "{ const counts = {constructor: 0, hasOwnProperty: 1}; let calls = 0; "
+            'const nextKey = () => calls++ ? "missing" : "constructor"; '
+            f"console.log(JSON.stringify([{counts.get(key, 5)!s}, calls])); }}"
+        ),
+    ]) == [[5, 6], [0, 1]]
+
+
+def test_object_get_optional_value():
+    """Only the default can make a coalesced optional value nullable."""
+    links = Var(_js_expr="links", _var_type=dict[str, str | None]).to(ObjectVar)
+    href = links.get("home", "/")
+    assert href._var_type is str
+    assert links.get("home")._var_type == str | None
+    rx.link("Home", href=href)
+
+
+def test_object_get_component_default():
+    """A component fallback keeps the result usable as a component."""
+    slots = Var(_js_expr="slots", _var_type=dict[str, str]).to(ObjectVar)
+    header = slots.get("header", rx.text("fallback"))
+    assert isinstance(header, rx.Component)
+    rx.cond(True, header)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("expression", ["0 || 2", "1 && 2", "true ? 2 : 3"])
+def test_object_get_default_expression(expression: str):
+    """Evaluate the entire default expression only for missing items."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    default = Var(_js_expr=expression, _var_type=int)
+    assert _eval_js_lines([
+        f"{{ const counts = {{a: 0}}; console.log({counts.get(key, default)!s}); }}"
+        for key in ("a", "missing")
+    ]) == [0, 2]
+
+
 def test_var_component():
     class ComponentVarState(rx.State):
         field_var: rx.Field[rx.Component] = rx.field(rx.text("I am a field var"))
