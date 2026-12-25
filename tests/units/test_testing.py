@@ -90,20 +90,26 @@ def test_prod_backend_restart_preserves_settings(
 
     thread.start.side_effect = start_thread
 
+    config = mocker.patch("reflex.testing.get_config").return_value
+
     def poll_for_servers(timeout):
         """Check that compilation is suppressed during backend startup.
 
         Args:
             timeout: The backend startup timeout.
+
+        Returns:
+            A socket bound to the requested port.
         """
         assert harness.app_path.samefile(".")
-        assert timeout == 30
+        assert timeout == 10
         assert environment.REFLEX_SKIP_COMPILE.get() is True
+        return mock.Mock(getsockname=lambda: ("127.0.0.1", 8123))
 
     poll = mocker.patch.object(
         AppHarness, "_poll_for_servers", side_effect=poll_for_servers
     )
-    harness._start_backend(port=8123)
+    harness._start_backend(port=8123, timeout=10)
     uvicorn.Config.assert_called_once_with(
         app=harness.app_asgi,
         host="127.0.0.1",
@@ -112,7 +118,8 @@ def test_prod_backend_restart_preserves_settings(
     )
     thread.start.assert_called_once()
     assert os.environ.get(name) == previous
-    poll.assert_called_once_with(timeout=30)
+    poll.assert_called_once_with(timeout=10)
+    assert config.api_url == "http://127.0.0.1:8123"
 
 
 def test_prod_frontend_export_restores_skip_compile(tmp_path, monkeypatch, mocker):
@@ -126,6 +133,9 @@ def test_prod_frontend_export_restores_skip_compile(tmp_path, monkeypatch, mocke
     flag = environment.REFLEX_SKIP_COMPILE
     monkeypatch.setenv(flag.name, "true")
     harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    mocker.patch("reflex.testing._get_uvicorn")
+    mocker.patch("reflex.testing.threading.Thread")
     mocker.patch("reflex.testing.get_config")
     poll = mocker.patch.object(AppHarness, "_poll_for_servers")
     poll.return_value.getsockname.return_value = ("127.0.0.1", 8123)
@@ -143,9 +153,29 @@ def test_prod_frontend_export_restores_skip_compile(tmp_path, monkeypatch, mocke
         raise RuntimeError(msg)
 
     mocker.patch("reflex.testing.export", side_effect=export_frontend)
+    harness._start_backend()
     with pytest.raises(RuntimeError, match="export failed"):
         harness._start_frontend()
     assert os.environ[flag.name] == "true"
+    poll.assert_called_once_with(timeout=30)
+
+
+def test_prod_backend_exits_before_binding(tmp_path, monkeypatch, mocker):
+    """An exited worker releases compile suppression without a polling delay."""
+    flag = environment.REFLEX_SKIP_COMPILE
+    monkeypatch.setenv(flag.name, "0")
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    uvicorn = mocker.patch("reflex.testing._get_uvicorn").return_value
+    uvicorn.Server.return_value.servers = []
+    thread = mocker.patch("reflex.testing.threading.Thread").return_value
+    thread.is_alive.return_value = False
+    sleep = mocker.patch("reflex.testing.time.sleep", side_effect=AssertionError)
+
+    with pytest.raises(RuntimeError, match=r"^Backend exited before listening[.]$"):
+        harness._start_backend(port=8123)
+    sleep.assert_not_called()
+    assert os.environ[flag.name] == "0"
 
 
 def test_prod_backend_failure_restores_skip_compile(tmp_path, monkeypatch, mocker):

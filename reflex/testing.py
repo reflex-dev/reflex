@@ -369,7 +369,7 @@ class AppHarness:
 
         return _shutdown
 
-    def _start_backend(self, port: int = 0):
+    def _start_backend(self, port: int = 0, *, timeout: TimeoutType = None):
         if self.app_asgi is None:
             msg = "App was not initialized."
             raise RuntimeError(msg)
@@ -395,6 +395,8 @@ class AppHarness:
                 target=_run_backend, args=(contextvars.copy_context(),)
             )
         self.backend_thread.start()
+        if timeout is not None:
+            self._poll_for_servers(timeout=timeout)
         print("Backend started.")  # for pytest diagnosis #noqa: T201
 
     def _start_frontend(self):
@@ -693,20 +695,28 @@ class AppHarness:
             msg = "Backend is not running."
             raise RuntimeError(msg)
         backend = self.backend
-        # check for servers to be initialized
-        if not self._poll_for(
-            target=lambda: getattr(backend, "servers", False),
-            timeout=timeout,
-        ):
-            msg = "Backend servers are not initialized."
+        thread = self.backend_thread
+
+        def ready_or_exited() -> bool:
+            """Check whether startup has finished.
+
+            Returns:
+                True once the backend listens or the worker exits.
+            """
+            return (thread is not None and not thread.is_alive()) or bool(
+                getattr(backend, "servers", None) and backend.servers[0].sockets
+            )
+
+        if not self._poll_for(target=ready_or_exited, timeout=timeout):
+            msg = (
+                "Backend is not listening."
+                if getattr(backend, "servers", None)
+                else "Backend servers are not initialized."
+            )
             raise TimeoutError(msg)
-        # check for sockets to be listening
-        if not self._poll_for(
-            target=lambda: getattr(backend.servers[0], "sockets", False),
-            timeout=timeout,
-        ):
-            msg = "Backend is not listening."
-            raise TimeoutError(msg)
+        if thread is not None and not thread.is_alive():
+            msg = "Backend exited before listening."
+            raise RuntimeError(msg)
         return backend.servers[0].sockets[0]
 
     def frontend(
@@ -940,10 +950,6 @@ class AppHarnessProd(AppHarness):
     def _start_frontend(self):
         # Set up the frontend.
         with chdir(self.app_path):
-            config = get_config()
-            config.api_url = "http://{}:{}".format(
-                *self._poll_for_servers(timeout=30).getsockname(),
-            )
             print("Building frontend...")  # for pytest diagnosis #noqa: T201
 
             get_config().loglevel = reflex.constants.LogLevel.INFO
@@ -989,11 +995,12 @@ class AppHarnessProd(AppHarness):
         ) + config.prepend_frontend_path("/")
         config.deploy_url = self.frontend_url
 
-    def _start_backend(self, port: int = 0):
+    def _start_backend(self, port: int = 0, *, timeout: TimeoutType = 30):
         """Start a production backend and wait for it to listen on the requested port.
 
         Args:
             port: Backend port, or zero to choose an available port.
+            timeout: Seconds to wait for the backend to listen.
         """
         if self.app_asgi is None:
             msg = "App was not initialized."
@@ -1022,7 +1029,8 @@ class AppHarnessProd(AppHarness):
             with chdir(self.app_path):
                 self.backend_thread.start()
                 print("Polling for servers...")  # noqa: T201
-                self._poll_for_servers(timeout=30)
+                server = self._poll_for_servers(timeout=timeout)
+                get_config().api_url = "http://{}:{}".format(*server.getsockname())
             print("Backend started.")  # noqa: T201
 
     def stop(self):
