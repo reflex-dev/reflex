@@ -2288,7 +2288,10 @@ async def _get_client_storage_delta(
     # Mark delivery only: unchanged caches still hold the snapshot's values.
     for state, name in applied:
         state._mark_dirty_computed_vars((name,), invalidate=False)
-    return await _get_replay_delta(root, applied)
+    try:
+        return await _get_replay_delta(root, applied)
+    finally:
+        root._clean()
 
 
 async def _get_replay_delta(
@@ -2311,40 +2314,67 @@ async def _get_replay_delta(
         return await root._get_resolved_delta()
     finally:
         _replay_client_storage.reset(token)
-        root._clean()
 
 
-@contextlib.contextmanager
-def _set_aside_changes(root: BaseState) -> Iterator[None]:
-    """Take the pending changes off a tree of states, and put them back after.
+def _dirty_states(root: BaseState) -> Iterator[BaseState]:
+    """Iterate over the states of a tree that a delta visits.
 
     Args:
         root: The root state.
+
+    Yields:
+        The root, and the states below it that may have changes.
     """
-    changes = []
     pending = [root]
     while pending:
         state = pending.pop()
-        changes.append((
-            state,
-            state.dirty_vars,
-            state.dirty_substates,
-            state._patch_bases.copy(),
-        ))
+        yield state
         pending += [
             state.substates[name]
             for name in state.dirty_substates
             if name in state.substates
         ]
-        state.dirty_vars, state.dirty_substates = set(), set()
+
+
+async def _get_missed_delta(
+    root: BaseState, missed: list[tuple[BaseState, str]]
+) -> Delta:
+    """Get a delta of only the vars that the browser missed.
+
+    Changes made before, or by a ``get_delta`` override on the way, are left to
+    the delta of the running event.
+
+    Args:
+        root: The root state.
+        missed: The vars, each with its state.
+
+    Returns:
+        The delta.
+    """
+    earlier = [
+        (state, state.dirty_vars, state._patch_bases.copy())
+        for state in _dirty_states(root)
+    ]
+    for state, _, _ in earlier:
+        state.dirty_vars = set()
         state._patch_bases.clear()
+    delta: Delta = {}
     try:
-        yield
+        delta = await _get_replay_delta(root, missed)
     finally:
-        for state, dirty_vars, dirty_substates, bases in changes:
+        changed = [state.dirty_vars.copy() for state, _, _ in earlier]
+        for state in _dirty_states(root):
+            for key in delta.get(state.get_full_name(), ()):
+                name = key.removesuffix(FIELD_MARKER)
+                state.dirty_vars.discard(name)
+                state._patch_bases.pop(name, None)
+        for (state, dirty_vars, bases), since in zip(earlier, changed, strict=True):
             state.dirty_vars |= dirty_vars
-            state.dirty_substates |= dirty_substates
-            state._patch_bases.update(bases)
+            for name, base in bases.items():
+                # The base of a var that changed or was sent since is outdated.
+                if name not in since:
+                    state._patch_bases[name] = base
+    return delta
 
 
 T = TypeVar("T", bound=BaseState)
@@ -2727,9 +2757,7 @@ class UpdateVarsInternalState(State):
         if missed and ctx.emit_delta_impl is not None:
             # Sent apart from other changes, and without computing the vars that
             # depend on these again: one that raises would keep them from the page.
-            root = self._get_root_state()
-            with _set_aside_changes(root):
-                delta = await _get_replay_delta(root, missed)
+            delta = await _get_missed_delta(self._get_root_state(), missed)
             await ctx.emit_delta(delta=delta)
 
 
