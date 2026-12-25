@@ -214,7 +214,7 @@ def _held_by(holders: Collection[Any]) -> list[Any]:
         elif issubclass(type_, (list, tuple, set, frozenset)):
             parts = [chain.from_iterable(group)]
         elif is_mutable_type(type_):
-            parts = [
+            parts: list[Iterable[Any]] = [
                 (getattr(holder, name, None) for holder in group)
                 for name in _slots_of(type_)
             ]

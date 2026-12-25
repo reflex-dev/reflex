@@ -799,10 +799,7 @@ const readDelta = (update, dispatch) => {
       }
       revisions.delete(name);
       const request = requests.get(name);
-      if (
-        request === undefined ||
-        Date.now() - request.asked > RESEND_AFTER
-      ) {
+      if (request === undefined || Date.now() - request.asked > RESEND_AFTER) {
         ask(name);
       }
       requests.get(name)?.skipped.add(base);
