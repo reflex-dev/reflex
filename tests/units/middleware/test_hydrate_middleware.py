@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 
 from reflex.app import App
@@ -33,10 +32,7 @@ def hydrate_middleware() -> HydrateMiddleware:
 
 @pytest.mark.asyncio
 async def test_preprocess_no_events(
-    hydrate_middleware,
-    event1,
-    clean_registration_context: RegistrationContext,
-    attached_mock_event_context: EventContext,
+    hydrate_middleware, event1, clean_registration_context: RegistrationContext
 ):
     """Test that app without on_load is processed correctly.
 
@@ -44,7 +40,6 @@ async def test_preprocess_no_events(
         hydrate_middleware: Instance of HydrateMiddleware
         event1: An Event.
         clean_registration_context: The registration context fixture, which is cleared before each test.
-        attached_mock_event_context: The context that the event runs in.
     """
     clean_registration_context.register_base_state(TestState)
     state = State()
