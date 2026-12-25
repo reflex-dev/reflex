@@ -354,6 +354,7 @@ def stub_package_hook(root: Path, directory: Path):
     spec.loader.exec_module(module)
     (root / "pyproject.toml").write_text(
         '[project]\nname = "fake-pkg"\nversion = "0.0.0"\n'
+        '[tool.hatch.build]\nartifacts = ["/src/**/*.pyi"]\n'
     )
     builder = WheelBuilder(str(root))
     return module.ReflexPyiBuildHook(
@@ -468,6 +469,60 @@ def test_build_rejects_an_invalid_strict_setting(
         hook.initialize("standard", {})
 
     assert stub.exists()
+
+
+@pytest.mark.parametrize("source", ["reflex", "component", "component_sdist"])
+def test_stubs_survive_a_failed_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+):
+    """Existing stubs are only replaced once the generator has succeeded."""
+    monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "1")
+    root = tmp_path / "project"
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    package = root / ("reflex/experimental" if source == "reflex" else "src/fake_pkg")
+    package.mkdir(parents=True)
+    (package.parent / "__init__.py").touch()
+    (package / "__init__.py").touch()
+    (package / "working.py").write_text("VALUE = 1\n")
+    (package / "broken.py").write_text("import missing_build_dependency\n")
+    (package / "working.pyi").write_text("# shipped")
+    (package / "removed.pyi").write_text("# stale")
+
+    if source == "reflex":
+        (root / "scripts").mkdir()
+        hook = build_hook(root, directory)[1]
+    else:
+        hook = stub_package_hook(root, directory)
+    if source == "component_sdist":
+        sdist = next(SdistBuilder(str(root)).build(directory=str(directory)))
+        with tarfile.open(sdist) as archive:
+            archive.extractall(tmp_path, filter="data")
+        root = tmp_path / "fake_pkg-0.0.0"
+        package = root / "src" / "fake_pkg"
+        hook = stub_package_hook(root, directory)
+    monkeypatch.chdir(root)
+    run = subprocess.run
+
+    def write_a_new_stub_and_run(*args, **kwargs):
+        # A build that fails halfway leaves new stubs behind.
+        (package / "new.pyi").touch()
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", write_a_new_stub_and_run)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        hook.initialize("standard", {})
+    assert (package / "working.pyi").read_text() == "# shipped"
+    assert (package / "removed.pyi").read_text() == "# stale"
+    assert {file.name for file in package.glob("*.pyi")} == {
+        "working.pyi",
+        "removed.pyi",
+    }
+
+    (package / "broken.py").write_text("")
+    hook.initialize("standard", {})
+    assert not (package / "removed.pyi").exists()
 
 
 REFLEX_BASE = REPO_ROOT / "packages" / "reflex-base"
