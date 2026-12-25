@@ -9,9 +9,10 @@ import operator
 import pickle
 import random
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import wrapt
 from reflex_base.event.context import EventContext
 from reflex_base.state import patch
 from reflex_base.state.delta import _suppress_delta_recording
@@ -617,6 +618,23 @@ def test_filtered_items_are_still_patched(
     assert held(browser, "rows") == encoded(state.rows)
 
 
+def test_wrappers_of_an_app_stay_in_its_state(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the proxies of Reflex are taken off the items of a var."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    wrappers = [wrapt.ObjectProxy({"id": i}) for i in range(SIZE)]
+    state.rows = cast("list[dict[str, Any]]", list(wrappers))
+    state.get_delta()
+    state._clean()
+    state.rows.append(state.rows.pop(0))
+    state.get_delta()
+    assert list(map(id, vars(state)["rows"])) == [
+        *map(id, wrappers[1:]),
+        id(wrappers[0]),
+    ]
+
+
 def test_item_changed_in_a_copy_and_set_is_sent(
     state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -839,6 +857,22 @@ class ResendState(State):
     rows: list[int] = []
     stored: str = rx.LocalStorage("", sync=True)
     _secret: list[int] = []
+    flag: bool = False
+
+    @rx.var
+    def checked(self) -> int:
+        """A var that fails once the flag is set.
+
+        Returns:
+            Zero.
+
+        Raises:
+            ValueError: If the flag is set.
+        """
+        if self.flag:
+            msg = "flagged"
+            raise ValueError(msg)
+        return 0
 
     @rx.var
     def total(self) -> int:
@@ -898,3 +932,14 @@ async def test_resend_vars_sends_whole_value(monkeypatch: pytest.MonkeyPatch) ->
         }
     ]
     assert not state.dirty_vars
+
+    # A change made before the event, as by a middleware, is left to its own delta.
+    emitted.clear()
+    state.flag = True
+    await internal.resend_vars([f"{name}.rows_rx_state_"])
+    assert [message["delta"] for message in emitted] == [
+        {name: {"rows_rx_state_": [*range(SIZE), 1]}}
+    ]
+    assert "flag" in state.dirty_vars
+    with pytest.raises(ValueError, match=r"^flagged$"):
+        root.get_delta()
