@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -46,7 +47,14 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    _PASSTHROUGH_SPEC_MARKER,
+    EventArgVar,
+    EventChain,
+    EventHandler,
+    no_args_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1022,7 +1030,30 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     ).to(FunctionVar)
     primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
+    def _has_converted_var(value: Any) -> bool:
+        if isinstance(value, Var):
+            return not isinstance(value, EventArgVar)
+        if isinstance(value, dict):
+            return any(_has_converted_var(v) for v in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(_has_converted_var(v) for v in value)
+        return False
+
     def _placeholder(*args: Any) -> Any:
+        if (
+            primary_spec is not no_args_event_spec
+            and not getattr(primary_spec, _PASSTHROUGH_SPEC_MARKER, False)
+            and any(_has_converted_var(arg) for arg in args)
+        ):
+            spec_name = getattr(primary_spec, "__name__", repr(primary_spec))
+            warnings.warn(
+                f"Calling `@rx.memo` event handler prop `{placeholder_name}` with a converted "
+                f"event value applies `{spec_name}` a second time. Bind the prop directly "
+                f"(e.g. `on_click={placeholder_name}`) or declare it with "
+                "`rx.event.passthrough_event_spec(...)`.",
+                UserWarning,
+                stacklevel=2,
+            )
         return run_script(prop_callback.call(*args))
 
     _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
