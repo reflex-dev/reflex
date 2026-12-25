@@ -47,6 +47,38 @@ def index():
 
 `expensive_component` re-renders only when `label` changes — bumping `DemoState.count` does not invalidate it.
 
+## Event Handler Props
+
+A component memo can accept an `rx.EventHandler[spec]` prop and forward the
+trigger's values to the caller's handler. When the trigger and handler prop use
+the same spec, the event is parsed once; calling the prop from a lambda forwards
+the parsed values without applying the spec a second time. When the specs
+differ, the handler prop's spec transforms the trigger's output before it
+reaches the caller. The prop's spec is also applied when the memo calls it with
+values supplied by the memo body.
+
+```python
+class PointerState(rx.State):
+    x: int | None = None
+
+    @rx.event
+    def pressed(self, info: rx.event.PointerEventInfo):
+        self.x = info["client_x"]
+
+
+@rx.memo
+def pointer_box(
+    on_press: rx.EventHandler[rx.event.pointer_event_spec],
+) -> rx.Component:
+    return rx.box("Press", on_click=lambda info: on_press(info))
+
+
+def index():
+    return pointer_box(on_press=PointerState.pressed)
+```
+
+The handler receives a `PointerEventInfo` with the renamed `client_x` field.
+
 ## With State Variables
 
 Props can be ordinary Vars. The memoized component re-renders when those Vars change:

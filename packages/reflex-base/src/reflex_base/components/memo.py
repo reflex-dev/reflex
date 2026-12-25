@@ -46,7 +46,15 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    _CURRENT_EVENT_ARGS_SPEC,
+    EventChain,
+    EventHandler,
+    no_args_event_spec,
+    parse_args_spec,
+    passthrough_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1011,11 +1019,11 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     Args:
         placeholder_name: The destructured JS prop identifier (e.g. ``eventRxMemo``).
         args_spec: The user-declared spec, or a tuple of specs from
-            ``EventHandler[s1, s2]``. Only the first spec shapes the placeholder's
-            signature; the inner-trigger boundary handles the rest.
+            ``EventHandler[s1, s2]``. The first spec transforms values from a
+            different trigger spec.
 
     Returns:
-        A plain callable suitable as a memo-function placeholder.
+        A plain callable that forwards the resulting values to the memo prop.
     """
     prop_callback = Var(
         _js_expr=placeholder_name, _var_data=scoped_var_data(placeholder_name)
@@ -1023,10 +1031,36 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
     def _placeholder(*args: Any) -> Any:
+        current_args_spec = _CURRENT_EVENT_ARGS_SPEC.get()
+        current_primary_spec = (
+            current_args_spec[0]
+            if isinstance(current_args_spec, Sequence)
+            else current_args_spec
+        )
+        if current_primary_spec is not primary_spec:
+            args = primary_spec(*args)
         return run_script(prop_callback.call(*args))
 
-    _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
+
+
+@cache
+def _event_handler_output_spec(args_spec: Any) -> Any:
+    """Build a passthrough spec for the values emitted by an event-handler spec.
+
+    Args:
+        args_spec: The user-declared spec, or a tuple of alternative specs.
+
+    Returns:
+        A spec that forwards the declared spec's output values unchanged.
+    """
+    if isinstance(args_spec, tuple):
+        return tuple(_event_handler_output_spec(spec) for spec in args_spec)
+
+    parsed_args, _ = parse_args_spec(args_spec)
+    if not parsed_args:
+        return no_args_event_spec
+    return passthrough_event_spec(*(arg._var_type for arg in parsed_args))
 
 
 def _classify_value(annotation: Any, name: str) -> tuple[bool, Any]:
@@ -1140,7 +1174,9 @@ def _bind_rest(param: MemoParam, binding: _MemoCallBinding) -> None:
 def _bind_event_trigger(param: MemoParam, binding: _MemoCallBinding) -> None:
     if param.name in binding.raw_kwargs:
         binding.add_event_trigger(
-            param.js_prop_name, binding.take(param.name), param.kind_data
+            param.js_prop_name,
+            binding.take(param.name),
+            _event_handler_output_spec(param.kind_data),
         )
 
 

@@ -9,6 +9,7 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
+from contextvars import ContextVar
 from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
@@ -84,6 +85,9 @@ from reflex_base.vars.object import ObjectVar
 from reflex_base.vars.sequence import BackendUrlVar
 
 logger = logging.getLogger(__name__)
+_CURRENT_EVENT_ARGS_SPEC: ContextVar[ArgsSpec | Sequence[ArgsSpec] | None] = ContextVar(
+    "_CURRENT_EVENT_ARGS_SPEC", default=None
+)
 
 if TYPE_CHECKING:
     from reflex_components_core.core._upload import UploadChunkIterator, UploadFile
@@ -3054,8 +3058,14 @@ def call_event_fn(
     _check_no_required_keyword_only(fn, parameters, key)
     check_fn_match_arg_spec(fn, parameters, parsed_args, key=key)
 
-    # Call the function with as many of the parsed args as it takes.
-    out = fn(*parsed_args[: _max_positional_args(parameters)])
+    # Keep the trigger spec available to memo placeholders: matching specs
+    # already produced the values their caller expects, while distinct specs
+    # must still transform the trigger's output.
+    token = _CURRENT_EVENT_ARGS_SPEC.set(arg_spec)
+    try:
+        out = fn(*parsed_args[: _max_positional_args(parameters)])
+    finally:
+        _CURRENT_EVENT_ARGS_SPEC.reset(token)
 
     def _dispatch_mixed_event_var(event_like_var: Var) -> FunctionVar:
         """Wrap a mixed event-like Var into a callable frontend dispatcher.
@@ -3916,6 +3926,7 @@ class EventNamespace:
     BACKGROUND_TASK_MARKER = BACKGROUND_TASK_MARKER
     SUPERSEDES_MARKER = SUPERSEDES_MARKER
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
+    _CURRENT_EVENT_ARGS_SPEC = _CURRENT_EVENT_ARGS_SPEC
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
     _UNDECORATED_STATE_METHOD_HINT = _UNDECORATED_STATE_METHOD_HINT

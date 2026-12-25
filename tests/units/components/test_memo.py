@@ -28,7 +28,7 @@ from reflex_base.components.memo import (
     memo_tag,
     registration_owner,
 )
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec
+from reflex_base.event import EventChain, EventHandler, EventSpec, no_args_event_spec
 from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
@@ -1708,8 +1708,11 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert isinstance(component.event_triggers["event"], EventChain)
 
 
-def test_component_memo_event_handler_applies_spec_once_when_called_from_lambda():
-    """A lambda calling an event-handler prop forwards its already-parsed value."""
+@pytest.mark.parametrize("forwarding", ["direct", "lambda", "lambda_list"])
+def test_component_memo_event_handler_forwards_parsed_spec_output(
+    forwarding: str,
+):
+    """Direct and lambda forwarding pass the event spec's output to the handler."""
 
     class State(rx.State):
         @rx.event
@@ -1720,13 +1723,214 @@ def test_component_memo_event_handler_applies_spec_once_when_called_from_lambda(
     def pad(
         on_press: rx.EventHandler[rx.event.pointer_event_spec],
     ) -> rx.Component:
-        return rx.box("press", on_click=lambda info: on_press(info))
+        if forwarding == "lambda":
+            return rx.box("press", on_click=lambda info: on_press(info))
+        if forwarding == "lambda_list":
+            return rx.box("press", on_click=[lambda info: on_press(info)])
+        return rx.box("press", on_click=on_press)
 
     component = pad(on_press=State.pressed)
-    handler_name = format_utils.format_event_handler(State.pressed)
+    event_chain = component.event_triggers["onPress"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.pressed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
 
     assert component.render()["props"] == [
         f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["info"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+
+def test_nested_component_memo_forwards_event_handler_output_once():
+    """Nested component memos preserve the parsed event value."""
+
+    class State(rx.State):
+        @rx.event
+        def pressed(self, info: rx.event.PointerEventInfo):
+            pass
+
+    @rx.memo
+    def inner(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return rx.box("press", on_click=lambda info: on_press(info))
+
+    @rx.memo
+    def outer(
+        on_press: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return inner(on_press=on_press)
+
+    component = outer(on_press=State.pressed)
+    event_chain = component.event_triggers["onPress"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.pressed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+
+    assert component.render()["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["info"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+
+def test_component_memo_preserves_alternative_event_handler_specs():
+    """Multiple EventHandler specs remain available when binding the prop."""
+
+    class State(rx.State):
+        @rx.event
+        def pressed(self):
+            pass
+
+    @rx.memo
+    def pad(
+        on_press: rx.EventHandler[
+            rx.event.pointer_event_spec,
+            rx.event.no_args_event_spec,
+        ],
+    ) -> rx.Component:
+        return rx.box("press", on_click=on_press)
+
+    component = pad(on_press=State.pressed)
+    event_chain = component.event_triggers["onPress"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.pressed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+
+    assert component.render()["props"] == [
+        f'onPress:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{  }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+
+def test_component_memo_forwards_all_values_from_multi_value_event_spec():
+    """Event-handler placeholders forward every value produced by their spec."""
+
+    class State(rx.State):
+        @rx.event
+        def pressed(self, key: str, info: rx.event.KeyInputInfo):
+            pass
+
+    @rx.memo
+    def key_pad(
+        on_key: rx.EventHandler[rx.event.key_event],
+    ) -> rx.Component:
+        return rx.input(on_key_down=on_key)
+
+    component = key_pad(on_key=State.pressed)
+    event_chain = component.event_triggers["onKey"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.pressed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+    definition = MEMOS["KeyPad", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+
+    assert definition.component.render()["props"] == [
+        'onKeyDown:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (onKeyRxMemo(_e?.["key"], ({ ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], ["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"] })))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    ]
+    assert component.render()["props"] == [
+        f'onKey:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["key"] : _ev_0, ["info"] : _ev_1 }}), ({{  }})))], [_ev_0, _ev_1], ({{  }}))))'
+    ]
+
+
+def test_component_memo_event_handler_preserves_body_values():
+    """Event-handler props still forward values supplied by the memo body."""
+
+    class State(rx.State):
+        @rx.event
+        def picked(self, value: str):
+            pass
+
+    @rx.memo
+    def picker(
+        item_id: rx.Var[str],
+        on_pick: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+    ) -> rx.Component:
+        return rx.button("pick", on_click=on_pick(item_id))
+
+    component = picker(item_id="item-1", on_pick=State.picked)
+    event_chain = component.event_triggers["onPick"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.picked.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+
+    assert component.render()["props"] == [
+        'itemId:"item-1"',
+        f'onPick:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))',
+    ]
+
+
+@pytest.mark.parametrize("forward_through_lambda", [False, True])
+def test_component_memo_input_event_handler_forwards_parsed_value(
+    forward_through_lambda: bool,
+):
+    """An input event's parsed string is not treated as a raw DOM event again."""
+
+    class State(rx.State):
+        @rx.event
+        def changed(self, value: str):
+            pass
+
+    @rx.memo
+    def text_input(
+        on_change: rx.EventHandler[rx.event.input_event],
+    ) -> rx.Component:
+        if forward_through_lambda:
+            return rx.input(on_change=lambda value: on_change(value))
+        return rx.input(on_change=on_change)
+
+    component = text_input(on_change=State.changed)
+    event_chain = component.event_triggers["onChange"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.changed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+
+    assert component.render()["props"] == [
+        f'onChange:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+    ]
+
+
+def _uppercase_event_spec(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+    return (value.to(str).upper(),)
+
+
+def test_component_memo_composes_different_event_handler_spec_after_trigger_spec():
+    """A distinct memo handler spec transforms the trigger's parsed output."""
+
+    class State(rx.State):
+        @rx.event
+        def changed(self, value: str):
+            pass
+
+    @rx.memo
+    def text_input(
+        on_change: rx.EventHandler[_uppercase_event_spec],
+    ) -> rx.Component:
+        return rx.input(on_change=lambda value: on_change(value))
+
+    component = text_input(on_change=State.changed)
+    event_chain = component.event_triggers["onChange"]
+    assert isinstance(event_chain, EventChain)
+    event_spec = event_chain.events[0]
+    assert isinstance(event_spec, EventSpec)
+    assert event_spec.handler.fn is State.changed.fn
+    handler_name = format_utils.format_event_handler(event_spec.handler)
+    definition = MEMOS["TextInput", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+
+    assert definition.component.render()["props"] == [
+        'onChange:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (onChangeRxMemo(_e?.["target"]?.["value"].toUpperCase()))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    ]
+    assert component.render()["props"] == [
+        f'onChange:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
     ]
 
 
