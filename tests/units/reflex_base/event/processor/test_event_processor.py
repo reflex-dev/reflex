@@ -2317,6 +2317,103 @@ async def test_bare_handler_returned_future_is_awaited(
         assert await event_future == 11
 
 
+@pytest.mark.parametrize(
+    ("await_child", "failure_timing"),
+    [(False, None), (True, None), (True, "after_cancel"), (True, "before_resume")],
+)
+async def test_detached_event_survives_superseding_parent(
+    await_child: bool,
+    failure_timing: str | None,
+    processor: EventProcessor,
+    token: str,
+):
+    """A handler marked detached=True outlives an actively superseded parent chain (#7239).
+
+    Args:
+        await_child: Whether the parent awaits the detached handler.
+        failure_timing: When the child fails relative to the parent cancellation.
+        processor: The event processor fixture.
+        token: The client token.
+    """
+    parent_a_waiting = asyncio.Event()
+    detached_started = asyncio.Event()
+    release_detached = asyncio.Event()
+    results: list[str] = []
+    reported: list[tuple[Exception, str]] = []
+
+    def report(error: Exception) -> None:
+        reported.append((error, traceback.extract_tb(error.__traceback__)[-1].name))
+
+    processor.backend_exception_handler = report
+    failure = ValueError("detached failure")
+    waiter: asyncio.Task | None = None
+
+    async def detached_job() -> None:
+        if failure_timing == "before_resume":
+            # Fail first, then cancel the caller before it receives the exception.
+            assert waiter is not None
+            cancel = waiter.cancel
+            processor._futures[EventContext.get().txid].add_done_callback(
+                lambda _: cancel()
+            )
+        detached_started.set()
+        await release_detached.wait()
+        results.append("detached_done")
+        if failure_timing:
+            raise failure
+
+    async def on_load(page: str) -> None:
+        nonlocal waiter
+        if page == "a":
+            waiter = asyncio.current_task()
+            parent_a_waiting.set()
+            try:
+                if await_child:
+                    await detached_handler()
+                else:
+                    await EventContext.get().enqueue(
+                        Event.from_event_type(detached_handler())[0]
+                    )
+                    await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                results.append("parent_a_cancelled")
+                raise
+
+    on_load._reflex_supersedes = True  # type: ignore[attr-defined]
+    on_load._reflex_background_task = True  # type: ignore[attr-defined]
+    detached_job._reflex_background_task = True  # type: ignore[attr-defined]
+    detached_job._reflex_detached = True  # type: ignore[attr-defined]
+    on_load_handler = EventHandler(fn=on_load)
+    detached_handler = EventHandler(fn=detached_job)
+    RegistrationContext.register_event_handler(on_load_handler)
+    RegistrationContext.register_event_handler(detached_handler)
+
+    processor.configure()
+    async with processor as ep:
+        first = await ep.enqueue(token, Event.from_event_type(on_load_handler("a"))[0])
+        await asyncio.wait_for(parent_a_waiting.wait(), timeout=1)
+        await asyncio.wait_for(detached_started.wait(), timeout=1)
+        assert first.children == []
+
+        if failure_timing != "before_resume":
+            second = await ep.enqueue(
+                token, Event.from_event_type(on_load_handler("b"))[0]
+            )
+            await asyncio.wait_for(second.wait_all(), timeout=1)
+            assert first.cancelled()
+        release_detached.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(first, timeout=1)
+        await asyncio.wait_for(ep.join(), timeout=1)
+
+    assert results == (
+        ["detached_done", "parent_a_cancelled"]
+        if failure_timing == "before_resume"
+        else ["parent_a_cancelled", "detached_done"]
+    )
+    assert reported == ([(failure, "detached_job")] if failure_timing else [])
+
+
 class _FakeEventNamespace:
     """Records the updates sent to the clients it reports as connected."""
 

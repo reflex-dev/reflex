@@ -8552,7 +8552,7 @@ def test_wrapper_above_rx_event_is_deprecated_and_still_runs() -> None:
                 self.x += by
 
             @_logged
-            @rx.event(background=True)
+            @rx.event(background=True, detached=True)
             async def bg(self):
                 pass
 
@@ -8569,6 +8569,7 @@ def test_wrapper_above_rx_event_is_deprecated_and_still_runs() -> None:
         assert handler._get_type_hints()["by"] is int
         assert handler.fn.__module__ == __name__
         assert WrappedState.bg.is_background  # pyright: ignore [reportAttributeAccessIssue]
+        assert WrappedState.event_handlers["bg"].detached
         state = WrappedState()
         # The wrapper calls the inner handler with the instance, like on main.
         handler.fn(state, 2)

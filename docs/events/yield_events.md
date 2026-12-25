@@ -197,3 +197,9 @@ can be passed to a React prop that expects an async callback. See
 - When the handler is cancelled, the stream ends normally with the values sent so far. When the connection drops before the handler finishes, the stream rejects.
 - In production, a rejected stream says only "Contact the website administrator."; the details are in the backend logs.
 ```
+
+## Independent event chains
+
+Use `@rx.event(detached=True)` when a child event should keep running after its parent is cancelled or superseded. Detached work also survives a client disconnect, so give long-running jobs a stopping condition.
+
+Yield or return the detached handler to start a separate event chain. A background handler can also await it outside `async with self`. Cancelling the caller stops the wait and leaves the detached handler running. Awaiting it while holding the state lock raises `EventHandlerTypeError` because the separate chain needs that lock.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from collections.abc import Callable
 from typing import Any
 
 
@@ -51,6 +52,11 @@ class EventFuture(asyncio.Future):
     # handler with no state lock held), so an exception the event raises is
     # the caller's to handle rather than the backend exception handler's.
     awaited: bool = dataclasses.field(default=False, repr=False)
+
+    # Set only between a handler failing and its waiter receiving the error.
+    _report_if_abandoned: Callable[[], bool] | None = dataclasses.field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         """Call Future.__init__ for the EventFuture."""
