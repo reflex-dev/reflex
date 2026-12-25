@@ -61,30 +61,143 @@ def test_testing_module_does_not_import_uvicorn_at_module_load():
     assert "uvicorn" not in reflex_testing.__dict__
 
 
-def test_prod_backend_restart_preserves_settings(tmp_path, monkeypatch, mocker):
+@pytest.mark.parametrize("previous", [None, "0", "true"])
+def test_prod_backend_restart_preserves_settings(
+    tmp_path, monkeypatch, mocker, previous
+):
     """Rebinding a production backend preserves workers and compile suppression.
 
     Args:
         tmp_path: Temporary directory for the harness.
         monkeypatch: Pytest fixture for temporary environment changes.
         mocker: Fixture for mocking backend startup and worker settings.
+        previous: The original raw value of the compile suppression flag.
     """
-    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "false")
-    assert not environment.REFLEX_SKIP_COMPILE.get()
+    name = environment.REFLEX_SKIP_COMPILE.name
+    if previous is None:
+        monkeypatch.delenv(name, raising=False)
+    else:
+        monkeypatch.setenv(name, previous)
     harness = AppHarnessProd.create(root=tmp_path)
     harness.app_asgi = mock.AsyncMock()
     uvicorn = mocker.patch("reflex.testing._get_uvicorn").return_value
     thread = mocker.patch("reflex.testing.threading.Thread").return_value
     mocker.patch("reflex.utils.processes.get_num_workers", return_value=3)
-    harness._start_backend(port=8123)
+
+    def start_thread():
+        """Check the working directory before the worker can run."""
+        assert harness.app_path.samefile(".")
+
+    thread.start.side_effect = start_thread
+
+    config = mocker.patch("reflex.testing.get_config").return_value
+
+    def poll_for_servers(timeout):
+        """Check that compilation is suppressed during backend startup.
+
+        Args:
+            timeout: The backend startup timeout.
+
+        Returns:
+            A socket bound to the requested port.
+        """
+        assert harness.app_path.samefile(".")
+        assert timeout == 10
+        assert environment.REFLEX_SKIP_COMPILE.get() is True
+        return mock.Mock(getsockname=lambda: ("127.0.0.1", 8123))
+
+    poll = mocker.patch.object(
+        AppHarness, "_poll_for_servers", side_effect=poll_for_servers
+    )
+    harness._start_backend(port=8123, timeout=10)
     uvicorn.Config.assert_called_once_with(
         app=harness.app_asgi,
         host="127.0.0.1",
         port=8123,
         workers=3,
     )
-    assert environment.REFLEX_SKIP_COMPILE.get()
     thread.start.assert_called_once()
+    assert os.environ.get(name) == previous
+    poll.assert_called_once_with(timeout=10)
+    assert config.api_url == "http://127.0.0.1:8123"
+
+
+def test_prod_frontend_export_restores_skip_compile(tmp_path, monkeypatch, mocker):
+    """Allow frontend compilation and restore the inherited flag even on failure.
+
+    Args:
+        tmp_path: Temporary directory for the harness.
+        monkeypatch: Fixture for setting the inherited compile flag.
+        mocker: Fixture for isolating frontend startup.
+    """
+    flag = environment.REFLEX_SKIP_COMPILE
+    monkeypatch.setenv(flag.name, "true")
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    mocker.patch("reflex.testing._get_uvicorn")
+    mocker.patch("reflex.testing.threading.Thread")
+    mocker.patch("reflex.testing.get_config")
+    poll = mocker.patch.object(AppHarness, "_poll_for_servers")
+    poll.return_value.getsockname.return_value = ("127.0.0.1", 8123)
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+
+    def export_frontend(**kwargs):
+        """Check compilation at export time, then simulate a failed build.
+
+        Args:
+            **kwargs: Export settings.
+        """
+        assert flag.get() is False
+        msg = "export failed"
+        raise RuntimeError(msg)
+
+    mocker.patch("reflex.testing.export", side_effect=export_frontend)
+    harness._start_backend()
+    with pytest.raises(RuntimeError, match="export failed"):
+        harness._start_frontend()
+    assert os.environ[flag.name] == "true"
+    poll.assert_called_once_with(timeout=30)
+
+
+def test_prod_backend_exits_before_binding(tmp_path, monkeypatch, mocker):
+    """An exited worker releases compile suppression without a polling delay."""
+    flag = environment.REFLEX_SKIP_COMPILE
+    monkeypatch.setenv(flag.name, "0")
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    uvicorn = mocker.patch("reflex.testing._get_uvicorn").return_value
+    uvicorn.Server.return_value.servers = []
+    thread = mocker.patch("reflex.testing.threading.Thread").return_value
+    thread.is_alive.return_value = False
+    sleep = mocker.patch("reflex.testing.time.sleep", side_effect=AssertionError)
+
+    with pytest.raises(RuntimeError, match=r"^Backend exited before listening[.]$"):
+        harness._start_backend(port=8123)
+    sleep.assert_not_called()
+    assert os.environ[flag.name] == "0"
+
+
+def test_prod_backend_failure_restores_skip_compile(tmp_path, monkeypatch, mocker):
+    """Restore the original flag if backend startup fails before polling.
+
+    Args:
+        tmp_path: Temporary directory for the harness.
+        monkeypatch: Pytest fixture for temporary environment changes.
+        mocker: Pytest fixture for mocking backend startup.
+    """
+    name = environment.REFLEX_SKIP_COMPILE.name
+    monkeypatch.setenv(name, "0")
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    error = RuntimeError("backend startup failed")
+    mocker.patch("reflex.testing._get_uvicorn", side_effect=error)
+
+    with pytest.raises(RuntimeError) as exc:
+        harness._start_backend()
+
+    assert exc.value is error
+    assert os.environ.get(name) == "0"
 
 
 @pytest.mark.skip("Slow test that makes network requests.")

@@ -524,8 +524,7 @@ def test_session_backend_restart(backend_path_app: AppHarness, page: Page):
     namespace = backend_path_app.app_instance.event_namespace
     assert namespace is not None
     namespace._token_manager = TokenManager.create()
-    backend_path_app._start_backend(port=port)
-    backend_path_app._poll_for_servers(timeout=10)
+    backend_path_app._start_backend(port=port, timeout=10)
     page.click("#bump-btn")
     expect(page.locator("#counter")).to_have_text("2", timeout=15000)
     expect(page.locator("#token")).to_have_value(token)
