@@ -3,7 +3,11 @@
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var
-from reflex_components_moment.moment import Moment, MomentProvider
+from reflex_components_moment.moment import (
+    _ALL_LOCALE_MODULES,  # pyright: ignore[reportAttributeAccessIssue]
+    Moment,
+    MomentProvider,
+)
 
 MOMENT_IMPORT = {"moment@2.31.0": ImportVar(tag="moment", is_default=True)}
 RESET = ['moment.locale("en");']
@@ -23,11 +27,11 @@ def test_default_locale_keeps_moment_lazy():
     [
         (Moment, "fr", "moment/locale/fr"),
         (MomentProvider, "fr", "moment/locale/fr"),
-        (Moment, Var(_js_expr="selectedLocale", _var_type=str), "moment/min/locales"),
+        (Moment, Var(_js_expr="selectedLocale", _var_type=str), _ALL_LOCALE_MODULES),
         (
             MomentProvider,
             Var(_js_expr="selectedLocale", _var_type=str),
-            "moment/min/locales",
+            _ALL_LOCALE_MODULES,
         ),
     ],
 )

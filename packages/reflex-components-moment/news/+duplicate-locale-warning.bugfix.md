@@ -1,0 +1,1 @@
+Stop Moment's `defineLocale` deprecation warning when an app uses both literal and reactive `locale` values. A reactive `locale` now imports each locale module separately instead of the combined `moment/min/locales`.
