@@ -695,29 +695,41 @@ class ValuePatch {
   }
 }
 
-// The revision held of each large var, by its full name, or null while the
-// whole value was asked for again.
-/** @type {Map<string, number | null>} */
+// The revision held of each large var, by its full name.
+/** @type {Map<string, number>} */
 const varRevisions = new Map();
+
+// When the whole value of a var was last asked for, until it arrives.
+/** @type {Map<string, number>} */
+const varRequests = new Map();
+
+// Ask again if a value has not arrived after this many milliseconds, as when the
+// backend failed to answer. Its later patches are of no use without it.
+const RESEND_AFTER = 5000;
 
 /**
  * Add the patches of an update to its delta.
  * @param {any} update The update from the backend.
+ * @param {(substate: string) => boolean} isKnown Whether the page has a substate.
+ * The others are left out of the state, so nothing is held of them.
  * @returns {[Record<string, any> | undefined, string[]]} The delta to apply,
- * and the vars whose patch was made for a value this page does not hold.
+ * and the vars to ask for, as their patch was made for a value this page does
+ * not hold.
  */
-const readDelta = (update) => {
+const readDelta = (update, isKnown) => {
   let { delta } = update;
   /** @type {string[]} */
   const missed = [];
-  if (varRevisions.size > 0) {
+  if (varRevisions.size > 0 || varRequests.size > 0) {
     for (const substate in delta) {
       for (const key in delta[substate]) {
         varRevisions.delete(`${substate}.${key}`);
+        varRequests.delete(`${substate}.${key}`);
       }
     }
   }
   for (const substate in update.revisions) {
+    if (!isKnown(substate)) continue;
     for (const key in update.revisions[substate]) {
       varRevisions.set(`${substate}.${key}`, update.revisions[substate][key]);
     }
@@ -727,16 +739,20 @@ const readDelta = (update) => {
   }
   delta = { ...delta };
   for (const substate in update.patches) {
+    if (!isKnown(substate)) continue;
     const values = { ...delta[substate] };
     for (const key in update.patches[substate]) {
       const name = `${substate}.${key}`;
       const [base, revision, removed, changed] = update.patches[substate][key];
-      const held = varRevisions.get(name);
-      if (held === base) {
+      if (varRevisions.get(name) === base) {
         varRevisions.set(name, revision);
         values[key] = new ValuePatch(removed, changed);
-      } else if (held !== null) {
-        varRevisions.set(name, null);
+        continue;
+      }
+      varRevisions.delete(name);
+      const asked = varRequests.get(name);
+      if (asked === undefined || Date.now() - asked > RESEND_AFTER) {
+        varRequests.set(name, Date.now());
         missed.push(name);
       }
     }
@@ -2202,7 +2218,10 @@ export const connect = async (
 
   // On each received message, queue the updates and events.
   socket.current.on("event", (update) => {
-    const [received, missed] = readDelta(update);
+    const [received, missed] = readDelta(
+      update,
+      (substate) => typeof dispatch[substate] === "function",
+    );
     if (missed.length > 0) {
       queueEvents(
         [ReflexEvent(app.resend_vars_event, { vars: missed })],

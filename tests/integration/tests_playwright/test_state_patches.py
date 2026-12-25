@@ -42,6 +42,12 @@ def StatePatchesApp():
             self.rows.pop(0)
 
         @rx.event
+        def edit_outside(self):
+            row = self.rows.pop()
+            row["name"] = f"{row['name']}#"
+            self.rows.append(row)
+
+        @rx.event
         def edit_table(self):
             self.table["k3"] = -1
             del self.table["k0"]
@@ -61,6 +67,7 @@ def StatePatchesApp():
             rx.el.button("edit", id="edit", on_click=PatchesState.edit),
             rx.el.button("insert", id="insert", on_click=PatchesState.insert),
             rx.el.button("remove", id="remove", on_click=PatchesState.remove),
+            rx.el.button("outside", id="outside", on_click=PatchesState.edit_outside),
             rx.el.button("table", id="edit-table", on_click=PatchesState.edit_table),
             rx.el.button(
                 "background", id="bg", on_click=PatchesState.edit_in_background
@@ -206,6 +213,10 @@ def test_changes_arrive_as_patches(wire: Wire, page: Page) -> None:
     page.click("#bg")
     expect(rows.nth(6)).to_have_text("row 6???")
     assert wire.take() == [PATCHED_ROWS] * 3
+
+    page.click("#outside")
+    expect(rows.nth(199)).to_have_text("row 199#")
+    assert wire.take() == [PATCHED_ROWS]
 
     page.click("#edit-table")
     entries = page.locator("#table li")

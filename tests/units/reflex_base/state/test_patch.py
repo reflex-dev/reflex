@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.event.context import EventContext
 from reflex_base.state import patch
 from reflex_base.state.delta import _suppress_delta_recording
 from reflex_base.utils.format import json_dumps
@@ -348,9 +349,16 @@ def test_browser_matches_after_change_that_is_hard_to_describe(
     assert browser.missed == []
 
 
+@pytest.mark.parametrize("mode", ["dev", "prod"])
 @pytest.mark.parametrize("seed", range(20))
-def test_random_changes_keep_browser_in_sync(seed: int) -> None:
+def test_random_changes_keep_browser_in_sync(
+    seed: int,
+    mode: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Random sequences of changes, storage round trips included, never diverge."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", mode)
     rng = random.Random(seed)
     state = PatchState()
     patch.set_enabled(state, True)
@@ -363,7 +371,20 @@ def test_random_changes_keep_browser_in_sync(seed: int) -> None:
         rows, table = state.rows, state.table
         i, j = rng.randrange(len(rows)), rng.randrange(len(rows))
         key = rng.choice(list(table))
+
+        def move_changed_row() -> None:
+            row = rows.pop(i)
+            row["id"] = rng.random()
+            rows.insert(rng.choice([i, j]), row)
+
+        def move_changed_value() -> None:
+            value = table.pop(key)
+            value["id"] = rng.random()
+            table[key] = value
+
         return [
+            move_changed_row,
+            move_changed_value,
             lambda: rows[i].update(id=rng.random()),
             lambda: rows[i]["tags"].append("b"),
             lambda: rows.insert(i, {"id": rng.random(), "tags": []}),
@@ -398,6 +419,7 @@ def test_random_changes_keep_browser_in_sync(seed: int) -> None:
             state = pickle.loads(pickle.dumps(state))
     assert browser.missed == []
     assert patched > 10
+    assert caplog.messages == []
 
 
 def test_not_patched_unless_enabled() -> None:
@@ -414,7 +436,7 @@ def test_not_patched_unless_enabled() -> None:
             }
         }
     }
-    assert patch._REVISIONS not in state.__dict__
+    assert patch.REVISIONS_KEY not in state.__dict__
 
 
 def test_disabling_sends_whole_values(state: PatchState, browser: Browser) -> None:
@@ -484,6 +506,223 @@ async def test_discarded_update_is_not_taken_for_sent(
     assert held(browser, "rows") == encoded(state.rows)
 
 
+def _filtered(self: PatchState, get_delta: Callable[[PatchState], Any]) -> Any:
+    delta = get_delta(self)
+    for values in delta.values():
+        if "rows_rx_state_" in values:
+            values["rows_rx_state_"].pop(0)
+    return delta
+
+
+async def test_value_edited_by_override_is_sent_whole_later(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row that `get_delta` takes out is not taken for one the browser holds."""
+    get_delta = PatchState.get_delta
+    monkeypatch.setattr(
+        PatchState, "get_delta", lambda self: _filtered(self, get_delta)
+    )
+    for i in (1, 2):
+        state.rows[i]["id"] = -1
+        browser.receive(await _resolved(state))
+        assert held(browser, "rows") == encoded(state.rows[1:])
+    assert browser.missed == []
+
+
+async def test_change_made_while_resolving_is_sent(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An async computed var that changes a var is not ahead of the browser."""
+
+    async def change() -> int:  # noqa: RUF029
+        state.rows.append({"id": "late"})
+        state.rows[1]["id"] = "late"
+        return 1
+
+    get_delta = PatchState.get_delta
+
+    def with_async_var(self: PatchState) -> Any:
+        delta = get_delta(self)
+        delta[PatchState.get_full_name()]["extra"] = change()
+        return delta
+
+    monkeypatch.setattr(PatchState, "get_delta", with_async_var)
+    state.rows[0]["id"] = -1
+    browser.receive(await _resolved(state))
+    monkeypatch.undo()
+    assert held(browser, "rows") == encoded(state.rows)
+    state.rows[2]["id"] = -1
+    browser.receive(await _resolved(state))
+    assert held(browser, "rows") == encoded(state.rows)
+    assert browser.missed == []
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        ("rows", lambda s, item: s.rows.append(item)),
+        ("rows", lambda s, item: s.rows.extend([item])),
+        ("rows", lambda s, item: s.rows.extend(iter([item]))),
+        ("rows", lambda s, item: s.rows.__iadd__([item])),
+        ("rows", lambda s, item: s.rows.insert(len(s.rows), item)),
+        ("rows", lambda s, item: s.rows.__setitem__(slice(59, 60), [item])),
+        ("table", lambda s, item: s.table.update({"k59": item})),
+        ("table", lambda s, item: s.table.update(k59=item)),
+        ("table", lambda s, item: s.table.__setitem__("k59", item)),
+        ("table", lambda s, item: s.table.setdefault("k59", item)),
+    ],
+)
+def test_item_taken_out_changed_and_put_back_is_sent(
+    state: PatchState,
+    browser: Browser,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    change: Callable[[PatchState, Any], Any],
+) -> None:
+    """`pop` returns the plain item, so changes to it are not recorded one by one."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    item = state.rows.pop() if name == "rows" else state.table.pop("k59")
+    item["id"] = "changed"
+    change(state, item)
+    message = send(state, browser)
+    assert "patches" in message
+    assert held(browser, name) == encoded(getattr(state, name))
+    assert browser.missed == []
+
+
+def test_item_listed_twice_is_sent_twice(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An item read from the state and added again is the same item."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    state.rows.append(state.rows[3])
+    state.table["again"] = state.table["k3"]
+    send(state, browser)
+    state.rows[3]["id"] = "changed"
+    state.table["k3"]["id"] = "changed"
+    assert set(send(state, browser)) == {"delta", "patches"}
+    assert held(browser, "rows") == encoded(state.rows)
+    assert held(browser, "table") == encoded(state.table)
+
+
+def test_filtered_items_are_still_patched(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list made of items read from the state takes patches like any other."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    state.rows = [row for row in state.rows if row["id"] != 1]
+    send(state, browser)
+    state.rows[0]["id"] = "changed"
+    assert set(send(state, browser)) == {"delta", "patches"}
+    assert held(browser, "rows") == encoded(state.rows)
+
+
+def test_item_changed_in_a_copy_and_set_is_sent(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Setting an item sends it, also if it is the object that was there."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    row = state.rows.copy()[3]
+    row["id"] = "changed"
+    state.rows[3] = row
+    assert "patches" in send(state, browser)
+    assert held(browser, "rows") == encoded(state.rows)
+
+
+def test_revision_does_not_depend_on_the_seed_of_the_app() -> None:
+    """An app that seeds `random` does not give two values the same revision."""
+    revisions = set()
+    for _ in range(2):
+        random.seed(7)
+        state = PatchState()
+        patch.set_enabled(state, True)
+        state.numbers = list(range(SIZE))
+        message = json.loads(json_dumps(StateUpdate(delta=state.get_delta())))
+        revisions.add(
+            message["revisions"][PatchState.get_full_name()]["numbers_rx_state_"]
+        )
+    assert len(revisions) == 2
+
+
+def test_disabling_is_saved_for_a_state_without_revisions() -> None:
+    """A state that only remembers that patches are on is saved when they are not."""
+    root = SharedParent()
+    patch.set_enabled(root, True)
+    child = root.get_substate([PlainRows.get_name()])
+    assert isinstance(child, PlainRows)
+    child.rows = list(range(SIZE))
+    root.get_delta()
+    root._clean()
+    child.rows.append(1)
+    child._was_touched = False
+    patch.set_enabled(root, False)
+    assert child._was_touched
+
+
+def test_restart_keeps_the_choice(state: PatchState, browser: Browser) -> None:
+    """A browser sent a snapshot without revisions still gets patches after it."""
+    patch.restart(state)
+    for expected in ({"delta", "revisions"}, {"delta", "patches"}):
+        state.rows[0]["id"] = -1
+        assert set(send(state, browser)) == expected
+        assert held(browser, "rows") == encoded(state.rows)
+    patch.set_enabled(state, False)
+    patch.restart(state)
+    state.rows[0]["id"] = -2
+    assert set(send(state, browser)) == {"delta"}
+
+
+def test_late_update_replaces_the_one_it_was_made_for(
+    state: PatchState, browser: Browser
+) -> None:
+    """A patch of a value that was not sent yet is sent as the whole value."""
+    state.rows = [{"id": i} for i in range(SIZE)]
+    delta = state.get_delta()
+    state.rows[0]["id"] = -1
+    patch.merge_late(delta, state.get_delta())
+    state._clean()
+    message = browser.receive(StateUpdate(delta=delta))
+    assert "patches" not in message
+    assert held(browser, "rows") == encoded(state.rows)
+    state.rows[1]["id"] = -1
+    assert "patches" in send(state, browser)
+    assert held(browser, "rows") == encoded(state.rows)
+
+
+def test_snapshot_of_unknown_states_is_left_alone(state: PatchState) -> None:
+    """An override may add entries that no state of the tree stands for."""
+    name = PatchState.get_full_name()
+    delta = {
+        f"{name}.missing.child": {"rows_rx_state_": state.rows},
+        "other": {"rows_rx_state_": state.rows},
+        name: {"numbers_rx_state_": vars(state)["numbers"]},
+    }
+    patch.track_snapshot(state, delta)
+    assert {
+        state_name: [type(value) for value in values.values()]
+        for state_name, values in delta.items()
+    } == {
+        f"{name}.missing.child": [type(state.rows)],
+        "other": [type(state.rows)],
+        name: [patch.OutgoingList],
+    }
+
+
+def test_field_may_have_any_name() -> None:
+    """What patches keep with a state cannot be mistaken for a field of an app."""
+
+    class NamedState(BaseState):
+        _patch_revisions: dict[str, int] = {"mine": 1}
+        rows: list[int] = []
+
+    state = NamedState()
+    patch.set_enabled(state, True)
+    state._patch_revisions = {"mine": 2}
+    state.rows = list(range(SIZE))
+    state.get_delta()
+    assert state._patch_revisions == {"mine": 2}
+
+
 def test_client_storage_is_sent_whole() -> None:
     """The browser writes the value it receives to its storage, never a patch."""
 
@@ -548,8 +787,28 @@ def test_unrecorded_change_is_reported_in_development(
     ]
 
 
+def test_unrecorded_change_is_reported_after_a_reload(
+    state: PatchState, browser: Browser, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A state stored between events is checked like one kept in memory."""
+    state = pickle.loads(pickle.dumps(state))
+    vars(state)["rows"][5]["id"] = "hidden"
+    state.rows[0]["id"] = -1
+    with caplog.at_level(logging.ERROR, logger=patch.__name__):
+        message = send(state, browser)
+    assert "patches" not in message
+    assert held(browser, "rows") == encoded(state.rows)
+    assert len(caplog.messages) == 1
+
+
 class SharedParent(BaseState):
     """The root of a state tree with a shared state in it."""
+
+
+class PlainRows(SharedParent):
+    """A state below the root."""
+
+    rows: list[int] = []
 
 
 class SharedRows(SharedParent):
@@ -578,11 +837,27 @@ class ResendState(State):
     """A state reachable from the internal event states."""
 
     rows: list[int] = []
+    stored: str = rx.LocalStorage("", sync=True)
     _secret: list[int] = []
 
+    @rx.var
+    def total(self) -> int:
+        """A var that depends on the rows.
 
-async def test_resend_vars_sends_whole_value() -> None:
-    """A browser that missed a patch gets the var, and nothing it may not have."""
+        Returns:
+            The number of rows.
+
+        Raises:
+            ValueError: Once the rows are marked as broken.
+        """
+        if self._secret:
+            msg = "broken"
+            raise ValueError(msg)
+        return len(self.rows)
+
+
+async def test_resend_vars_sends_whole_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A browser that missed a patch gets the var, and nothing it did not ask for."""
     root = State()
     patch.set_enabled(root, True)
     state = await root.get_state(ResendState)
@@ -592,11 +867,34 @@ async def test_resend_vars_sends_whole_value() -> None:
     state.rows.append(1)
     root.get_delta()
     root._clean()
+    # The computed var would fail if it was computed again for this.
+    vars(state)["_secret"].append(1)
     internal = await root.get_state(UpdateVarsInternalState)
     name = ResendState.get_full_name()
-    await internal.resend_vars([f"{name}.rows_rx_state_", f"{name}._secret"])
-    message = json.loads(json_dumps(StateUpdate(delta=root.get_delta())))
-    assert "patches" not in message
-    assert message["delta"][name] == {"rows_rx_state_": [*range(SIZE), 1]}
-    assert set(message["revisions"]) == {name}
-    assert "_secret" not in state.dirty_vars
+    emitted = []
+
+    class Context:
+        emit_delta_impl = True
+
+        async def emit_delta(self, delta: Any) -> None:
+            emitted.append(json.loads(json_dumps(StateUpdate(delta=delta))))
+
+    monkeypatch.setattr(EventContext, "get", Context)
+    await internal.resend_vars([
+        f"{name}.gone.rows_rx_state_",
+        "nothing",
+        f"{name}.gone_rx_state_",
+        f"{name}.stored_rx_state_",
+        f"{name}._secret",
+    ])
+    assert emitted == []
+    await internal.resend_vars([f"{name}.rows_rx_state_"])
+    assert emitted == [
+        {
+            "delta": {name: {"rows_rx_state_": [*range(SIZE), 1]}},
+            "revisions": {
+                name: {"rows_rx_state_": vars(state)[patch.REVISIONS_KEY]["rows"]}
+            },
+        }
+    ]
+    assert not state.dirty_vars

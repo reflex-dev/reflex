@@ -13,12 +13,15 @@ import dataclasses
 import functools
 import hashlib
 import logging
-import random
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import secrets
+from collections.abc import Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from itertools import chain, compress, count
-from operator import is_not
+from operator import is_, is_not
 from typing import TYPE_CHECKING, Any, get_args, get_type_hints
+
+from typing_extensions import TypeIs
+from wrapt import ObjectProxy
 
 from reflex_base import constants
 from reflex_base.constants.state import FIELD_MARKER
@@ -33,8 +36,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The instance dict key of the revisions, by var name. It is stored with the
-# state, and only present once a browser that applies patches has hydrated.
-_REVISIONS = "_patch_revisions"
+# state, and only present once a browser that applies patches has hydrated. No
+# field of an app can have this name.
+REVISIONS_KEY = "$patch_revisions"
 
 # Values with fewer items are always sent whole.
 _MIN_ITEMS = 50
@@ -66,6 +70,8 @@ class PatchBase:
     revision: int
     # The items changed in place.
     touched: list[Any] = dataclasses.field(default_factory=list)
+    # The objects taken out or put in, which may have changed in between.
+    moved: list[Any] = dataclasses.field(default_factory=list)
 
 
 class _Outgoing:
@@ -87,9 +93,9 @@ class _Outgoing:
         if base is None or base.items is None or not _is_patchable(self):
             return None
         changes = (
-            _diff_dict(base.items, self, base.touched)
+            _diff_dict(base.items, self, base.touched, base.moved)
             if isinstance(self, dict) and isinstance(base.items, dict)
-            else _diff_list(base.items, self, base.touched)  # pyright: ignore[reportArgumentType]
+            else _diff_list(base.items, self, base.touched, base.moved)  # pyright: ignore[reportArgumentType]
         )
         return None if changes is None else [base.revision, self._revision, *changes]
 
@@ -211,7 +217,10 @@ def _is_patchable(value: Any) -> bool:
 
 
 def _diff_list(
-    base: list[Any], items: list[Any], touched: Iterable[Any]
+    base: list[Any],
+    items: list[Any],
+    touched: Iterable[Any],
+    moved: Iterable[Any],
 ) -> tuple[list[Any] | None, dict[str, Any]] | None:
     """Describe the change between two lists that share their unchanged items.
 
@@ -222,6 +231,7 @@ def _diff_list(
         base: The list the browser holds.
         items: The current list.
         touched: Items changed in place.
+        moved: Objects taken out or put in, sent again where they are items.
 
     Returns:
         The replaced range as ``[start, removed, inserted]``, if any, and the
@@ -244,11 +254,12 @@ def _diff_list(
             changed[str(i)] = items[i]
     else:
         splice = [start, removed, items[start : start + inserted]]
-    if touched:
+    if touched or moved:
         ids = set(map(id, touched))
         if not ids.issubset(map(id, chain(items, base))):
             # Something inside an item changed, and no telling which.
             return None
+        ids.update(map(id, moved))
         for i in compress(count(), map(ids.__contains__, map(id, items))):
             if splice is None or not start <= i < start + inserted:
                 changed[str(i)] = items[i]
@@ -257,7 +268,10 @@ def _diff_list(
 
 
 def _diff_dict(
-    base: dict[Any, Any], items: dict[Any, Any], touched: Iterable[Any]
+    base: dict[Any, Any],
+    items: dict[Any, Any],
+    touched: Iterable[Any],
+    moved: Iterable[Any],
 ) -> tuple[list[Any], dict[str, Any]] | None:
     """Describe the change between two dicts that share their unchanged values.
 
@@ -265,6 +279,7 @@ def _diff_dict(
         base: The dict the browser holds.
         items: The current dict.
         touched: Values changed in place.
+        moved: Objects taken out or put in, sent again where they are values.
 
     Returns:
         The removed keys and the changed values by key, or None if the whole
@@ -282,6 +297,7 @@ def _diff_dict(
     ids = set(map(id, touched))
     if not ids.issubset(map(id, chain(items.values(), base.values()))):
         return None
+    ids.update(map(id, moved))
     changed = {
         key: value
         for key, value in items.items()
@@ -301,11 +317,20 @@ def set_enabled(root: StateNode, enabled: bool) -> None:
     """
     # The root carries the choice, so only states that hold revisions are
     # written to storage again.
-    if enabled != (_REVISIONS in vars(root)):
+    if enabled != (REVISIONS_KEY in vars(root)):
         root._was_touched = True
     _forget_all(root)
     if enabled:
-        vars(root)[_REVISIONS] = {}
+        vars(root)[REVISIONS_KEY] = {}
+
+
+def restart(root: StateNode) -> None:
+    """Forget what the browser holds, as it is sent all vars without revisions.
+
+    Args:
+        root: The root of the states.
+    """
+    set_enabled(root, REVISIONS_KEY in vars(root))
 
 
 def _forget_all(state: StateNode) -> None:
@@ -314,7 +339,8 @@ def _forget_all(state: StateNode) -> None:
     Args:
         state: The state.
     """
-    if vars(state).pop(_REVISIONS, None):
+    # Without any revision left the entry still says that patches are enabled.
+    if vars(state).pop(REVISIONS_KEY, None) is not None:
         state._was_touched = True
     state._patch_bases.clear()
     state._patch_digests.clear()
@@ -331,7 +357,7 @@ def _revisions_of(state: StateNode) -> dict[str, int] | None:
     Returns:
         The revisions by var name, or None if the state is always sent whole.
     """
-    if (revisions := vars(state).get(_REVISIONS)) is not None:
+    if (revisions := vars(state).get(REVISIONS_KEY)) is not None:
         return revisions
     root = state
     while True:
@@ -341,9 +367,9 @@ def _revisions_of(state: StateNode) -> dict[str, int] | None:
         if root.parent_state is None:
             break
         root = root.parent_state
-    if _REVISIONS not in vars(root):
+    if REVISIONS_KEY not in vars(root):
         return None
-    revisions = vars(state)[_REVISIONS] = {}
+    revisions = vars(state)[REVISIONS_KEY] = {}
     return revisions
 
 
@@ -354,7 +380,7 @@ def forget(state: StateNode, name: str) -> None:
         state: The state of the var.
         name: The name of the var.
     """
-    if revisions := vars(state).get(_REVISIONS):
+    if revisions := vars(state).get(REVISIONS_KEY):
         revisions.pop(name, None)
     if (base := state._patch_bases.get(name)) is not None:
         base.items = None
@@ -368,7 +394,7 @@ def record_change(proxy: MutableProxy) -> None:
     """
     state, name = proxy._self_state, proxy._self_field_name
     bases = state._patch_bases
-    revisions = vars(state).get(_REVISIONS)
+    revisions = vars(state).get(REVISIONS_KEY)
     if not revisions and not bases:
         return
     value = vars(state).get(name)
@@ -388,6 +414,59 @@ def record_change(proxy: MutableProxy) -> None:
     else:
         # Two items can share a nested value, which changes both.
         base.items = None
+
+
+def record_moved(proxy: MutableProxy, objects: Iterable[Any]) -> None:
+    """Record what a change took out of a var or put into it.
+
+    The caller holds these objects without a proxy, so a change to an item that
+    was taken out and is put back later is not recorded.
+
+    Args:
+        proxy: The proxy of the object that changed.
+        objects: The arguments and the result of the change.
+    """
+    state, name = proxy._self_state, proxy._self_field_name
+    if (
+        (base := state._patch_bases.get(name)) is None
+        or base.items is None
+        # A change further down sends the item it was made in.
+        or proxy.__wrapped__ is not vars(state).get(name)
+    ):
+        return
+    for value in objects:
+        if type(value) in _ATOMIC_TYPES:
+            continue
+        value = value.__wrapped__ if isinstance(value, ObjectProxy) else value
+        # An operator like `+=` takes and returns the var itself.
+        if value is proxy.__wrapped__:
+            continue
+        base.moved.append(value)
+        # Several items at once, as for `extend` and `update`.
+        if isinstance(value, dict):
+            value = value.values()
+        elif not isinstance(value, (list, tuple)):
+            continue
+        base.moved += [item for item in value if type(item) not in _ATOMIC_TYPES]
+
+
+def _unwrap_items(value: list[Any] | dict[Any, Any]) -> None:
+    """Replace the proxies in a value with the objects they stand for.
+
+    An item read from the state and added again is stored as a proxy, whose
+    identity says nothing about the item. Storing the state drops it as well.
+
+    Args:
+        value: The list or dict.
+    """
+    items = value.values() if isinstance(value, dict) else value
+    if not any(issubclass(type_, ObjectProxy) for type_ in set(map(type, items))):
+        return
+    for key, item in list(
+        value.items() if isinstance(value, dict) else enumerate(value)
+    ):
+        if issubclass(type(item), ObjectProxy):
+            value[key] = item.__wrapped__
 
 
 def outgoing(state: StateNode, name: str, value: Any) -> Any:
@@ -411,16 +490,14 @@ def outgoing(state: StateNode, name: str, value: Any) -> Any:
     ):
         forget(state, name)
         return value
+    _unwrap_items(value)
     base = state._patch_bases.get(name)
     # A new sequence starts at random, so that a revision left over from an
     # earlier connection does not match by accident.
-    revision = random.getrandbits(40) if base is None else base.revision + 1
+    revision = secrets.randbits(40) if base is None else base.revision + 1
     revisions[name] = revision
     state._was_touched = True
-    if (
-        len(value) <= _MAX_CHECKED_ITEMS
-        and environment.REFLEX_ENV_MODE.get() != constants.Env.PROD
-    ):
+    if _is_checked(value):
         _check_unrecorded(state, name, value, base)
     out = _outgoing(value, revision, base)
     if (sent := _sent.get()) is not None:
@@ -428,35 +505,170 @@ def outgoing(state: StateNode, name: str, value: Any) -> Any:
     return out
 
 
-@contextlib.contextmanager
-def confirm_sent(deliver: bool) -> Iterator[Callable[[Mapping[str, Any]], None]]:
-    """Match what a delta was built with against what is left of it.
+class SentValues:
+    """The values built into a delta, matched against what is left of it.
 
-    A ``get_delta`` override may drop or replace a value, which the browser then
-    does not hold. Nor does it hold anything of a delta that failed to build.
-
-    Args:
-        deliver: Whether the delta built in this block is sent at all.
-
-    Yields:
-        A function to call with the finished delta.
+    The browser holds nothing of a delta that failed to build, nor a value that
+    a ``get_delta`` override dropped or edited.
     """
-    sent: list[tuple[StateNode, str, Any]] | None = [] if deliver else None
 
-    def confirm(delta: Mapping[str, Any]) -> None:
-        for state, name, out in sent or ():
-            values = delta.get(state.get_full_name())
-            if values is None or values.get(name + FIELD_MARKER) is not out:
+    __slots__ = ("_values",)
+
+    def __init__(self) -> None:
+        """Start without any value."""
+        self._values: list[tuple[StateNode, str, Any]] = []
+
+    @contextlib.contextmanager
+    def collect(self) -> Iterator[None]:
+        """Collect the values built in this block, or forget them if it raises."""
+        token = _sent.set(self._values)
+        try:
+            yield
+        except BaseException:
+            self.confirm({})
+            raise
+        finally:
+            _sent.reset(token)
+
+    def forget_edited(self, delta: Mapping[str, Any]) -> None:
+        """Send the values an override changed whole next time.
+
+        Args:
+            delta: The delta as the override returned it.
+        """
+        kept = []
+        for state, name, out in self._values:
+            if _in_delta(delta, state, name, out) and (
+                _changed_since(state, name, out)
+                or _same_items(out, vars(state).get(name))
+            ):
+                kept.append((state, name, out))
+            else:
+                forget(state, name)
+        self._values = kept
+
+    def confirm(self, delta: Mapping[str, Any]) -> None:
+        """Check the finished delta, and bring values that changed up to date.
+
+        Args:
+            delta: The delta. A value changed while its coroutines were resolved
+                is replaced: its var is no longer dirty after this delta.
+        """
+        for state, name, out in self._values:
+            if not _in_delta(delta, state, name, out):
+                forget(state, name)
+            elif _changed_since(state, name, out):
+                value = vars(state)[name]
+                delta[state.get_full_name()][name + FIELD_MARKER] = (
+                    value.copy() if type(value) in (list, dict) else value
+                )
                 forget(state, name)
 
-    token = _sent.set(sent)
-    try:
-        yield confirm
-    except BaseException:
-        confirm({})
-        raise
-    finally:
-        _sent.reset(token)
+
+def _in_delta(delta: Mapping[str, Any], state: StateNode, name: str, out: Any) -> bool:
+    """Check that a delta still carries the value built for a var.
+
+    Args:
+        delta: The delta.
+        state: The state of the var.
+        name: The name of the var.
+        out: The value built.
+
+    Returns:
+        Whether it does.
+    """
+    values = delta.get(state.get_full_name())
+    return values is not None and values.get(name + FIELD_MARKER) is out
+
+
+def _changed_since(state: StateNode, name: str, out: _Outgoing) -> bool:
+    """Check whether a var changed after its value was built into a delta.
+
+    Args:
+        state: The state of the var.
+        name: The name of the var.
+        out: The value built.
+
+    Returns:
+        Whether it did.
+    """
+    return vars(state).get(REVISIONS_KEY, {}).get(name) != out._revision
+
+
+def _same_items(a: Any, b: Any) -> bool:
+    """Check that two lists or dicts hold the same objects in the same order.
+
+    Args:
+        a: A list or dict.
+        b: The other one, of the same kind.
+
+    Returns:
+        Whether they do.
+    """
+    if len(a) != len(b):
+        return False
+    if isinstance(a, dict):
+        return all(map(is_, a, b)) and all(map(is_, a.values(), b.values()))
+    return all(map(is_, a, b))
+
+
+def merge_late(delta: dict[str, Any], late: Mapping[str, Mapping[str, Any]]) -> None:
+    """Add the changes made while a delta was built to it.
+
+    Args:
+        delta: The delta, not sent yet.
+        late: The delta of the later changes.
+    """
+    for state_name, values in late.items():
+        earlier = delta.get(state_name, {})
+        for key, value in values.items():
+            if isinstance(value, _Outgoing) and key in earlier:
+                # Its base is the value it replaces here, which is never sent.
+                value._base = None
+        delta[state_name] = {**earlier, **values}
+
+
+def _digest_items(value: list[Any] | dict[Any, Any]) -> dict[int, bytes]:
+    """Digest the items that can change in place.
+
+    Args:
+        value: The list or dict.
+
+    Returns:
+        The digests by the id of the item.
+    """
+    return {
+        id(item): hashlib.blake2b(json_dumps(item).encode(), digest_size=16).digest()
+        for item in (value.values() if isinstance(value, dict) else value)
+        if type(item) not in _ATOMIC_TYPES
+    }
+
+
+def _is_checked(value: Any) -> TypeIs[list[Any] | dict[Any, Any]]:
+    """Whether a value is checked for unrecorded changes.
+
+    Args:
+        value: The value of a var that has a revision.
+
+    Returns:
+        True in development, unless the value is too large.
+    """
+    return (
+        type(value) in (list, dict)
+        and len(value) <= _MAX_CHECKED_ITEMS
+        and environment.REFLEX_ENV_MODE.get() != constants.Env.PROD
+    )
+
+
+def restore_checks(state: StateNode) -> None:
+    """Remember the items of a loaded state, to find unrecorded changes to them.
+
+    Args:
+        state: The state, just loaded from storage.
+    """
+    for name in vars(state)[REVISIONS_KEY]:
+        if _is_checked(value := vars(state).get(name)):
+            state._patch_digests[name] = _digest_items(value)
 
 
 def _check_unrecorded(
@@ -473,18 +685,13 @@ def _check_unrecorded(
         value: The current value.
         base: What the browser holds; set to be sent whole if an item is found.
     """
-    items = value.values() if isinstance(value, dict) else value
-    digests = {
-        id(item): hashlib.blake2b(json_dumps(item).encode(), digest_size=16).digest()
-        for item in items
-        if type(item) not in _ATOMIC_TYPES
-    }
+    digests = _digest_items(value)
     known = state._patch_digests.get(name)
     state._patch_digests[name] = digests
     if known is None or base is None or base.items is None:
         return
     held = base.items.values() if isinstance(base.items, dict) else base.items
-    recorded = set(map(id, base.touched))
+    recorded = set(map(id, chain(base.touched, base.moved)))
     if any(
         digests.get(key, known.get(key)) != known.get(key)
         for key in set(map(id, held)) - recorded
@@ -505,10 +712,11 @@ def track_snapshot(root: StateNode, delta: dict[str, dict[str, Any]]) -> None:
         root: The root state.
         delta: The snapshot, whose values are replaced by copies.
     """
-    prefix = root.get_full_name()
-    for state_name, values in delta.items():
-        path = state_name.removeprefix(prefix).split(".")[1:]
-        state = root.get_substate(path) if path else root
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        pending.extend(state.substates.values())
+        values = delta.get(state.get_full_name(), {})
         for key, value in values.items():
             name = key.removesuffix(FIELD_MARKER)
             if vars(state).get(name) is value:

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
-from reflex_base.state.patch import confirm_sent, outgoing
+from reflex_base.state.patch import SentValues, outgoing
 from reflex_base.vars.base import AsyncComputedVar
 
 if TYPE_CHECKING:
@@ -457,9 +457,12 @@ async def resolve_delta(state: StateNode) -> Delta:
     pending: list[_DeltaRecord] | None = [] if _record_delta_values.get() else None
     records_token = _pending_delta_records.set(pending)
     try:
-        with confirm_sent(_record_delta_values.get()) as confirm:
-            delta = await _resolve_delta(state.get_delta())
-        confirm(delta)
+        sent = SentValues()
+        with sent.collect():
+            delta = state.get_delta()
+            sent.forget_edited(delta)
+            delta = await _resolve_delta(delta)
+        sent.confirm(delta)
     finally:
         _pending_delta_records.reset(records_token)
     if pending:

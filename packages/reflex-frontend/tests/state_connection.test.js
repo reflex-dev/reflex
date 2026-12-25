@@ -579,7 +579,11 @@ describe("patches of large vars", () => {
       socket.trigger("event", update);
       await new Promise((resolve) => setTimeout(resolve));
     };
-    return { held, receive, socket };
+    const resends = () =>
+      socket.emit.mock.calls
+        .filter(([, event]) => event.name === "resend_vars")
+        .map(([, event]) => event.payload);
+    return { dispatch, held, receive, resends, socket };
   };
 
   const rows = [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }];
@@ -620,11 +624,7 @@ describe("patches of large vars", () => {
   });
 
   test("a patch for another value is not applied, and the var asked for once", async () => {
-    const { held, receive, socket } = await mountState({ rows: [] });
-    const resends = () =>
-      socket.emit.mock.calls
-        .filter(([, event]) => event.name === "resend_vars")
-        .map(([, event]) => event.payload);
+    const { held, receive, resends } = await mountState({ rows: [] });
     await receive(whole(rows, 1));
     await receive(patchOf(2, 3, null, { 0: 9 }));
     await receive(patchOf(3, 4, null, { 1: 9 }));
@@ -634,6 +634,42 @@ describe("patches of large vars", () => {
     await receive(patchOf(5, 6, null, { 0: 3 }));
     expect(held.current.rows).toEqual([3, 2]);
     expect(resends()).toHaveLength(1);
+  });
+
+  test("a var that does not arrive is asked for again after a while", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    const now = vi.spyOn(Date, "now");
+    try {
+      await receive(whole(rows, 1));
+      now.mockReturnValue(1000);
+      await receive(patchOf(2, 3, null, { 0: 9 }));
+      now.mockReturnValue(5000);
+      await receive(patchOf(3, 4, null, { 0: 9 }));
+      expect(resends()).toHaveLength(1);
+      now.mockReturnValue(6001);
+      await receive(patchOf(4, 5, null, { 0: 9 }));
+      expect(resends()).toHaveLength(2);
+      expect(held.current.rows).toEqual(rows);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a value of a substate the page lacks is not taken for held", async () => {
+    const { dispatch, held, receive, resends } = await mountState({ rows: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { other } = dispatch;
+    delete dispatch.other;
+    await receive(whole(rows, 1));
+    await receive(patchOf(1, 2, null, { 0: 9 }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(resends()).toEqual([]);
+    // A hot reload adds it, with its default values.
+    dispatch.other = other;
+    await receive(patchOf(2, 3, null, { 0: 9 }));
+    expect(held.current.rows).toEqual([]);
+    expect(resends()).toEqual([{ vars: ["other.rows"] }]);
   });
 
   test("a value sent without a revision takes no patch", async () => {

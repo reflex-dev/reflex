@@ -16,6 +16,7 @@ from reflex_base import constants
 from reflex_base.environment import PerformanceMode, environment
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state import patch
 from reflex_base.state.delta import Delta, build_delta, clean_state, resolve_delta
 from reflex_base.state.proxy import (
     MutableProxy,
@@ -1025,6 +1026,8 @@ class StateNode(EvenMoreBasicBaseState):
         instance_dict.update(state)
         for key in _stale_pickle_keys(type(self)).intersection(instance_dict):
             del instance_dict[key]
+        if patch.REVISIONS_KEY in instance_dict:
+            patch.restore_checks(self)
 
     def _check_state_size(
         self,

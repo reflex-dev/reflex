@@ -107,7 +107,7 @@ The whole var is still sent when:
 - it belongs to an `rx.SharedState`, it is a computed var, or it is kept in a cookie or the browser's storage;
 - the browser does not hold it yet, or it has not been sent since the page was compiled with its default value.
 
-Reflex must see every change to an item. A change made through a plain Python reference, or through another var holding the same object, leaves the old item in the browser until that item is sent again. In development, Reflex logs an error when it finds such a change in a var of up to 10,000 items, and sends the whole var.
+Reflex must see every change to an item. An item that you take out, change and put back, as with `row = self.rows.pop()`, is sent. A change made through any other plain Python reference, or through another var holding the same object, leaves the old item in the browser until that item is sent again. In development, Reflex logs an error when it finds such a change in a var of up to 10,000 items, and sends the whole var.
 
 ## Use background events deliberately
 
