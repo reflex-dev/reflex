@@ -1,0 +1,26 @@
+import reflex as rx
+from reflex import button
+from reflex_components_radix.themes.components.badge import Badge
+
+
+class State(rx.State):
+    card: rx.Component = rx.box("Built in state")
+    action: rx.Component = button("Go")
+
+
+def page(ns) -> rx.Component:
+    return ns.box("Through a namespace")
+
+
+def index() -> rx.Component:
+    return rx.vstack(
+        rx.radix.themes.components.badge("Radix by name"),
+        Badge.create("Direct"),
+        page(rx),
+        button("In a page"),
+        rx.select.root(rx.select.item("A", value="a")),
+    )
+
+
+app = rx.App()
+app.add_page(index)

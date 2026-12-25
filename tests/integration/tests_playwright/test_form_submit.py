@@ -519,7 +519,8 @@ def test_submit_over_message_limit(
         )
 
     # Both handlers' events are rejected; the second replaces the first's toast.
-    toast = page.locator("[data-sonner-toast]")
+    # The app sends no toast, so the error shows as a plain notice.
+    toast = page.locator("#reflex-plain-toasts-top-center > [role=alert]")
     expect(toast).to_have_count(1)
     expect(toast).to_have_text(
         "The data is too large to send." + too_large("form_submit_all")

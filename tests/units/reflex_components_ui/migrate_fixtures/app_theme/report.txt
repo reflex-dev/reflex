@@ -1,0 +1,2 @@
+app/app.py:10:9: [theme] rx.ui.Theme takes no child: left out of the theme of UIPlugin. Render it in the page, or wrap the page in rx.ui.theme(...).
+app/app.py:14:9: [theme] rx.ui.Theme takes no option style: left out of the theme of UIPlugin. Render it in the page, or wrap the page in rx.ui.theme(...).

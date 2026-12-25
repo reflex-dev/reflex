@@ -1,0 +1,1 @@
+Add the `ui` extra. `pip install 'reflex[ui]'` installs `reflex-components-ui`, an experimental package of components that compile to plain HTML and static CSS, and exposes it as `rx.ui`. Using `rx.ui` warns once that it is experimental; without the extra, it raises an error that says what to install.

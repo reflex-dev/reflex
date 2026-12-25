@@ -34,7 +34,7 @@ dependencies = [
   "typing_extensions >=4.13.0",
   "reflex-base >= 0.12.1.post2.dev0",
   "reflex-components-code >= 0.11.1",
-  "reflex-components-core >= 0.12.1",
+  "reflex-components-core >= 0.12.3.dev0",
   "reflex-components-dataeditor >= 0.10.3",
   "reflex-components-gridjs >= 0.10.1",
   "reflex-components-lucide >= 1.1.3",
@@ -44,7 +44,7 @@ dependencies = [
   "reflex-components-radix >= 0.12.2.dev0",
   "reflex-components-react-player >= 0.10.1",
   "reflex-components-recharts >= 0.10.1",
-  "reflex-components-sonner >= 0.10.2",
+  "reflex-components-sonner >= 0.10.3.dev0",
   "reflex-hosting-cli >= 0.2.10",
 ]
 
@@ -78,6 +78,9 @@ testing = [
   "selenium >=4.0.0,<5.0",
   "uvicorn >=0.34.0,<1.0",
 ]
+# `rx.ui`: components compiled to plain HTML and static CSS. Optional while
+# the package is pre-release.
+ui = ["reflex-components-ui"]
 
 [project.urls]
 homepage = "https://reflex.dev"
@@ -121,6 +124,7 @@ dev = [
   "python-dotenv",
   "pyyaml",
   "reflex-bench",
+  "reflex-components-ui",
   "reflex-docgen",
   "reflex-feedback",
   "reflex-otel",
@@ -193,6 +197,7 @@ extraPaths = [
   "packages/reflex-react-router/src",
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
+  "packages/reflex-components-ui/src",
   "packages/reflex-components-internal/src",
   "packages/reflex-feedback/src",
   "packages/reflex-otel/src",
@@ -320,6 +325,8 @@ preview = true
 "docs/package/scripts/*.py" = ["INP001"]
 "packages/reflex-build-sdk/scripts/*.py" = ["INP001", "T201"]
 "packages/reflex-base/hatch_build.py" = ["INP001"]
+"packages/reflex-components-ui/hatch_build.py" = ["INP001"]
+"packages/reflex-components-ui/js/tests/fixtures/*" = ["INP001"]
 "scripts/changed_paths.py" = ["T201"]
 "scripts/check_min_deps.py" = ["T201"]
 "scripts/check_outdated_deps.py" = ["T201"]
@@ -339,7 +346,7 @@ markers = [
 
 [tool.codespell]
 skip = "*.html, examples, *.pyi, */nba.csv, */olympic-winners.json, packages/reflex-build-sdk/openapi.json, uv.lock, */bun.lock, */package-lock.json, node_modules"
-ignore-words-list = "te, TreeE, selectin"
+ignore-words-list = "te, TreeE, selectin, afterAll"
 
 
 [tool.coverage.run]
@@ -357,6 +364,7 @@ source = [
   "reflex_components_react_player",
   "reflex_components_recharts",
   "reflex_components_sonner",
+  "reflex_components_ui",
   "reflex_base",
   "reflex_docgen",
   "reflex_feedback",
@@ -419,8 +427,9 @@ root-package = "reflex"
 root-source-dirs = ["reflex"]
 packages-dir = "packages"
 package-source-subdirs = ["src"]
-# reflex-base embeds the frontend javascript package as its web template.
-extra-source-dirs = { reflex-base = ["packages/reflex-frontend/src"] }
+# reflex-base embeds the frontend javascript package as its web template, and
+# reflex-components-ui the javascript its components are compiled against.
+extra-source-dirs = { reflex-base = ["packages/reflex-frontend/src"], reflex-components-ui = ["packages/reflex-components-ui/js/src"] }
 # Changelog dates and r/pre-<date> branch names are stamped in the project's
 # home timezone, so an evening release is not dated tomorrow by a UTC runner.
 release-timezone = "America/Los_Angeles"
@@ -562,6 +571,7 @@ reflex-components-radix = false
 reflex-components-react-player = false
 reflex-components-recharts = false
 reflex-components-sonner = false
+reflex-components-ui = false
 reflex-enterprise = false
 reflex-hosting-cli = false
 xy = false
@@ -582,6 +592,7 @@ reflex-components-radix.workspace = true
 reflex-components-react-player.workspace = true
 reflex-components-recharts.workspace = true
 reflex-components-sonner.workspace = true
+reflex-components-ui.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true

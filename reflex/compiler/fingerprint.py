@@ -199,6 +199,7 @@ def _app_digests(app: App, radix: RadixThemesPlugin) -> dict[str, str]:
     """
     from reflex_base.breakpoints import breakpoints_values
 
+    from reflex.compiler.compiler import DEFAULT_TOASTER, _backend_sends_toast
     from reflex.compiler.page_results import wrap_digest
     from reflex.compiler.queries import fingerprint
 
@@ -220,6 +221,11 @@ def _app_digests(app: App, radix: RadixThemesPlugin) -> dict[str, str]:
             ]),
             "wrappers": fingerprint([
                 wrap_digest(app.toaster) if app.toaster is not None else None,
+                # The default toaster is bundled when the backend sends a toast,
+                # and plain notices take its place in an app with state: both
+                # can change with no page changing.
+                app.toaster is DEFAULT_TOASTER and _backend_sends_toast(app),
+                app._state is not None,
                 _stable_value(app.hydrate_fallback),
                 _stable_value(app.app_wraps),
                 _stable_value(app.extra_app_wraps),

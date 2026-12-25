@@ -1,0 +1,1 @@
+An app whose `rx.plugins.UIPlugin(theme=rx.ui.Theme(appearance="dark"))` pins its appearance now starts in that color mode, as one with `rx.theme(appearance=...)` does; an explicit appearance of the Radix theme still wins.

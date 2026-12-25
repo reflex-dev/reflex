@@ -134,11 +134,13 @@ jobs:
       - name: Install chromium
         working-directory: ./docs/app
         run: uv run --no-sync playwright install --only-shell chromium
+      # The app logs at debug level: a failure prints the last lines of
+      # `reflex run`, which then name the step an app that never came up was on.
       - name: Run docs demo tests
         working-directory: ./docs/app
         env:
           SELECT: ${{ matrix.select }}
-        run: uv run --no-sync pytest tests/demos -v -k "$SELECT" --reflex-run-mode=dev
+        run: uv run --no-sync pytest tests/demos -v -k "$SELECT" --reflex-run-mode=dev --reflex-run-arg=--loglevel --reflex-run-arg=debug
 
   # The one status check the branch rules require from this workflow. Naming the
   # jobs above directly does not survive: check names follow the matrix and the

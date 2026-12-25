@@ -2676,14 +2676,19 @@ def test_set_props_iteration_skips_unset_props_and_keeps_defaults():
     assert "first" not in vars(component)
 
 
-def test_ref_hook_registers_through_state_helper():
-    """Id refs register through a hook instead of writing ``refs`` during render."""
+def test_ref_hook_registers_through_the_refs_module():
+    """Id refs register through a hook of the refs module, not of the state one.
+
+    An element with an id is all a page of a stateless app needs to register a
+    ref: importing the hook from the state module bundled the event runtime
+    into a page with no event.
+    """
     component = Box.create(id="my-box")
 
     hook = component._get_ref_hook()
 
     assert hook is not None
     assert str(hook) == 'const ref_my_box = useRegisteredRef("ref_my_box");'
-    hook_imports = component._get_hooks_imports()
-    assert list(hook_imports["$/utils/state"]) == [ImportVar(tag="useRegisteredRef")]
-    assert "react" not in hook_imports
+    assert dict(component._get_hooks_imports()) == {
+        "$/utils/refs": [ImportVar(tag="useRegisteredRef")]
+    }

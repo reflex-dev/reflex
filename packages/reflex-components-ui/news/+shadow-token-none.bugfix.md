@@ -1,0 +1,1 @@
+An rx.ui style that sets a shadow token such as `--shadow-1` to `"none"` no longer removes the rings of radio buttons, switches and checkboxes along with their shadow: it compiles to `0 0 #0000`, a shadow that draws nothing and stays valid inside the lists of shadows components compose.

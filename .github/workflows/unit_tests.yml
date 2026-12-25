@@ -231,6 +231,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  ui-js-checks:
+    # Checks the javascript reflex-components-ui embeds: its lint rules (no
+    # components, no barrels, StyleX), the type check, the generated files and
+    # the tests.
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/reflex-components-ui/js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/reflex-components-ui/js/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run generate:check
+      # The tests of the tokens and themes read computed styles in a browser.
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
+
   unit-tests-macos:
     timeout-minutes: 30
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -265,7 +293,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   unit-tests-gate:
-    needs: [changes, unit-tests, coverage-report, js-unit-tests, unit-tests-macos]
+    needs: [changes, unit-tests, coverage-report, js-unit-tests, ui-js-checks, unit-tests-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:

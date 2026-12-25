@@ -1,0 +1,1 @@
+An app with `enable_state=False` no longer ships the event runtime on every page: its root, its context module and its error boundary run without `utils/state.js`, which a page loads only when it has an event handler, or when the app renders a dynamic component.

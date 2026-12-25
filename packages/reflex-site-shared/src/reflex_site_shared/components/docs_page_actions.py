@@ -118,7 +118,8 @@ def _copy_action(copy_url: str | None):
 
     Args:
         copy_url: Explicit local Markdown URL, or ``None`` to derive it from
-            the browser path using the official docs' ``/low`` convention.
+            the browser path using the official docs' ``/low`` and ``/ui``
+            conventions.
 
     Returns:
         Reflex client-side script event.
@@ -128,6 +129,8 @@ def _copy_action(copy_url: str | None):
         if copy_url is not None
         else """cleanPath.endsWith('/low')
     ? cleanPath.replace(/\\/low$/, '-ll.md')
+    : cleanPath.endsWith('/ui')
+    ? cleanPath.replace(/\\/ui$/, '-ui.md')
     : cleanPath + '.md'"""
     )
     return rx.run_script(

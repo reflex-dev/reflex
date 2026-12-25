@@ -39,7 +39,8 @@ def playground(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (repo / "outside.py").write_text("x = 1\n")
     _git(repo, "init")
     _git(repo, "add", ".")
-    monkeypatch.setattr(hash_examples, "PLAYGROUND_DIR", root)
+    monkeypatch.setattr(hash_examples, "EXAMPLES_DIR", root.parent)
+    monkeypatch.setattr(hash_examples, "FIXTURES", ("playground",))
     return root
 
 

@@ -1984,11 +1984,10 @@ def _setter_button_module(setter_hook: str, on_click: str) -> str:
     """
     return _code(
         "",
-        'import {ReflexEvent,applyEventActions,isTrue,mergeSlotProps} from "$/utils/state"',
         'import {addEvents} from "$/utils/context"',
+        'import {ReflexEvent,applyEventActions,mergeSlotProps} from "$/utils/state"',
         'import {useClientStateSetter} from "$/utils/client_state"',
-        'import {Fragment,memo,useCallback,useEffect} from "react"',
-        'import {jsx} from "@emotion/react"',
+        'import {Fragment,createElement as jsx,memo,useCallback,useEffect} from "react"',
         *[""] * 6,
         "export const Button_button = /*#__PURE__*/ (() => {",
         "const Button_button = memo(({children, ...rest}) => {",
@@ -2070,10 +2069,8 @@ def test_client_state_setter_only_sibling_memo_initializes_state(
     assert _memo_files_without_digests(ctx) == {
         "Bare_comp": _code(
             "",
-            'import {isTrue} from "$/utils/state"',
             'import {useClientState} from "$/utils/client_state"',
-            'import {jsx} from "@emotion/react"',
-            'import {Fragment,memo,useEffect} from "react"',
+            'import {Fragment,createElement as jsx,memo,useEffect} from "react"',
             *[""] * 6,
             "export const Bare_comp = /*#__PURE__*/ (() => {",
             "const Bare_comp = memo(({children}) => {",
@@ -3298,13 +3295,20 @@ def test_passthrough_memo_forwards_ref_and_props_to_root() -> None:
     )
     # The helpers referenced at runtime must exist in the template, otherwise
     # every wrapper render is a ReferenceError (mergeSlotProps composes refs
-    # through mergeRefs and deep-merges object props through mergician).
+    # through mergeRefs, which state.js imports from refs.js, and deep-merges
+    # object props through mergician).
     from reflex_base.constants import Templates
     from reflex_base.constants.installer import PackageJson
 
-    state_js_text = (Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js").read_text()
+    utils_dir = Templates.Dirs.WEB_TEMPLATE / "utils"
+    state_js_text = (utils_dir / "state.js").read_text()
     assert "export const mergeSlotProps" in state_js_text
-    assert "export const mergeRefs" in state_js_text
+    assert "export const mergeRefs" in (utils_dir / "refs.js").read_text()
+    assert re.search(
+        r'^import\s*\{[^}]*\bmergeRefs\b[^}]*\}\s*from\s*"\$/utils/refs"',
+        state_js_text,
+        flags=re.MULTILINE,
+    )
     # state.js statically imports mergician, so it must be a base dependency.
     assert 'from "mergician"' in state_js_text
     assert "mergician" in PackageJson.DEPENDENCIES

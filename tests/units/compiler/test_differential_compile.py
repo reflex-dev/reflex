@@ -597,6 +597,66 @@ app.add_page(about, route="/about")
     assert _outputs(cached) == _outputs(clean)
 
 
+_TOAST_APP = """\
+import reflex as rx
+
+calls = []
+
+class CounterState(rx.State):
+    count: int = 0
+
+    @rx.event
+    def bump(self):
+        self.count += 1
+
+def index():
+    calls.append("index")
+    return rx.el.button("Bump", on_click=CounterState.bump)
+
+app = rx.App()
+app.add_page(index, route="/")
+"""
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.parametrize(
+    "source",
+    [
+        _TOAST_APP.replace(
+            "self.count += 1", "self.count += 1\n        return rx.toast('Bumped')"
+        ),
+        _TOAST_APP.replace("class CounterState(rx.State):", "class Counter:").replace(
+            "on_click=CounterState.bump", 'on_click=rx.toast("Bumped")'
+        ),
+    ],
+    ids=["backend", "frontend"],
+)
+def test_the_toaster_follows_an_app_that_starts_sending_toasts(
+    tmp_path, monkeypatch, source
+):
+    """A cached compile bundles the toaster once a toast is sent, as a clean one does.
+
+    Args:
+        tmp_path: The pytest temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        source: The app once it sends a toast.
+    """
+    from reflex_base.components.memo import MEMOS
+
+    build = compiler_project(tmp_path, monkeypatch)
+    app = tmp_path / "differential.py"
+    write_input(app, _TOAST_APP)
+    cached = tmp_path / ".web"
+    build(cached, cache=True)
+    write_input(app, source)
+    MEMOS.clear()
+    build(cached, cache=True)
+    clean = tmp_path / "clean"
+    MEMOS.clear()
+    build(clean, cache=True)
+    assert _outputs(cached) == _outputs(clean)
+
+
 @pytest.mark.usefixtures("preserve_memo_registries")
 def test_root_memos_survive_a_fresh_registry(tmp_path, monkeypatch):
     """Root wrappers register their memos only on the full compile path."""
@@ -614,8 +674,8 @@ def test_root_memos_survive_a_fresh_registry(tmp_path, monkeypatch):
     assert sorted(
         key for record in manifest["memo_files"].values() for key in record["root_defs"]
     ) == [
+        # The app sends no toast, so it gets plain notices and no toaster.
         ["DefaultOverlayComponents", "reflex.app"],
-        ["MemoizedToastProvider", "reflex.compiler.compiler"],
     ]
     MEMOS.clear()
     assert build(cached, cache=True) == []

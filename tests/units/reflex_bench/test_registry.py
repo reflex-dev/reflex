@@ -117,6 +117,7 @@ def test_duplicate_ids_are_an_error(fresh_registry):
         ({"suites": ("nightly",)}, "unknown suites"),
         ({"suites": ("all",)}, "unknown suites"),
         ({"timeout": 0}, "timeouts > 0"),
+        ({"runs": 0}, "runs must be >= 1"),
         ({"min_version": "not a version"}, "is not a version"),
         (
             {"params": {"n": [1, 2]}, "suite_params": {"smoke": {"n": [1]}}},
@@ -231,14 +232,33 @@ def test_coerce_param():
     assert registry.coerce_param("NaN", (1.0,)) == "NaN"
 
 
-def test_parse_overrides():
-    assert registry.parse_overrides(["a=1", "b = x", "a=2", "c="]) == {
-        "a": "2",
-        "b": " x",
-        "c": "",
+def test_parse_overrides_accumulates_the_values_of_a_key():
+    assert registry.parse_overrides(["a=1", "b = x", "a=2", "c=", "a=1"]) == {
+        "a": ("1", "2"),
+        "b": (" x",),
+        "c": ("",),
     }
-    with pytest.raises(ValueError, match="KEY=VALUE"):
+    with pytest.raises(ValueError) as error:
         registry.parse_overrides(["novalue"])
+    assert str(error.value) == "--param expects KEY=VALUE, got 'novalue'"
+
+
+def test_repeated_overrides_make_an_instance_of_each_value():
+    bench = Benchmark.define(
+        _Sampler,
+        id="t.grid",
+        metrics={"wall": WALL},
+        params={"pages": [10, 100, 1000], "env": ["dev", "prod"]},
+        hidden_params={"shift": 1.0},
+    )
+    assert [
+        p.params for p in bench.expand({"pages": ("100", "250"), "env": ("prod",)})
+    ] == [{"pages": 100, "env": "prod"}, {"pages": 250, "env": "prod"}]
+    with pytest.raises(ValueError) as error:
+        bench.expand({"shift": ("1.2", "1.4")})
+    assert str(error.value) == (
+        "t.grid: --param shift is a setting, which takes one value, not 1.2, 1.4"
+    )
 
 
 @pytest.fixture
@@ -437,3 +457,15 @@ def test_instance_hooks_are_callable_one_by_one(tmp_path):
     instance.conclude()
     instance.cleanup()
     assert calls == ["setup:3", "sample"]
+
+
+def test_default_runs_are_declared_or_follow_exactness():
+    exact = Metric(unit="B", direction="lower", assume="exact")
+    declared = Benchmark.define(_Sampler, id="t.x", metrics={"wall": WALL}, runs=5)
+    noisy = Benchmark.define(_Sampler, id="t.x", metrics={"wall": WALL})
+    sizes = Benchmark.define(_Sampler, id="t.x", metrics={"size": exact})
+    assert (declared.default_runs, noisy.default_runs, sizes.default_runs) == (
+        5,
+        None,
+        1,
+    )

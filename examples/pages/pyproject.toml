@@ -1,0 +1,9 @@
+[project]
+name = "reflex-pages"
+version = "0.1.0"
+description = "Reflex apps whose page weight and load the Reflex benchmarks track."
+readme = "README.md"
+requires-python = ">=3.11"
+# PyPI rejects uploads carrying this classifier: the apps are never published.
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["reflex[ui]>=0.9"]

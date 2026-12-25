@@ -1,0 +1,1 @@
+`rx.ui.drawer.content` is a panel of the theme, as a dialog's is: a solid surface with a shadow and room inside, as wide as the page from the top or the bottom and `min(400px, 90vw)` wide from a side, rounded away from its edge. An app's own style of the content goes over it.
