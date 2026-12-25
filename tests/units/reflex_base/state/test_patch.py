@@ -12,6 +12,7 @@ import operator
 import pickle
 import random
 import weakref
+from collections import UserDict, UserList, deque
 from collections.abc import Callable
 from contextlib import nullcontext
 from types import MappingProxyType
@@ -385,6 +386,20 @@ def test_browser_matches_after_change_that_is_hard_to_describe(
             lambda s, rows: rows[1].update(child=[{"deep": (rows[0],)}]),
             lambda s: s.rows[0].update(id="x"),
             id="deep",
+        ),
+        *(
+            pytest.param(
+                "rows",
+                lambda s, rows, wrap=wrap: rows[1].update(child=wrap(rows[0])),
+                lambda s: s.rows[0].update(id="x"),
+                id=type(wrap({})).__name__,
+            )
+            for wrap in (
+                lambda row: UserDict(row=row),
+                lambda row: MappingProxyType({"row": row}),
+                lambda row: UserList([row]),
+                lambda row: deque([row]),
+            )
         ),
         pytest.param(
             "rows",
@@ -1258,6 +1273,8 @@ def test_state_loads_while_a_serializer_fails(
         assert caplog.messages == []
     finally:
         serializers.SERIALIZERS.pop(Fragile)
+        serializers.get_serializer.cache_clear()
+        serializers.get_serializer_type.cache_clear()
 
 
 def test_row_types_are_not_kept(state: PatchState, browser: Browser) -> None:
