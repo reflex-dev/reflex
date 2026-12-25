@@ -803,6 +803,9 @@ def test_component_create_backend_var_child(test_component):
 class EventChildState(BaseState):
     """State with an event handler to pass as a child."""
 
+    show: bool = True
+    label: str = "a"
+
     def do_something(self):
         """An event handler."""
 
@@ -835,6 +838,43 @@ def test_component_create_event_child(make_child, type_name, test_component):
         test_component.create(make_child())
     assert str(exc_info.value) == (
         f"Component TestComponent received child of type {type_name}. Accepted types "
+        "are other components, state vars, or primitive Python types (dict excluded)."
+    )
+    assert exc_info.value.__notes__ == [
+        (
+            "Bind an event to an event trigger such as on_click, or pass it to "
+            "on_load in app.add_page to run it when the page loads. "
+            "See https://reflex.dev/docs/events/events-overview/"
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "make_child",
+    [
+        pytest.param(
+            lambda: rx.cond(EventChildState.show, rx.redirect("/a"), rx.redirect("/b")),
+            id="cond_event_spec",
+        ),
+        pytest.param(
+            lambda: rx.match(
+                EventChildState.label, ("a", rx.redirect("/a")), rx.redirect("/b")
+            ),
+            id="match_event_spec",
+        ),
+    ],
+)
+def test_component_create_event_var_child(make_child, test_component):
+    """A Var holding an event from cond or match raises ChildrenTypeError.
+
+    Args:
+        make_child: Builds the event var child.
+        test_component: A test component.
+    """
+    with pytest.raises(ChildrenTypeError) as exc_info:
+        test_component.create(make_child())
+    assert str(exc_info.value) == (
+        "Component TestComponent received child of type EventSpec. Accepted types "
         "are other components, state vars, or primitive Python types (dict excluded)."
     )
     assert exc_info.value.__notes__ == [

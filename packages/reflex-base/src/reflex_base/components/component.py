@@ -1300,6 +1300,22 @@ class Component(BaseComponent, ABC):
                         "See https://reflex.dev/docs/events/events-overview/"
                     )
                 raise error
+            if (
+                isinstance(child, Var)
+                and isinstance(child._var_type, type)
+                and issubclass(child._var_type, (EventSpec, EventHandler, EventChain))
+            ):
+                error = ChildrenTypeError(
+                    component=cls.__name__,
+                    child=child,
+                    child_type_name=child._var_type.__name__,
+                )
+                error.add_note(
+                    "Bind an event to an event trigger such as on_click, or pass "
+                    "it to on_load in app.add_page to run it when the page loads. "
+                    "See https://reflex.dev/docs/events/events-overview/"
+                )
+                raise error
 
     @classmethod
     def create(cls: type[T], *children, **props) -> T:
