@@ -9,16 +9,19 @@ import operator
 import pickle
 import random
 from collections.abc import Callable
+from types import MappingProxyType
 from typing import Any, cast
 
 import pytest
 import wrapt
+from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.state import patch
 from reflex_base.state.delta import _suppress_delta_recording
 from reflex_base.utils.format import json_dumps
 
 import reflex as rx
+from reflex.middleware.hydrate_middleware import HydrateMiddleware
 from reflex.state import BaseState, State, StateUpdate, UpdateVarsInternalState
 
 SIZE = 60
@@ -618,6 +621,18 @@ def test_filtered_items_are_still_patched(
     assert held(browser, "rows") == encoded(state.rows)
 
 
+def test_item_changed_in_a_copy_and_put_in_with_a_mapping_is_sent(
+    state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`update` takes any mapping."""
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    value = state.table.copy()["k3"]
+    value["id"] = "changed"
+    state.table.update(MappingProxyType({"k3": value}))
+    assert "patches" in send(state, browser)
+    assert held(browser, "table") == encoded(state.table)
+
+
 def test_wrappers_of_an_app_stay_in_its_state(
     state: PatchState, browser: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -679,15 +694,38 @@ def test_disabling_is_saved_for_a_state_without_revisions() -> None:
 
 def test_restart_keeps_the_choice(state: PatchState, browser: Browser) -> None:
     """A browser sent a snapshot without revisions still gets patches after it."""
-    patch.restart(state)
+    patch.restart(state, from_browser=False)
     for expected in ({"delta", "revisions"}, {"delta", "patches"}):
         state.rows[0]["id"] = -1
         assert set(send(state, browser)) == expected
         assert held(browser, "rows") == encoded(state.rows)
     patch.set_enabled(state, False)
-    patch.restart(state)
+    patch.restart(state, from_browser=False)
     state.rows[0]["id"] = -2
     assert set(send(state, browser)) == {"delta"}
+
+
+@pytest.mark.parametrize("parent", [None, "parent"], ids=["browser", "backend"])
+@pytest.mark.parametrize("through", ["handler", "middleware"])
+async def test_only_a_browser_that_hydrates_the_old_way_ends_patches(
+    parent: str | None, through: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The browser sends this event if it cannot apply patches, the backend for others."""
+
+    class Context:
+        emit_delta_impl = None
+        parent_txid = parent
+
+    monkeypatch.setattr(EventContext, "get", Context)
+    root = State()
+    patch.set_enabled(root, True)
+    if through == "handler":
+        await root.hydrate()
+    else:
+        event = Event(name=get_hydrate_event(root))
+        app = cast("rx.App", None)
+        assert await HydrateMiddleware().preprocess(app, root, event) is not None
+    assert (patch.REVISIONS_KEY in vars(root)) == (parent is not None)
 
 
 def test_late_update_replaces_the_one_it_was_made_for(

@@ -2137,7 +2137,7 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
-        patch.restart(self)
+        patch.restart(self, from_browser=ctx.parent_txid is None)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
