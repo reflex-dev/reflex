@@ -1273,13 +1273,6 @@ def get_config(reload: bool = False) -> Config:
     Returns:
         The app config.
     """
-    if (load := _config_load.get()) is not None:
-        if load.config is None:
-            # rxconfig.py can call get_config() before it constructs Config(),
-            # e.g. rx.asset() at module scope. Build the env/default Config
-            # rather than executing rxconfig.py again from inside its import.
-            load.config = Config(app_name="", _skip_plugins_checks=True)
-        return load.config
     if reload:
         console.deprecate(
             feature_name="get_config(reload=True)",
@@ -1289,6 +1282,13 @@ def get_config(reload: bool = False) -> Config:
         )
         with _load_config_lock:
             return reload_config()
+    if (load := _config_load.get()) is not None:
+        if load.config is None:
+            # rxconfig.py can call get_config() before it constructs Config(),
+            # e.g. rx.asset() at module scope. Build the env/default Config
+            # rather than executing rxconfig.py again from inside its import.
+            load.config = Config(app_name="", _skip_plugins_checks=True)
+        return load.config
     ctx = RegistrationContext.ensure_context()
     if ctx._config is None:
         # Serialize check/load/set so threads sharing a context load once.

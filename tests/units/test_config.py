@@ -1387,6 +1387,31 @@ def test_reload_config_inside_rxconfig_import_fails(
     assert str(exc_info.value) == "Cannot reload rxconfig.py while it is being imported"
 
 
+def test_get_config_reload_inside_rxconfig_import_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Calling get_config(reload=True) from rxconfig.py raises instead of ignoring reload.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the load leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        "from reflex_base.config import Config, get_config\n"
+        "get_config(reload=True)\n"
+        "config = Config(app_name='reentrant')\n",
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    with RegistrationContext(), pytest.raises(RuntimeError) as exc_info:
+        reflex_base.config.get_config()
+
+    assert str(exc_info.value) == "Cannot reload rxconfig.py while it is being imported"
+
+
 def test_get_config_loads_once_for_shared_context(monkeypatch: pytest.MonkeyPatch):
     """Concurrent first access to a shared context loads the config exactly once.
 
