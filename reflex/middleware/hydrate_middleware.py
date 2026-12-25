@@ -49,7 +49,12 @@ class HydrateMiddleware(Middleware):
         delta = await _resolve_delta(state.dict())
         # since a full dict was captured, clean any dirtiness
         state._clean()
-        restart(state, from_browser=EventContext.get().parent_txid is None)
+        try:
+            parent_txid = EventContext.get().parent_txid
+        except LookupError:
+            # Called directly, so no other event sent this one.
+            parent_txid = None
+        restart(state, from_browser=parent_txid is None)
 
         # Return the state update.
         return StateUpdate(delta=delta, events=[])
