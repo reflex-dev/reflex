@@ -54,7 +54,6 @@ from reflex_docs.pages.docs.metadata import (
     component_title_name,
     truncate_meta_description,
 )
-from reflex_docs.pages.docs.ui_differences import differences_markdown
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
 from reflex_docs.utils.library import prop_value_type
 
@@ -1090,8 +1089,6 @@ non_active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-
 link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 
-UI_DIFFERENCES_HEADING = "Differences from Radix"
-
 UI_EVENTS_HEADING = "Events"
 
 
@@ -1117,30 +1114,6 @@ def ui_events_section(names: Sequence[str]) -> tuple[list, list[tuple[int, str]]
     ]
 
 
-def ui_differences_section(names: Sequence[str]) -> tuple[list, list[tuple[int, str]]]:
-    """Render the intended differences of an rx.ui page's components.
-
-    Args:
-        names: The public names of the documented components.
-
-    Returns:
-        The section and its table of contents entries, both empty when none of
-        the components differs.
-    """
-    differences = differences_markdown(list(names))
-    if not differences:
-        return [], []
-    return [
-        h2_comp(text=UI_DIFFERENCES_HEADING),
-        render_markdown(
-            "Each difference below is checked by the rx.ui parity harness, "
-            "which fails when one stops happening. Differences every component "
-            "shares are in the [styling guide](/rx-ui/styling/#what-is-not-supported).\n\n"
-            + differences
-        ),
-    ], [(2, UI_DIFFERENCES_HEADING)]
-
-
 def library_reference(
     actual_path: str, items: list, previews: dict[str, str]
 ) -> tuple[list[rx.Component], list[tuple[int, str]]]:
@@ -1161,11 +1134,10 @@ def library_reference(
         return api_ref_section, api_toc
     names = [name for _, name in items]
     events, events_toc = ui_events_section(names)
-    differences, differences_toc = ui_differences_section(names)
     api_toc, api_ref_section = ui_api_reference(items)
     return (
-        [*events, *differences, *api_ref_section],
-        [*events_toc, *differences_toc, *api_toc],
+        [*events, *api_ref_section],
+        [*events_toc, *api_toc],
     )
 
 

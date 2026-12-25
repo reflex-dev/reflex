@@ -1,1 +1,1 @@
-Document `rx.ui`: an installation and opt-in guide, a styling guide, a theming and tokens page, and an **rx.ui** tab on each component library page that has an `rx.ui` version, with live examples, the props, and the differences from Radix generated from the parity allowlist.
+Document `rx.ui`: an installation and opt-in guide, a styling guide, a theming and tokens page, and an **rx.ui** tab on each component library page that has an `rx.ui` version, with live examples and the props.

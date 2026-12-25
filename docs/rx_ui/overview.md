@@ -27,11 +27,7 @@ rx.button("Save", variant="soft", size="2")
 rx.ui.button("Save", variant="soft", size="2")
 ```
 
-The look follows Radix Themes, pixel for pixel where the browser allows it.
-Where a component differs from its Radix counterpart, its page lists the
-difference under "Differences from Radix". Each difference is checked by a
-parity test that fails when the difference stops happening, so the lists stay
-current.
+The look follows Radix Themes.
 
 ```md alert warning
 # `rx.ui` is experimental.
@@ -141,7 +137,7 @@ version of move.
 ## Components
 
 Each library page that has an `rx.ui` version has an **rx.ui** tab beside the
-`rx` one, with live examples, the props, and the differences from Radix.
+`rx` one, with live examples and the props.
 
 ```python eval
 rx.el.ul(

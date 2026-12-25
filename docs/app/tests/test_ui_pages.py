@@ -1,75 +1,12 @@
-"""The rx.ui pages of the component library and the differences they list."""
+"""The rx.ui pages of the component library."""
 
 import importlib
-from pathlib import Path
 
 import pytest
 
 from reflex_docs.pages.docs.component import library_variant_path
 from reflex_docs.pages.docs.metadata import component_title_name
-from reflex_docs.pages.docs.ui_differences import (
-    EVERY_COMPONENT,
-    differences_by_component,
-    differences_markdown,
-    shared_differences_markdown,
-)
 from reflex_docs.templates.docpage.sidebar.sidebar import normalize_url
-
-ALLOWLIST_TEXT = """
-[[api]]
-component = "*"
-kind = "style"
-names = ["p", "m"]
-reason = "Shared."
-
-[[api]]
-component = "*"
-kind = "style"
-names = ["length without a unit"]
-reason = "Units."
-
-[[api]]
-component = "text"
-kind = "prop"
-names = ["form", "html_for"]
-reason = "Labels."
-
-[[api]]
-component = "text.span"
-kind = "event"
-names = ["on_click"]
-reason = "Span."
-
-[[contract]]
-component = "select"
-step = "opens with Enter"
-reason = "Native."
-
-[[contract]]
-component = "select"
-step = "the list is in the server render"
-system = "rx"
-engines = ["webkit"]
-reason = "Portal."
-
-[[look]]
-component = "checkbox_cards"
-check = "style"
-properties = ["outline-color"]
-engines = ["firefox"]
-reason = "Focus ring."
-
-[[look]]
-component = "avatar"
-check = "pixels"
-cells = "size-*@800"
-reason = "Letters."
-
-[[contract]]
-component = "text_field"
-step = "focuses from a slot"
-reason = "Caret."
-"""
 
 
 def resolved_ui_pages() -> dict[str, tuple[str, str, list]]:
@@ -85,98 +22,6 @@ def resolved_ui_pages() -> dict[str, tuple[str, str, list]]:
         key: (route, title, components.load())
         for key, (route, title, components) in ui_library_pages.items()
     }
-
-
-@pytest.fixture
-def allowlist(tmp_path) -> Path:
-    """Write an allowlist of the parity harness to a temporary file.
-
-    Args:
-        tmp_path: The pytest temporary directory.
-
-    Returns:
-        The path of the allowlist.
-    """
-    path = tmp_path / "allowlist.toml"
-    path.write_text(ALLOWLIST_TEXT, encoding="utf-8")
-    return path
-
-
-def test_differences_of_a_page_cover_its_namespaces(allowlist):
-    """A page lists the differences of every namespace of its components.
-
-    Args:
-        allowlist: The path of the allowlist.
-    """
-    assert differences_markdown(["rx.ui.text", "rx.ui.text.span"], allowlist) == (
-        "- **Props** `form`, `html_for`: Labels.\n- **Events** `on_click`: Span."
-    )
-    assert differences_markdown(
-        ["rx.ui.select.root", "rx.ui.select.item"], allowlist
-    ) == (
-        "- **Behaviour**, *opens with Enter*: `rx.ui` does not. Native.\n"
-        "- **Behaviour**, *the list is in the server render*: `rx` does not in "
-        "webkit. Portal."
-    )
-    assert differences_markdown(["rx.ui.avatar"], allowlist) == (
-        "- **Pixels** (cells `size-*@800`): Letters."
-    )
-
-
-def test_differences_of_a_component_reach_the_page_of_its_other_name(allowlist):
-    """The harness's ``text_field`` is documented on the page of ``rx.ui.input``."""
-    assert differences_markdown(["rx.ui.input", "rx.ui.input.slot"], allowlist) == (
-        "- **Behaviour**, *focuses from a slot*: `rx.ui` does not. Caret."
-    )
-
-
-def test_differences_do_not_match_a_longer_name(allowlist):
-    """``checkbox`` is not ``checkbox_cards``, and the shared entry is listed apart."""
-    assert differences_markdown(["rx.ui.checkbox"], allowlist) == ""
-    assert differences_markdown(["rx.ui.checkbox_cards.root"], allowlist) == (
-        "- **Computed style** (`outline-color` in firefox): Focus ring."
-    )
-    assert shared_differences_markdown(allowlist) == (
-        "- **Style keywords** `p`, `m`: Shared.\n"
-        "- **Style keywords** length without a unit: Units."
-    )
-
-
-def test_every_allowlisted_component_has_an_rx_ui_page():
-    """A difference the harness records reaches a page that documents it.
-
-    A difference of another name of a component, such as ``radio.root``, is
-    on the page of the name the page uses, ``radio_group.root``.
-    """
-    ui_library_pages = resolved_ui_pages()
-
-    documented = {
-        name.removeprefix("rx.ui.")
-        for _, _, components in ui_library_pages.values()
-        for _, name in components
-    }
-    components = set(differences_by_component()) - {EVERY_COMPONENT}
-
-    def page_name(component: str) -> str:
-        """Name a component as its page does.
-
-        Args:
-            component: The name of the component in the allowlist.
-
-        Returns:
-            The name, with the first part another name stands for.
-        """
-        first, dot, rest = component.partition(".")
-        return UI_ALIASES.get(first, first) + dot + rest
-
-    assert {
-        component
-        for component in components
-        if not any(
-            name == page_name(component) or name.startswith(page_name(component) + ".")
-            for name in documented
-        )
-    } == set()
 
 
 # Names of rx.ui that are another name of a documented component, and the
@@ -610,7 +455,7 @@ def test_rx_ui_only_component_is_its_own_library_page():
 def test_library_reference_documents_an_rx_ui_page_as_rx_ui(
     monkeypatch, actual_path, expected
 ):
-    """Every rx.ui page lists its events and differences and the rx.ui reference.
+    """Every rx.ui page lists its events and the rx.ui reference.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
@@ -647,9 +492,6 @@ def test_library_reference_documents_an_rx_ui_page_as_rx_ui(
         return call
 
     monkeypatch.setattr(component, "ui_events_section", record("events", ([], [])))
-    monkeypatch.setattr(
-        component, "ui_differences_section", record("differences", ([], []))
-    )
     monkeypatch.setattr(component, "ui_api_reference", record("rx.ui", ([], [])))
     monkeypatch.setattr(component, "api_reference", record("rx", ([], [])))
     components = [(object, "rx.ui.collapsible.root")]
@@ -660,7 +502,6 @@ def test_library_reference_documents_an_rx_ui_page_as_rx_ui(
     assert calls == (
         [
             ("events", (names,)),
-            ("differences", (names,)),
             ("rx.ui", (components,)),
         ]
         if expected == "rx.ui"

@@ -5951,8 +5951,6 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
 def test_pages_report_no_problem(ui_app: AppHarness, page: Page, route: str):
     """No page logs a warning or an error: in dev, React reports what it rejects.
 
-    The parity contracts check the same of the production build, where React
-    strips its warnings, so an attribute React does not know passes there.
     The broken avatar's image is the one failure a page means.
 
     Args:

@@ -5,8 +5,6 @@ meta_description: "How rx.ui styles compile to static CSS: typed style, hover an
 
 ```python exec
 import reflex as rx
-from reflex_docs.docgen_pipeline import render_markdown
-from reflex_docs.pages.docs.ui_differences import shared_differences_markdown
 ```
 
 # Styling
@@ -412,12 +410,6 @@ rx.ui.box(
 ```text
 rx.ui.box(pt="2")
 StyleError: rx.ui.box: "pt" is not a CSS property, and rx.box ignores it too. Use padding_top="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing Radix's pt="2" means.
-```
-
-The parity allowlist records the difference every component shares:
-
-```python eval notest
-rx.box(render_markdown(shared_differences_markdown()))
 ```
 
 ## Beyond a Style Dict

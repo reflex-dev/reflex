@@ -52,9 +52,6 @@ js/                         the javascript package, with its own tooling
     harness/                the pages the live tests build and open in Chromium
   scripts/generate.js       writes and checks the generated files
   scripts/radix-tokens.js   the generator of the colors, tokens and themes
-parity/                     the parity harness: is a component the Radix one? Not shipped
-  ui_parity/components/     the matrix and the contract of each component
-  allowlist.toml            every intended difference from Radix, with its reason
 hatch_build.py              embeds js/src in the wheel
 ```
 
@@ -389,61 +386,30 @@ What a wave does for each component, in this order. `flex` (a layout), `text`
    (`rx.ui.text`, `rx.ui.list`) under the name `rx` has it.
 5. **Unit tests**, `tests/units/reflex_components_ui/<package>/test_<name>.py`:
    for a few uses, the whole rendered element and the whole style each
-   element declares (the `declared_styles` fixture). The API parity test
-   picks the name up by itself, members of a namespace included, and the list
-   of names in `test_api_parity.py` is extended by hand.
-6. **The matrix and the contract**, `parity/ui_parity/components/<name>.py`
-   (see [The parity harness](#the-parity-harness)): every value of every prop,
-   crossed where they interact and swept otherwise, the 26 accents as a
-   sweep, dark, each interactive state the component has, a prop per
-   breakpoint at the viewports around its breakpoints, and the nestings Radix
-   styles specially. Hold it to zero (`threshold=0, tolerance=0`) unless
-   something outside the component dithers, and say what in a comment.
-7. **Run** `uv run python scripts/ui_parity.py <name>` until nothing differs.
-   An intended difference is an entry of `parity/allowlist.toml` with a
-   reason a user can read; anything else is a bug.
-8. **The stubs**: `uv run python scripts/make_pyi.py`, and commit
+   element declares (the `declared_styles` fixture).
+6. **The stubs**: `uv run python scripts/make_pyi.py`, and commit
    `pyi_hashes.json`.
-9. **The shared app**: an element on the `/wave` page of
+7. **The shared app**: an element on the `/wave` page of
    `tests/integration/tests_playwright/test_ui_components.py` for what only a
    real app shows, such as a style the compile adds or a navigation.
-10. **The record**: the wave's row in the run-time table below, the gzipped
-    CSS and JavaScript it adds, and a news fragment in `news/`.
+8. **The record**: the gzipped CSS and JavaScript it adds, and a news
+   fragment in `news/`.
 
 What the display and action wave settled, for the waves after it:
 
-- **Zero is the first target, and the report says what kept a matrix from
-  it.** Run a matrix at `threshold=0, tolerance=0` first. What is left is a
-  bug unless the same props are equal in another frame: the browser dithers
-  a gradient and anti-aliases a rounded ring, a turned shape or a scaled
-  image by where they are on the page. Then keep the default threshold, say
-  in a comment how many cells were equal at zero and what the others hold,
-  and set `tolerance` no higher than what was measured.
-- **A reference that settles late is no reference.** Radix Themes shows the
-  fallback of an avatar and the scrollbars of a scroll area some time after
-  the page is ready, so a screenshot has them or not. Leave such a cell out
-  with a comment that says so, and cover the state in the contract, which
-  waits for it. What settles for good is waited for instead, with the
-  `ready` of its matrix: an avatar of Radix is empty until JavaScript has
-  run, and so is the trigger of its select.
-- **An animation is compared by the contract.** A screenshot is taken with
-  animations off, and an animation that never ends is cancelled for it. A
-  step reads `element.getAnimations()` on both systems and asserts the
-  keyframes and the timing exactly, as the spinner and the skeleton do.
 - **A native element where Radix draws its own.** `rx.ui.scroll_area` is
   one element that scrolls natively: `overflow` by the `scrollbars` prop,
   `scrollbar-width: thin` and `scrollbar-color` in the grays Radix uses. It
   needs no script and scrolls with JavaScript off; what the browser decides
-  (the shape of a scrollbar, whether it takes room, when it shows) is in the
-  allowlist with its reason. `rx.ui.progress` is a `div` with the ARIA of a
+  is the shape of a scrollbar, whether it takes room and when it shows.
+  `rx.ui.progress` is a `div` with the ARIA of a
   progress bar rather than a `<progress>`: a plain element costs no script
   either, and the pseudo-elements a native bar is drawn with differ by
   engine, of which only Chromium could be looked at when it was written.
 - **Behaviour is UI SDK's.** A component with behaviour is made of the
   parts of UI SDK (see
   [Behaviour: the parts of UI SDK](#behaviour-the-parts-of-ui-sdk)); the
-  page sends what UI SDK renders on the server, and the contract says what
-  shows with JavaScript off.
+  page sends what UI SDK renders on the server.
 - **What a class cannot say of the children of an element** is a rule of
   `base.css`, on an attribute the wrapper renders: `[data-rx-callout] > *`
   puts everything in a callout in its last column, `[data-rx-skeleton] > *`
@@ -466,7 +432,7 @@ What the display and action wave settled, for the waves after it:
 
 ### Behaviour: the parts of UI SDK
 
-What a component does is the contract of its Radix counterpart. Where Radix
+What a component does is what its Radix counterpart does. Where Radix
 has behaviour (focus, keys, open state, placement, dismissal, roving focus,
 a value), rx.ui renders the parts of
 [UI SDK](https://www.npmjs.com/package/@ui-sdk/react), pinned at
@@ -509,9 +475,7 @@ script left there, `theme-panel.js`, is the theme panel's own app logic.
    control. A prop rx.ui treats as a style variant (`disabled`,
    `orientation`) is passed to UI SDK explicitly in `_render`.
 6. **A difference is fixed in the wrapper when the wrapper can fix it**: a
-   default of Radix, an id, an event, a key. What is UI SDK's own behaviour
-   is an entry of `parity/allowlist.toml` with a reason a user can read, and
-   the migration guide lists it.
+   default of Radix, an id, an event, a key.
 
 What moving the parts to UI SDK settled:
 
@@ -532,14 +496,6 @@ What moving the parts to UI SDK settled:
 - **An input bound to state** is rendered through `DebounceInput`, as the
   inputs of `rx.el` are: `rx.ui.input` and `rx.ui.text_area` keep the caret
   where it is while the state follows.
-- **A look that holds in one font is not held.** Run a matrix under
-  `--fonts "DejaVu Sans" "Liberation Mono"` too.
-- **What a system draws with a pseudo-element** is a part too
-  (`("button > span", "input::after")`).
-- **A matrix of a popup** crops the stage, opens the popup with a state of
-  its own (`states={OPEN: State(...)}`), and leaves room in the stage for
-  it. A part of a matrix may be `in_page(selector)`, looked up in the whole
-  page: Radix renders a popup in a portal.
 
 What the app-level wave settled:
 
@@ -567,8 +523,6 @@ What the app-level wave settled:
   button and the switch are `rx.ui.icon_button` and `rx.ui.switch` bound to
   the color mode provider every app has, with the props of the Radix ones,
   `position` and `allow_system` among them; they need no script of their own.
-  A Var that is also a namespace (`rx.color_mode`) has its members found by
-  the API parity test from the static methods of its class.
 - **What a page with the panel pays.** Its script and its markup are in the
   chunk of the page, but the CSS of every theme is in the one stylesheet of
   the app, which every page of an app that renders the panel loads. An app
@@ -816,207 +770,6 @@ element to that app for a new component rather than a new app.
 `run check` is `run lint` (ESLint), `run typecheck` (`tsc` over the JSDoc,
 nothing emitted), `run generate:check` and `test` (vitest), which also run on
 their own.
-
-## The parity harness
-
-`rx.button(...)` becomes `rx.ui.button(...)` with the same arguments, the same
-look and the same behaviour. `parity/` checks that by machine:
-
-```
-uv run python scripts/ui_parity.py box            # one component, in Chromium
-uv run python scripts/ui_parity.py                # every component, in Chromium
-uv run python scripts/ui_parity.py --all-engines  # and in Firefox and WebKit
-uv run python scripts/ui_parity.py differences    # the intended differences, as markdown
-uv run pytest tests/units/reflex_components_ui    # the API parity test, and the harness's own tests
-```
-
-Other arguments go to pytest (`-x`, `-k`), and `--engine firefox` picks one
-engine. The browsers come from `uv run playwright install chromium firefox webkit`.
-The command builds one production app from the declarations in
-`parity/ui_parity/components/` and runs
-`tests/integration/tests_playwright/test_ui_parity.py` against it:
-
-- **Look** (`test_matrix`). A page per component renders every element of its
-  matrix twice, the Radix component beside the rx.ui one, each in a frame of a
-  fixed size. Per cell the harness compares the pixels (anti-aliasing ignored),
-  the computed style on a list of properties, and the accessibility tree.
-- **Behaviour** (`test_contract`). Each step of a component's contract runs on a
-  page of its own, against the Radix component and against the rx.ui one, in
-  each engine asked for.
-- **API** (`tests/units/reflex_components_ui/test_api_parity.py`). The props,
-  their types and literal values, and the event triggers of every name in
-  `rx.ui` are those of the same name in `rx`.
-
-A failure names what differed, by how much, and where to look:
-
-```
-box [chromium] cell base@hover:
-  - 712 of 10304 pixels differ (6.91%, 0.00% allowed)
-  - padding-top: rx '0px', rx.ui '3px'
-  images: .../parity/report/chromium/box/base@hover.{reference,candidate,diff}.png
-box [rx.ui, webkit] step "Space toggles" failed: AssertionError: ...
-```
-
-The run writes a report to `parity/report/` (or `--report DIR`): `index.html`
-shows the reference, the candidate and the diff of every cell with its numbers,
-grouped by component, `results.json` holds the same numbers and `timings.json`
-the run time. The directory is self-contained: zip it or publish it for review.
-CI runs the matrices in shards (below), uploads each shard's report, and the
-`ui-parity-report` job assembles them into the `ui-parity-report` artifact, also
-when a shard failed. `scripts/ui_parity.py --merge DIR... --report OUT` does the
-same with reports at hand.
-
-To look at the pages by hand, `cd packages/reflex-components-ui/parity` and
-`uv run reflex run`: `/parity/<component>` and `/contract/<component>/<rx|ui>`.
-
-### Declaring a matrix and a contract
-
-A component wave adds, beside the wrapper and its style table, one module:
-`parity/ui_parity/components/<name>.py`. It is found by its place; nothing
-registers it.
-
-1. Declare the matrix. Dimensions are props, or `appearance`, `state` and
-   `viewport`, which the runner provides. `cross` takes every combination,
-   `sweep` varies one dimension at a time from `base`, and `groups` adds
-   further small cross products. Cross what interacts (variant with size), and
-   sweep the rest (32 colors, radius, contrast): a full product does not fit
-   the run-time budget.
-
-   ```python
-   MATRIX = Matrix(
-       component="button",
-       render=lambda namespace, props: namespace.button("Save", **props),
-       base={"variant": "solid", "size": "2"},
-       cross={"variant": ["solid", "soft", "outline"], "size": ["1", "2", "3"]},
-       sweep={
-           "color_scheme": ["tomato", "indigo", "gray"],
-           "high_contrast": [True],
-           "disabled": [True],
-           "size": {"responsive": {"initial": "1", "md": "3"}},
-           "appearance": [DARK],
-           "state": [HOVER, FOCUS_VISIBLE, ACTIVE],
-           "viewport": [520],
-       },
-       groups=[{"variant": ["soft", "outline"], "state": [HOVER], "appearance": [DARK]}],
-   )
-   ```
-
-   A cell is named after what differs from the base: `size-1_variant-soft`,
-   `base@dark@hover`. `target` and `parts` name the elements whose computed
-   style is read when it is not the first element (a part is one selector,
-   or one for each system, and may end in `::before` or `::after` where one
-   system draws with a pseudo-element what the other has an element for, or
-   be `in_page(...)`, looked up in the whole page, for a popup Radix renders
-   in a portal), `stage` sizes the frame,
-   `crop="stage"` compares the whole frame for what is drawn outside the
-   element, and `states` adds a driver for a state the runner does not know,
-   such as `open`. `ready` is a JavaScript expression a page must meet before
-   it is read, for a reference that goes on rendering after it is hydrated.
-
-2. Declare the contract: what `render` shows, then one step per requirement.
-   A step runs on the server's HTML (`SERVER`), on the page with scripts off
-   (`NO_JAVASCRIPT`) or on the hydrated page (the default), and is a plain
-   function that drives `run.page` and asserts. Every contract already has the
-   step "hydrates with no warnings".
-
-   ```python
-   CONTRACT = Contract(
-       component="switch",
-       render=lambda namespace: namespace.switch(id="switch"),
-   )
-
-
-   @CONTRACT.step("Space toggles")
-   def _space(run: Run) -> None:
-       switch = run.page.locator("#switch")
-       switch.focus()
-       run.page.keyboard.press("Space")
-       assert switch.get_attribute("aria-checked") == "true"
-   ```
-
-3. Run `uv run python scripts/ui_parity.py <name>` and open
-   `parity/report/index.html`. Fix every difference, or, when it is intended,
-   list it in `parity/allowlist.toml` with a reason written for a user: under
-   `[[api]]`, `[[contract]]` (per system, per engine where needed) or
-   `[[look]]`. A listed difference passes; an entry nothing matches any more
-   fails, so the file stays the complete list, and the migration guide is
-   generated from it.
-
-4. Run `--all-engines` before the wave is reviewed, and add the wave's run
-   time to the table below.
-
-### What keeps a pixel from flaking
-
-Both systems are on one page, in frames on the pixel grid, and are cropped by
-the same rectangle relative to their frame. The device scale factor and the
-viewport are fixed, the page is hydrated (an effect of the first render has
-run, so the root committed) and its fonts loaded before it is read, a style
-or script tag beside a component is never taken for it, transitions and animations are off, and the "Built with Reflex" badge is
-not rendered. Hover, focus and active are driven through the pointer and the
-keyboard, never by a class, and the run stops if an element does not match
-`:hover`, `:focus-visible` or `:active` when it should. The CI jobs do not
-rerun a failure.
-
-A pixel differs when its color is off by more than `threshold` (0.01 of the
-distance from black to white, about two steps of a channel: the browser
-dithers by position) and it is not on an anti-aliased edge; a cell fails above
-`tolerance` (0.5% of its pixels). A matrix may tighten both, as the box does.
-
-### Run time
-
-The matrices run in shards (`parity/ui_parity/shards.py`): a shard is a set of
-components, whose matrices and contracts it runs on a build of their pages
-alone, and every component is in exactly one. The split is balanced by the
-seconds each matrix took in Chromium, recorded in `parity/seconds.json`; the
-longest matrix goes first, each to the shard with the least so far, and a
-component not recorded yet counts as the mean. CI runs three shards, one job
-each (`UI_PARITY_SHARD=<index>/3`). The build and the matrices of one shard
-must take under 15 minutes (`UI_PARITY_BUDGET_SECONDS`), or
-`test_run_time_is_within_budget` fails; a unit test checks that the recorded
-seconds keep every shard under it. Locally, `scripts/ui_parity.py` runs every
-component, `--shard 2/3` one shard, and `--save-seconds` runs every component
-and records their seconds: do that when a wave adds components, and commit
-`seconds.json`. The cells at rest of a page load are read from one screenshot and one script
-call; an interactive cell is driven on its own. Measured in Chromium on the
-development container, with boxes:
-
-| cells at rest | interactive cells | page loads | build | matrix |
-| --- | --- | --- | --- | --- |
-| 100 | 0 | 1 | 6 s | 1.1 s |
-| 1000 | 0 | 1 | 14 s | 15.6 s |
-| 100 | 100 | 1 | 6 s | 14.5 s |
-| 1000 | 300 | 1 | 18 s | 58.5 s |
-
-So a cell at rest costs 11 to 16 ms (growing with the length of the page), an
-interactive cell about 0.14 s, and a page load (one per viewport and
-appearance) about 0.3 s. Keep interactive states to a sweep or a small group.
-
-| wave | components | cells | Chromium, build + matrices |
-| --- | --- | --- | --- |
-| harness | box | 8 | 5 s + 1.1 s |
-| 1: layout and typography | 19, and `text.kbd` | 1011, 44 of them interactive | 27 s + 61 s |
-| 2: display and actions | 12 | 1379, 181 of them interactive | 56 s + 178 s for both waves, 115 s of it this one |
-| 3: form controls | 13 | 1514, 318 of them interactive | 115 s + 403 s for the three waves, 177 s of it this one |
-| 4: overlays | 10 | 458, 283 of them interactive | 135 s + 834 s for the four waves, 182 s of it this one |
-
-The fourth row was measured on a slower container than the three before it:
-the matrices of the first three waves take 652 s there, against 403 s, and
-the whole run, 969 s, is over the budget of 900 s. Firefox and WebKit could
-not be run there.
-
-With the 54 components of the four waves, the whole run takes 1,004 s on the
-same container (a build of 157 s and 847 s of matrices), over the budget of
-one job. In three shards of about 282 s of matrices each:
-
-| shard | components | build | matrices | total |
-| --- | --- | --- | --- | --- |
-| 1/3 | 18 | 62 s | 260 s | 322 s |
-| 2/3 | 18 | 52 s | 255 s | 307 s |
-| 3/3 | 19 | 53 s | 259 s | 311 s |
-
-Each shard builds the pages of its own components (and the box's, which the
-harness's own tests drive), so the three builds together take about as long
-as the one build of every page.
 
 ## Rules the tooling enforces
 
