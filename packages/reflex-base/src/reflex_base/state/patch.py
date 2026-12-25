@@ -20,8 +20,8 @@ from itertools import chain, compress, count
 from operator import is_, is_not
 from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 
+import wrapt
 from typing_extensions import TypeIs
-from wrapt import ObjectProxy
 
 from reflex_base import constants
 from reflex_base.constants.state import FIELD_MARKER
@@ -437,7 +437,7 @@ def record_moved(proxy: MutableProxy, objects: Iterable[Any]) -> None:
     for value in objects:
         if type(value) in _ATOMIC_TYPES:
             continue
-        value = value.__wrapped__ if isinstance(value, ObjectProxy) else value
+        value = value.__wrapped__ if isinstance(value, wrapt.ObjectProxy) else value
         # An operator like `+=` takes and returns the var itself.
         if value is proxy.__wrapped__:
             continue
@@ -460,12 +460,12 @@ def _unwrap_items(value: list[Any] | dict[Any, Any]) -> None:
         value: The list or dict.
     """
     items = value.values() if isinstance(value, dict) else value
-    if not any(issubclass(type_, ObjectProxy) for type_ in set(map(type, items))):
+    if not any(issubclass(type_, wrapt.ObjectProxy) for type_ in set(map(type, items))):
         return
     for key, item in list(
         value.items() if isinstance(value, dict) else enumerate(value)
     ):
-        if issubclass(type(item), ObjectProxy):
+        if issubclass(type(item), wrapt.ObjectProxy):
             value[key] = item.__wrapped__
 
 
