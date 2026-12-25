@@ -1545,7 +1545,10 @@ def test_object_operations():
 def test_object_get_returns_falsy_values():
     """ObjectVar.get returns a present falsy value and defaults a None or missing one."""
     counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
-    assert str(counts.get("a", 5)) == '((counts?.["a"]) ?? (5))'
+    assert str(counts.get("a", 5)) == (
+        "((((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
+        '((counts), ("a"))) ?? (5))'
+    )
 
     items = {"zero": 0, "empty": "", "off": False, "list": [], "dict": {}, "none": None}
     object_var = LiteralObjectVar.create(items)
@@ -1576,6 +1579,23 @@ def test_object_get_returns_falsy_values():
         "default",
         "default",
     ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_object_get_ignores_inherited_properties():
+    """Only own keys count, including when a dynamic key shadows a prototype name."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    key = Var(_js_expr="nextKey()", _var_type=str).to(str)
+    assert _eval_js_lines([
+        (
+            f"{{ const counts = {{}}; console.log(JSON.stringify([{counts.get('constructor', 5)!s}, {counts.get('toString', 6)!s}])); }}"
+        ),
+        (
+            "{ const counts = {constructor: 0, hasOwnProperty: 1}; let calls = 0; "
+            'const nextKey = () => calls++ ? "missing" : "constructor"; '
+            f"console.log(JSON.stringify([{counts.get(key, 5)!s}, calls])); }}"
+        ),
+    ]) == [[5, 6], [0, 1]]
 
 
 def test_object_get_optional_value():

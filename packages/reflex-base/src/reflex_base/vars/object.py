@@ -31,6 +31,7 @@ from .base import (
     CachedVarOperation,
     CustomVarOperationReturn,
     LiteralVar,
+    ToOperation,
     Var,
     VarData,
     cached_property_no_lock,
@@ -304,6 +305,13 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         from reflex_base.components.component import BaseComponent
 
         value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType,reportAttributeAccessIssue]
+        # Keep computed attributes intact and guard only actual item lookups.
+        item = value
+        if isinstance(item, ToOperation):
+            item = item._original
+        if isinstance(item, ObjectItemOperation):
+            value = _own_item(item)
+
         if isinstance(default, BaseComponent):
             from reflex_components_core.core.cond import cond
 
@@ -711,6 +719,25 @@ class ObjectItemOperation(CachedVarOperation, Var):
             _object=object,
             _key=key if isinstance(key, Var) else LiteralVar.create(key),
         )
+
+
+@var_operation
+def _own_item(item: ObjectItemOperation):
+    """Read a dictionary entry without following the JavaScript prototype.
+
+    Args:
+        item: The typed lookup, including its object and key expressions.
+
+    Returns:
+        The own property value or undefined if absent.
+    """
+    return var_operation_return(
+        js_expression=(
+            "((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
+            f"(({item._object!s}), ({item._key!s}))"
+        ),
+        var_type=item._var_type,
+    )
 
 
 @var_operation
