@@ -39,8 +39,10 @@ _ENTRY_SCRIPT = re.compile(
 _HELD_ENTRY = '<script type="x-module" async="">'
 # Restores the page exactly as the framework rendered it, itself included, before
 # React hydrates it. The timer covers a page that never reports its first paint.
-# A button does nothing until React has its props, so the last early press of one is
-# repeated then. Once React has the document, it handles presses by itself.
+# A button does nothing until React has its props, so an early press of one is held
+# from the page, and the last one is made then. React takes an element after its
+# children, so a button below one that it has is ready too, such as one in raw HTML.
+# Once React has the document, it handles presses by itself.
 _START_AFTER_PAINT = """<script>(() => {
   document.currentScript.remove();
   const owned = (node, key) => Object.keys(node).some((name) => name.startsWith(key));
@@ -50,9 +52,12 @@ _START_AFTER_PAINT = """<script>(() => {
     const control = event.target.closest("a, button, input, label, select, summary, textarea");
     if (control?.tagName !== "BUTTON") return;
     event.preventDefault();
+    event.stopImmediatePropagation();
     if (!pressed) {
       const timer = setInterval(() => {
-        if (pressed.isConnected && !owned(pressed, "__reactProps$")) return;
+        let node = pressed;
+        while (node && !owned(node, "__reactProps$")) node = node.parentElement;
+        if (pressed.isConnected && !node) return;
         clearInterval(timer);
         pressed.click();
       }, 50);

@@ -292,8 +292,12 @@ console.log(JSON.stringify([states, removed, started[0]]));
 
 
 @_needs_node
-def test_paint_first_repeats_an_early_press_once_the_app_is_ready():
-    """Keep the last early press of a button, and leave other controls alone."""
+@pytest.mark.parametrize("ready", ["menu", "wrapper"])
+def test_paint_first_repeats_an_early_press_once_the_app_is_ready(ready: str):
+    """Hold the last early press of a button until React has it or its parent.
+
+    A button in raw HTML never gets props of its own.
+    """
     script = plugins._START_AFTER_PAINT.removeprefix("<script>").removesuffix(
         "</script>"
     )
@@ -323,9 +327,15 @@ const control = (tagName, name) => ({
   click: () => log.push(`click ${name}`),
 });
 const tap = (target) =>
-  press({ target, preventDefault: () => log.push(`keep ${target.tagName}`) });
+  press({
+    target,
+    preventDefault: () => log.push(`keep ${target.tagName}`),
+    stopImmediatePropagation: () => log.push("hold"),
+  });
 eval(process.argv[1]);
 const search = control("BUTTON", "search"), menu = control("BUTTON", "menu");
+const wrapper = { parentElement: null };
+menu.parentElement = wrapper;
 tap(control("A", "link"));
 tap(control("SUMMARY", "row"));
 tap(search);
@@ -334,16 +344,17 @@ tick();
 document.__reactContainer$1 = {};
 search.__reactProps$1 = {};
 tick();
-menu.__reactProps$1 = {};
+({ menu, wrapper })[process.argv[2]].__reactProps$1 = {};
 tick();
 tap(menu);
 console.log(JSON.stringify([log, tick === undefined, listening]));
 """,
         script,
+        ready,
     )
 
     assert json.loads(output) == [
-        ["keep BUTTON", "keep BUTTON", "click menu"],
+        ["keep BUTTON", "hold", "keep BUTTON", "hold", "click menu"],
         True,
         False,
     ]
