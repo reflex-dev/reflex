@@ -291,6 +291,13 @@ def _frontend_dev_command() -> list[str]:
     ]
 
 
+# Session signing keys, which only the backend may read.
+_BACKEND_SECRET_ENV_VARS = (
+    environment.REFLEX_SECRET_KEY.name,
+    environment.REFLEX_GENERATED_SECRET_KEY.name,
+)
+
+
 def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Build the environment for the frontend toolchain processes.
 
@@ -299,13 +306,19 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     memory it touches during pre-bundling from staying resident for the life of
     the dev server or build. A value already present in ``environ`` wins.
 
+    The backend's session secret keys are left out, so no frontend output can
+    depend on them.
+
     Args:
         environ: The base environment.
 
     Returns:
         A copy of the environment for the vite/react-router processes.
     """
-    return {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    env = {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
+    for name in _BACKEND_SECRET_ENV_VARS:
+        env.pop(name, None)
+    return env
 
 
 # run_process_and_launch_url is assumed to be used
@@ -503,7 +516,9 @@ def _frontend_prod_app():
     return Starlette(routes=[get_frontend_mount()])
 
 
-def run_frontend_prod(host: str, port: int):
+def run_frontend_prod(
+    host: str, port: int, on_shutdown: Callable[[], None] | None = None
+):
     """Run the frontend in production mode by serving compiled static files.
 
     Uses the same granian/uvicorn infrastructure as the backend.
@@ -511,12 +526,18 @@ def run_frontend_prod(host: str, port: int):
     Args:
         host: The host to serve on.
         port: The port to serve on.
+        on_shutdown: Called when granian begins to shut down, before it waits
+            for its workers.
     """
     loglevel = get_config().loglevel.subprocess_level()
 
     if should_use_granian():
         run_granian_backend_prod(
-            host, port, loglevel, app_target=f"{__name__}:_frontend_prod_app"
+            host,
+            port,
+            loglevel,
+            app_target=f"{__name__}:_frontend_prod_app",
+            on_shutdown=on_shutdown,
         )
     else:
         run_uvicorn_backend_prod(
@@ -1035,9 +1056,9 @@ def run_backend_prod(
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
         on_shutdown: Called when granian, which runs in this process, begins
-            to shut down, before it waits for its workers. Not called for
-            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
-            to the CLI kills shortly after, without waiting for its cleanup.
+            to shut down, before it waits for its workers. Not forwarded to
+            gunicorn or uvicorn: that server runs as a subprocess, so the
+            parent's signal handlers stay installed.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
@@ -1063,6 +1084,9 @@ def run_uvicorn_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+
+    Raises:
+        SystemExit: If the server process exits with a non-zero failure code.
     """
     import os
     import shlex
@@ -1105,14 +1129,26 @@ def run_uvicorn_backend_prod(
         *("--log-level", loglevel.value),
     ]
 
-    processes.new_process(
+    process = processes.new_process(
         command,
-        run=True,
         show_logs=True,
         env={
             environment.REFLEX_SKIP_COMPILE.name: "true"
         },  # skip compile for prod backend
     )
+    with process:
+        while True:
+            try:
+                returncode = process.wait()
+                break
+            except (KeyboardInterrupt, SystemExit):
+                # Forward SIGTERM so gunicorn stops its workers gracefully and
+                # keep waiting; on Windows, console Ctrl-C already reached the
+                # subprocess, and Popen.terminate() would hard-kill it.
+                if not constants.IS_WINDOWS and process.poll() is None:
+                    process.terminate()
+    if returncode not in processes.accepted_return_codes():
+        raise SystemExit(returncode if returncode > 0 else 128 - returncode)
 
 
 def _backend_start_method() -> str | None:

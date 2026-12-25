@@ -167,7 +167,7 @@ def get_route_regex(keyworded_route: str) -> re.Pattern:
     for part in path_parts:
         if part == constants.RouteRegex.SINGLE_SEGMENT:
             # Match a single segment (/slug)
-            regex_parts.append(r"/[^/]*")
+            regex_parts.append(r"/[^/]+")
         elif part == constants.RouteRegex.DOUBLE_SEGMENT:
             # Match a single optional segment (/slug or nothing)
             regex_parts.append(r"(/[^/]+)?")

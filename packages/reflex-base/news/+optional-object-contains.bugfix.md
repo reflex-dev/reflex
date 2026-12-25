@@ -1,0 +1,1 @@
+`ObjectVar.contains()` on optional mapping state vars (`dict | None`) now guards against `None` with `?? {}`, preventing a frontend `TypeError` when checking key membership while the var holds `None`.
