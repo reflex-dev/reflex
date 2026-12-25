@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from reflex_base import constants
 from reflex_base.event import Event, get_hydrate_event
+from reflex_base.event.context import EventContext
 from reflex_base.state.delta import _resolve_delta
 from reflex_base.state.patch import restart
 
@@ -48,7 +49,7 @@ class HydrateMiddleware(Middleware):
         delta = await _resolve_delta(state.dict())
         # since a full dict was captured, clean any dirtiness
         state._clean()
-        restart(state)
+        restart(state, from_browser=EventContext.get().parent_txid is None)
 
         # Return the state update.
         return StateUpdate(delta=delta, events=[])

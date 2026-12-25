@@ -660,10 +660,12 @@ describe("patches of large vars", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { other } = dispatch;
     delete dispatch.other;
-    await receive(whole(rows, 1));
-    await receive(patchOf(1, 2, null, { 0: 9 }));
+    // A patch reports the mismatch as well.
+    await receive(patchOf(0, 1, null, { 0: 9 }));
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+    await receive(whole(rows, 1));
+    await receive(patchOf(1, 2, null, { 0: 9 }));
     expect(resends()).toEqual([]);
     // A hot reload adds it, with its default values.
     dispatch.other = other;

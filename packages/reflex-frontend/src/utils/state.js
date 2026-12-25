@@ -739,7 +739,11 @@ const readDelta = (update, isKnown) => {
   }
   delta = { ...delta };
   for (const substate in update.patches) {
-    if (!isKnown(substate)) continue;
+    if (!isKnown(substate)) {
+      // Kept without values, for the caller to report.
+      delta[substate] ??= {};
+      continue;
+    }
     const values = { ...delta[substate] };
     for (const key in update.patches[substate]) {
       const name = `${substate}.${key}`;

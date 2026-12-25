@@ -323,13 +323,16 @@ def set_enabled(root: StateNode, enabled: bool) -> None:
         vars(root)[REVISIONS_KEY] = {}
 
 
-def restart(root: StateNode) -> None:
+def restart(root: StateNode, *, from_browser: bool) -> None:
     """Forget what the browser holds, as it is sent all vars without revisions.
 
     Args:
         root: The root of the states.
+        from_browser: Whether the browser asked for it with an event that cannot
+            tell that it applies patches, as an older frontend does. The backend
+            uses the same event for browsers that may apply them.
     """
-    set_enabled(root, REVISIONS_KEY in vars(root))
+    set_enabled(root, not from_browser and REVISIONS_KEY in vars(root))
 
 
 def _forget_all(state: StateNode) -> None:
@@ -445,7 +448,7 @@ def record_moved(proxy: MutableProxy, objects: Iterable[Any]) -> None:
             continue
         base.moved.append(value)
         # Several items at once, as for `extend` and `update`.
-        if isinstance(value, dict):
+        if isinstance(value, Mapping):
             value = value.values()
         elif not isinstance(value, (list, tuple)):
             continue
