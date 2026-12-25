@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 from reflex_base.constants.base import Dirs
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
 
@@ -153,3 +154,25 @@ def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: 
             import_var.tag
             for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
         ] == ["pyRound"]
+
+
+def test_floor_division_follows_the_operand_types():
+    """Flooring the rounded quotient is only right for ints: `6.0 // 0.1` is 59.0 and `Decimal(-7) // 2` is -3."""
+    n = Var(_js_expr="n").to(int)
+    x = Var(_js_expr="x").to(float)
+    d = Var(_js_expr="d").to(NumberVar, Decimal)
+    assert str(n // 2) == "Math.floor(n / 2)"
+    assert (n // 2)._get_all_var_data() is None
+    assert str(d // n) == "Math.trunc(d / n)"
+    assert str(7 // d) == "Math.trunc(7 / d)"
+    assert (d // n)._get_all_var_data() is None
+    assert str((d + 1) // 2) == "Math.trunc((d + 1) / 2)"
+    assert str(n // x) == "pyFloorDiv(n, x)"
+    assert str((x + 1) // 2) == "pyFloorDiv((x + 1), 2)"
+    division = x // 0.1
+    assert str(division) == "pyFloorDiv(x, 0.1)"
+    var_data = division._get_all_var_data()
+    assert var_data is not None
+    assert dict(var_data.imports) == {
+        f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyFloorDiv"),)
+    }

@@ -44,6 +44,7 @@ const PUBLIC_API = {
     "pyAnd",
     "pyCapitalize",
     "pyFlatMap",
+    "pyFloorDiv",
     "pyLstrip",
     "pyMod",
     "pyOr",
