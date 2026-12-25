@@ -947,6 +947,11 @@ class EnvironmentVariables:
     # See reflex/compiler/disk_cache.py and reflex/compiler/page_cache.py.
     REFLEX_COMPILE_CACHE: EnvVar[bool] = env_var(False)
 
+    # Experimental: after an in-place change to a large list or dict var, send the
+    # browser only the changed items. Read when the frontend is compiled, which
+    # then asks the backend for patches. See reflex_base/state/patch.py.
+    REFLEX_STATE_PATCHES: EnvVar[bool] = env_var(False)
+
     # Set only in the compile daemon's own process (and its forked children):
     # marks the process that owns .web while a daemon runs, so backend reload
     # workers of the same `reflex run` skip frontend compilation.

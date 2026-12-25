@@ -79,6 +79,36 @@ Load only records the current view needs. Use database aggregation for chart sum
 
 Use [computed vars](/docs/vars/computed-vars/) for derived data, and understand their dependencies before putting expensive queries in them. A UI re-evaluation should not accidentally become an unbounded database workload. Profile the actual handler and query instead of assuming that a slow response means React rendering is slow.
 
+### Send only the changed items of a large var
+
+By default, changing one row of a list var sends the whole list again. Set `REFLEX_STATE_PATCHES=1` when the frontend is compiled to send only the changed items of a list or dict var with 50 or more items:
+
+```bash
+REFLEX_STATE_PATCHES=1 reflex run --env prod
+```
+
+If you export the frontend separately, set the variable for `reflex export`. The backend sends patches to any frontend compiled that way. This feature is experimental.
+
+Change the var in place, through the state:
+
+```python
+@rx.event
+def set_price(self, index: int, price: float):
+    self.rows[index]["price"] = price  # Sends one row.
+```
+
+The whole var is still sent when:
+
+- you assign it, as in `self.rows = rows`;
+- you change something nested inside an item, as in `self.rows[0]["tags"].append("new")`;
+- more than half of its items changed;
+- its items are tuples or other types that Reflex does not track changes of;
+- it is a dict with keys that are not strings;
+- it belongs to an `rx.SharedState`, it is a computed var, or it is kept in a cookie or the browser's storage;
+- the browser does not hold it yet, or it has not been sent since the page was compiled with its default value.
+
+Reflex must see every change to an item. An item that you take out, change and put back, as with `row = self.rows.pop()`, is sent. A change made through any other plain Python reference, or through another var holding the same object, leaves the old item in the browser until that item is sent again. In development, Reflex logs an error when it finds such a change in a var of up to 10,000 items, and sends the whole var.
+
 ## Use background events deliberately
 
 An async handler can await I/O, but a background event is the mechanism for work that may proceed alongside other state events. In a background event, enter `async with self` to obtain fresh state and make changes. Keep those sections short: copy the inputs you need, release the lock, await the service, and reacquire the lock to apply the result.

@@ -16,6 +16,7 @@ from reflex_base import constants
 from reflex_base.environment import PerformanceMode, environment
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state import patch
 from reflex_base.state.delta import Delta, build_delta, clean_state, resolve_delta
 from reflex_base.state.proxy import (
     MutableProxy,
@@ -44,6 +45,7 @@ from reflex_base.vars.base import (
 
 if TYPE_CHECKING:
     from reflex.state import BaseState
+    from reflex_base.state.patch import PatchBase
 
 T_STATE = TypeVar("T_STATE", bound="BaseState")
 
@@ -371,6 +373,8 @@ class StateNode(EvenMoreBasicBaseState):
     # Instance bookkeeping, kept out of `__dict__`: never a field, never pickled.
     __slots__ = (
         "_mutations",
+        "_patch_bases",
+        "_patch_digests",
         "_tree_lock",
         "_was_persisted",
         "_was_touched",
@@ -390,6 +394,14 @@ class StateNode(EvenMoreBasicBaseState):
         dirty_vars: set[str] = field(default_factory=set, is_var=False)
         # The set of dirty substates.
         dirty_substates: set[str] = field(default_factory=set, is_var=False)
+        # What the browser holds of the values changed since they were sent.
+        _patch_bases: builtins.dict[str, PatchBase] = field(
+            default_factory=builtins.dict, is_var=False
+        )
+        # In development, digests of the items sent, to find unrecorded changes.
+        _patch_digests: builtins.dict[str, builtins.dict[int, bytes]] = field(
+            default_factory=builtins.dict, is_var=False
+        )
         # Whether this instance was loaded from storage or saved to disk.
         _was_persisted: bool = field(default=False, is_var=False)
         # Whether the state was modified since it was last persisted.
@@ -423,6 +435,8 @@ class StateNode(EvenMoreBasicBaseState):
         setattr_(self, "_was_persisted", False)
         setattr_(self, "_was_touched", False)
         setattr_(self, "_mutations", 0)
+        setattr_(self, "_patch_bases", {})
+        setattr_(self, "_patch_digests", {})
 
     @property
     def _event_context(self) -> EventContext | None:
@@ -1012,6 +1026,8 @@ class StateNode(EvenMoreBasicBaseState):
         instance_dict.update(state)
         for key in _stale_pickle_keys(type(self)).intersection(instance_dict):
             del instance_dict[key]
+        if patch.REVISIONS_KEY in instance_dict:
+            patch.restore_checks(self)
 
     def _check_state_size(
         self,

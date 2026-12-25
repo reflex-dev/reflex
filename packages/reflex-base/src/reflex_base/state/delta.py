@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
+from reflex_base.state.patch import SentValues, outgoing
 from reflex_base.vars.base import AsyncComputedVar
 
 if TYPE_CHECKING:
@@ -371,6 +372,8 @@ def build_delta(state: StateNode) -> Delta:
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
     subdelta: dict[str, Any] = {}
+    # A discarded delta must not count as what the browser holds.
+    deliver = _record_delta_values.get()
     try:
         for prop in delta_vars:
             key = prop + FIELD_MARKER
@@ -413,7 +416,7 @@ def build_delta(state: StateNode) -> Delta:
                         pending,
                     )
             elif prop in values:
-                value = values[prop]
+                value = outgoing(state, prop, values[prop]) if deliver else values[prop]
             elif (errors := _snapshot_errors.get()) is None:
                 value = state.get_value(prop)
             else:
@@ -454,7 +457,12 @@ async def resolve_delta(state: StateNode) -> Delta:
     pending: list[_DeltaRecord] | None = [] if _record_delta_values.get() else None
     records_token = _pending_delta_records.set(pending)
     try:
-        delta = await _resolve_delta(state.get_delta())
+        sent = SentValues()
+        with sent.collect():
+            delta = state.get_delta()
+            sent.forget_edited(delta)
+            delta = await _resolve_delta(delta)
+        sent.confirm(delta)
     finally:
         _pending_delta_records.reset(records_token)
     if pending:
@@ -474,3 +482,5 @@ def clean_state(state: StateNode) -> None:
             substates[substate]._clean()
     state.dirty_vars = set()
     state.dirty_substates = set()
+    if state._patch_bases:
+        state._patch_bases.clear()

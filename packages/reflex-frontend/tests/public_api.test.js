@@ -92,6 +92,7 @@ const PUBLIC_API = {
   "$/utils/react-theme": ["ThemeProvider", "useTheme"],
   "$/utils/helpers/array": ["default"],
   "$/utils/helpers/datetime": ["default"],
+  "$/utils/foreach": ["useForeach"],
   "$/utils/helpers/debounce": ["default"],
   "$/utils/helpers/json": ["parseJson"],
   "$/utils/helpers/paste": ["default"],
