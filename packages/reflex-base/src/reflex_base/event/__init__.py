@@ -1188,6 +1188,44 @@ class CallableEventSpec(EventSpec):
         return self.fn(*args, **kwargs)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _EventHandlerProp:
+    """An event handler that a component receives as a JS function prop.
+
+    An ``@rx.memo`` body gets one for each ``rx.EventHandler`` parameter. Called
+    with values, it calls the prop from a ``run_script`` event. Bound whole to an
+    event trigger, ``EventChain.create`` may hand the trigger the prop itself.
+    """
+
+    prop: FunctionVar
+    args_spec: ArgsSpec | Sequence[ArgsSpec]
+
+    @property
+    def __signature__(self) -> inspect.Signature:
+        """The signature of the declared spec, which ``call_event_fn`` calls it with.
+
+        Returns:
+            The signature of the first declared spec.
+        """
+        spec = (
+            self.args_spec[0]
+            if isinstance(self.args_spec, Sequence)
+            else self.args_spec
+        )
+        return inspect.signature(spec)
+
+    def __call__(self, *args: Any) -> EventSpec:
+        """Call the prop with values.
+
+        Args:
+            *args: The values to call the prop with.
+
+        Returns:
+            An event that calls the prop.
+        """
+        return run_script(self.prop.call(*args))
+
+
 @dataclasses.dataclass(
     init=True,
     frozen=True,
@@ -1253,6 +1291,15 @@ class EventChain(EventActionsMixin):
         elif isinstance(value, EventChain):
             # Trust that the caller knows what they're doing passing an EventChain directly
             return value
+        elif (
+            isinstance(value, _EventHandlerProp)
+            and value.args_spec is no_args_event_spec
+            and not event_chain_kwargs
+        ):
+            # The caller's chain takes no values, so the trigger can call the prop
+            # itself: the chain then runs synchronously and gets the trigger's
+            # arguments, such as the DOM event its event actions apply to.
+            return value.prop
 
         # A handler bound to one trigger always produces the same chain, so
         # every call site sharing the handler shares one instance per
@@ -3880,6 +3927,7 @@ class EventNamespace:
     EventSpec: TypeAlias = EventSpec
     CallableEventSpec: TypeAlias = CallableEventSpec
     _BrowserCallSpec: TypeAlias = _BrowserCallSpec
+    _EventHandlerProp: TypeAlias = _EventHandlerProp
     EventChain: TypeAlias = EventChain
     EventVar: TypeAlias = EventVar
     LiteralEventVar: TypeAlias = LiteralEventVar

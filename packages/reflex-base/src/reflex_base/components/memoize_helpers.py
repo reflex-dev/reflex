@@ -72,6 +72,12 @@ def _get_deps_from_event_trigger(
     Returns:
         Dependency names, insertion-ordered.
     """
+    if isinstance(event, Var):
+        # A trigger bound to a function var, such as an ``@rx.memo`` event
+        # handler prop, must follow the scoped names that var reads.
+        var_data = event._get_all_var_data()
+        return {str(dep): None for dep in var_data.deps} if var_data else {}
+
     events: list = [event]
     deps: dict[str, None] = {}
 

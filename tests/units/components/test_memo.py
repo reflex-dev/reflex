@@ -1708,6 +1708,51 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert isinstance(component.event_triggers["event"], EventChain)
 
 
+def test_component_memo_bare_event_handler_bound_whole_is_the_prop():
+    """A bare `rx.EventHandler` bound whole to a trigger renders as the prop itself.
+
+    The trigger then calls the caller's chain directly with its own arguments,
+    so the chain's event actions reach the DOM event. Calling the parameter,
+    binding it in a list or declaring a spec keeps calling the prop from a
+    `run_script` event.
+    """
+
+    @rx.memo
+    def forwarding_buttons(
+        on_press: rx.EventHandler,
+        on_point: rx.EventHandler[rx.event.pointer_event_spec],
+    ) -> rx.Component:
+        return rx.fragment(
+            rx.el.button(on_click=on_press),
+            rx.el.button(on_click=on_press()),
+            rx.el.button(on_click=[on_press]),
+            rx.el.button(on_click=on_point),
+        )
+
+    call_on_press = (
+        'onClick:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        '(() => (onPressRxMemo())), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    convert_on_point = (
+        'onClick:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        '(() => (onPointRxMemo(({ ["button"] : _e?.["button"], ["buttons"] : _e?.["buttons"], '
+        '["client_x"] : _e?.["clientX"], ["client_y"] : _e?.["clientY"], '
+        '["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"], '
+        '["detail"] : _e?.["detail"] })))), ["callback"] : null }), ({  })))], '
+        "[_e], ({  }))))"
+    )
+    definition = MEMOS["ForwardingButtons", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+    body = definition.component.render()
+    assert [child["props"] for child in body["children"]] == [
+        ["onClick:onPressRxMemo"],
+        [call_on_press],
+        [call_on_press],
+        [convert_on_point],
+    ]
+
+
 def test_var_returning_memo_rejects_event_handler():
     """Var-returning memos should reject EventHandler params."""
     with pytest.raises(TypeError, match="component-returning"):

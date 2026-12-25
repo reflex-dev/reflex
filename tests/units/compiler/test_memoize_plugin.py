@@ -4021,9 +4021,7 @@ def test_memo_body_wrapper_receives_event_handler_param() -> None:
             " => {",
             "    ",
             *_mount_effect(_PING),
-            "const on_click = useCallback(((_e) => (addEvents([("
-            'ReflexEvent("_call_function", ({ ["function"] : (() => (onPingRxMemo())),'
-            ' ["callback"] : null }), ({  })))], [_e], ({  })))), [onPingRxMemo])',
+            "const on_click = useCallback(onPingRxMemo, [onPingRxMemo])",
             "    return(",
             '        jsx("button",{...mergeSlotProps(rest, ({ onClick:on_click }))},'
             "children)",

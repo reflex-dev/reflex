@@ -25,6 +25,9 @@ def MemoApp():
 
     class MemoState(rx.State):
         last_value: str = ""
+        child_clicks: int = 0
+        parent_clicks: int = 0
+        submitted_note: str = ""
         numbers: rx.Field[list[int]] = rx.field(default_factory=lambda: [1, 2, 3, 4])
         order: list[str] = ["row-a", "row-b", "row-c"]
         tree: TreeNode = TreeNode(
@@ -41,6 +44,18 @@ def MemoApp():
         @rx.event
         def set_last_value(self, value: str):
             self.last_value = value
+
+        @rx.event
+        def count_child(self):
+            self.child_clicks += 1
+
+        @rx.event
+        def count_parent(self):
+            self.parent_clicks += 1
+
+        @rx.event
+        def submit_note(self, form_data: dict[str, str]):
+            self.submitted_note = form_data["note"]
 
         @rx.event
         def replace_tree(self):
@@ -67,6 +82,12 @@ def MemoApp():
             rx.button(some_value, id="memo-button", on_click=event(some_value)),
             rx.input(id="memo-input", on_change=event),
         )
+
+    @rx.memo
+    def forwarding_button(
+        label: rx.Var[str], on_click: rx.EventHandler, rest: rx.RestProp
+    ) -> rx.Component:
+        return rx.el.button(label, rest, on_click=on_click)
 
     @rx.memo
     def tree_node(data: rx.vars.ObjectVar[TreeNode]) -> rx.Component:
@@ -241,6 +262,42 @@ def MemoApp():
                 title=MemoState.last_value,
             ),
             memo_rows(label=MemoState.last_value, on_pick=MemoState.set_last_value),
+            rx.box(
+                forwarding_button(
+                    label="stop-propagation",
+                    on_click=[MemoState.count_child, rx.stop_propagation],
+                ),
+                id="clickable-parent",
+                on_click=MemoState.count_parent,
+                padding="1em",
+            ),
+            rx.text(MemoState.child_clicks, id="child-clicks"),
+            rx.text(MemoState.parent_clicks, id="parent-clicks"),
+            rx.dialog.root(
+                rx.dialog.trigger(rx.button("open-memo-dialog")),
+                rx.dialog.content(
+                    rx.dialog.title("Memo dialog"),
+                    rx.form(
+                        rx.input(name="note", default_value="from-dialog"),
+                        rx.dialog.close(
+                            forwarding_button(
+                                label="memo-close",
+                                type="button",
+                                on_click=MemoState.count_child,
+                            )
+                        ),
+                        rx.dialog.close(
+                            forwarding_button(
+                                label="memo-submit",
+                                type="submit",
+                                on_click=MemoState.count_child,
+                            )
+                        ),
+                        on_submit=MemoState.submit_note,
+                    ),
+                ),
+            ),
+            rx.text(MemoState.submitted_note, id="submitted-note"),
         )
 
     app = rx.App()
@@ -331,6 +388,77 @@ def test_memo_event_handler_raw_pass_through(memo_app: AppHarness, page: Page) -
 
     page.locator("#memo-input").fill("typed_value")
     expect(page.locator("#memo-last-value")).to_have_text("typed_value")
+
+
+def test_memo_bare_event_handler_applies_the_call_site_event_actions(
+    memo_app: AppHarness, page: Page
+) -> None:
+    """A bare ``rx.EventHandler`` bound to a trigger gets the trigger's DOM event.
+
+    The call site's ``stop_propagation`` keeps the click from reaching the
+    clickable parent.
+
+    Args:
+        memo_app: Running app harness.
+        page: Playwright page.
+    """
+    _load_page(page, memo_app)
+
+    parent_clicks = page.locator("#parent-clicks")
+    page.get_by_role("button", name="stop-propagation").click()
+    expect(page.locator("#child-clicks")).to_have_text("1")
+    # Events run in order, so once a later one has run, a click that reached
+    # the parent would have counted.
+    page.click("#memo-button")
+    expect(page.locator("#memo-last-value")).to_have_text("memod_some_value")
+    expect(parent_clicks).to_have_text("0")
+    page.locator("#clickable-parent").click(position={"x": 2, "y": 2})
+    expect(parent_clicks).to_have_text("1")
+
+
+def _click_in_memo_dialog(page: Page, button: str) -> None:
+    """Open the memo dialog, click one of its memo buttons, and wait for it to close.
+
+    Args:
+        page: Playwright page.
+        button: The name of the memo button to click.
+    """
+    page.get_by_role("button", name="open-memo-dialog").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name=button).click()
+    expect(dialog).to_be_hidden()
+
+
+def test_memo_button_in_dialog_close_closes_the_dialog(
+    memo_app: AppHarness, page: Page
+) -> None:
+    """A memo button inside ``rx.dialog.close`` runs its handler and closes the dialog.
+
+    Args:
+        memo_app: Running app harness.
+        page: Playwright page.
+    """
+    _load_page(page, memo_app)
+
+    _click_in_memo_dialog(page, "memo-close")
+    expect(page.locator("#child-clicks")).to_have_text("1")
+
+
+def test_memo_submit_button_in_dialog_close_submits_the_form(
+    memo_app: AppHarness, page: Page
+) -> None:
+    """A memo submit button inside ``rx.dialog.close`` submits its form, then closes.
+
+    Args:
+        memo_app: Running app harness.
+        page: Playwright page.
+    """
+    _load_page(page, memo_app)
+
+    _click_in_memo_dialog(page, "memo-submit")
+    expect(page.locator("#child-clicks")).to_have_text("1")
+    expect(page.locator("#submitted-note")).to_have_text("from-dialog")
 
 
 def test_memo_recursive_tree_render(memo_app: AppHarness, page: Page) -> None:
