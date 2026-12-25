@@ -11,10 +11,19 @@ import urllib.parse
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from enum import Enum
 from importlib.machinery import PathFinder
 from pathlib import Path, PureWindowsPath
 from types import ModuleType
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ClassVar,
+    Literal,
+    get_args,
+    get_origin,
+)
 
 from reflex_base import constants
 from reflex_base.constants.base import LiteralColorMode, LogLevel
@@ -489,6 +498,8 @@ class Config(BaseConfig):
         for key, env_value in env_kwargs.items():
             setattr(self, key, env_value)
 
+        self._check_choices()
+
         global _warned_auto_memoize, _warned_react_compiler
         if self.react_compiler and not _warned_react_compiler:
             _warned_react_compiler = True
@@ -575,13 +586,23 @@ class Config(BaseConfig):
             msg = f"{self._prefixes[0]}REDIS_URL is required when using the redis state manager."
             raise ConfigError(msg)
 
-        allowed_color_modes = constants.LiteralColorMode.__args__
-        if self.default_color_mode not in allowed_color_modes:
-            msg = (
-                f"default_color_mode must be one of "
-                f"{allowed_color_modes}, but got {self.default_color_mode!r}."
-            )
-            raise ConfigError(msg)
+    def _check_choices(self):
+        """Check the fields that only accept a fixed set of values.
+
+        Raises:
+            ConfigError: If a field is set to a value outside of its choices.
+        """
+        for field in dataclasses.fields(self):
+            if get_origin(field.type) is Literal:
+                choices = get_args(field.type)
+            elif isinstance(field.type, type) and issubclass(field.type, Enum):
+                choices = tuple(member.value for member in field.type)
+            else:
+                continue
+            value = getattr(self, field.name)
+            if value not in choices:
+                msg = f"{field.name} must be one of {choices}, but got {value!r}."
+                raise ConfigError(msg)
 
     def _normalize_plugins(self):
         """Normalize ``plugins`` entries to Plugin instances.

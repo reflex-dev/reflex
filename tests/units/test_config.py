@@ -15,7 +15,7 @@ from typing import Any, cast
 import pytest
 import reflex_base.config
 from pytest_mock import MockerFixture
-from reflex_base.constants import Endpoint, Env
+from reflex_base.constants import Endpoint, Env, LogLevel, StateManagerMode
 from reflex_base.plugins import Plugin
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
@@ -46,6 +46,46 @@ def test_set_app_name(base_config_values):
     """
     config = rx.Config(**base_config_values)
     assert config.app_name == base_config_values["app_name"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "choices"),
+    [
+        ("frontend_css_minifier", "esbiuld", "('lightningcss', 'esbuild')"),
+        ("transport", "bogus", "('websocket', 'polling')"),
+        ("default_color_mode", "blue", "('system', 'light', 'dark')"),
+        ("state_manager_mode", "MEMORY", "('disk', 'memory', 'redis')"),
+    ],
+)
+def test_invalid_choice(base_config_values, field: str, value: Any, choices: str):
+    """A value outside of a field's choices raises an error naming both (issue #8476)."""
+    with pytest.raises(ConfigError) as err:
+        rx.Config(**base_config_values, **{field: value})
+    assert str(err.value) == f"{field} must be one of {choices}, but got {value!r}."
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("frontend_css_minifier", "esbuild"),
+        ("transport", "polling"),
+        ("default_color_mode", "dark"),
+        ("state_manager_mode", "memory"),
+        ("state_manager_mode", StateManagerMode.MEMORY),
+        ("loglevel", LogLevel.INFO),
+    ],
+)
+def test_valid_choice(base_config_values, field: str, value: Any):
+    """Every choice is accepted, and an enum field takes the member or its value."""
+    config = rx.Config(**base_config_values, **{field: value})
+    assert getattr(config, field) == value
+
+
+def test_env_var_replaces_invalid_choice(base_config_values, monkeypatch):
+    """The value that takes effect is checked, not one the environment overrides."""
+    monkeypatch.setenv("REFLEX_TRANSPORT", "polling")
+    config = rx.Config(**base_config_values, transport="bogus")  # pyright: ignore[reportArgumentType]
+    assert config.transport == "polling"
 
 
 def test_default_color_mode_default(base_config_values):
