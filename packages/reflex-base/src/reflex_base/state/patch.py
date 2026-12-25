@@ -14,10 +14,10 @@ import dataclasses
 import hashlib
 import logging
 import secrets
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from itertools import chain, compress, count
-from operator import is_, is_not
+from operator import is_, is_not, methodcaller
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import TypeIs
@@ -190,7 +190,7 @@ def _slots_of(type_: type) -> list[str]:
 
 
 def _held_by(holders: Collection[Any]) -> list[Any]:
-    """Get the objects that lists, dicts, tuples and rows hold directly.
+    """Get the objects that containers and rows hold directly.
 
     Args:
         holders: The holders. Objects of other types count as holding nothing.
@@ -209,19 +209,20 @@ def _held_by(holders: Collection[Any]) -> list[Any]:
             if len(types) == 1
             else [holder for holder in holders if type(holder) is type_]
         )
-        if issubclass(type_, dict):
-            parts = [chain.from_iterable(map(dict.values, group))]
-        elif issubclass(type_, (list, tuple, set, frozenset)):
-            parts = [chain.from_iterable(group)]
+        parts: list[Iterable[Any]] = []
+        # The containers that have a serializer.
+        if issubclass(type_, Mapping):
+            parts.append(chain.from_iterable(map(methodcaller("values"), group)))
+        elif issubclass(type_, (Sequence, set, frozenset)):
+            if not issubclass(type_, (str, bytes, bytearray)):
+                parts.append(chain.from_iterable(group))
         elif is_mutable_type(type_):
-            parts: list[Iterable[Any]] = [
+            parts += [
                 (getattr(holder, name, None) for holder in group)
                 for name in _slots_of(type_)
             ]
-            if hasattr(type_, "__dict__") and type_.__dictoffset__:
+            if type_.__dictoffset__:
                 parts.append(chain.from_iterable(map(dict.values, map(vars, group))))
-        else:
-            continue
         values = list(chain.from_iterable(parts))
         # Most rows hold nothing but scalars, which this tells the fastest.
         if not _ATOMIC_TYPES.issuperset(map(type, values)):
