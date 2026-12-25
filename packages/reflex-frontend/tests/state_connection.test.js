@@ -683,19 +683,103 @@ describe("patches of large vars", () => {
     expect(sent(socket)).toContain("resend_vars");
   });
 
-  test("a value set in the browser takes no patch made for the old one", async () => {
-    const { held, receive, socket } = await mountState({ rows: [] });
+  const speculate = (value) => ({
+    events: [
+      {
+        name: "_dispatch_value",
+        payload: { state: "other", delta: { rows: value } },
+      },
+    ],
+  });
+
+  test("a patch replaces a value set in the browser", async () => {
+    const { held, receive, resends } = await mountState({ rows: [], n: 1 });
     await receive(whole(rows, 1));
-    await receive({
-      events: [
-        {
-          name: "_dispatch_value",
-          payload: { state: "other", delta: { rows: [5] } },
-        },
-      ],
-    });
-    await receive(patchOf(1, 2, null, { 0: 9 }));
-    expect(sent(socket)).toContain("resend_vars");
+    await receive(speculate([5]));
     expect(held.current.rows).toEqual([5]);
+    // An update of another var leaves it on show.
+    await receive({ delta: { other: { n: 2 } } });
+    await receive(speculate([6]));
+    expect(held.current.rows).toEqual([6]);
+    // What follows an update, such as the result of its event, finds it applied.
+    await receive(patchOf(1, 2, null, { 0: 9 }));
+    expect(held.current.n).toBe(2);
+    expect(held.current.rows).toEqual([9, ...rows.slice(1)]);
+    expect(held.current.rows[1]).toBe(rows[1]);
+    await receive(patchOf(2, 3, null, { 1: 8 }));
+    expect(held.current.rows).toEqual([9, 8, ...rows.slice(2)]);
+    expect(resends()).toEqual([]);
+  });
+
+  test("a value set in the browser that proves right does not render again", async () => {
+    const { held, receive } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(speculate([{ id: "x" }, ...rows.slice(1)]));
+    const shown = held.current;
+    await receive(patchOf(1, 2, null, { 0: { id: "x" } }));
+    expect(held.current).toBe(shown);
+    await receive(patchOf(2, 3, null, { 1: { id: "y" } }));
+    expect(held.current.rows).toEqual([
+      { id: "x" },
+      { id: "y" },
+      ...rows.slice(2),
+    ]);
+  });
+
+  test("a whole value ends one set in the browser", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(speculate([5]));
+    await receive(whole([1, 2], 2));
+    await receive(patchOf(2, 3, null, { 0: 9 }));
+    expect(held.current.rows).toEqual([9, 2]);
+    expect(resends()).toEqual([]);
+  });
+
+  test("a value that a patch overtook is asked for again", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(patchOf(8, 9, null, { 0: 9 }));
+    // Made for the value asked for, which another app instance sends.
+    await receive(patchOf(10, 11, null, { 0: 9 }));
+    expect(resends()).toHaveLength(1);
+    await receive(whole([1, 2], 10));
+    expect(resends()).toEqual([
+      { vars: ["other.rows"] },
+      { vars: ["other.rows"] },
+    ]);
+    await receive(whole([9, 2], 12));
+    await receive(patchOf(12, 13, null, { 1: 9 }));
+    expect(held.current.rows).toEqual([9, 9]);
+    expect(resends()).toHaveLength(2);
+  });
+
+  test("a new store holds nothing of the one before", async () => {
+    const { receive } = await mountState({ rows: [] });
+    await receive(whole(rows, 12345));
+    const held = { current: { rows: [] } };
+    const dispatch = {
+      other: (delta) => {
+        held.current = state.applyDelta(held.current, delta);
+      },
+    };
+    registry.eventLoop.dispatch = dispatch;
+    const socketRef = { current: null };
+    await state.connect(
+      socketRef,
+      dispatch,
+      ["websocket"],
+      () => {},
+      {},
+      navigate,
+      params,
+    );
+    looseSockets.push(socketRef);
+    const socket = socketRef.current;
+    socket.connected = true;
+    socket.trigger("event", patchOf(12345, 12346, null, { 3: 9 }));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(held.current.rows).toEqual([]);
+    expect(sent(socket)).toEqual(["resend_vars"]);
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 /**
  * Whether two items render the same.
@@ -19,10 +19,16 @@ const isSameItem = (a, b) =>
     Object.is(a[1], b[1]));
 
 /**
+ * @typedef {(iterable: any, render: (item: any, index: number) => any, deps: any[], usesIndex: boolean) => any[]} ForeachMap
+ * `deps` are the values `render` reads besides its arguments, and `usesIndex`
+ * tells whether it reads the index.
+ */
+
+/**
  * Create a map function that keeps the elements of its last call.
- * @returns {(iterable: any, render: (item: any, index: number) => any, deps: any[], usesIndex: boolean) => any[]}
- * The map function. `deps` are the values `render` reads besides its arguments,
- * and `usesIndex` tells whether it reads the index.
+ * @returns {{map: ForeachMap, start: () => void, release: () => void}} The map
+ * function, what to call before a render, and what to call after it, which lets
+ * go of the elements if the render did not use the map function.
  */
 const createForeach = () => {
   /** @type {any[]} */
@@ -31,7 +37,20 @@ const createForeach = () => {
   let elements = [];
   /** @type {any[] | undefined} */
   let lastDeps;
-  return (iterable, render, deps, usesIndex) => {
+  let used = false;
+  const start = () => {
+    used = false;
+  };
+  const release = () => {
+    if (!used) {
+      items = [];
+      elements = [];
+      lastDeps = undefined;
+    }
+  };
+  /** @type {ForeachMap} */
+  const map = (iterable, render, deps, usesIndex) => {
+    used = true;
     const next = iterable ?? [];
     if (
       lastDeps === undefined ||
@@ -64,6 +83,7 @@ const createForeach = () => {
     lastDeps = deps;
     return rendered;
   };
+  return { map, start, release };
 };
 
 /**
@@ -72,7 +92,13 @@ const createForeach = () => {
  * React skips an element it was given before, so a change to one item of a long
  * list renders that item alone. A hot reload clears what `useMemo` holds, and
  * with it the elements the edited code replaces.
- * @returns {ReturnType<typeof createForeach>} The map function, for one list
- * rendered once by the calling component.
+ * @returns {ForeachMap} The map function, for one list rendered once by the
+ * calling component.
  */
-export const useForeach = () => useMemo(createForeach, []);
+export const useForeach = () => {
+  const { map, start, release } = useMemo(createForeach, []);
+  start();
+  // A list behind a condition may be hidden for as long as the page is open.
+  useEffect(release);
+  return map;
+};

@@ -9,16 +9,16 @@ leaves no revision behind, and the next update carries the whole value.
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
-import functools
 import hashlib
 import logging
 import secrets
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from itertools import chain, compress, count
 from operator import is_, is_not
-from typing import TYPE_CHECKING, Any, get_args, get_type_hints
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import TypeIs
 
@@ -26,7 +26,7 @@ from reflex_base import constants
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
 from reflex_base.utils.format import json_dumps
-from reflex_base.utils.types import _MUTABLE_BUILTIN_TYPES, is_mutable_type
+from reflex_base.utils.types import is_mutable_type
 
 if TYPE_CHECKING:
     from reflex_base.state.node import StateNode
@@ -98,6 +98,29 @@ class _Outgoing:
         )
         return None if changes is None else [base.revision, self._revision, *changes]
 
+    def _plain(self) -> list[Any] | dict[Any, Any]:
+        """Copy the value without its revision.
+
+        Returns:
+            A list or dict, which is sent whole.
+        """
+        return dict(self) if isinstance(self, dict) else list(self)  # pyright: ignore[reportArgumentType]
+
+    # An override may filter a copy of the delta, which pickling would turn into
+    # a patch.
+    __copy__ = _plain
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> list[Any] | dict[Any, Any]:
+        """Copy the value and its items without the revision.
+
+        Args:
+            memo: The objects copied already.
+
+        Returns:
+            A list or dict, which is sent whole.
+        """
+        return copy.deepcopy(self._plain(), memo)
+
     def __reduce_ex__(self, protocol: Any) -> tuple[Any, ...]:
         """Pickle what the browser needs, for the app instance holding its socket.
 
@@ -109,8 +132,7 @@ class _Outgoing:
         """
         if (patch := self._wire_patch()) is not None:
             return WirePatch, (patch,)
-        plain = dict(self) if isinstance(self, dict) else list(self)  # pyright: ignore[reportArgumentType]
-        return _outgoing, (plain, self._revision, None)
+        return _outgoing, (self._plain(), self._revision, None)
 
 
 class OutgoingList(_Outgoing, list):
@@ -147,54 +169,94 @@ def _outgoing(
     return out
 
 
-def _leaf_types(hint: Any) -> Iterator[Any]:
-    """Get the types an annotation is made of.
+def _slots_of(type_: type) -> list[str]:
+    """Get the slots of a type that may hold values of its instances.
 
     Args:
-        hint: The annotation.
-
-    Yields:
-        The types without arguments of their own.
-    """
-    if args := get_args(hint):
-        for arg in args:
-            yield from _leaf_types(arg)
-    elif isinstance(hint, type):
-        yield hint
-
-
-@functools.cache
-def _holds_own_type(row_type: type) -> bool:
-    """Check whether the declared fields of a row type can lead back to it.
-
-    A row held by another row, as in a tree, shows up in both, and a change
-    recorded on one would leave the other outdated in the browser.
-
-    Args:
-        row_type: The type of the rows.
+        type_: The type.
 
     Returns:
-        Whether a row can hold another row, also if its fields cannot be read.
+        The names of the slots, including the one with the extra fields of a model.
     """
-    if issubclass(row_type, _MUTABLE_BUILTIN_TYPES):
-        return False
-    seen = {row_type}
-    pending = [row_type]
-    try:
-        while pending:
-            for hint in get_type_hints(pending.pop()).values():
-                for leaf in _leaf_types(hint):
-                    if leaf in seen or not is_mutable_type(leaf):
-                        if leaf is row_type:
-                            return True
-                        continue
-                    if issubclass(row_type, leaf) or issubclass(leaf, row_type):
-                        return True
-                    seen.add(leaf)
-                    if not issubclass(leaf, _MUTABLE_BUILTIN_TYPES):
-                        pending.append(leaf)
-    except Exception:
-        return True
+    names: list[str] = []
+    for cls in type_.__mro__:
+        slots = vars(cls).get("__slots__", ())
+        names += (slots,) if isinstance(slots, str) else slots
+    return [
+        name
+        for name in names
+        if not name.startswith("__") or name == "__pydantic_extra__"
+    ]
+
+
+def _held_by(holders: Collection[Any]) -> list[Any]:
+    """Get the objects that lists, dicts, tuples and rows hold directly.
+
+    Args:
+        holders: The holders. Objects of other types count as holding nothing.
+
+    Returns:
+        The objects, without immutable scalars and with proxies unwrapped.
+    """
+    # The module of the proxies imports this one.
+    from reflex_base.state.proxy import MutableProxy
+
+    held: list[Any] = []
+    types = set(map(type, holders))
+    for type_ in types:
+        group = (
+            holders
+            if len(types) == 1
+            else [holder for holder in holders if type(holder) is type_]
+        )
+        if issubclass(type_, dict):
+            parts = [chain.from_iterable(map(dict.values, group))]
+        elif issubclass(type_, (list, tuple, set, frozenset)):
+            parts = [chain.from_iterable(group)]
+        elif is_mutable_type(type_):
+            parts = [
+                (getattr(holder, name, None) for holder in group)
+                for name in _slots_of(type_)
+            ]
+            if hasattr(type_, "__dict__") and type_.__dictoffset__:
+                parts.append(chain.from_iterable(map(dict.values, map(vars, group))))
+        else:
+            continue
+        values = list(chain.from_iterable(parts))
+        # Most rows hold nothing but scalars, which this tells the fastest.
+        if not _ATOMIC_TYPES.issuperset(map(type, values)):
+            held += [value for value in values if type(value) not in _ATOMIC_TYPES]
+    if any(issubclass(type_, MutableProxy) for type_ in set(map(type, held))):
+        held = [
+            value.__wrapped__ if issubclass(type(value), MutableProxy) else value
+            for value in held
+        ]
+    return held
+
+
+def _is_held(value: list[Any] | dict[Any, Any], objects: Iterable[Any]) -> bool:
+    """Check whether an item of a value holds one of some objects, at any depth.
+
+    A row held by another row shows up in both, and a change recorded on one
+    would leave the other outdated in the browser.
+
+    Args:
+        value: The list or dict.
+        objects: The objects. Being an item of the value does not count.
+
+    Returns:
+        Whether an item holds one.
+    """
+    ids = set(map(id, objects))
+    seen: set[int] = set()
+    holders: Collection[Any] = value.values() if isinstance(value, dict) else value
+    while holders:
+        # Rows often share no object, but may hold themselves.
+        found = {id(held): held for held in _held_by(holders)}
+        if not ids.isdisjoint(found):
+            return True
+        holders = [held for key, held in found.items() if key not in seen]
+        seen.update(found)
     return False
 
 
@@ -209,8 +271,7 @@ def _is_patchable(value: Any) -> bool:
     """
     items = value.values() if isinstance(value, dict) else value
     return all(
-        type_ in _ATOMIC_TYPES
-        or (is_mutable_type(type_) and not _holds_own_type(type_))
+        type_ in _ATOMIC_TYPES or is_mutable_type(type_)
         for type_ in set(map(type, items))
     )
 
@@ -505,6 +566,13 @@ def outgoing(state: StateNode, name: str, value: Any) -> Any:
     revision = secrets.randbits(40) if base is None else base.revision + 1
     revisions[name] = revision
     state._was_touched = True
+    if (
+        base is not None
+        and base.items is not None
+        and base.touched
+        and _is_held(value, base.touched)
+    ):
+        base.items = None
     if _is_checked(value):
         _check_unrecorded(state, name, value, base)
     out = _outgoing(value, revision, base)
@@ -553,7 +621,7 @@ class SentValues:
                 kept.append((state, name, out))
             else:
                 forget(state, name)
-        self._values = kept
+        self._values[:] = kept
 
     def confirm(self, delta: Mapping[str, Any]) -> None:
         """Check the finished delta, and bring values that changed up to date.
@@ -571,6 +639,8 @@ class SentValues:
                     value.copy() if type(value) in (list, dict) else value
                 )
                 forget(state, name)
+        # A task started while the delta was built still refers to this list.
+        self._values.clear()
 
 
 def _in_delta(delta: Mapping[str, Any], state: StateNode, name: str, out: Any) -> bool:
@@ -636,20 +706,26 @@ def merge_late(delta: dict[str, Any], late: Mapping[str, Mapping[str, Any]]) -> 
         delta[state_name] = {**earlier, **values}
 
 
-def _digest_items(value: list[Any] | dict[Any, Any]) -> dict[int, bytes]:
+def _digest_items(value: list[Any] | dict[Any, Any]) -> dict[int, bytes] | None:
     """Digest the items that can change in place.
 
     Args:
         value: The list or dict.
 
     Returns:
-        The digests by the id of the item.
+        The digests by the id of the item, or None if a serializer of the app
+        fails, which is for whoever sends the value to report.
     """
-    return {
-        id(item): hashlib.blake2b(json_dumps(item).encode(), digest_size=16).digest()
-        for item in (value.values() if isinstance(value, dict) else value)
-        if type(item) not in _ATOMIC_TYPES
-    }
+    try:
+        return {
+            id(item): hashlib.blake2b(
+                json_dumps(item).encode(), digest_size=16
+            ).digest()
+            for item in (value.values() if isinstance(value, dict) else value)
+            if type(item) not in _ATOMIC_TYPES
+        }
+    except Exception:
+        return None
 
 
 def _is_checked(value: Any) -> TypeIs[list[Any] | dict[Any, Any]]:
@@ -675,8 +751,11 @@ def restore_checks(state: StateNode) -> None:
         state: The state, just loaded from storage.
     """
     for name in vars(state)[REVISIONS_KEY]:
-        if _is_checked(value := vars(state).get(name)):
-            state._patch_digests[name] = _digest_items(value)
+        if (
+            _is_checked(value := vars(state).get(name))
+            and (digests := _digest_items(value)) is not None
+        ):
+            state._patch_digests[name] = digests
 
 
 def _check_unrecorded(
@@ -693,8 +772,9 @@ def _check_unrecorded(
         value: The current value.
         base: What the browser holds; set to be sent whole if an item is found.
     """
-    digests = _digest_items(value)
-    known = state._patch_digests.get(name)
+    known = state._patch_digests.pop(name, None)
+    if (digests := _digest_items(value)) is None:
+        return
     state._patch_digests[name] = digests
     if known is None or base is None or base.items is None:
         return

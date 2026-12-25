@@ -130,6 +130,38 @@ test("a missing or shrinking list renders what is there", async () => {
   expect(texts()).toEqual(["a", "b"]);
 });
 
+test("a loop that a condition hides releases its items", async () => {
+  const rendered = [];
+  const List = ({ rows, shown }) => {
+    const map = useForeach();
+    return shown
+      ? map(
+          rows,
+          (row) => {
+            rendered.push(row.id);
+            return createElement("li", { key: row.id }, row.id);
+          },
+          [],
+          false,
+        )
+      : null;
+  };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = async (props) => {
+    rendered.length = 0;
+    await act(async () => root.render(createElement(List, props)));
+    return [...rendered];
+  };
+  const rows = rowsOf("a", "b");
+  expect(await render({ rows, shown: true })).toEqual(["a", "b"]);
+  expect(await render({ rows, shown: true })).toEqual([]);
+  expect(await render({ rows, shown: false })).toEqual([]);
+  // Nothing was kept to reuse.
+  expect(await render({ rows, shown: true })).toEqual(["a", "b"]);
+  expect(container.textContent).toBe("ab");
+});
+
 test("a reused item keeps rendering its own updates", async () => {
   let bump;
   const Counter = () => {

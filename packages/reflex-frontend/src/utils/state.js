@@ -695,13 +695,46 @@ class ValuePatch {
   }
 }
 
-// The revision held of each large var, by its full name.
-/** @type {Map<string, number>} */
-const varRevisions = new Map();
+/**
+ * A value set in the browser, shown until the backend sends the var.
+ */
+class SpeculativeValue {
+  /** @param {any} value The value. */
+  constructor(value) {
+    this.value = value;
+  }
+}
 
-// When the whole value of a var was last asked for, until it arrives.
-/** @type {Map<string, number>} */
-const varRequests = new Map();
+// The key, in a state, of the values the backend sent for the vars that show a
+// speculative one. The next patch is made for those. No var has a symbol name.
+const CONFIRMED = Symbol("confirmed");
+
+/**
+ * What a store holds of the large vars, by their full names.
+ * @typedef {object} HeldVars
+ * @property {Map<string, number>} revisions The revision of each.
+ * @property {Map<string, {asked: number, skipped: Set<number>}>} requests When
+ * the whole value of a var was last asked for, until it arrives, and the
+ * revisions that patches skipped since were made for.
+ */
+
+// By the dispatchers of the store, as a new store starts with nothing.
+/** @type {WeakMap<object, HeldVars>} */
+const heldVars = new WeakMap();
+
+/**
+ * Get what a store holds of the large vars.
+ * @param {object} dispatch The dispatchers of the store.
+ * @returns {HeldVars} The record, to be updated in place.
+ */
+const heldVarsOf = (dispatch) => {
+  let held = heldVars.get(dispatch);
+  if (held === undefined) {
+    held = { revisions: new Map(), requests: new Map() };
+    heldVars.set(dispatch, held);
+  }
+  return held;
+};
 
 // Ask again if a value has not arrived after this many milliseconds, as when the
 // backend failed to answer. Its later patches are of no use without it.
@@ -710,28 +743,39 @@ const RESEND_AFTER = 5000;
 /**
  * Add the patches of an update to its delta.
  * @param {any} update The update from the backend.
- * @param {(substate: string) => boolean} isKnown Whether the page has a substate.
- * The others are left out of the state, so nothing is held of them.
+ * @param {Record<string, any>} dispatch The dispatchers of the page's store, by
+ * substate. Others are left out of the state, so nothing is held of them.
  * @returns {[Record<string, any> | undefined, string[]]} The delta to apply,
  * and the vars to ask for, as their patch was made for a value this page does
  * not hold.
  */
-const readDelta = (update, isKnown) => {
+const readDelta = (update, dispatch) => {
   let { delta } = update;
+  const { revisions, requests } = heldVarsOf(dispatch);
   /** @type {string[]} */
   const missed = [];
-  if (varRevisions.size > 0 || varRequests.size > 0) {
+  const ask = (name) => {
+    requests.set(name, { asked: Date.now(), skipped: new Set() });
+    missed.push(name);
+  };
+  if (revisions.size > 0 || requests.size > 0) {
     for (const substate in delta) {
       for (const key in delta[substate]) {
-        varRevisions.delete(`${substate}.${key}`);
-        varRequests.delete(`${substate}.${key}`);
+        const name = `${substate}.${key}`;
+        const request = requests.get(name);
+        revisions.delete(name);
+        requests.delete(name);
+        // Its patch came first, as another app instance may have sent it.
+        if (request?.skipped.has(update.revisions?.[substate]?.[key])) {
+          ask(name);
+        }
       }
     }
   }
   for (const substate in update.revisions) {
-    if (!isKnown(substate)) continue;
+    if (typeof dispatch[substate] !== "function") continue;
     for (const key in update.revisions[substate]) {
-      varRevisions.set(`${substate}.${key}`, update.revisions[substate][key]);
+      revisions.set(`${substate}.${key}`, update.revisions[substate][key]);
     }
   }
   if (update.patches === undefined) {
@@ -739,7 +783,7 @@ const readDelta = (update, isKnown) => {
   }
   delta = { ...delta };
   for (const substate in update.patches) {
-    if (!isKnown(substate)) {
+    if (typeof dispatch[substate] !== "function") {
       // Kept without values, for the caller to report.
       delta[substate] ??= {};
       continue;
@@ -748,17 +792,20 @@ const readDelta = (update, isKnown) => {
     for (const key in update.patches[substate]) {
       const name = `${substate}.${key}`;
       const [base, revision, removed, changed] = update.patches[substate][key];
-      if (varRevisions.get(name) === base) {
-        varRevisions.set(name, revision);
+      if (revisions.get(name) === base) {
+        revisions.set(name, revision);
         values[key] = new ValuePatch(removed, changed);
         continue;
       }
-      varRevisions.delete(name);
-      const asked = varRequests.get(name);
-      if (asked === undefined || Date.now() - asked > RESEND_AFTER) {
-        varRequests.set(name, Date.now());
-        missed.push(name);
+      revisions.delete(name);
+      const request = requests.get(name);
+      if (
+        request === undefined ||
+        Date.now() - request.asked > RESEND_AFTER
+      ) {
+        ask(name);
       }
+      requests.get(name)?.skipped.add(base);
     }
     if (Object.keys(values).length > 0) {
       delta[substate] = values;
@@ -771,25 +818,36 @@ const readDelta = (update, isKnown) => {
  * Apply a delta to the state.
  *
  * Unchanged values keep their previous identity, and a delta that changes
- * nothing returns the same state object so useReducer skips the render.
+ * nothing returns the same state object so its readers skip the render.
  * @param state The state to apply the delta to.
  * @param delta The delta to apply.
  * @returns The new state, or state itself if nothing changed.
  */
 export const applyDelta = (state, delta) => {
   let out;
+  /** @type {Map<string, any> | undefined} */
+  const confirmed = state[CONFIRMED];
   for (const key in delta) {
     const own = Object.hasOwn(state, key);
     const change = delta[key];
-    let value = change;
+    const speculative = change instanceof SpeculativeValue;
+    const replaced = !speculative && confirmed?.has(key);
+    let value = speculative ? change.value : change;
     if (change instanceof ValuePatch) {
-      value = change.apply(state[key]);
-    } else if (own) {
-      value = replaceEqualDeep(state[key], change);
+      value = change.apply(replaced ? confirmed?.get(key) : state[key]);
+    }
+    if (own && (replaced || !(change instanceof ValuePatch))) {
+      value = replaceEqualDeep(state[key], value);
+    }
+    if (replaced) {
+      confirmed?.delete(key);
     }
     if (!own || !Object.is(value, state[key])) {
       out ??= { ...state };
       out[key] = value;
+      if (speculative && !confirmed?.has(key)) {
+        out[CONFIRMED] = new Map(out[CONFIRMED]).set(key, state[key]);
+      }
     }
   }
   return out ?? state;
@@ -1427,11 +1485,15 @@ export const applyEvent = async (event, socket, navigate, params) => {
         `No state ${event.payload.state} is mounted to dispatch a value to.`,
       );
     } else {
-      // The next patch is made for the value this one replaces.
-      for (const key in event.payload.delta) {
-        varRevisions.delete(`${event.payload.state}.${key}`);
+      const { revisions } = heldVarsOf(eventLoop.dispatch);
+      const delta = { ...event.payload.delta };
+      for (const key in delta) {
+        // The next patch is made for the value this one hides.
+        if (revisions.has(`${event.payload.state}.${key}`)) {
+          delta[key] = new SpeculativeValue(delta[key]);
+        }
       }
-      dispatchSubstate(event.payload.delta);
+      dispatchSubstate(delta);
     }
     return;
   }
@@ -2222,10 +2284,7 @@ export const connect = async (
 
   // On each received message, queue the updates and events.
   socket.current.on("event", (update) => {
-    const [received, missed] = readDelta(
-      update,
-      (substate) => typeof dispatch[substate] === "function",
-    );
+    const [received, missed] = readDelta(update, dispatch);
     if (missed.length > 0) {
       queueEvents(
         [ReflexEvent(app.resend_vars_event, { vars: missed })],
