@@ -1316,6 +1316,77 @@ def test_partially_imported_rxconfig_reports_missing_config(
     assert "rxconfig" not in sys.modules
 
 
+@pytest.mark.parametrize(
+    ("env_frontend_path", "expected"), [("", ""), ("/env", "/env")]
+)
+def test_get_config_allows_asset_call_while_loading_rxconfig(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_config_modules: None,
+    env_frontend_path: str,
+    expected: str,
+):
+    """rx.asset() at the top of rxconfig.py resolves without reloading rxconfig.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the load leaves behind.
+        env_frontend_path: REFLEX_FRONTEND_PATH value for the project.
+        expected: Frontend path prefix seen by the module-level asset call.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        "import reflex as rx\n"
+        "asset = rx.asset('favicon.ico')\n"
+        "config = rx.Config(app_name='assets', frontend_path='/app')\n"
+        "asset_after = rx.asset('favicon.ico')\n",
+    )
+    (project / "assets").mkdir()
+    (project / "assets" / "favicon.ico").write_bytes(b"icon")
+    monkeypatch.chdir(project)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    if env_frontend_path:
+        monkeypatch.setenv("REFLEX_FRONTEND_PATH", env_frontend_path)
+    else:
+        monkeypatch.delenv("REFLEX_FRONTEND_PATH", raising=False)
+
+    with RegistrationContext():
+        config = reflex_base.config.get_config()
+
+    assert config.app_name == "assets"
+    assert sys.modules["rxconfig"].asset == f"{expected}/favicon.ico?v=c2d4b446"
+    assert (
+        sys.modules["rxconfig"].asset_after
+        == f"{env_frontend_path or '/app'}/favicon.ico?v=c2d4b446"
+    )
+
+
+def test_reload_config_inside_rxconfig_import_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Calling reload_config() from rxconfig.py cannot re-enter its own import.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the load leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        "from reflex_base.config import Config, reload_config\n"
+        "reload_config()\n"
+        "config = Config(app_name='reentrant')\n",
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    with RegistrationContext(), pytest.raises(RuntimeError) as exc_info:
+        reflex_base.config.get_config()
+
+    assert str(exc_info.value) == "Cannot reload rxconfig.py while it is being imported"
+
+
 def test_get_config_loads_once_for_shared_context(monkeypatch: pytest.MonkeyPatch):
     """Concurrent first access to a shared context loads the config exactly once.
 

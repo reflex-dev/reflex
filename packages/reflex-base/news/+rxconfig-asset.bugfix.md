@@ -1,0 +1,1 @@
+Calling `get_config()` while Reflex is loading `rxconfig.py`, such as `rx.asset()` at module scope in `rxconfig.py`, no longer fails on the partially imported `rxconfig` module. When `frontend_path` is set in `rxconfig.py`, construct `Config` before module-level `rx.asset()` calls so they pick up the prefix; `REFLEX_FRONTEND_PATH` works either way.
