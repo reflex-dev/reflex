@@ -199,3 +199,14 @@ def test_numeric_enum_member_renders_as_its_number(value: object, expected: str)
 def test_proxied_numeric_literal(value: object, expected: str):
     """Numeric proxies render like the underlying number."""
     assert str(LiteralVar.create(ObjectProxy(value))) == expected
+
+
+def test_numeric_literal_ignores_overridden_class():
+    """Formatting a number should use its native type without reading __class__."""
+
+    class Number(int):
+        @property
+        def __class__(self) -> type:
+            raise AssertionError
+
+    assert str(LiteralNumberVar.create(Number(3))) == "3"
