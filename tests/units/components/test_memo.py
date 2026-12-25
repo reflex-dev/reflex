@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable
+from functools import update_wrapper
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from reflex_base.components.memo import (
     MemoParam,
     MemoParamKind,
     _analyze_params,
+    _event_handler_placeholder,
     _LazyBody,
     _MemoCallBinding,
     component_hash,
@@ -1706,6 +1708,18 @@ def test_component_memo_event_handler_wires_event_chain_at_call_site():
     assert "event" not in component.get_props()
     assert "event" in component.event_triggers
     assert isinstance(component.event_triggers["event"], EventChain)
+
+
+def test_wrapped_memo_callback_receives_typed_input():
+    """A wrapper needs the parsed input even if wraps copied the memo marker."""
+    placeholder = _event_handler_placeholder("onValueRxMemo", rx.event.input_event)
+
+    def wrapped(value):
+        return rx.console_log(value.upper())
+
+    update_wrapper(wrapped, placeholder)
+    expected = rx.input(on_change=lambda value: rx.console_log(value.upper()))
+    assert rx.input(on_change=wrapped).render()["props"] == expected.render()["props"]
 
 
 def test_component_memo_event_handler_applies_key_renaming_spec_once():

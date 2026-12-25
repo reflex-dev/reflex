@@ -2791,7 +2791,15 @@ def event_args_signature(value: Var) -> tuple[str, ...]:
 def _args_spec_params_and_signature(
     arg_spec: ArgsSpec,
 ) -> tuple[list[str], tuple[str, ...]]:
-    """Return the positional parameter names and JS arg names for an ArgsSpec."""
+    """Derive the argument names for an event spec.
+
+    Args:
+        arg_spec: The trigger spec whose positional parameters define the inputs.
+
+    Returns:
+        The list of positional parameter names and the tuple of corresponding
+        JavaScript argument names prefixed with an underscore.
+    """
     names = inspect.getfullargspec(arg_spec).args
     return names, tuple(f"_{name}" for name in names)
 
@@ -3062,6 +3070,8 @@ def call_event_fn(
     if (
         memo_spec is not None
         and isinstance(fn, types.FunctionType)
+        # functools.wraps copies the marker, but the wrapper needs typed args.
+        and not hasattr(fn, "__wrapped__")
         and memo_spec
         is (primary := arg_spec[0] if isinstance(arg_spec, Sequence) else arg_spec)
     ):
