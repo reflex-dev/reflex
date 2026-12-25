@@ -1,0 +1,1 @@
+Assigning to a state var typed as `Counter[str]` no longer raises an `IndexError`, and a var typed as a generic dict subclass such as `class ByName(dict[str, T], Generic[T])` no longer logs a type error for a valid value.
