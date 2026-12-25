@@ -47,7 +47,7 @@ _HELD_ENTRY = '<script type="x-module" async="">'
 _START_AFTER_PAINT = """<script>(() => {
   document.currentScript.remove();
   const owned = (node, key) => Object.keys(node).some((name) => name.startsWith(key));
-  let pressed, timer, waits = 0;
+  let pressed, timer;
   const release = () => {
     clearInterval(timer);
     document.removeEventListener("click", press, true);
@@ -59,8 +59,9 @@ _START_AFTER_PAINT = """<script>(() => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!pressed) {
+      const deadline = performance.now() + 30000;
       timer = setInterval(() => {
-        if (++waits > 600) return release();
+        if (performance.now() > deadline) return release();
         let node = pressed;
         while (node && !owned(node, "__reactProps$")) node = node.parentElement;
         if (pressed.isConnected && !node) return;

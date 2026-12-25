@@ -300,8 +300,8 @@ console.log(JSON.stringify([states, removed, started[0]]));
         ("wrapper.__reactProps$1 = {}; tick();", ["click menu"]),
         # React handles a newer press, so the held one is dropped.
         ("tap(menu);", []),
-        # The app never loads.
-        ("for (let i = 0; i < 600; i++) tick?.();", []),
+        # The app never loads, however rarely the browser runs the timer.
+        ("now = 30001; tick();", []),
     ],
 )
 def test_paint_first_repeats_an_early_press_once_the_app_is_ready(
@@ -314,7 +314,8 @@ def test_paint_first_repeats_an_early_press_once_the_app_is_ready(
     output = _run_node(
         """
 const log = [];
-let press, tick, listening = true;
+let press, tick, listening = true, now = 0;
+const performance = { now: () => now };
 const document = {
   visibilityState: "visible",
   currentScript: { remove() {} },
