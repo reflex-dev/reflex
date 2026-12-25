@@ -1,0 +1,1 @@
+With the Redis state manager, an event waiting for a token's lock on one backend worker is no longer passed over again and again while another worker modifies the same token back to back: waiting workers now take turns on the lock.
