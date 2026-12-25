@@ -15,6 +15,7 @@ from hatchling.builders.plugin.interface import BuilderInterface
 from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
 from hatchling.metadata.core import ProjectMetadata
+from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 REPO_ROOT = Path(__file__).parents[2]
 
@@ -408,6 +409,68 @@ def test_build_fails_when_a_module_cannot_be_imported(
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("hook_path", [BUILD_HOOK, STUB_PACKAGE_HOOK])
+@pytest.mark.parametrize(
+    ("setting", "runs_twice"),
+    [
+        ("1", False),
+        ("true", False),
+        ("yes", False),
+        ("Y", False),
+        ("0", True),
+        ("no", True),
+    ],
+)
+def test_only_strict_builds_reuse_stubs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hook_path: str,
+    setting: str,
+    runs_twice: bool,
+):
+    """Every spelling of a strict build certifies its stubs, and no lenient one does."""
+    monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", setting)
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    if hook_path == BUILD_HOOK:
+        (tmp_path / "scripts").mkdir()
+        hook = build_hook(tmp_path, directory)[1]
+    else:
+        (tmp_path / "src" / "fake_pkg").mkdir(parents=True)
+        hook = stub_package_hook(tmp_path, directory)
+    runs = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: runs.append(a))
+
+    hook.initialize("standard", {})
+    hook.initialize("standard", {})
+
+    assert len(runs) == (2 if runs_twice else 1)
+
+
+@pytest.mark.parametrize("hook_path", [BUILD_HOOK, STUB_PACKAGE_HOOK])
+def test_build_rejects_an_invalid_strict_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook_path: str
+):
+    """A mistyped setting fails the build before any stub is deleted."""
+    monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "maybe")
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    if hook_path == BUILD_HOOK:
+        (tmp_path / "scripts").mkdir()
+        stub = tmp_path / "reflex" / "app.pyi"
+        hook = build_hook(tmp_path, directory)[1]
+    else:
+        stub = tmp_path / "src" / "fake_pkg" / "app.pyi"
+        hook = stub_package_hook(tmp_path, directory)
+    stub.parent.mkdir(parents=True)
+    stub.touch()
+
+    with pytest.raises(EnvironmentVarValueError):
+        hook.initialize("standard", {})
+
+    assert stub.exists()
+
+
 @pytest.mark.parametrize("source", ["reflex", "component", "component_sdist"])
 def test_stubs_survive_a_failed_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
@@ -439,11 +502,23 @@ def test_stubs_survive_a_failed_build(
         package = root / "src" / "fake_pkg"
         hook = stub_package_hook(root, directory)
     monkeypatch.chdir(root)
+    run = subprocess.run
+
+    def write_a_new_stub_and_run(*args, **kwargs):
+        # A build that fails halfway leaves new stubs behind.
+        (package / "new.pyi").touch()
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", write_a_new_stub_and_run)
 
     with pytest.raises(subprocess.CalledProcessError):
         hook.initialize("standard", {})
     assert (package / "working.pyi").read_text() == "# shipped"
     assert (package / "removed.pyi").read_text() == "# stale"
+    assert {file.name for file in package.glob("*.pyi")} == {
+        "working.pyi",
+        "removed.pyi",
+    }
 
     (package / "broken.py").write_text("")
     hook.initialize("standard", {})

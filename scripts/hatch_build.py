@@ -79,8 +79,12 @@ class CustomBuilder(BuildHookInterface):
         if self.target_name == "sdist":
             self.prepare_sdist(build_data)
 
+        # The hook is loaded before its build dependencies are installed.
+        from reflex_base.environment import interpret_boolean_env
+
         key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
-        strict = os.getenv(key) or "1"
+        setting = os.getenv(key) or "1"
+        strict = interpret_boolean_env(setting, key)
         marker = self.marker()
         # An editable install builds against the working tree, so regenerating
         # would replace the developer's stubs with whatever the installing
@@ -91,7 +95,7 @@ class CustomBuilder(BuildHookInterface):
         if version == "editable":
             if self.stubs_are_complete():
                 return
-        elif strict == "1" and marker.exists():
+        elif strict and marker.exists():
             return
 
         if not (pathlib.Path(self.root) / "scripts").exists():
@@ -111,14 +115,16 @@ class CustomBuilder(BuildHookInterface):
                 [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
                 check=True,
                 # Fail the build rather than ship it without a module's stub.
-                env={**os.environ, key: strict},
+                env={**os.environ, key: setting},
             )
         except BaseException:
             # The stubs are gitignored, so nothing else could bring them back.
+            for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi"):
+                file.unlink()
             for file, content in stubs.items():
                 file.write_bytes(content)
             raise
-        if strict == "1":
+        if strict:
             marker.touch()
 
     def finalize(

@@ -474,6 +474,7 @@ class MutableProxy(wrapt.ObjectProxy):
         "extend",
         "insert",
         "intersection_update",
+        "move_to_end",
         "pop",
         "popitem",
         "remove",

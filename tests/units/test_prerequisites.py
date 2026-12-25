@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import importlib.metadata
 import json
 import shutil
@@ -3527,6 +3528,62 @@ def test_redis_clients_have_no_socket_timeout(
 
 
 @pytest.mark.parametrize(
+    "get_client",
+    [prerequisites.get_redis, prerequisites.get_redis_sync],
+    ids=["async", "sync"],
+)
+def test_redis_clients_pin_driver_version(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch, get_client: Callable
+):
+    """Creating a redis connection must not look the library version up.
+
+    redis-py 7.2 to 8.1 resolve their version through importlib.metadata for
+    every new connection unless it is passed in, which scans sys.path on the
+    event loop.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        get_client: The function that builds the redis client.
+    """
+    import redis
+
+    def _lookup():
+        pytest.fail("redis-py resolved its version while creating a connection")
+
+    monkeypatch.setattr("redis.utils.get_lib_version", _lookup)
+
+    client = get_client()
+    assert client is not None
+    connection = client.connection_pool.make_connection()
+    driver_info = getattr(connection, "driver_info", None)
+    lib_version = (
+        driver_info.lib_version if driver_info is not None else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+    )
+    assert lib_version == redis.__version__
+
+
+def test_redis_driver_version_is_not_pinned_without_driver_info(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """redis-py before 7.2 has no driver_info module, and needs no pin.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    import_module = importlib.import_module
+
+    def without_driver_info(name: str, package: str | None = None):
+        if name == "redis.driver_info":
+            raise ModuleNotFoundError(name=name)
+        return import_module(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", without_driver_info)
+
+    assert prerequisites._redis_driver_kwargs() == {}
+
+
+@pytest.mark.parametrize(
     "error_name",
     ["ConnectionError", "BusyLoadingError", "ReadOnlyError", "TimeoutError"],
 )
@@ -3827,3 +3884,41 @@ async def test_health_probe_does_not_retry(
         assert client.connection_pool.connection_kwargs["retry"].get_retries() == 0
     finally:
         await prerequisites.close_health_redis()
+
+
+def test_process_directory_skips_virtualenvs(temp_directory):
+    """Files in a virtualenv inside the app are left untouched."""
+    venv = temp_directory / ".venv"
+    venv.mkdir()
+    (venv / "pyvenv.cfg").touch()
+    vendored = venv / "lib" / "site-packages" / "pkg.py"
+    vendored.parent.mkdir(parents=True)
+    vendored.write_text("from foo import thing\n")
+    plain_venv = temp_directory / "env"
+    plain_venv.mkdir()
+    (plain_venv / "pyvenv.cfg").touch()
+    (plain_venv / "other.py").write_text("from foo import thing\n")
+    app_file = temp_directory / "foo" / "foo.py"
+    app_file.parent.mkdir()
+    app_file.write_text("from foo import thing\n")
+
+    process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
+
+    assert vendored.read_text() == "from foo import thing\n"
+    assert (plain_venv / "other.py").read_text() == "from foo import thing\n"
+    assert app_file.read_text() == "from bar import thing\n"
+
+
+def test_process_directory_renames_app_at_virtualenv_root(temp_directory):
+    """Creating a virtualenv with python -m venv . must not hide the app."""
+    (temp_directory / "pyvenv.cfg").touch()
+    config = temp_directory / "rxconfig.py"
+    config.write_text('config = rx.Config(app_name="foo")\n')
+    app_file = temp_directory / "foo" / "foo.py"
+    app_file.parent.mkdir()
+    app_file.write_text("from foo import thing\n")
+
+    process_directory(temp_directory, "foo", "bar", main_module=("foo", "foo"))
+
+    assert config.read_text() == 'config = rx.Config(app_name="bar")\n'
+    assert app_file.read_text() == "from bar import thing\n"
