@@ -1,0 +1,1 @@
+Add `rx.table.virtual_body`, a table body that renders only the rows in view, for tables with thousands of rows. Use it in place of `rx.table.body`, and give `rx.table.root` a `height` to scroll the rows inside the table.

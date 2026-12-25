@@ -15,7 +15,7 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
 ]
-dependencies = ["reflex-base >= 0.10.0"]
+dependencies = ["reflex-base >= 0.12.1.post2.dev0"]
 
 [project.urls]
 Repository = "https://github.com/reflex-dev/reflex"

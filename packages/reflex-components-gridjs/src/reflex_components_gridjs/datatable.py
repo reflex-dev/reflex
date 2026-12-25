@@ -35,6 +35,13 @@ _THEME_STYLE = {
     # Sizing props such as height land on the wrapping div; scroll inside it
     # rather than spill over the content below.
     "overflow": "auto",
+    # Room for the rows out of view, sized by the data table's script.
+    "& .gridjs-tbody::before, & .gridjs-tbody::after": {
+        "content": '""',
+        "display": "var(--rows-spacer, none)",
+    },
+    "& .gridjs-tbody::before": {"height": "var(--rows-above)"},
+    "& .gridjs-tbody::after": {"height": "var(--rows-below)"},
     "& .gridjs-container": {"color": "var(--gray-12, #000)"},
     "& .gridjs-wrapper": {"border_color": _BORDER},
     "& .gridjs-footer": {"background_color": _BACKGROUND, "border_color": _BORDER},
@@ -103,6 +110,16 @@ _THEME_STYLE = {
 class DataTable(Gridjs):
     """A data table component."""
 
+    # Reflex's own React wrapper of Grid.js. It renders a div that takes the
+    # class name, which carries the component's style, around the grid.
+    library = "$/components/reflex/data_table"
+
+    lib_dependencies: list[str] = [
+        *Gridjs.get_fields()["lib_dependencies"].default_value(),
+        # Not used here, but apps that wrap React elements for a cell import it.
+        "gridjs-react@6.1.1",
+    ]
+
     tag = "Grid"
 
     alias = "DataTableGrid"
@@ -122,6 +139,10 @@ class DataTable(Gridjs):
     resizable: Var[bool] = field(doc="Enable resizable columns.")
 
     pagination: Var[bool | dict] = field(doc="Enable pagination.")
+
+    virtual: Var[bool] = field(
+        doc="Render only the rows in view when the table shows more than 500 rows. Enabled by default."
+    )
 
     @classmethod
     def create(cls, *children, **props):
@@ -182,7 +203,7 @@ class DataTable(Gridjs):
         Returns:
             The import dict for the component.
         """
-        return {"": "gridjs/dist/theme/mermaid.css", "@emotion/react": "jsx"}
+        return {"": "gridjs/dist/theme/mermaid.css"}
 
     def add_style(self) -> dict[str, Any]:
         """Color the table from the app's theme.
@@ -191,28 +212,6 @@ class DataTable(Gridjs):
             The theme colors for the table.
         """
         return _THEME_STYLE
-
-    def _get_dynamic_imports(self) -> str:
-        """Render the grid inside a div that takes the component's class name.
-
-        gridjs-react passes every prop to Grid.js as config, so the class name
-        that carries the component's style would be dropped. A dict class_name
-        is Grid.js's own className option and reaches the grid as gridClassName.
-
-        Returns:
-            The dynamic import for the datatable component.
-        """
-        return (
-            super()
-            ._get_dynamic_imports()
-            .replace(
-                f"(mod) => mod.{self.tag}",
-                "(mod) => ({ className, gridClassName, ...props }) => "
-                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, "
-                "gridClassName === undefined ? props : "
-                "{ ...props, className: gridClassName }))",
-            )
-        )
 
     def _render(self) -> CommonTag:
         if isinstance(self.data, Var) and types.is_dataframe(self.data._var_type):

@@ -1,0 +1,1 @@
+Update `rx.data_table` in place when its data changes instead of rebuilding it, so an edit to a table with thousands of rows no longer freezes the page. A table that shows more than 500 rows now renders only the rows in view; set `virtual=False` to render all of them, for example for printing or the browser's own search.
