@@ -56,6 +56,27 @@ STATE = 'const state = useStateContext("state", ["rows", "color"])'
         pytest.param(
             "", ["const a = 1, b = useThing()"], "item+b", None, id="second-declaration"
         ),
+        pytest.param(
+            "",
+            ["const {a = 1, b} = useThing()"],
+            "item+b",
+            None,
+            id="pattern-with-default",
+        ),
+        pytest.param(
+            "",
+            ["const {a: {c} = {}, b} = useThing()"],
+            "item+b",
+            None,
+            id="nested-pattern-with-default",
+        ),
+        pytest.param(
+            "", ["const größe = 1, élan = 2"], "item+élan", None, id="non-ascii"
+        ),
+        pytest.param(
+            "", [STATE], "(élan)=>item+state.color", ["state.color"], id="other-names"
+        ),
+        pytest.param("", [STATE], "state.élan", ["state.élan"], id="non-ascii-field"),
         pytest.param("", ["let a = 1"], "item+a", None, id="reassignable"),
         pytest.param("", ["let a; var b"], "item+b", None, id="unassigned"),
         pytest.param(
@@ -85,7 +106,20 @@ def test_dependencies(
     signature: str, hooks: list[str], body: str, expected: list[str] | None
 ) -> None:
     """A loop depends on what its body reads, or is not cached where that is unclear."""
-    assert loop_scope(signature, hooks).dependencies(body) == expected
+    scope = loop_scope(signature, hooks)
+    code = render_loop("rows", "item", "i", body, scope)
+    if expected is None:
+        assert code == f"Array.prototype.map.call(rows ?? [],((item,i)=>({body})))"
+    else:
+        assert code.partition(",[")[2] == f"{','.join(expected)}],false)"
+
+
+def test_index_with_a_non_ascii_name_is_noticed() -> None:
+    """An item that shows its index is not moved to another place as it is."""
+    scope = loop_scope("", [])
+    assert render_loop("rows", "item", "índice", "item+índice", scope) == (
+        "foreach_0(rows,foreach_0_body_(),[],true)"
+    )
 
 
 def test_uncached_loop_renders_as_a_plain_map() -> None:
@@ -115,7 +149,10 @@ def _tag(name: str, *children: object, props: tuple[str, ...] = ()) -> dict:
 
 def test_only_loops_rendered_once_are_cached() -> None:
     """Loops under branches get a hook each; one inside another loop gets none."""
-    scope = LoopScope({"color"}, set(), set())
+    # The third hook gets another name than the one that the scope has.
+    scope = LoopScope(
+        {"state", "theme", "foreach_2"}, set(), {"state", "theme"}, "Memo"
+    )
     render = _tag(
         "Box",
         {
@@ -128,19 +165,19 @@ def test_only_loops_rendered_once_are_cached() -> None:
         {
             "cond": "which",
             "match_cases": [(("1",), _loop("b", _tag("Row", props=("key:i",))))],
-            "default": _loop("c", _tag("Row", props=("color:color",))),
+            "default": _loop("c", _tag("Row", props=("...state", "big:theme.big"))),
         },
     )
     assert _RenderUtils.render(cache_loops(render, scope)) == (
-        "jsx(Box,{},(show?(foreach_0(a,((item,i)=>(jsx(Row,{},"
-        "Array.prototype.map.call(item.cells ?? [],((c,j)=>(jsx(Cell,{},))))))),"
-        "[],false)):(jsx(Empty,{},))),(() => {\n"
+        "jsx(Box,{},(show?(foreach_0(a,foreach_0_body_Memo(),[],false))"
+        ":(jsx(Empty,{},))),(() => {\n"
         "  switch (JSON.stringify(which)) {\n"
         "    case JSON.stringify(1):\n"
-        "      return foreach_1(b,((item,i)=>(jsx(Row,{key:i},))),[],true);\n"
+        "      return foreach_1(b,foreach_1_body_Memo(),[],true);\n"
         "      break;\n"
         "    default:\n"
-        "      return foreach_2(c,((item,i)=>(jsx(Row,{color:color},))),[color],false);\n"
+        "      return foreach_3(c,foreach_3_body_Memo(state,{big:theme.big}),"
+        "[state,theme.big],false);\n"
         "      break;\n"
         "  }\n"
         "})())"
@@ -148,5 +185,16 @@ def test_only_loops_rendered_once_are_cached() -> None:
     assert render_loop_hooks(scope) == (
         "\n    const foreach_0 = useForeach()"
         "\n    const foreach_1 = useForeach()"
-        "\n    const foreach_2 = useForeach()"
+        "\n    const foreach_3 = useForeach()"
     )
+    assert scope.functions == [
+        (
+            "\nconst foreach_0_body_Memo = () => ((item,i)=>(jsx(Row,{},"
+            "Array.prototype.map.call(item.cells ?? [],((c,j)=>(jsx(Cell,{},)))))));\n"
+        ),
+        "\nconst foreach_1_body_Memo = () => ((item,i)=>(jsx(Row,{key:i},)));\n",
+        (
+            "\nconst foreach_3_body_Memo = (state,theme) => "
+            "((item,i)=>(jsx(Row,{...state,big:theme.big},)));\n"
+        ),
+    ]

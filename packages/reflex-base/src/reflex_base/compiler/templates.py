@@ -1144,7 +1144,8 @@ def _render_memo_component(component: dict[str, Any]) -> str:
         Rendered component export as string.
     """
     hooks = component.get("hooks", {})
-    scope = foreach_cache.loop_scope(component["signature"], hooks)
+    name = component["name"]
+    scope = foreach_cache.loop_scope(component["signature"], hooks, name)
     # Rendered first: it determines the hooks its loops need.
     body = _RenderUtils.render(foreach_cache.cache_loops(component["render"], scope))
     function_expr = f"""(({component["signature"]}) => {{
@@ -1157,7 +1158,7 @@ def _render_memo_component(component: dict[str, Any]) -> str:
     if wrapper:
         wrapper = memo_wrapper_callee(wrapper)
     export_expr = f"{wrapper}{function_expr}" if wrapper else function_expr
-    name = component["name"]
+    functions = "".join(scope.functions)
     # ``display_name`` is resolved by the caller (``compile_experimental_component_memo``),
     # which is the layer that knows the memo's clean export name — the JS symbol
     # here carries a module hash and would make a poor label.
@@ -1166,7 +1167,7 @@ def _render_memo_component(component: dict[str, Any]) -> str:
         # Keep the label assignment inside the pure initializer, so bundlers
         # can remove the entire unused export from a shared component module.
         return (
-            f"\nexport const {name} = /*#__PURE__*/ (() => {{\n"
+            f"\nexport const {name} = /*#__PURE__*/ (() => {{{functions}\n"
             f"const {name} = {export_expr};\n"
             f"{name}.displayName = {display_name};\n"
             f"return {name};\n"
@@ -1174,7 +1175,7 @@ def _render_memo_component(component: dict[str, Any]) -> str:
         )
     return (
         f"\nexport const {name} = {export_expr};\n"
-        f"{name}.displayName = {display_name};\n"
+        f"{name}.displayName = {display_name};\n{functions}"
     )
 
 

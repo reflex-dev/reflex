@@ -502,6 +502,21 @@ def _foreach_memo_parts(
     )
 
 
+def _split_loop(code: str) -> tuple[str, str]:
+    """Split the code of a memo with one loop at the function of the loop body.
+
+    Args:
+        code: The code of the memo.
+
+    Returns:
+        The code without the function, and the function.
+    """
+    match = re.search(r"\nconst foreach_0_body_\w+ = (.*);\n", code)
+    assert match is not None
+    assert "foreach_0(" in code[match.end() :]
+    return code[: match.start()] + code[match.end() :], match[1]
+
+
 @pytest.mark.parametrize(
     ("render_item", "hook_marker", "loop_var"),
     [
@@ -538,8 +553,8 @@ def test_foreach_item_hooks_run_in_a_wrapper_called_in_the_loop(
     prop = format_utils.to_camel_case(loop_var)
     assert f"{prop}:{loop_var}" in wrappers.partition("memo((")[2].partition("=> {")[0]
     assert hook_marker in wrappers
-    before_loop, _, loop_body = foreach.partition("foreach_0(")
-    assert loop_var not in before_loop
+    component, loop_body = _split_loop(foreach)
+    assert loop_var not in component
     assert hook_marker not in foreach
     assert f"{prop}:{loop_var}" in loop_body
 
@@ -562,7 +577,8 @@ def test_nested_foreach_item_wrapper_receives_outer_loop_var() -> None:
     assert "outerRxState:outer_rx_state_" in signature
     assert "innerRxState:inner_rx_state_" in signature
     assert "useEffect(() => {" not in foreach
-    inner_loop = foreach.rpartition("Array.prototype.map.call(")[2]
+    _component, loop_body = _split_loop(foreach)
+    inner_loop = loop_body.partition("Array.prototype.map.call(")[2]
     assert "outerRxState:outer_rx_state_" in inner_loop
     assert "innerRxState:inner_rx_state_" in inner_loop
 
@@ -580,9 +596,10 @@ def test_foreach_item_key_state_is_declared_where_the_key_is_read() -> None:
         )
     )
 
-    before_loop, _, loop_body = foreach.partition("foreach_0(")
+    component, loop_body = _split_loop(foreach)
     other_state = OtherMemoState.get_full_name().replace(".", "__")
-    assert f"const {other_state} = useStateContext(" in before_loop
+    assert f"const {other_state} = useStateContext(" in component
+    assert f"({{prefix_rx_state_:{other_state}.prefix_rx_state_}})" in component
     assert f"key:({other_state}.prefix" in loop_body
 
 
@@ -607,8 +624,8 @@ def test_foreach_form_submit_handler_receives_loop_index() -> None:
     form = next(d for d in wrappers.split("\nexport const ") if d.startswith("Form_"))
     signature = form.partition("memo((")[2].partition("=> {")[0]
     assert "indexRxState:index_rx_state_" in signature
-    before_loop, _, loop_body = foreach.partition("foreach_0(")
-    assert "index_rx_state_" not in before_loop
+    component, loop_body = _split_loop(foreach)
+    assert "index_rx_state_" not in component
     assert "indexRxState:index_rx_state_" in loop_body
 
 
@@ -3956,13 +3973,15 @@ def test_memo_body_foreach_item_hooks_compile_into_a_wrapper() -> None:
     assert modules == {
         "Memo": _code(
             "Memo = /*#__PURE__*/ (() => {",
+            "const foreach_0_body_Memo = () => "
+            "((item_rx_state_,index)=>(jsx(Wrapper,{itemRxState:item_rx_state_,"
+            "key:item_rx_state_},item_rx_state_)));",
+            "",
             "const Memo = memo(({items:itemsRxMemo}) => {",
             "    ",
             "    const foreach_0 = useForeach()",
             "    return(",
-            '        jsx("ul",{},foreach_0(itemsRxMemo,'
-            "((item_rx_state_,index)=>(jsx(Wrapper,{itemRxState:item_rx_state_,"
-            "key:item_rx_state_},item_rx_state_))),[],false))",
+            '        jsx("ul",{},foreach_0(itemsRxMemo,foreach_0_body_Memo(),[],false))',
             "    )",
             "});",
             'Memo.displayName = "Loop";',
@@ -4111,11 +4130,7 @@ _SET_ONE = (
                 items, lambda item_: item(key=item_)
             ),
             [
-                (
-                    "        foreach_0(itemsRxMemo,"
-                    "((item__rx_state_,index)=>(jsx(Wrapper,{itemRxState:"
-                    'item__rx_state_,key:item__rx_state_},"x"))),[],false)'
-                ),
+                "        foreach_0(itemsRxMemo,foreach_0_body_Memo(),[],false)",
             ],
             "itemRxState:item__rx_state_, ",
             "key:item__rx_state_, ",
@@ -4170,6 +4185,18 @@ def test_memo_scope_owns_client_state_used_only_under_a_branch_or_loop(
             "    )",
             "});",
             'Memo.displayName = "Stateful";',
+            *(
+                [
+                    "",
+                    (
+                        "const foreach_0_body_Memo = () => ((item__rx_state_,index)=>"
+                        "(jsx(Wrapper,{itemRxState:item__rx_state_,"
+                        'key:item__rx_state_},"x")));'
+                    ),
+                ]
+                if any("foreach_0(" in line for line in memo_lines)
+                else []
+            ),
         ),
         "Wrapper": _code(
             "Wrapper = /*#__PURE__*/ (() => {",

@@ -564,10 +564,6 @@ class BaseState(StateNode, state_root=True):
     # loading one of those cannot clash with a field.
     _backend_vars: ClassVar[None] = None
 
-    # Holds the revisions of large vars in the instance dict: reserved, so that
-    # a field cannot be mistaken for them.
-    _patch_revisions: ClassVar[None] = None
-
     def __init__(
         self,
         parent_state: BaseState | None = None,
@@ -2141,6 +2137,7 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+        patch.restart(self)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2291,6 +2288,22 @@ async def _get_client_storage_delta(
     # Mark delivery only: unchanged caches still hold the snapshot's values.
     for state, name in applied:
         state._mark_dirty_computed_vars((name,), invalidate=False)
+    return await _get_replay_delta(root, applied)
+
+
+async def _get_replay_delta(
+    root: BaseState, vars: list[tuple[BaseState, str]]
+) -> Delta:
+    """Get a delta that sends vars again, without treating them as changed.
+
+    Args:
+        root: The root state.
+        vars: The vars, each with its state.
+
+    Returns:
+        The delta. The computed vars that depend on the vars are left alone.
+    """
+    for state, name in vars:
         state.dirty_vars.add(name)
         state._mark_ancestors_dirty()
     token = _replay_client_storage.set(True)
@@ -2661,15 +2674,28 @@ class UpdateVarsInternalState(State):
         Args:
             vars: The fully qualified var names.
         """
+        missed: list[tuple[BaseState, str]] = []
         for var in vars:
             state_name, _, var_name = var.rpartition(".")
             var_name = var_name.removesuffix(FIELD_MARKER)
-            state_cls = State.get_class_substate(state_name)
-            if var_name in state_cls.base_vars:
+            try:
+                state_cls = State.get_class_substate(state_name)
+            except ValueError:
+                logger.warning(f"Cannot send {var!r}, which no state has.")
+                continue
+            # Vars in browser storage are never sent as patches.
+            if var_name in state_cls.base_vars and not state_cls._is_client_storage(
+                var_name
+            ):
                 state = await self.get_state(state_cls)
                 patch.forget(state, var_name)
-                state.dirty_vars.add(var_name)
-                state._mark_ancestors_dirty()
+                missed.append((state, var_name))
+        ctx = EventContext.get()
+        if missed and ctx.emit_delta_impl is not None:
+            # Not left to the delta of this event, which computes the vars that
+            # depend on these again: one that raises would keep them from the page.
+            delta = await _get_replay_delta(self._get_root_state(), missed)
+            await ctx.emit_delta(delta=delta)
 
 
 class OnLoadInternalState(State):
