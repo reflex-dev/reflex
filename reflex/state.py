@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -1117,8 +1116,11 @@ class BaseState(StateNode, state_root=True):
                     parent_state.get_parent_state(),
                 )
 
-        # Reset cached schema values; the frontend schema spans the tree, so a
-        # change to any state invalidates every cached root.
+        cls._clear_state_tree_caches()
+
+    @classmethod
+    def _clear_state_tree_caches(cls) -> None:
+        """Clear cached schemas and storage groups after a state tree change."""
         cls._to_schema.cache_clear()
         _frontend_schema.cache_clear()
         _shared_storage_groups.cache_clear()
@@ -2870,15 +2872,23 @@ def reload_state_module(
         state: Recursive argument for the state class to reload.
 
     """
-    # Clean out all potentially dirty states of reloaded modules.
-    for pd_state in tuple(state._potentially_dirty_states):
-        with contextlib.suppress(ValueError):
-            if (
-                state.get_root_state().get_class_substate(pd_state).__module__ == module
-                and module is not None
-            ):
-                state._potentially_dirty_states.remove(pd_state)
     reg_ctx = RegistrationContext.get()
+    # Reloading a module only invalidates dependency links to its own states.
+    # Keep links between surviving states without re-evaluating dependencies.
+    removed_dependents = {
+        name
+        for name in state._potentially_dirty_states
+        if (dependent := reg_ctx.base_states.get(name)) is not None
+        and dependent.__module__ == module
+    }
+    if removed_dependents:
+        state._potentially_dirty_states.difference_update(removed_dependents)
+        kept_dependencies = {}
+        for name, dependents in state._var_dependencies.items():
+            remaining = {dep for dep in dependents if dep[0] not in removed_dependents}
+            if remaining:
+                kept_dependencies[name] = remaining
+        state._var_dependencies = kept_dependencies
     substates = reg_ctx.get_substates(state)
     for subclass in tuple(substates):
         reload_state_module(module=module, state=subclass)
@@ -2886,6 +2896,5 @@ def reload_state_module(
             all_base_state_classes.pop(subclass.get_full_name(), None)
             substates.remove(subclass)
             state._always_dirty_substates.discard(subclass.get_name())
-            state._var_dependencies = {}
-            state._init_var_dependency_dicts()
+            state._clear_state_tree_caches()
     state.get_class_substate.cache_clear()
