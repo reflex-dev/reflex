@@ -279,8 +279,12 @@ def test_run_granian_backend_labels_process(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """The development Granian server is labeled with its reflex role."""
-    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
-    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+    monkeypatch.setitem(
+        sys.modules,
+        "setproctitle",
+        mocker.Mock(setproctitle=mocker.Mock()),
+    )
     mocker.patch.object(
         exec_utils,
         "get_dev_backend_reload_marker",
@@ -309,7 +313,43 @@ def test_run_granian_backend_labels_process(
         host="127.0.0.1", port=8000, loglevel=exec_utils.LogLevel.INFO
     )
 
-    assert options["process_name"] == "/usr/bin/python3 reflex run [backend]"
+    assert options["process_name"] == "reflex:backend"
+
+
+def test_run_granian_backend_skips_label_without_setproctitle(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """The development Granian server skips process_name if setproctitle is missing."""
+    monkeypatch.setitem(sys.modules, "setproctitle", None)
+    mocker.patch.object(
+        exec_utils,
+        "get_dev_backend_reload_marker",
+        return_value=tmp_path / exec_utils.DEV_BACKEND_RELOAD_MARKER,
+    )
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "get_reload_paths", return_value=[])
+    granian_server = pytest.importorskip("granian.server")
+    options: dict[str, object] = {}
+
+    class FakeGranian:
+        def __init__(self, *_args, **kwargs):
+            options.update(kwargs)
+
+        def on_reload(self, _callback):
+            pass
+
+        def serve(self):
+            pass
+
+    mocker.patch.object(granian_server, "Server", FakeGranian)
+
+    exec_utils.run_granian_backend(
+        host="127.0.0.1", port=8000, loglevel=exec_utils.LogLevel.INFO
+    )
+
+    assert options["process_name"] is None
 
 
 @pytest.mark.parametrize(
@@ -1106,12 +1146,27 @@ def test_run_granian_backend_prod_labels_process(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """The production Granian server is labeled with its reflex role."""
-    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
-    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+    monkeypatch.setitem(
+        sys.modules,
+        "setproctitle",
+        mocker.Mock(setproctitle=mocker.Mock()),
+    )
 
     options = _granian_prod_options(mocker)
 
-    assert options["process_name"] == "/usr/bin/python3 reflex run [backend]"
+    assert options["process_name"] == "reflex:backend"
+
+
+def test_run_granian_backend_prod_skips_label_without_setproctitle(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """The production Granian server skips process_name if setproctitle is missing."""
+    monkeypatch.setitem(sys.modules, "setproctitle", None)
+
+    options = _granian_prod_options(mocker)
+
+    assert options["process_name"] is None
 
 
 def test_run_frontend_prod_labels_process(mocker: MockerFixture):

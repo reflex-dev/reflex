@@ -877,13 +877,16 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
 
     set_dev_start_method()
 
+    from reflex.utils import processes
+
+    # Resolve before importing Granian so SPT_NOENV is set before setproctitle loads.
+    process_name = processes.granian_process_name("backend")
+
     from granian.constants import Interfaces
     from granian.log import LogLevels
     from granian.net import SocketSpec  # pyright: ignore[reportPrivateImportUsage]
     from granian.server import Server as Granian
     from reflex_base.environment import _load_dotenv_from_env
-
-    from reflex.utils import processes
 
     class ParentBoundGranian(Granian):  # pyright: ignore[reportGeneralTypeIssues]
         """Granian server that binds the listen socket in the supervisor.
@@ -1037,7 +1040,7 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
         reload_ignore_patterns=HOTRELOAD_IGNORE_PATTERNS,
         reload_tick=100,
         workers_kill_timeout=2,
-        process_name=processes.process_title("backend"),
+        process_name=process_name,
     )
 
     granian_app.on_reload(_load_dotenv_from_env)
@@ -1259,11 +1262,14 @@ def run_granian_backend_prod(
     """
     import multiprocessing
 
+    from reflex.utils import processes
+
+    # Resolve before importing Granian so SPT_NOENV is set before setproctitle loads.
+    process_name = processes.granian_process_name(process_label)
+
     from granian.constants import Interfaces
     from granian.log import LogLevels
     from granian.server import Server
-
-    from reflex.utils import processes
 
     logger.debug("Using Granian for backend")
 
@@ -1317,7 +1323,7 @@ def run_granian_backend_prod(
         # Granian otherwise stops the server when any one worker dies. It still
         # exits when a respawned worker dies again within a few seconds.
         respawn_failed_workers=respawn_failed_workers,
-        process_name=processes.process_title(process_label),
+        process_name=process_name,
     )
 
     granian_app.serve()

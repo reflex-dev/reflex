@@ -57,8 +57,10 @@ seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop
 server when any worker dies instead, for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
 On macOS and Linux, `ps` shows each server and worker with its role, such as
-`reflex run [backend]` and `reflex run [backend] worker-1`; on Windows only the
-console window title changes.
+`reflex:backend` and `reflex:backend worker-1`; on Windows only the
+console window title changes. If `setproctitle` is not installed, process
+titles are skipped. `SPT_NOENV=1` is defaulted before loading `setproctitle`
+so `/proc/PID/environ` stays intact on Linux.
 
 Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
 across deploys. It signs the browser session cookies. Without it, each

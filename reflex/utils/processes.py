@@ -43,24 +43,72 @@ def kill(pid: int):
 def process_title(label: str) -> str:
     """Build the process title shown by ``ps`` for a Reflex process role.
 
+    Keep the title short, fixed, and path-free so it stays readable under
+    ``python -m reflex``, avoids Windows path separators and non-UTF-8
+    interpreter paths, never indexes ``sys.argv``, and fits within Linux's
+    15-byte ``comm`` field for the standard Reflex roles.
+
     Args:
-        label: The short role name shown in brackets, e.g. ``compiler``.
+        label: The short role name, e.g. ``compiler``.
 
     Returns:
-        The process title, built from the interpreter and the CLI entry point.
+        The process title, e.g. ``reflex:compiler``.
     """
-    return f"{sys.executable} {Path(sys.argv[0]).name} run [{label}]"
+    return f"reflex:{label}"
+
+
+def _import_setproctitle() -> Callable[[str], None] | None:
+    """Import ``setproctitle`` with ``SPT_NOENV`` defaulted on.
+
+    Setting ``SPT_NOENV=1`` before importing ``setproctitle`` keeps
+    ``/proc/PID/environ`` intact on Linux so tools such as ``reflex-bench`` can
+    still read environment markers from child processes.
+
+    Returns:
+        The ``setproctitle`` callable, or ``None`` if unavailable.
+    """
+    added_noenv = "SPT_NOENV" not in os.environ
+    if added_noenv:
+        os.environ["SPT_NOENV"] = "1"
+    try:
+        from setproctitle import setproctitle
+    except ImportError:
+        if added_noenv:
+            os.environ.pop("SPT_NOENV", None)
+        return None
+    return setproctitle
+
+
+def granian_process_name(label: str) -> str | None:
+    """Return the Granian ``process_name`` when ``setproctitle`` is available.
+
+    Granian raises ``ConfigurationError`` if ``process_name`` is passed without
+    ``setproctitle`` installed, so return ``None`` when unavailable.
+
+    Args:
+        label: The short role name, e.g. ``backend``.
+
+    Returns:
+        The process title when ``setproctitle`` can be imported, else ``None``.
+    """
+    return process_title(label) if _import_setproctitle() is not None else None
 
 
 def set_process_title(label: str) -> None:
     """Replace the current process title so ``ps`` shows its role.
 
-    Args:
-        label: The short role name shown in brackets, e.g. ``compiler``.
-    """
-    from setproctitle import setproctitle
+    No-ops when ``setproctitle`` is unavailable or rejects the title.
 
-    setproctitle(process_title(label))
+    Args:
+        label: The short role name, e.g. ``compiler``.
+    """
+    setter = _import_setproctitle()
+    if setter is None:
+        return
+    try:
+        setter(process_title(label))
+    except Exception as err:
+        logger.debug(f"Could not set process title for {label!r}: {err}")
 
 
 def get_num_workers() -> int:

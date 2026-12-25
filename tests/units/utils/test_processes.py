@@ -51,24 +51,97 @@ def test_get_num_workers_caps_automatic_worker_count(cpu_count, expected):
     redis_client.ping.assert_called_once_with()
 
 
-def test_process_title_uses_interpreter_and_script_name(monkeypatch):
-    """The process title names the running interpreter and the reflex script."""
-    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
-    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+@pytest.mark.parametrize(
+    ("executable", "argv", "label", "expected"),
+    [
+        (
+            "/usr/bin/python3",
+            ["/usr/local/bin/reflex", "run"],
+            "compiler",
+            "reflex:compiler",
+        ),
+        (
+            "/usr/bin/python3",
+            ["/site/reflex/__main__.py", "run"],
+            "backend",
+            "reflex:backend",
+        ),
+        (r"C:\venv\Scripts\python.exe", [], "frontend", "reflex:frontend"),
+        ("/venv/\udcff/python3", [], "compiler", "reflex:compiler"),
+    ],
+)
+def test_process_title_uses_fixed_short_role_label(
+    monkeypatch, executable, argv, label, expected
+):
+    """The process title is fixed, path-free, and fits within Linux comm."""
+    monkeypatch.setattr(sys, "executable", executable)
+    monkeypatch.setattr(sys, "argv", argv)
 
-    assert (
-        processes.process_title("compiler") == "/usr/bin/python3 reflex run [compiler]"
-    )
+    title = processes.process_title(label)
+
+    assert title == expected
+    assert len(title.encode("utf-8")) <= 15
 
 
 def test_set_process_title_sets_the_process_title(monkeypatch):
-    """Setting a process title passes the role title to setproctitle."""
-    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
-    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
-    with mock.patch("setproctitle.setproctitle") as setproctitle:
-        processes.set_process_title("backend")
+    """Setting a process title defaults SPT_NOENV and passes the role title."""
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+    calls: list[tuple[str, str | None]] = []
 
-    setproctitle.assert_called_once_with("/usr/bin/python3 reflex run [backend]")
+    def fake_setproctitle(title: str) -> None:
+        calls.append((title, processes.os.environ.get("SPT_NOENV")))
+
+    monkeypatch.setitem(
+        sys.modules,
+        "setproctitle",
+        mock.Mock(setproctitle=fake_setproctitle),
+    )
+
+    processes.set_process_title("backend")
+
+    assert calls == [("reflex:backend", "1")]
+
+
+def test_set_process_title_ignores_setter_errors(monkeypatch):
+    """Errors from setproctitle must not abort startup."""
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+
+    def failing_setproctitle(_title: str) -> None:
+        encoding = "utf-8"
+        bad = "\udcff"
+        reason = "surrogates not allowed"
+        raise UnicodeEncodeError(encoding, bad, 0, 1, reason)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "setproctitle",
+        mock.Mock(setproctitle=failing_setproctitle),
+    )
+
+    processes.set_process_title("compiler")
+
+
+def test_process_title_helpers_skip_when_setproctitle_missing(monkeypatch):
+    """Missing setproctitle degrades cleanly without leaving SPT_NOENV set."""
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+    monkeypatch.setitem(sys.modules, "setproctitle", None)
+
+    assert processes.granian_process_name("backend") is None
+    processes.set_process_title("compiler")
+    assert "SPT_NOENV" not in processes.os.environ
+
+
+def test_granian_process_name_returns_title_when_available(monkeypatch):
+    """Granian receives the short title and SPT_NOENV when setproctitle loads."""
+    monkeypatch.delenv("SPT_NOENV", raising=False)
+    monkeypatch.setitem(
+        sys.modules,
+        "setproctitle",
+        mock.Mock(setproctitle=lambda _title: None),
+    )
+
+    assert processes.granian_process_name("backend") == "reflex:backend"
+    assert processes.os.environ["SPT_NOENV"] == "1"
 
 
 def test_is_process_on_port_free_port():
