@@ -643,7 +643,8 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
             host, port, config.loglevel.subprocess_level(), running_mode.has_frontend()
         )
     else:
-        exec.run_frontend_prod(host, port)
+        with _shutdown_signals() as begin_cleanup:
+            exec.run_frontend_prod(host, port, on_shutdown=begin_cleanup)
 
 
 def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
@@ -680,13 +681,11 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
         f"http://{host}:{port}{path}",
         backend_present=running_mode.has_backend(),
     )
-    if running_mode.has_backend():
-        # Granian runs in this process: it takes the first signal as its
-        # graceful stop, then waits for the workers' lifespan cleanup, where a
-        # later repeat forces the exit. A gunicorn or uvicorn server is a
-        # subprocess and keeps the signal handling it had.
-        signals = _shutdown_signals() if exec.should_use_granian() else nullcontext()
-        with signals as begin_cleanup:
+    # Granian runs in this process and overwrites the signal handlers, so it
+    # restores them via on_shutdown; gunicorn/uvicorn runs as a subprocess
+    # under _shutdown_signals() directly.
+    with _shutdown_signals() as begin_cleanup:
+        if running_mode.has_backend():
             exec.run_backend_prod(
                 host,
                 port,
@@ -694,8 +693,8 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
                 running_mode.has_frontend(),
                 on_shutdown=begin_cleanup,
             )
-    else:
-        exec.run_frontend_prod(host, port)
+        else:
+            exec.run_frontend_prod(host, port, on_shutdown=begin_cleanup)
 
 
 def _run(
@@ -744,6 +743,12 @@ def _run(
                 'python -c "import secrets; print(secrets.token_hex(32))"'
             )
             raise SystemExit(1) from err
+
+    # The initial compile can start the forkserver. Later reload workers
+    # inherit its environment, including whether to rebuild the frontend.
+    environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.set(
+        running_mode == constants.RunningMode.FULLSTACK and env != constants.Env.PROD
+    )
 
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.

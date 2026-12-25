@@ -10,6 +10,7 @@ import json
 import logging
 import sys
 from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
@@ -474,13 +475,16 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
         except ValueError:
             msg = f"Received an invalid enum value ({value}) for type {hinted_args}"
             raise ValueError(msg) from None
+    if hinted_args is Decimal and type(value) in (int, float):
+        # A Decimal is serialized as a number; its repr avoids float artifacts.
+        return Decimal(repr(value))
     if (
         isinstance(value, str)
         and (deserializer := deserializers.get(hinted_args)) is not None
     ):
         try:
             return deserializer(value)
-        except ValueError:
+        except (ValueError, InvalidOperation):
             msg = f"Received a string value ({value}) but expected a {hinted_args}"
             raise ValueError(msg) from None
     return value

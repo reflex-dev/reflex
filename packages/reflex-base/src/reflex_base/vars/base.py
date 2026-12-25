@@ -3233,7 +3233,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             A dictionary mapping state names to the set of variable names
             accessed by the given obj.
         """
-        return self._dep_analysis(objclass, obj)[0]
+        return self._analyze_deps(objclass, obj)[0]
 
     def _dep_analysis(
         self,
@@ -3250,6 +3250,32 @@ class ComputedVar(Var[RETURN_TYPE]):
             The dependencies as ``_deps`` returns them, and the names a new var
             could rebind, including explicit dependencies and lookups that
             found nothing, a property or a method. None indicates analysis failed.
+        """
+        if obj is None and type(self)._deps is not ComputedVar._deps:
+            # A subclass overrides _deps() to redirect analysis, e.g. from a
+            # wrapper getter to the wrapped builder function. Dispatch
+            # through the override so its dependencies are registered; the
+            # rebindable names are unknown, so report None to re-analyze
+            # whenever vars are added. Overrides delegating back to
+            # super()._deps() land in _analyze_deps, not here, so this
+            # dispatch cannot recurse.
+            return self._deps(objclass=objclass), None
+        return self._analyze_deps(objclass, obj)
+
+    def _analyze_deps(
+        self,
+        objclass: type[BaseState],
+        obj: FunctionType | CodeType | None = None,
+    ) -> tuple[dict[str, set[str]], frozenset[str] | None]:
+        """Analyze var dependencies without dispatching to ``_deps`` overrides.
+
+        Args:
+            objclass: the class obj this ComputedVar is attached to.
+            obj: the object to disassemble (defaults to the fget function).
+
+        Returns:
+            The dependencies and rebindable names, as ``_dep_analysis``
+            returns them.
         """
         from .dep_tracking import DependencyTracker
 
