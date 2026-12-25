@@ -292,12 +292,22 @@ console.log(JSON.stringify([states, removed, started[0]]));
 
 
 @_needs_node
-@pytest.mark.parametrize("ready", ["menu", "wrapper"])
-def test_paint_first_repeats_an_early_press_once_the_app_is_ready(ready: str):
-    """Hold the last early press of a button until React has it or its parent.
-
-    A button in raw HTML never gets props of its own.
-    """
+@pytest.mark.parametrize(
+    ("then", "expected"),
+    [
+        ("menu.__reactProps$1 = {}; tick();", ["click menu"]),
+        # A button in raw HTML never gets props of its own.
+        ("wrapper.__reactProps$1 = {}; tick();", ["click menu"]),
+        # React handles a newer press, so the held one is dropped.
+        ("tap(menu);", []),
+        # The app never loads.
+        ("for (let i = 0; i < 600; i++) tick?.();", []),
+    ],
+)
+def test_paint_first_repeats_an_early_press_once_the_app_is_ready(
+    then: str, expected: list[str]
+):
+    """Hold the last early press of a button until React is ready to handle it."""
     script = plugins._START_AFTER_PAINT.removeprefix("<script>").removesuffix(
         "</script>"
     )
@@ -344,17 +354,16 @@ tick();
 document.__reactContainer$1 = {};
 search.__reactProps$1 = {};
 tick();
-({ menu, wrapper })[process.argv[2]].__reactProps$1 = {};
-tick();
-tap(menu);
+tap({ closest: () => null });
+eval(process.argv[2]);
 console.log(JSON.stringify([log, tick === undefined, listening]));
 """,
         script,
-        ready,
+        then,
     )
 
     assert json.loads(output) == [
-        ["keep BUTTON", "hold", "keep BUTTON", "hold", "click menu"],
+        ["keep BUTTON", "hold", "keep BUTTON", "hold", *expected],
         True,
         False,
     ]

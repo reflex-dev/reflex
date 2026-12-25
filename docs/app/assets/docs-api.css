@@ -234,6 +234,10 @@ p + .api-toggle-group { margin-top: 40px; }
   .api-name a:hover { text-decoration: underline; text-underline-offset: 4px; }
   .api-code button:hover { background: var(--accent); color: var(--foreground); }
 }
+@media (hover: none), (pointer: coarse) {
+  .api-permalink { width: 24px; padding-left: 7px; opacity: 1; }
+  .api-permalink::after { content: ''; position: absolute; inset: -10px 0; }
+}
 @media (max-width: 639px) {
   .docs-article .api-reference-detail h2.docs-heading { font-size: 26px; line-height: 32px; }
   .api-reference-detail a:has(> h2.docs-heading) { margin-top: 44px; }

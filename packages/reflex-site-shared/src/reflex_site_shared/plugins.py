@@ -42,23 +42,29 @@ _HELD_ENTRY = '<script type="x-module" async="">'
 # A button does nothing until React has its props, so an early press of one is held
 # from the page, and the last one is made then. React takes an element after its
 # children, so a button below one that it has is ready too, such as one in raw HTML.
-# Once React has the document, it handles presses by itself.
+# Once React has the document, it handles presses by itself, so a newer one replaces
+# the held one. After 30 seconds the app is taken to have failed, and nothing is held.
 _START_AFTER_PAINT = """<script>(() => {
   document.currentScript.remove();
   const owned = (node, key) => Object.keys(node).some((name) => name.startsWith(key));
-  let pressed;
+  let pressed, timer, waits = 0;
+  const release = () => {
+    clearInterval(timer);
+    document.removeEventListener("click", press, true);
+  };
   const press = (event) => {
-    if (owned(document, "__reactContainer$")) return document.removeEventListener("click", press, true);
     const control = event.target.closest("a, button, input, label, select, summary, textarea");
+    if (control && owned(document, "__reactContainer$")) return release();
     if (control?.tagName !== "BUTTON") return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!pressed) {
-      const timer = setInterval(() => {
+      timer = setInterval(() => {
+        if (++waits > 600) return release();
         let node = pressed;
         while (node && !owned(node, "__reactProps$")) node = node.parentElement;
         if (pressed.isConnected && !node) return;
-        clearInterval(timer);
+        release();
         pressed.click();
       }, 50);
     }
