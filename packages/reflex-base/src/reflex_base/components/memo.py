@@ -377,6 +377,11 @@ class MemoComponentDefinition(MemoDefinition):
     # ``create_passthrough_component_memo``). Instances of such a definition
     # are the auto-memo boundary itself, so the pass must not wrap them again.
     auto_memo_wrapper: bool = False
+    # Set for auto-memo wrappers whose module the compiler chooses after every
+    # page compiled, from the pages using them; they import from a placeholder
+    # until then. Others compile into ``source_module``'s module, or one of
+    # their own when it is None.
+    placed_by_routes: bool = False
     # The name React DevTools shows for this memo. ``export_name`` (derived
     # from the decorated function) is already readable for ``@rx.memo``, but
     # auto-memoized wrappers carry a hash-suffixed tag, so the plugin sets this
@@ -484,6 +489,7 @@ def _get_memo_component_class(
     wrapped_component_type: type[Component] = Component,
     source_module: str | None = None,
     auto_memo_wrapper: bool = False,
+    placed_by_routes: bool = False,
 ) -> type[MemoComponent]:
     """Get the component subclass for a memo export.
 
@@ -507,6 +513,9 @@ def _get_memo_component_class(
             boundary, so they opt out of being auto-memoized themselves;
             user-authored ``@rx.memo`` components do not, so their stateful
             props land in a generated wrapper instead of the page module.
+        placed_by_routes: Whether the compiler chooses the wrapper's module
+            after every page compiled, from the pages using it, so it imports
+            from a placeholder until then.
 
     Returns:
         A cached component subclass with the tag set at class definition time.
@@ -514,7 +523,11 @@ def _get_memo_component_class(
     # With a source module the memo is grouped into a file mirroring its
     # Python module; otherwise each memo gets its own per-file module so Vite
     # has distinct module boundaries per memo, enabling code-split by page.
-    library, symbol = memo_paths.library_and_symbol(source_module, export_name)
+    library, symbol = (
+        (memo_paths.AUTO_MEMO_LIBRARY, export_name)
+        if placed_by_routes
+        else memo_paths.library_and_symbol(source_module, export_name)
+    )
     attrs: dict[str, Any] = {
         "__module__": __name__,
         "tag": symbol,
@@ -1934,6 +1947,7 @@ class _MemoComponentWrapper:
             type(component),
             definition.source_module,
             definition.auto_memo_wrapper,
+            definition.placed_by_routes,
         )
         # The class is cached per export, so the first call site binds the
         # definition its ``_get_app_wrap_components`` reads the body from.
@@ -2191,8 +2205,10 @@ _PASSTHROUGH_PARAMS = (
 
 def create_passthrough_component_memo(
     component: Component,
-    source_module: str | None = None,
+    *,
     scope_vars: Sequence[str] = (),
+    placed_by_routes: bool = True,
+    source_module: str | None = None,
 ) -> tuple[
     Callable[..., MemoComponent],
     MemoComponentDefinition,
@@ -2209,12 +2225,21 @@ def create_passthrough_component_memo(
     in their children — whose generated memo bodies are identical — collapse
     to one wrapper.
 
+    By default the compiler places the memo by the pages that use it, and its
+    tag alone names it, so identical subtrees anywhere in the app share one
+    definition. The incremental compile cache reuses pages, whose memos must
+    stay where they are when another page changes, so it doesn't place them:
+    such a memo compiles into ``source_module``'s mirrored module, or into a
+    module of its own named by its tag.
+
     Args:
         component: The component to wrap.
-        source_module: The user-app Python module that triggered creation of
-            this memo (typically the page that contained the wrapped subtree).
         scope_vars: The loop variables that the body reads; the memo
             receives each one as a prop.
+        placed_by_routes: Whether the compiler places the memo by the pages
+            that use it.
+        source_module: The module of the ``@rx.memo`` whose body holds a memo
+            the compiler doesn't place, to compile it alongside that memo.
 
     Returns:
         The callable memo wrapper and its component definition.
@@ -2306,6 +2331,7 @@ def create_passthrough_component_memo(
         _component=_LazyBody.ready(preview),
         _rest_target_fields=rest_target_fields,
         auto_memo_wrapper=True,
+        placed_by_routes=placed_by_routes,
         display_name=type(component).__qualname__,
         passthrough_hole_child=captured_hole_child[0] if captured_hole_child else None,
         forward_root_props=forward_root_props,

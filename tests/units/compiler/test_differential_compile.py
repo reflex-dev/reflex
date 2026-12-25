@@ -5,6 +5,7 @@ cache off would also change where generated memo components are written.
 """
 
 import os
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from tests.compiler_project import compiler_project, write_input
 
 _APP = """\
 import os
+import re
 from pathlib import Path
 import reflex as rx
 
@@ -727,6 +729,7 @@ def test_shared_directory_listing_is_validated_after_removal(
         source,
         f"""import functools
 import os
+import re
 import reflex as rx
 calls = []
 
@@ -800,6 +803,7 @@ def test_shared_user_memo_file_keeps_all_definitions(tmp_path, monkeypatch):
     source = tmp_path / "differential.py"
     code = """import reflex as rx
 import os
+import re
 calls = []
 
 @rx.memo
@@ -864,6 +868,93 @@ app.add_page(other, route="/other")
         assert _outputs(cached) == _outputs(clean)
         assert build(cached, cache=True) == []
         assert _outputs(cached) == _outputs(clean)
+
+
+def _memo_modules(web: Path) -> list[str]:
+    """List the generated memo modules, content digests normalized.
+
+    Args:
+        web: Build output directory.
+
+    Returns:
+        The modules' paths under ``utils/components``, sorted.
+    """
+    components = web / "utils" / "components"
+    return sorted(
+        re.sub(
+            r"shared/[0-9a-f]{16}\.",
+            "shared/<memos>.",
+            re.sub(r"_[0-9a-f]{32}\.", ".", path.relative_to(components).as_posix()),
+        )
+        for path in components.rglob("*.jsx")
+    )
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_shared_auto_memo_stays_put_when_a_page_stops_using_it(tmp_path, monkeypatch):
+    """A reused page keeps importing an auto memo another page stopped using.
+
+    A full build places auto memos by the pages using them, so the memo two
+    pages share moves from a shared module into the route module of the page
+    still using it once the other one stops. The cache reuses that page's
+    output, so it keeps each auto memo in a content-addressed file instead,
+    and a full build in between retires the cache.
+    """
+    from reflex_base.components.memo import MEMOS
+
+    # A memo another test registered would add the wrappers in its body.
+    MEMOS.clear()
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    shared = """import reflex as rx
+calls = []
+
+class PageState(rx.State):
+    counter: int = 7
+
+def first():
+    calls.append("first")
+    return rx.el.p(PageState.counter)
+
+def second():
+    calls.append("second")
+    return rx.el.p(PageState.counter)
+
+app = rx.App()
+app.add_page(first, route="/first")
+app.add_page(second, route="/second")
+"""
+    write_input(source, shared)
+    placed = tmp_path / "placed"
+    assert build(placed, cache=False) == ["first", "second"]
+    assert _memo_modules(placed) == [
+        "routes/[first]._index.jsx",
+        "routes/[second]._index.jsx",
+        "routes/root.jsx",
+        "shared/<memos>.jsx",
+    ]
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["first", "second"]
+    separate = ["Bare_comp.jsx", "Errorboundary_errorboundary.jsx"]
+    assert _memo_modules(cached) == separate
+
+    write_input(
+        source,
+        shared.replace(
+            'calls.append("second")\n    return rx.el.p(PageState.counter)',
+            'calls.append("second")\n    return rx.el.p("static")',
+        ),
+    )
+    assert build(cached, cache=True) == ["second"]
+    assert _memo_modules(cached) == separate
+    clean = tmp_path / "clean"
+    build(clean, cache=True)
+    assert _outputs(cached) == _outputs(clean)
+
+    assert build(cached, cache=False) == ["first", "second"]
+    assert _memo_modules(cached) == ["routes/[first]._index.jsx", "routes/root.jsx"]
+    assert build(cached, cache=True) == ["first", "second"]
+    assert _outputs(cached) == _outputs(clean)
 
 
 @pytest.mark.usefixtures("preserve_memo_registries")
