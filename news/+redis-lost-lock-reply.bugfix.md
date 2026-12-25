@@ -1,0 +1,1 @@
+An event that got its state lock from Redis no longer fails when a connection, timeout or read-only error stops the removal of its waiter registration, and a lock that may have been taken before such an error is now released in the background for the next event.

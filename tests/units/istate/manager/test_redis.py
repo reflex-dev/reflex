@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
+from redis.asyncio import BlockingConnectionPool, Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ReadOnlyError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -1648,7 +1649,7 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
     error: type[Exception],
     oplock_enabled: bool,
 ):
-    """A lock acquire that fails to reach redis raises without a release.
+    """A lock acquire that fails to reach redis raises without waiting for a release.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1660,12 +1661,16 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
     state_manager_redis._oplock_enabled = oplock_enabled
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     redis_eval = state_manager_redis.redis.eval
+    releasing = asyncio.Event()
+    release_may_fail = asyncio.Event()
 
     async def unreachable_eval(script: str, *args: Any) -> Any:
         if script == _ACQUIRE_LOCK_SCRIPT:
             msg = "redis is down"
             raise error(msg)
         if script == _RELEASE_LOCK_SCRIPT:
+            releasing.set()
+            await release_may_fail.wait()
             msg = "release could not reach redis"
             raise error(msg)
         return await redis_eval(script, *args)
@@ -1682,9 +1687,116 @@ async def test_unreachable_redis_while_acquiring_lock_skips_release(
             pass
 
     notify_next_waiter.assert_called_with(lock_key)
-    release_lock.assert_not_called()
     assert exc_info.value.__context__ is None
     assert not state_manager_redis._unreachable_lock_ids
+    release_lock.assert_called_once()
+    await releasing.wait()
+    (release,) = state_manager_redis._lock_releases
+    release_may_fail.set()
+    await asyncio.wait({release})
+    assert not state_manager_redis._lock_releases
+
+
+@pytest.mark.asyncio
+async def test_full_connection_pool_while_acquiring_lock_skips_release(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An acquire that never got a connection has no lock to release.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    pool = BlockingConnectionPool(max_connections=1, timeout=0.01)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(pool, "can_get_connection", lambda: False)
+    monkeypatch.setattr(
+        state_manager_redis.redis, "eval", Redis(connection_pool=pool).eval
+    )
+
+    with pytest.raises(RedisConnectionError, match=r"^No connection available\.$"):
+        async with state_manager_redis.modify_state(token):
+            pass
+
+    assert not state_manager_redis._lock_releases
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("contended", [False, True])
+@pytest.mark.parametrize("error", _UNREACHABLE_ERRORS)
+async def test_lock_set_with_lost_reply_is_released_after_the_error(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+    contended: bool,
+):
+    """A lock taken by an acquire that raised does not stay until it expires.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+        error: The redis error the acquire fails with.
+        contended: Whether the lock is taken after waiting for another holder.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    lock_key = state_manager_redis._lock_key(token)
+    redis = state_manager_redis.redis
+    if contended:
+        await redis.set(lock_key, b"other-holder")
+    redis_eval = cast("Callable[..., Awaitable[Any]]", redis.eval)
+    owners = []
+
+    async def lose_reply(script: str, *args: Any) -> Any:
+        reply = await redis_eval(script, *args)
+        if script == _ACQUIRE_LOCK_SCRIPT and reply:
+            owners.append(await redis.get(lock_key))
+            msg = "the reply got lost"
+            raise error(msg)
+        return reply
+
+    monkeypatch.setattr(redis, "eval", lose_reply)
+
+    async def take_lock():
+        async with state_manager_redis._lock(token, event_name="event"):
+            pass
+
+    task = asyncio.create_task(take_lock())
+    if contended:
+        while not state_manager_redis._n_lock_waiters(lock_key):  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        await redis.delete(lock_key)
+    with pytest.raises(error, match=r"^the reply got lost$"):
+        await task
+
+    (owner,) = owners
+    assert owner.startswith(b"event:")
+    await asyncio.gather(*state_manager_redis._lock_releases)
+    assert await redis.get(lock_key) is None
+
+
+@pytest.mark.asyncio
+async def test_close_waits_for_background_lock_releases(
+    root_state: type[RedisTestState],
+):
+    """Closing the manager lets a background release reach redis first.
+
+    Args:
+        root_state: The root state class.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    lock_key = manager._lock_key(BaseStateToken(ident="closing", cls=root_state))
+    await manager.redis.set(lock_key, b"lost-reply")
+
+    manager._release_lock_in_background(lock_key, b"lost-reply")
+    await manager.close()
+
+    assert await manager.redis.get(lock_key) is None
+    assert not manager._lock_releases
 
 
 @pytest.mark.asyncio
@@ -1695,7 +1807,9 @@ async def test_unreachable_redis_while_waiting_for_lock_skips_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     error: type[Exception],
 ):
-    """A contended waiter whose retried acquire fails skips the release and SREM.
+    """A contended waiter whose retried acquire fails skips the SREM.
+
+    It releases the lock in the background, as only the reply may have been lost.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1735,7 +1849,7 @@ async def test_unreachable_redis_while_waiting_for_lock_skips_cleanup(
     with pytest.raises(error, match="redis is down") as exc_info:
         await task
 
-    release_lock.assert_not_called()
+    release_lock.assert_called_once()
     assert srem_calls == []
     assert exc_info.value.__context__ is None
     assert not state_manager_redis._unreachable_lock_ids
@@ -1797,42 +1911,41 @@ async def test_unreachable_redis_while_registering_waiter_skips_cleanup(
 
 
 @pytest.mark.asyncio
-async def test_unreachable_redis_after_acquiring_lock_releases_it(
+@pytest.mark.parametrize("error", _UNREACHABLE_ERRORS)
+async def test_unreachable_redis_while_deregistering_waiter_keeps_the_lock(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
     monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
 ):
-    """A lock set before the waiter cleanup fails to reach redis is released.
+    """A waiter that got the lock runs, although it could not deregister.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
         root_state: The root state class.
         monkeypatch: Pytest monkeypatch fixture.
+        error: The redis error the deregistration fails with.
     """
     state_manager_redis._oplock_enabled = True
     await _subscribed(state_manager_redis)
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_key = state_manager_redis._lock_key(token)
     await state_manager_redis.redis.set(lock_key, b"other-holder")
+    srem = AsyncMock(side_effect=error("redis is down"))
+    monkeypatch.setattr(state_manager_redis.redis, "srem", srem)
 
-    async def unreachable_srem(*args: Any) -> Any:  # noqa: RUF029
-        msg = "No connection available."
-        raise RedisConnectionError(msg)
-
-    monkeypatch.setattr(state_manager_redis.redis, "srem", unreachable_srem)
-
-    async def take_lock():
-        async with state_manager_redis._lock(token):
-            pass
+    async def take_lock() -> tuple[bytes, Any]:
+        async with state_manager_redis._lock(token) as lock_id:
+            return lock_id, await state_manager_redis.redis.get(lock_key)
 
     task = asyncio.create_task(take_lock())
     while not state_manager_redis._n_lock_waiters(lock_key):  # noqa: ASYNC110
         await asyncio.sleep(0)
     await state_manager_redis.redis.delete(lock_key)
 
-    with pytest.raises(RedisConnectionError, match="No connection available"):
-        await task
-
+    lock_id, owner = await task
+    assert owner == lock_id
+    srem.assert_awaited_once()
     assert await state_manager_redis.redis.get(lock_key) is None
 
 
