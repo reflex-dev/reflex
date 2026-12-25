@@ -46,7 +46,13 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    call_function,
+    no_args_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1023,7 +1029,13 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
     def _placeholder(*args: Any) -> Any:
-        return run_script(prop_callback.call(*args))
+        if not args:
+            return run_script(prop_callback.call())
+        param_names = tuple(f"_a{i}" for i in range(len(args)))
+        params = tuple(Var(_js_expr=name) for name in param_names)
+        deferred = ArgsFunctionOperation.create((), prop_callback.call(*params))
+        capturer = ArgsFunctionOperation.create(param_names, deferred)
+        return call_function(capturer.to(FunctionVar).call(*args))
 
     _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
