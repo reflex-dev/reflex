@@ -538,6 +538,7 @@ def run_frontend_prod(
             loglevel,
             app_target=f"{__name__}:_frontend_prod_app",
             on_shutdown=on_shutdown,
+            process_label="frontend",
         )
     else:
         run_uvicorn_backend_prod(
@@ -882,6 +883,8 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
     from granian.server import Server as Granian
     from reflex_base.environment import _load_dotenv_from_env
 
+    from reflex.utils import processes
+
     class ParentBoundGranian(Granian):  # pyright: ignore[reportGeneralTypeIssues]
         """Granian server that binds the listen socket in the supervisor.
 
@@ -1034,6 +1037,7 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
         reload_ignore_patterns=HOTRELOAD_IGNORE_PATTERNS,
         reload_tick=100,
         workers_kill_timeout=2,
+        process_name=processes.process_title("backend"),
     )
 
     granian_app.on_reload(_load_dotenv_from_env)
@@ -1237,6 +1241,7 @@ def run_granian_backend_prod(
     loglevel: LogLevel,
     app_target: str | None = None,
     on_shutdown: Callable[[], None] | None = None,
+    process_label: str = "backend",
 ):
     """Run the backend in production mode using Granian.
 
@@ -1247,6 +1252,7 @@ def run_granian_backend_prod(
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
         on_shutdown: Called when the server begins to shut down, before it
             waits for its workers.
+        process_label: The role name shown in the process title.
 
     Raises:
         EnvironmentVarValueError: If GRANIAN_RESPAWN_FAILED_WORKERS is not a boolean.
@@ -1256,6 +1262,8 @@ def run_granian_backend_prod(
     from granian.constants import Interfaces
     from granian.log import LogLevels
     from granian.server import Server
+
+    from reflex.utils import processes
 
     logger.debug("Using Granian for backend")
 
@@ -1309,6 +1317,7 @@ def run_granian_backend_prod(
         # Granian otherwise stops the server when any one worker dies. It still
         # exits when a respawned worker dies again within a few seconds.
         respawn_failed_workers=respawn_failed_workers,
+        process_name=processes.process_title(process_label),
     )
 
     granian_app.serve()

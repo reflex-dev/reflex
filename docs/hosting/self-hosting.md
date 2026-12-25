@@ -56,6 +56,9 @@ Granian replaces a worker that dies; if a replaced worker dies again within a fe
 seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the
 server when any worker dies instead, for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
+On macOS and Linux, `ps` shows each server and worker with its role, such as
+`reflex run [backend]` and `reflex run [backend] worker-1`; on Windows only the
+console window title changes.
 
 Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
 across deploys. It signs the browser session cookies. Without it, each

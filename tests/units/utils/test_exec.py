@@ -275,6 +275,43 @@ def test_run_granian_backend_sets_reload_env_var_and_clears_marker(
     assert seen["value"] == "True"
 
 
+def test_run_granian_backend_labels_process(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """The development Granian server is labeled with its reflex role."""
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+    mocker.patch.object(
+        exec_utils,
+        "get_dev_backend_reload_marker",
+        return_value=tmp_path / exec_utils.DEV_BACKEND_RELOAD_MARKER,
+    )
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "get_reload_paths", return_value=[])
+    granian_server = pytest.importorskip("granian.server")
+    options: dict[str, object] = {}
+
+    class FakeGranian:
+        def __init__(self, *_args, **kwargs):
+            options.update(kwargs)
+
+        def on_reload(self, _callback):
+            pass
+
+        def serve(self):
+            pass
+
+    mocker.patch.object(granian_server, "Server", FakeGranian)
+
+    exec_utils.run_granian_backend(
+        host="127.0.0.1", port=8000, loglevel=exec_utils.LogLevel.INFO
+    )
+
+    assert options["process_name"] == "/usr/bin/python3 reflex run [backend]"
+
+
 @pytest.mark.parametrize(
     ("strict", "default_method", "expected"),
     [
@@ -1063,6 +1100,39 @@ def test_run_granian_backend_prod_respawns_failed_workers(
     options = _granian_prod_options(mocker)
 
     assert options["respawn_failed_workers"] is expected
+
+
+def test_run_granian_backend_prod_labels_process(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """The production Granian server is labeled with its reflex role."""
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+
+    options = _granian_prod_options(mocker)
+
+    assert options["process_name"] == "/usr/bin/python3 reflex run [backend]"
+
+
+def test_run_frontend_prod_labels_process(mocker: MockerFixture):
+    """The production static frontend names its Granian process frontend."""
+    mocker.patch.object(exec_utils, "should_use_granian", return_value=True)
+    config = mocker.patch.object(exec_utils, "get_config")
+    config.return_value.loglevel.subprocess_level.return_value = (
+        exec_utils.LogLevel.ERROR
+    )
+    granian = mocker.patch.object(exec_utils, "run_granian_backend_prod")
+
+    exec_utils.run_frontend_prod("127.0.0.1", 3000)
+
+    granian.assert_called_once_with(
+        "127.0.0.1",
+        3000,
+        exec_utils.LogLevel.ERROR,
+        app_target="reflex.utils.exec:_frontend_prod_app",
+        on_shutdown=None,
+        process_label="frontend",
+    )
 
 
 def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(

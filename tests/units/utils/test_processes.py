@@ -51,6 +51,26 @@ def test_get_num_workers_caps_automatic_worker_count(cpu_count, expected):
     redis_client.ping.assert_called_once_with()
 
 
+def test_process_title_uses_interpreter_and_script_name(monkeypatch):
+    """The process title names the running interpreter and the reflex script."""
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+
+    assert (
+        processes.process_title("compiler") == "/usr/bin/python3 reflex run [compiler]"
+    )
+
+
+def test_set_process_title_sets_the_process_title(monkeypatch):
+    """Setting a process title passes the role title to setproctitle."""
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    monkeypatch.setattr(sys, "argv", ["/usr/local/bin/reflex", "run"])
+    with mock.patch("setproctitle.setproctitle") as setproctitle:
+        processes.set_process_title("backend")
+
+    setproctitle.assert_called_once_with("/usr/bin/python3 reflex run [backend]")
+
+
 def test_is_process_on_port_free_port():
     """Test is_process_on_port returns False when port is free."""
     # Find a free port

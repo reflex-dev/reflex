@@ -40,6 +40,29 @@ def kill(pid: int):
     os.kill(pid, signal.SIGTERM)
 
 
+def process_title(label: str) -> str:
+    """Build the process title shown by ``ps`` for a Reflex process role.
+
+    Args:
+        label: The short role name shown in brackets, e.g. ``compiler``.
+
+    Returns:
+        The process title, built from the interpreter and the CLI entry point.
+    """
+    return f"{sys.executable} {Path(sys.argv[0]).name} run [{label}]"
+
+
+def set_process_title(label: str) -> None:
+    """Replace the current process title so ``ps`` shows its role.
+
+    Args:
+        label: The short role name shown in brackets, e.g. ``compiler``.
+    """
+    from setproctitle import setproctitle
+
+    setproctitle(process_title(label))
+
+
 def get_num_workers() -> int:
     """Get the number of backend worker processes.
 
