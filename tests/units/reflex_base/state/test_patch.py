@@ -1038,3 +1038,49 @@ async def test_resend_vars_leaves_other_changes_to_the_event(
     state.other[1]["id"] = "patched"
     assert "patches" in send_event()
     assert held(browser, "other") == encoded(state.other)
+
+
+class ResendSibling(State):
+    """A state that the browser did not ask for."""
+
+    count: int = 0
+
+
+async def test_resend_vars_visits_only_the_states_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An override of another changed state runs with the event, not for the resend."""
+    root = State()
+    patch.set_enabled(root, True)
+    state = await root.get_state(ResendState)
+    sibling = await root.get_state(ResendSibling)
+    state.rows = list(range(SIZE))
+    root.get_delta()
+    root._clean()
+    internal = await root.get_state(UpdateVarsInternalState)
+    name = ResendState.get_full_name()
+    emitted = []
+    visited = []
+
+    class Context:
+        emit_delta_impl = True
+
+        async def emit_delta(self, delta: Any) -> None:
+            emitted.append(delta)
+
+    for cls in (ResendState, ResendSibling):
+
+        def visit(self: Any, get_delta: Any = cls.get_delta) -> Any:
+            visited.append(type(self))
+            return get_delta(self)
+
+        monkeypatch.setattr(cls, "get_delta", visit)
+    monkeypatch.setattr(EventContext, "get", Context)
+    # As by a middleware.
+    sibling.count = 1
+    await internal.resend_vars([f"{name}.rows_rx_state_"])
+    assert visited == [ResendState]
+    assert emitted == [{name: {"rows_rx_state_": state.rows}}]
+    visited.clear()
+    assert root.get_delta()[ResendSibling.get_full_name()] == {"count_rx_state_": 1}
+    assert visited == [ResendSibling]

@@ -2352,24 +2352,42 @@ async def _get_missed_delta(
         The delta.
     """
     earlier = [
-        (state, state.dirty_vars, state._patch_bases.copy())
+        (
+            state,
+            state.dirty_vars,
+            state.dirty_substates,
+            state._patch_bases.copy(),
+        )
         for state in _dirty_states(root)
     ]
-    for state, _, _ in earlier:
-        state.dirty_vars = set()
+    for state, *_ in earlier:
+        state.dirty_vars, state.dirty_substates = set(), set()
         state._patch_bases.clear()
     delta: Delta = {}
     try:
         delta = await _get_replay_delta(root, missed)
     finally:
-        changed = [state.dirty_vars.copy() for state, _, _ in earlier]
-        for state in _dirty_states(root):
+        changed = [state.dirty_vars.copy() for state, *_ in earlier]
+        # Substates first, to tell which of them still have changes.
+        for state in reversed(list(_dirty_states(root))):
             for key in delta.get(state.get_full_name(), ()):
                 name = key.removesuffix(FIELD_MARKER)
                 state.dirty_vars.discard(name)
                 state._patch_bases.pop(name, None)
-        for (state, dirty_vars, bases), since in zip(earlier, changed, strict=True):
+            state.dirty_substates = {
+                name
+                for name in state.dirty_substates
+                if name in state.substates
+                and (
+                    state.substates[name].dirty_vars
+                    or state.substates[name].dirty_substates
+                )
+            }
+        for (state, dirty_vars, dirty_substates, bases), since in zip(
+            earlier, changed, strict=True
+        ):
             state.dirty_vars |= dirty_vars
+            state.dirty_substates |= dirty_substates
             for name, base in bases.items():
                 # The base of a var that changed or was sent since is outdated.
                 if name not in since:
