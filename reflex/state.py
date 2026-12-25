@@ -2314,6 +2314,39 @@ async def _get_replay_delta(
         root._clean()
 
 
+@contextlib.contextmanager
+def _set_aside_changes(root: BaseState) -> Iterator[None]:
+    """Take the pending changes off a tree of states, and put them back after.
+
+    Args:
+        root: The root state.
+    """
+    changes = []
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        changes.append((
+            state,
+            state.dirty_vars,
+            state.dirty_substates,
+            state._patch_bases.copy(),
+        ))
+        pending += [
+            state.substates[name]
+            for name in state.dirty_substates
+            if name in state.substates
+        ]
+        state.dirty_vars, state.dirty_substates = set(), set()
+        state._patch_bases.clear()
+    try:
+        yield
+    finally:
+        for state, dirty_vars, dirty_substates, bases in changes:
+            state.dirty_vars |= dirty_vars
+            state.dirty_substates |= dirty_substates
+            state._patch_bases.update(bases)
+
+
 T = TypeVar("T", bound=BaseState)
 
 
@@ -2692,9 +2725,11 @@ class UpdateVarsInternalState(State):
                 missed.append((state, var_name))
         ctx = EventContext.get()
         if missed and ctx.emit_delta_impl is not None:
-            # Not left to the delta of this event, which computes the vars that
+            # Sent apart from other changes, and without computing the vars that
             # depend on these again: one that raises would keep them from the page.
-            delta = await _get_replay_delta(self._get_root_state(), missed)
+            root = self._get_root_state()
+            with _set_aside_changes(root):
+                delta = await _get_replay_delta(root, missed)
             await ctx.emit_delta(delta=delta)
 
 

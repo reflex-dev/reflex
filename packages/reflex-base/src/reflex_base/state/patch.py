@@ -20,7 +20,6 @@ from itertools import chain, compress, count
 from operator import is_, is_not
 from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 
-import wrapt
 from typing_extensions import TypeIs
 
 from reflex_base import constants
@@ -434,10 +433,13 @@ def record_moved(proxy: MutableProxy, objects: Iterable[Any]) -> None:
         or proxy.__wrapped__ is not vars(state).get(name)
     ):
         return
+    # The module of the proxies imports this one.
+    from reflex_base.state.proxy import MutableProxy
+
     for value in objects:
         if type(value) in _ATOMIC_TYPES:
             continue
-        value = value.__wrapped__ if isinstance(value, wrapt.ObjectProxy) else value
+        value = value.__wrapped__ if issubclass(type(value), MutableProxy) else value
         # An operator like `+=` takes and returns the var itself.
         if value is proxy.__wrapped__:
             continue
@@ -451,7 +453,7 @@ def record_moved(proxy: MutableProxy, objects: Iterable[Any]) -> None:
 
 
 def _unwrap_items(value: list[Any] | dict[Any, Any]) -> None:
-    """Replace the proxies in a value with the objects they stand for.
+    """Replace the proxies of Reflex in a value with the objects they stand for.
 
     An item read from the state and added again is stored as a proxy, whose
     identity says nothing about the item. Storing the state drops it as well.
@@ -459,13 +461,16 @@ def _unwrap_items(value: list[Any] | dict[Any, Any]) -> None:
     Args:
         value: The list or dict.
     """
+    # The module of the proxies imports this one.
+    from reflex_base.state.proxy import MutableProxy
+
     items = value.values() if isinstance(value, dict) else value
-    if not any(issubclass(type_, wrapt.ObjectProxy) for type_ in set(map(type, items))):
+    if not any(issubclass(type_, MutableProxy) for type_ in set(map(type, items))):
         return
     for key, item in list(
         value.items() if isinstance(value, dict) else enumerate(value)
     ):
-        if issubclass(type(item), wrapt.ObjectProxy):
+        if issubclass(type(item), MutableProxy):
             value[key] = item.__wrapped__
 
 
