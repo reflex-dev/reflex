@@ -2539,18 +2539,19 @@ def test_computed_var_return_type_check(
     def compute(self):
         return value
 
-    state_cls = type(
-        "ReturnTypeState",
-        (BaseState,),
-        {
-            "__module__": __name__,
-            "compute": computed_var(compute, return_type=annotation, auto_deps=False),
-        },
-    )
-    state = state_cls()
-    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        assert state.compute == value  # pyright: ignore [reportAttributeAccessIssue]
-    assert bool(caplog.records) is mismatch
+    with environment.REFLEX_ENV_MODE.override(constants.Env.DEV):
+        state_cls = type(
+            "ReturnTypeState",
+            (BaseState,),
+            {
+                "__module__": __name__,
+                "compute": computed_var(compute, return_type=annotation, auto_deps=False),
+            },
+        )
+        state = state_cls()
+        with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+            assert state.compute == value  # pyright: ignore [reportAttributeAccessIssue]
+        assert bool(caplog.records) is mismatch
 
 
 def test_computed_var_update_time_is_only_kept_for_interval_vars():
