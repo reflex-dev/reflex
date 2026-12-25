@@ -18,10 +18,11 @@ only work in the plugin's UI.
 from __future__ import annotations
 
 import dataclasses
+import functools
 from typing import TYPE_CHECKING, Any, Literal
 
 from reflex_base.components.component import Component, field
-from reflex_base.config import _config_load, get_config
+from reflex_base.config import Config, _config_load, get_config
 from reflex_base.event import EventChain
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.vars.base import Var, VarData
@@ -229,30 +230,42 @@ _VARS: dict[str, Var] = {
 }
 
 
-def _require_plugin(name: str) -> None:
-    """Check that the app has the browser module, which the plugin writes.
-
-    While ``rxconfig.py`` is loading, as when it imports the UI it gives the
-    plugin, there is no config to check yet, and what it uses is allowed.
+def _check_plugin(name: str, config: Config) -> None:
+    """Check that ``config`` enables the feedback plugin.
 
     Args:
         name: What the app uses of this module.
+        config: The app config to check.
 
     Raises:
         ConfigError: When the ``FeedbackPlugin`` is not enabled.
     """
-    if _config_load.get() is not None:
-        return
     # Inline: the plugin imports this module.
     from .plugin import FeedbackPlugin
 
-    if not any(isinstance(plugin, FeedbackPlugin) for plugin in get_config().plugins):
+    if not any(isinstance(plugin, FeedbackPlugin) for plugin in config.plugins):
         msg = (
             f"reflex_feedback.recorder.{name} needs the FeedbackPlugin, which is "
             "not enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
             f"rxconfig.py, or remove the use of {name}."
         )
         raise ConfigError(msg)
+
+
+def _require_plugin(name: str) -> None:
+    """Check that the app has the browser module, which the plugin writes.
+
+    While ``rxconfig.py`` is loading, as when it imports the UI it gives the
+    plugin, there is no config to check yet, so the check is deferred until
+    the config has finished loading.
+
+    Args:
+        name: What the app uses of this module.
+    """
+    if (load := _config_load.get()) is not None:
+        load.add_validator(functools.partial(_check_plugin, name))
+        return
+    _check_plugin(name, get_config())
 
 
 def __getattr__(name: str) -> Var:
