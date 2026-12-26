@@ -27,7 +27,7 @@ from typing_extensions import TypeVar as TypingExtensionsTypeVar
 from reflex_base import constants
 from reflex_base.constants.base import REFLEX_VAR_OPENING_TAG, Dirs
 from reflex_base.utils import console, serializers, types
-from reflex_base.utils.exceptions import VarTypeError
+from reflex_base.utils.exceptions import VarTypeError, VarValueError
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.utils.types import GenericType, get_origin, unionize
 
@@ -74,6 +74,12 @@ INNER_ARRAY_VAR = TypeVar("INNER_ARRAY_VAR")
 
 KEY_TYPE = TypeVar("KEY_TYPE")
 VALUE_TYPE = TypeVar("VALUE_TYPE")
+
+# The format specifiers str.__format__ accepts: [[fill]align][0][width][.precision][s]
+_STRING_FORMAT_SPEC = re.compile(
+    r"(?:(?P<fill>.)?(?P<align>[<>^]))?(?P<zero>0)?(?P<width>[0-9]+)?(?:\.(?P<precision>[0-9]+))?s?",
+    re.DOTALL,
+)
 
 
 class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
@@ -814,6 +820,45 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if var_type is str or not types.is_optional(var_type):
             return self
         return string_or_empty_operation(self)
+
+    def __format__(self, format_spec: str) -> str:
+        """Format the string, as Python's str.__format__ does.
+
+        Args:
+            format_spec: The format specifier.
+
+        Returns:
+            The formatted string.
+
+        Raises:
+            VarValueError: If Python does not accept the format specifier for a string.
+        """
+        if not format_spec:
+            return super().__format__(format_spec)
+
+        match = _STRING_FORMAT_SPEC.fullmatch(format_spec)
+        if match is None:
+            msg = (
+                f"Invalid format specifier '{format_spec}' for object of type 'StringVar'. "
+                "It is only supported to use a fill, an alignment ('<', '>' or '^'), a width and a precision."
+            )
+            raise VarValueError(msg)
+
+        string = self._or_empty()
+        if (precision := match["precision"]) is not None:
+            string = string[: int(precision)]
+        if width := int(match["width"] or 0):
+            fill = LiteralStringVar.create(match["fill"] or match["zero"] or " ")
+            padding = width - string.length()
+            align = match["align"]
+            if align == ">":
+                string = fill * padding + string
+            elif align == "^":
+                left = padding // 2
+                string = fill * left + string + fill * (padding - left)
+            else:
+                string += fill * padding
+        return f"{string}"
 
     def __add__(self, other: StringVar | str) -> ConcatVarOperation:
         """Concatenate two strings.

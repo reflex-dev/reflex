@@ -15,6 +15,7 @@ from reflex_base.constants.event import Endpoint
 from reflex_base.constants.route import RouteVar
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import VarValueError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.sequence import (
@@ -118,6 +119,7 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     ),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
+    (lambda string: Var.create(f"{string:.3}"), "pyStrSlice({}, null, 3)"),
 ]
 
 
@@ -145,6 +147,61 @@ def test_string_operations_do_not_guard_a_required_string(
         expected: The compiled JS, with ``{}`` for the string it reads.
     """
     assert str(operation(_string(str))) == expected.format("state.maybe")
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ("", "x"),
+        ("s", "x"),
+        (".10", "pyStrSlice(x, null, 10)"),
+        (".10s", "pyStrSlice(x, null, 10)"),
+        ("5", '(x+" ".repeat(Math.max(0, (5 - pyStrLength(x)))))'),
+        ("05", '(x+"0".repeat(Math.max(0, (5 - pyStrLength(x)))))'),
+        ("*<5", '(x+"*".repeat(Math.max(0, (5 - pyStrLength(x)))))'),
+        (">5", '(" ".repeat(Math.max(0, (5 - pyStrLength(x))))+x)'),
+        (
+            "-^5",
+            (
+                '(("-".repeat(Math.max(0, Math.floor((5 - pyStrLength(x)) / 2)))+x)'
+                '+"-".repeat(Math.max(0, ((5 - pyStrLength(x))'
+                " - Math.floor((5 - pyStrLength(x)) / 2)))))"
+            ),
+        ),
+        (
+            ">5.2",
+            (
+                '(" ".repeat(Math.max(0, (5 - pyStrLength(pyStrSlice(x, null, 2)))))'
+                "+pyStrSlice(x, null, 2))"
+            ),
+        ),
+    ],
+)
+def test_string_format_spec(spec: str, expected: str):
+    """A format specifier cuts and pads the string in the browser.
+
+    Args:
+        spec: The format specifier.
+        expected: The compiled JS.
+    """
+    assert str(Var.create(f"{_string(str, 'x'):{spec}}")) == expected
+
+
+@pytest.mark.parametrize("spec", ["d", ",", ".2f", "=5", "+5", "#5", "5.", "%Y-%m-%d"])
+def test_string_format_spec_rejects_what_python_rejects(spec: str):
+    """A specifier Python refuses for a string raises instead of being ignored.
+
+    Args:
+        spec: The format specifier.
+    """
+    with pytest.raises(ValueError):
+        format("x", spec)
+    with pytest.raises(VarValueError) as error:
+        format(_string(str, "x"), spec)
+    assert str(error.value) == (
+        f"Invalid format specifier '{spec}' for object of type 'StringVar'. "
+        "It is only supported to use a fill, an alignment ('<', '>' or '^'), a width and a precision."
+    )
 
 
 def test_optional_string_operation_results():
