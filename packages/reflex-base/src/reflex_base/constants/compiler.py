@@ -59,6 +59,9 @@ class CompileVars(SimpleNamespace):
     HYDRATE = "hydrate"
     # The name of the event sent on (re)connect: hydrate plus on_load in one step.
     HYDRATE_AND_LOAD = "hydrate_and_load"
+    # The frontend event asking a client to send its (re)connect event again,
+    # handled in packages/reflex-frontend/src/utils/state.js.
+    REHYDRATE = "_rehydrate"
     # The key of the socket.io CONNECT auth packet that carries the boot event.
     CONNECT_AUTH_EVENT = "event"
     # The key of the CONNECT auth packet that carries the hash of the state
