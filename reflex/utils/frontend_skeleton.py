@@ -678,6 +678,13 @@ def initialize_package_json():
 
 
 def _compile_vite_config(config: Config):
+    assets = (Path.cwd() / constants.Dirs.APP_ASSETS).resolve()
+    has_linked_css = any(
+        sheet.is_symlink()
+        and sheet.is_file()
+        and sheet.resolve().is_relative_to(assets)
+        for sheet in (get_web_dir() / constants.Dirs.STYLES).rglob("*.css")
+    )
     base = config.prepend_frontend_path("/")
     embed_plugin = get_embed_plugin()
     if embed_plugin and embed_plugin.embed_origin:
@@ -698,6 +705,7 @@ def _compile_vite_config(config: Config):
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
         react_vendor_chunk=environment.REFLEX_COMPILE_CACHE.get(),
+        fs_allow=[assets.as_posix()] if has_linked_css else [],
     )
 
 

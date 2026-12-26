@@ -962,6 +962,25 @@ def test_write_file_updates_changed_file(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == "after"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="symlinks need a privilege on Windows"
+)
+def test_write_file_replaces_a_link(tmp_path: Path) -> None:
+    """A link at the path, like a linked stylesheet, is replaced, not written through."""
+    source = tmp_path / "assets" / "tailwind.css"
+    source.parent.mkdir()
+    source.write_text("source", encoding="utf-8")
+    path = tmp_path / "styles" / "tailwind.css"
+    path.parent.mkdir()
+    path.symlink_to(source)
+
+    write_file(path, "generated")
+
+    assert not path.is_symlink()
+    assert path.read_text(encoding="utf-8") == "generated"
+    assert source.read_text(encoding="utf-8") == "source"
+
+
 def test_try_lock_marks_a_holder_until_it_closes(tmp_path: Path):
     """A lock taken without waiting is visible to others until released."""
     lock = tmp_path / "owner.lock"
