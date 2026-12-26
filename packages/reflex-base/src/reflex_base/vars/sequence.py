@@ -1152,7 +1152,7 @@ def string_lt_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string less than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} < {rhs!s}", var_type=bool)
+    return var_operation_return(js_expression=f"({lhs!s} < {rhs!s})", var_type=bool)
 
 
 @var_operation
@@ -1166,7 +1166,7 @@ def string_gt_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string greater than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} > {rhs!s}", var_type=bool)
+    return var_operation_return(js_expression=f"({lhs!s} > {rhs!s})", var_type=bool)
 
 
 @var_operation
@@ -1180,7 +1180,7 @@ def string_le_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string less than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} <= {rhs!s}", var_type=bool)
+    return var_operation_return(js_expression=f"({lhs!s} <= {rhs!s})", var_type=bool)
 
 
 @var_operation
@@ -1194,7 +1194,7 @@ def string_ge_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string greater than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} >= {rhs!s}", var_type=bool)
+    return var_operation_return(js_expression=f"({lhs!s} >= {rhs!s})", var_type=bool)
 
 
 @var_operation
