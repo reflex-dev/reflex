@@ -1102,24 +1102,52 @@ class StateManagerRedis(StateManager):
 
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""
-        await self._enable_keyspace_notifications()
-        redis_db = self.redis.get_connection_kwargs().get("db", 0)
+        try:
+            await self._enable_keyspace_notifications()
+            redis_db = self.redis.get_connection_kwargs().get("db", 0)
 
-        lock_key_pattern = f"__keyspace@{redis_db}__:*_lock"
-        lock_waiter_key_pattern = f"__keyspace@{redis_db}__:*_lock_waiters"
-        handlers = {
-            lock_key_pattern: self._handle_lock_release,
-            lock_waiter_key_pattern: self._handle_lock_contention,
-        }
-        async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(**handlers)  # pyright: ignore[reportArgumentType]
-            try:
-                # Notifications are only delivered once redis confirms the subscription.
-                async for message in pubsub.listen():
-                    if message["type"] == "psubscribe":
-                        self._lock_updates_subscribed.set()
-            finally:
-                self._lock_updates_subscribed.clear()
+            lock_key_pattern = f"__keyspace@{redis_db}__:*_lock"
+            lock_waiter_key_pattern = f"__keyspace@{redis_db}__:*_lock_waiters"
+            handlers = {
+                lock_key_pattern: self._handle_lock_release,
+                lock_waiter_key_pattern: self._handle_lock_contention,
+            }
+            async with self.redis.pubsub() as pubsub:
+                await pubsub.psubscribe(**handlers)  # pyright: ignore[reportArgumentType]
+                # redis-py reconnects and resubscribes the pubsub connection on
+                # its own, but a restarted server has lost the keyspace
+                # notification config, so set it again whenever this connection
+                # reconnects. If that fails, the error escapes listen() and the
+                # subscriber task is restarted.
+                connection = pubsub.connection
+                if connection is not None:
+                    connection.register_connect_callback(
+                        self._on_lock_updates_reconnect
+                    )
+                try:
+                    # Notifications are only delivered once redis confirms the subscription.
+                    async for message in pubsub.listen():
+                        if message["type"] == "psubscribe":
+                            self._lock_updates_subscribed.set()
+                finally:
+                    if connection is not None:
+                        connection.deregister_connect_callback(
+                            self._on_lock_updates_reconnect
+                        )
+        finally:
+            self._lock_updates_subscribed.clear()
+            # The server may have restarted, so check the config again when
+            # the subscriber task is restarted, including after a failed start.
+            self._redis_notify_keyspace_events_enabled = False
+
+    async def _on_lock_updates_reconnect(self, connection: Any) -> None:
+        """Enable keyspace notifications again after the lock subscriber reconnects.
+
+        Args:
+            connection: The pubsub connection that reconnected.
+        """
+        self._redis_notify_keyspace_events_enabled = False
+        await self._enable_keyspace_notifications()
 
     def _ensure_lock_task(self) -> None:
         """Ensure the lock updates subscriber task is running."""
