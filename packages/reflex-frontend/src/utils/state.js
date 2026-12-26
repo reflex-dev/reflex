@@ -2775,6 +2775,8 @@ export const useEventLoop = (
  * @returns True if the value is truthy, false otherwise.
  */
 export const isTrue = (val) => {
+  // Python's bool() is True for NaN, which JavaScript treats as falsy.
+  if (typeof val === "number") return val !== 0;
   if (Array.isArray(val)) return val.length > 0;
   if (val === Object(val)) return Object.keys(val).length > 0;
   return Boolean(val);

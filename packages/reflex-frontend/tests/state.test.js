@@ -123,6 +123,15 @@ describe("python truthiness", () => {
     expect(isTrue(value)).toBe(expected);
   });
 
+  test("isTrue follows bool() for NaN, infinities and negative zero", () => {
+    // JSON labels would print NaN and the infinities as null, so they get a test of their own.
+    expect(
+      [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0].map(
+        isTrue,
+      ),
+    ).toEqual([true, true, true, false]);
+  });
+
   test("isNotNullOrUndefined keeps falsy values that are set", () => {
     expect([0, "", false, null, undefined].map(isNotNullOrUndefined)).toEqual([
       true,

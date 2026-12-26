@@ -1,0 +1,1 @@
+A number Var that holds NaN is truthy in the browser, as `bool(float("nan"))` is in Python. `rx.cond(State.score, ...)`, `~State.score` and `State.score | "none"` treated NaN as false, so the browser picked the other branch from the one the backend saw.
