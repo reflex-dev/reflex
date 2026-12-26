@@ -2043,10 +2043,12 @@ def test_memo_output_spec_does_not_run_unused_fallback_or_assume_var_result():
     assert values[0]._var_type is str
 
 
-
 def test_memo_placeholder_validates_required_spec_args():
     """A placeholder must not silently accept fewer values than its spec needs."""
-    def two_values(first: rx.Var[str], second: rx.Var[str]) -> tuple[rx.Var[str], rx.Var[str]]:
+
+    def two_values(
+        first: rx.Var[str], second: rx.Var[str]
+    ) -> tuple[rx.Var[str], rx.Var[str]]:
         return (first, second)
 
     placeholder = _event_handler_placeholder("onChangeRxMemo", two_values)
@@ -2056,6 +2058,7 @@ def test_memo_placeholder_validates_required_spec_args():
 
 def test_memo_placeholder_converts_literal_for_var_only_spec():
     """Body-supplied Python literals are converted before spec operations."""
+
     def uppercase(value: rx.Var[str]) -> tuple[rx.Var[str]]:
         return (value.to(str).upper(),)
 
@@ -2065,6 +2068,7 @@ def test_memo_placeholder_converts_literal_for_var_only_spec():
 
 def test_memo_output_spec_uses_annotated_type_not_runtime_form_data_type():
     """The documented event output annotation controls the forwarded value type."""
+
     def form_spec() -> tuple[rx.Var[dict[str, str]]]:
         return (rx.event.FORM_DATA,)
 
