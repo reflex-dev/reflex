@@ -19,6 +19,15 @@ def RechartsApp():
         {"name": "Page D", "uv": 2780, "pv": 3908},
     ]
 
+    bar_size_data = [
+        {"name": "Page A", "value": 2400},
+        {"name": "Page B", "value": 1398},
+        {"name": "Page C", "value": 9800},
+        {"name": "Page D", "value": 3908},
+        {"name": "Page E", "value": 4800},
+        {"name": "Page F", "value": 3800},
+    ]
+
     pie_data = [
         {"name": "Group A", "value": 400},
         {"name": "Group B", "value": 300},
@@ -117,6 +126,56 @@ def RechartsApp():
                 width="600px",
                 height="300px",
             ),
+            rx.box(
+                rx.recharts.bar_chart(
+                    rx.recharts.bar(data_key="value", fill="#8884d8"),
+                    rx.recharts.x_axis(data_key="name"),
+                    rx.recharts.y_axis(),
+                    data=bar_size_data,
+                    bar_category_gap="15%",
+                    bar_gap=6,
+                    bar_size=100,
+                    max_bar_size=40,
+                    width="100%",
+                    height=300,
+                ),
+                id="bar_chart_max_size",
+                width="600px",
+                height="300px",
+            ),
+            rx.box(
+                rx.recharts.bar_chart(
+                    rx.recharts.bar(data_key="value", fill="#8884d8"),
+                    rx.recharts.x_axis(data_key="name"),
+                    rx.recharts.y_axis(),
+                    data=bar_size_data,
+                    bar_category_gap="15%",
+                    bar_gap=6,
+                    bar_size=20,
+                    max_bar_size=40,
+                    width="100%",
+                    height=300,
+                ),
+                id="bar_chart_under_max",
+                width="600px",
+                height="300px",
+            ),
+            rx.box(
+                rx.recharts.bar_chart(
+                    rx.recharts.bar(data_key="value", fill="#8884d8"),
+                    rx.recharts.x_axis(data_key="name"),
+                    rx.recharts.y_axis(),
+                    data=bar_size_data,
+                    bar_category_gap="15%",
+                    bar_gap=6,
+                    max_bar_size=40,
+                    width="100%",
+                    height=300,
+                ),
+                id="bar_chart_max_only",
+                width="600px",
+                height="300px",
+            ),
             rx.button("toggle", on_click=ChartState.toggle_data, id="toggle"),
         )
 
@@ -208,6 +267,29 @@ def test_pie_chart(page: Page, recharts_app: AppHarness):
     chart = page.locator("#pie_chart")
     expect(chart.locator(".recharts-surface")).to_be_visible()
     expect(chart.locator(".recharts-pie-sector")).to_have_count(3)
+
+
+def test_bar_chart_max_bar_size(page: Page, recharts_app: AppHarness):
+    """max_bar_size caps bar_size and applies when bar_size is smaller or unset.
+
+    Args:
+        page: Playwright page instance
+        recharts_app: Harness for RechartsApp
+    """
+    assert recharts_app.frontend_url is not None
+    page.goto(recharts_app.frontend_url)
+
+    capped_bars = page.locator("#bar_chart_max_size .recharts-bar-rectangle path")
+    expect(capped_bars).to_have_count(6)
+    expect(capped_bars.first).to_have_attribute("width", "40")
+
+    smaller_bars = page.locator("#bar_chart_under_max .recharts-bar-rectangle path")
+    expect(smaller_bars).to_have_count(6)
+    expect(smaller_bars.first).to_have_attribute("width", "20")
+
+    max_only_bars = page.locator("#bar_chart_max_only .recharts-bar-rectangle path")
+    expect(max_only_bars).to_have_count(6)
+    expect(max_only_bars.first).to_have_attribute("width", "40")
 
 
 def test_stateful_chart_updates(page: Page, recharts_app: AppHarness):

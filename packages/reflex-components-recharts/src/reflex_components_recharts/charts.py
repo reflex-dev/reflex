@@ -19,7 +19,8 @@ from reflex_base.components.memo import memo
 from reflex_base.constants import EventTriggers
 from reflex_base.constants.colors import Color
 from reflex_base.event import EventHandler, no_args_event_spec
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.number import LiteralNumberVar, NumberVar, ternary_operation
 from reflex_base.vars.object import RestProp
 
 from reflex_components_recharts.general import ResponsiveContainer
@@ -178,6 +179,59 @@ class AreaChart(CategoricalChartBase):
     ]
 
 
+def _static_numeric_value(value: Any) -> int | float | None:
+    """Return the underlying int or float when statically known, else None.
+
+    Args:
+        value: A prop value or Var passed to ``bar_size`` or ``max_bar_size``.
+
+    Returns:
+        The unwrapped numeric value, or None if dynamic or non-numeric.
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    if (
+        isinstance(value, LiteralNumberVar)
+        and isinstance(value._var_value, (int, float))
+        and not isinstance(value._var_value, bool)
+    ):
+        return value._var_value
+    return None
+
+
+def _clamp_bar_size(bar_size: Any, max_bar_size: Any) -> Any:
+    """Clamp ``bar_size`` to ``max_bar_size`` so Recharts respects the cap.
+
+    Recharts 3 skips ``maxBarSize`` in ``combineAllBarPositions`` whenever a
+    ``barSize`` is provided, allowing oversized bars to fill the band instead.
+
+    Args:
+        bar_size: The requested bar size prop value or Var.
+        max_bar_size: The requested maximum bar size prop value or Var.
+
+    Returns:
+        The clamped bar size value or conditional Var expression.
+    """
+    static_bar = _static_numeric_value(bar_size)
+    static_max = _static_numeric_value(max_bar_size)
+    if static_bar is not None and static_max is not None:
+        return min(static_bar, static_max)
+
+    bar_var = bar_size if isinstance(bar_size, Var) else LiteralVar.create(bar_size)
+    max_var = (
+        max_bar_size
+        if isinstance(max_bar_size, Var)
+        else LiteralVar.create(max_bar_size)
+    )
+    if not isinstance(bar_var, NumberVar):
+        bar_var = bar_var.guess_type()
+    if not isinstance(max_var, NumberVar):
+        max_var = max_var.guess_type()
+    if not isinstance(bar_var, NumberVar) or not isinstance(max_var, NumberVar):
+        return bar_size
+    return ternary_operation(bar_var > max_var, max_var, bar_var)
+
+
 class BarChart(CategoricalChartBase):
     """A Bar chart component in Recharts."""
 
@@ -223,6 +277,26 @@ class BarChart(CategoricalChartBase):
         "Layer",
         "Rectangle",
     ]
+
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create a bar chart component.
+
+        Clamps ``bar_size`` to ``max_bar_size`` when both are provided so
+        Recharts enforces the maximum bar width.
+
+        Args:
+            *children: The children of the bar chart component.
+            **props: The properties of the bar chart component.
+
+        Returns:
+            The bar chart component wrapped in a responsive container.
+        """
+        bar_size = props.get("bar_size")
+        max_bar_size = props.get("max_bar_size")
+        if bar_size is not None and max_bar_size is not None:
+            props["bar_size"] = _clamp_bar_size(bar_size, max_bar_size)
+        return super().create(*children, **props)
 
 
 class LineChart(CategoricalChartBase):
