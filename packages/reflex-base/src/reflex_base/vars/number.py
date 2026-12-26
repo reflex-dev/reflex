@@ -8,7 +8,7 @@ import json
 import math
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, overload
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, cast, overload
 
 from typing_extensions import TypeVar as TypeVarExt
 
@@ -1055,6 +1055,13 @@ class LiteralNumberVar(LiteralVar[NUMBER_T], NumberVar[NUMBER_T]):
             js_expr = "Infinity" if value > 0 else "-Infinity"
         elif math.isnan(value):
             js_expr = "NaN"
+        # Use the native type because proxies can also pass isinstance checks.
+        elif issubclass(type(value), int):
+            js_expr = int.__repr__(cast(int, value))
+        elif issubclass(type(value), float):
+            js_expr = float.__repr__(cast(float, value))
+        elif issubclass(type(value), decimal.Decimal):
+            js_expr = str(decimal.Decimal(value))
         else:
             js_expr = str(value)
 

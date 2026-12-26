@@ -48,21 +48,23 @@ class ReflexPyiBuildHook(BuildHookInterface):
             version: The version being built.
             build_data: Additional build data.
         """
-        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
-        strict = os.getenv(key) or "1"
-        marker = self._marker()
-        if strict == "1" and marker.exists():
-            return
-
         src_dir = self._src_dir()
         if src_dir is None:
             return
 
         try:
+            from reflex_base.environment import interpret_boolean_env
             from reflex_base.utils.pyi_generator import PyiGenerator  # noqa: F401
         except ImportError:
             # reflex-base is not installed — skip pyi generation.
             # Pre-generated .pyi files in the sdist will be used.
+            return
+
+        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
+        setting = os.getenv(key) or "1"
+        strict = interpret_boolean_env(setting, key)
+        marker = self._marker()
+        if strict and marker.exists():
             return
 
         # Only a successful strict build can certify the current stubs.
@@ -78,7 +80,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
             cwd=src_dir.parent,
             check=True,
             # Fail the build rather than ship it without a module's stub.
-            env={**os.environ, key: strict},
+            env={**os.environ, key: setting},
         )
-        if strict == "1":
+        if strict:
             marker.touch()
