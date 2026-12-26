@@ -110,6 +110,7 @@ async function browserSession({
         addEventListener: (event, listener) =>
           documentListeners.set(event, listener),
         removeEventListener() {},
+        documentElement: { setAttribute() {}, removeAttribute() {} },
       },
       localStorage,
       sessionStorage,

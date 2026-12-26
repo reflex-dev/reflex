@@ -61,6 +61,7 @@ export async function createQueueRuntime(
     react: {
       useCallback: (callback) => callback,
       useEffect: () => {},
+      useLayoutEffect: () => {},
       useRef: (value) => ({ current: value }),
       useState: (value) => [value, () => {}],
     },

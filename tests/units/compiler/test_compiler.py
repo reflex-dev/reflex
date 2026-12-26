@@ -992,6 +992,19 @@ def test_compile_app_root_with_hydrate_fallback_exports_hydrate_fallback():
     )
 
 
+def test_compile_app_root_reports_the_rendered_page():
+    """The root route's component tells the event loop that the page rendered.
+
+    React Router renders it only once the matched route's module loaded.
+    """
+    reset_bundled_libraries()
+
+    _, code = compiler.compile_app_root(rx.el.div("hello"))
+
+    assert 'import { usePageRendered } from "$/utils/state";' in code
+    assert "export default function App() {\n  usePageRendered();\n" in code
+
+
 def test_compile_app_root_includes_radix_window_library_when_bundled(mocker):
     """Bundled Radix libraries should be exposed to window.__reflex."""
     mocker.patch(

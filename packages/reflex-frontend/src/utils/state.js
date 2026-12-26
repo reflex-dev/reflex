@@ -3,7 +3,13 @@ import io from "socket.io-client";
 import { mergician } from "mergician";
 import env from "$/env.json";
 import Cookies from "universal-cookie";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   useLocation,
   useNavigate,
@@ -736,6 +742,18 @@ const BLOCKED_SCHEMES = {
   _download: new Set(SCRIPT_SCHEMES),
 };
 
+// The fetch schemes, which a browser loads as a document. It hands a url of
+// any other scheme (mailto:, tel:, ftp:, a custom handler) to another app and
+// keeps the page.
+const DOCUMENT_SCHEMES = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "http:",
+  "https:",
+]);
+
 // A relative url takes the scheme of the http(s) page it resolves against,
 // which no event refuses, and http and https bases parse a url alike, so this
 // base gives the verdict the page's own would without reading the document.
@@ -1166,12 +1184,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if (url) {
       if (url.host !== window.location.host) {
         // External URL
+        if (DOCUMENT_SCHEMES.has(url.protocol)) {
+          leavePageLoad();
+        }
         window.location.assign(event.payload.path);
         return;
       } else {
         pathname = url.pathname + url.search + url.hash;
       }
     }
+    // Before the next page shows, the on_load chain of this one can still
+    // set is_hydrated.
+    leavePageLoad();
     if (event.payload.replace) {
       navigate(pathname, { replace: true });
     } else {
@@ -1398,6 +1422,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
       // throws leaves the stream on the event for processEvent to fail.
       delete event[RESULT_STREAM];
       registerRequest(routed_event.id, stream);
+      if (event.name === app.on_load_internal_event) {
+        startPageLoad(stream);
+      }
     }
   }
 };
@@ -1443,6 +1470,121 @@ const currentRouteKey = () => {
   const loc = locationRef.current ?? window.location;
   const liveLoc = env.MOUNT_TARGET ? loc : window.location;
   return loc.pathname + (liveLoc.search ?? "");
+};
+
+const LOADED_ROUTE_ATTRIBUTE = "data-reflex-loaded-route";
+
+// The newest on_load chain: the route it loads, whether it counts yet (every
+// is_hydrated sent after that is this chain's, older chains are superseded),
+// whether it is the connect's, and whether the page is leaving the route.
+let pageLoad;
+// The main state's is_hydrated, as the backend last sent it.
+let pageHydrated = false;
+// Whether React Router rendered the page of the current route.
+let pageRendered = false;
+// Renders the event loop, whose layout effect then sets the attribute.
+let renderLoadedRoute;
+
+/**
+ * The route of the newest on_load chain, once it set is_hydrated and React
+ * Router rendered the route's page, while the page stays on it.
+ * @returns {string | undefined}
+ */
+const loadedRoute = () =>
+  pageLoad?.started && !pageLoad.leaving && pageHydrated && pageRendered
+    ? pageLoad.route
+    : undefined;
+
+/**
+ * The element that carries the loaded route: none for an app embedded in
+ * another page, whose root element belongs to the host.
+ * @returns {HTMLElement | undefined}
+ */
+const loadedRouteRoot = () =>
+  env.MOUNT_TARGET ? undefined : document.documentElement;
+
+/**
+ * Show on the root element whether the current route finished loading.
+ *
+ * The load event fires before on_load runs, so a browser test that waits for
+ * it can be interrupted by a redirect from on_load. The attribute names the
+ * route once the newest on_load chain set is_hydrated and React rendered the
+ * route's page and the updates up to it, and never a route the page is
+ * leaving: a chain that redirected still sets is_hydrated as it finishes. It
+ * goes away at once.
+ */
+const showLoadedRoute = () => {
+  if (loadedRoute() === undefined) {
+    loadedRouteRoot()?.removeAttribute(LOADED_ROUTE_ATTRIBUTE);
+  } else {
+    // A new object renders even when the route is the same.
+    renderLoadedRoute?.({});
+  }
+};
+
+/**
+ * Report that React Router rendered the page of the current route, for the
+ * root route's component.
+ *
+ * The event loop runs in the root layout, which React Router renders before
+ * it loaded the matched route's module: on a fresh page load the on_load chain
+ * can finish while the page is still missing. The root route's component
+ * renders only once that module loaded, and later navigations change the
+ * location together with the page.
+ */
+export const usePageRendered = () => {
+  useLayoutEffect(() => {
+    pageRendered = true;
+    showLoadedRoute();
+    return () => {
+      pageRendered = false;
+      showLoadedRoute();
+    };
+  }, []);
+};
+
+/**
+ * Track a new on_load chain of the current route.
+ * @param {ResultStream} [request] The on_load_internal request that starts
+ *   the chain, which counts once the backend answered it; none for the
+ *   connect's hydrate, which counts from its snapshot on.
+ */
+const startPageLoad = (request) => {
+  const load = {
+    route: currentRouteKey(),
+    started: false,
+    connect: request === undefined,
+    leaving: false,
+  };
+  pageLoad = load;
+  pageHydrated = false;
+  showLoadedRoute();
+  request?.pipe({
+    push() {},
+    // A cancelled request counts too: the hydrate that superseded it sets
+    // is_hydrated for the route.
+    close() {
+      load.started = true;
+      showLoadedRoute();
+    },
+    fail() {},
+  });
+};
+
+/** Mark the page as leaving the route of its on_load chain. */
+const leavePageLoad = () => {
+  if (pageLoad !== undefined) {
+    pageLoad.leaving = true;
+    showLoadedRoute();
+  }
+};
+
+/** Return to the on_load chain of the route a navigation kept, e.g. to an anchor. */
+const resumePageLoad = () => {
+  if (pageLoad?.route === currentRouteKey()) {
+    pageLoad.leaving = false;
+    showLoadedRoute();
+  }
 };
 
 /**
@@ -1713,6 +1855,7 @@ export const connect = async (
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
+    startPageLoad();
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -1922,6 +2065,8 @@ export const connect = async (
   };
 
   const pagehideHandler = (event) => {
+    // A page restored from the bfcache shows its route again once reconnected.
+    leavePageLoad();
     if (!socket.current?.connected) {
       return;
     }
@@ -2102,6 +2247,16 @@ export const connect = async (
           dispatch[substate](delta[substate]);
         }
         applyClientStorageDelta(client_storage, delta);
+        const hydrated = delta[app.state_name]?.is_hydrated_rx_state_;
+        if (hydrated !== undefined) {
+          // The connect's snapshot is unhydrated: an is_hydrated before it is
+          // the previous connection's.
+          if (!hydrated && pageLoad?.connect) {
+            pageLoad.started = true;
+          }
+          pageHydrated = hydrated;
+          showLoadedRoute();
+        }
       }
       if (update.results) {
         applyResults(update.results);
@@ -2507,6 +2662,22 @@ export const useEventLoop = (
   const prevLocationRef = useRef(location);
   const [searchParams] = useSearchParams();
   const [connectErrors, setConnectErrors] = useState([]);
+  const [loadedRouteRender, setLoadedRouteRender] = useState({});
+  useEffect(() => {
+    renderLoadedRoute = setLoadedRouteRender;
+    return () => {
+      if (renderLoadedRoute === setLoadedRouteRender) {
+        renderLoadedRoute = undefined;
+      }
+    };
+  }, []);
+  // The state updates of the deltas so far render with this one or before it.
+  useLayoutEffect(() => {
+    const route = loadedRoute();
+    if (route !== undefined) {
+      loadedRouteRoot()?.setAttribute(LOADED_ROUTE_ATTRIBUTE, route);
+    }
+  }, [loadedRouteRender]);
   // A splat route's segments are kept as a list, so the values are not all strings.
   const params = useRef(
     /** @type {Record<string, string | string[] | undefined>} */ (paramsR),
@@ -2748,12 +2919,14 @@ export const useEventLoop = (
       prevLocationRef.current.pathname + prevLocationRef.current.search
     ) {
       if (location.hash) {
-        // If the hash is the same, we don't need to do anything.
+        // Only the hash changed: the route's on_load chain still holds.
+        resumePageLoad();
         return;
       }
     }
 
     // Equivalent to routeChangeStart - runs when navigation begins
+    leavePageLoad();
     const main_state_dispatch = dispatch["reflex___state____state"];
     if (main_state_dispatch !== undefined) {
       main_state_dispatch({ is_hydrated_rx_state_: false });
