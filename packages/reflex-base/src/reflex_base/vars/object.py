@@ -17,8 +17,10 @@ from typing import (
     overload,
 )
 
+from reflex_base.constants.base import Dirs
 from reflex_base.utils import serializers, types
 from reflex_base.utils.exceptions import VarAttributeError
+from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import (
     GenericType,
     get_attribute_access_type,
@@ -744,4 +746,35 @@ def object_has_own_property_operation(object: ObjectVar, key: Var):
     return var_operation_return(
         js_expression=f"{object!s}.hasOwnProperty({key!s})",
         var_type=bool,
+    )
+
+
+_ARRAY_HELPERS_PATH = f"$/{Dirs.UTILS}/helpers/array.js"
+
+
+@var_operation
+def dict_match_operation(
+    subject: Var, cases: ArrayVar
+) -> CustomVarOperationReturn[Any]:
+    """Swap an ``rx.match`` subject for the first case it equals.
+
+    ``rx.match`` compares the JSON of the subject with the JSON of each case,
+    and a dict serializes in its key order, so a dict subject equal to a case
+    takes that case's form before the comparison.
+
+    Args:
+        subject: The match subject.
+        cases: A function returning each case of the match, in order.
+
+    Returns:
+        The dict match operation.
+    """
+    return var_operation_return(
+        js_expression=f"pyDictMatch({subject!s}, {cases!s})",
+        var_type=subject._var_type,
+        var_data=VarData(
+            imports={
+                _ARRAY_HELPERS_PATH: [ImportVar(tag="pyDictMatch", install=False)]
+            },
+        ),
     )

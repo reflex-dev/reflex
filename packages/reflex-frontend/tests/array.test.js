@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "vitest";
 
-import compareArrays from "$/utils/helpers/array";
+import compareArrays, { pyDictMatch } from "$/utils/helpers/array";
 import compareDatetime from "$/utils/helpers/datetime";
 
 describe("compareArrays", () => {
@@ -108,4 +108,55 @@ describe("compareArrays", () => {
       compareArrays(["2024-01-01"], ["2024-01-01 00:00:00"], compareDatetime),
     ).toBeNaN();
   });
+});
+
+test("a dict matches the dict case it equals, whatever its key order", () => {
+  // The switch that rx.match compiles to for a dict case.
+  const cases = [{ a: 1, b: [2, { c: 3 }] }, { a: 1 }];
+  const match = (subject) => {
+    switch (
+      JSON.stringify(
+        pyDictMatch(
+          subject,
+          cases.map((c) => () => c),
+        ),
+      )
+    ) {
+      case JSON.stringify(cases[0]):
+        return "nested";
+      case JSON.stringify(cases[1]):
+        return "a";
+      default:
+        return "other";
+    }
+  };
+  expect(match({ a: 1, b: [2, { c: 3 }] })).toBe("nested");
+  expect(match({ b: [2, { c: 3 }], a: 1 })).toBe("nested");
+  expect(match({ a: true })).toBe("a");
+  expect(match({ a: 1, b: [2, { c: 4 }] })).toBe("other");
+  expect(match({ a: 1, z: 2 })).toBe("other");
+  expect(match([["a", 1]])).toBe("other");
+  expect(match("a")).toBe("other");
+  expect(match(null)).toBe("other");
+});
+
+test("a dict subject takes the first case it equals, as Python does", () => {
+  const earlier = { b: 2, a: 1 };
+  const reached = [];
+  const lazy = (value) => () => {
+    reached.push(value);
+    return value;
+  };
+  // An earlier case of any kind that equals the subject keeps winning, and
+  // the cases after it are never evaluated, as in the switch.
+  const throws = () => {
+    throw new Error("not reached");
+  };
+  expect(pyDictMatch({ b: 2, a: 1 }, [lazy("x"), lazy(earlier), throws])).toBe(
+    earlier,
+  );
+  expect(reached).toEqual(["x", earlier]);
+  expect(pyDictMatch({ a: 1 }, [() => null])).toEqual({ a: 1 });
+  // A subject that is not a dict is returned without evaluating any case.
+  expect(pyDictMatch([1], [throws])).toEqual([1]);
 });
