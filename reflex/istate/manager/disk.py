@@ -6,8 +6,18 @@ import contextvars
 import dataclasses
 import functools
 import logging
+import os
+import threading
 import time
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from _thread import LockType
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import md5
 from pathlib import Path
@@ -26,6 +36,7 @@ from reflex.istate.manager import (
     _drop_cached_var_values,
     _release_state_tree,
     _save_after_failure,
+    _session_state_keys,
 )
 from reflex.state import BaseState
 from reflex.utils import path_ops, prerequisites
@@ -194,6 +205,10 @@ class StateManagerDisk(StateManager):
     _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
     # Token expiration used to compute _next_disk_purge.
     _disk_purge_token_expiration: int = dataclasses.field(default=0, init=False)
+    # Serialize file updates with deletion of files that are still expired.
+    _state_files_lock: LockType = dataclasses.field(
+        default_factory=threading.Lock, init=False
+    )
 
     def __post_init__(self):
         """Create a new state manager."""
@@ -215,8 +230,13 @@ class StateManagerDisk(StateManager):
         """
         return prerequisites.get_states_dir().absolute()
 
-    def _purge_expired_states(self) -> tuple[int, float]:
+    def _purge_expired_states(
+        self, pending_tokens: tuple[StateToken, ...] = ()
+    ) -> tuple[int, float]:
         """Purge expired files and find the next possible disk expiration.
+
+        Args:
+            pending_tokens: Sessions that still have a queued write.
 
         Returns:
             The lifetime used and the monotonic time of the next possible
@@ -227,21 +247,28 @@ class StateManagerDisk(StateManager):
         scan_started = time.monotonic()
         now = time.time()
         next_expiration = now + token_expiration
+        pending_files: set[Path] | None = None
         for path in path_ops.ls(self.states_directory):
-            # Check path is a state pickle file or an abandoned atomic-write temp file.
             if path.suffix not in {".pkl", ".tmp"}:
                 continue
-
-            try:
-                last_edited = path.stat().st_mtime
-                if time.time() - last_edited > token_expiration:
-                    path.unlink(missing_ok=True)
-                else:
-                    next_expiration = min(
-                        next_expiration, last_edited + token_expiration
-                    )
-            except FileNotFoundError:
-                continue
+            with contextlib.suppress(FileNotFoundError):
+                expires_at = path.stat().st_mtime + token_expiration
+                if expires_at < now:
+                    if pending_files is None:
+                        pending_files = {
+                            file
+                            for token in pending_tokens
+                            for file in self._session_files(token)
+                        }
+                    if path in pending_files:
+                        continue
+                    with self._state_files_lock:
+                        # A save might have renewed the file since the scan saw it.
+                        expires_at = path.stat().st_mtime + token_expiration
+                        if expires_at < now:
+                            path.unlink(missing_ok=True)
+                            continue
+                next_expiration = min(next_expiration, expires_at)
         return token_expiration, scan_started + next_expiration - now
 
     async def _maybe_purge_expired_states(self):
@@ -259,9 +286,11 @@ class StateManagerDisk(StateManager):
         (
             self._disk_purge_token_expiration,
             self._next_disk_purge,
-        ) = await run_in_thread(self._purge_expired_states)
+        ) = await run_in_thread(
+            functools.partial(self._purge_expired_states, tuple(self._write_queue))
+        )
 
-    def token_path(self, token: StateToken) -> Path:
+    def token_path(self, token: StateToken | str) -> Path:
         """Get the path for a token.
 
         Args:
@@ -426,37 +455,81 @@ class StateManagerDisk(StateManager):
         Raises:
             Exception: The first write error after attempting all substates.
         """
-        first_error: Exception | None = None
+        token_expiration = self.token_expiration
+        renew_session = self._should_renew_session(
+            token, token_expiration, time.monotonic()
+        )
+        session_files = self._session_files(token) if renew_session else []
+        writes: list[tuple[Path, bytes]] = []
+        dirty: list[BaseState] = []
+        written: list[BaseState] = []
         try:
-            if token.get_and_reset_touched_state(substate):
-                pickle_state = token.serialize(substate)
-                if pickle_state:
-                    token_path = self.token_path(token.with_cls(type(substate)))
+            try:
+                for state in _iter_saved_states(token, substate):
+                    if token.get_and_reset_touched_state(state):
+                        if isinstance(state, BaseState):
+                            dirty.append(state)
+                        if pickle_state := token.serialize(state):
+                            writes.append((
+                                self.token_path(token.with_cls(type(state))),
+                                pickle_state,
+                            ))
+                            if isinstance(state, BaseState):
+                                written.append(state)
+            finally:
+                # Keep the successfully serialized prefix if a later state fails.
+                if writes or session_files:
+                    await run_in_thread(
+                        functools.partial(self._save_state_files, writes, session_files)
+                    )
+                    # The disk manager reuses these instances without deserializing them.
+                    for state in written:
+                        state._was_persisted = True
+            if session_files:
+                self._mark_session_renewed(token, token_expiration, time.monotonic())
+        except BaseException:
+            # A later save must retry any state whose write may not have landed.
+            for state in dirty:
+                state._was_touched = True
+            raise
 
-                    def _write() -> None:
-                        try:
-                            _atomic_write_bytes(token_path, pickle_state)
-                        except FileNotFoundError:
-                            # The states directory was removed at runtime.
-                            self.states_directory.mkdir(parents=True, exist_ok=True)
-                            _atomic_write_bytes(token_path, pickle_state)
+    def _session_files(self, token: StateToken) -> list[Path]:
+        """Find the file paths that share a session deadline.
 
-                    await run_in_thread(_write)
-                    # The disk manager reuses this instance without deserializing it.
-                    if isinstance(substate, BaseState):
-                        substate._was_persisted = True
-        except Exception as exc:
-            first_error = exc
+        Args:
+            token: A token identifying the session.
 
-        if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
-            for child in substate.substates.values():
-                try:
-                    await self.set_state_for_substate(token, child)
-                except Exception as exc:
-                    if first_error is None:
-                        first_error = exc
-        if first_error is not None:
-            raise first_error
+        Returns:
+            The paths of all state classes in its tree, if it has one.
+        """
+        return [self.token_path(key) for key in _session_state_keys(token)]
+
+    def _save_state_files(
+        self, writes: list[tuple[Path, bytes]], session_files: list[Path]
+    ) -> None:
+        """Write changed files and give existing session files a common deadline.
+
+        Args:
+            writes: The file paths and serialized states to write.
+            session_files: The paths that need renewal if they exist.
+        """
+        with self._state_files_lock:
+            first_error: OSError | None = None
+            if writes:
+                self.states_directory.mkdir(parents=True, exist_ok=True)
+                for path, payload in writes:
+                    try:
+                        _atomic_write_bytes(path, payload)
+                    except OSError as exc:
+                        if first_error is None:
+                            first_error = exc
+            if session_files:
+                now = time.time()
+                for path in session_files:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.utime(path, (now, now))
+            if writes and first_error is not None:
+                raise first_error
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
@@ -478,6 +551,7 @@ class StateManagerDisk(StateManager):
         """
         self._token_last_touched.pop(token.cache_key, None)
         self._states_locks.pop(token.lock_key, None)
+        self._forget_session_renewal(token)
         state = self.states.pop(token.cache_key, None)
         if state is not None and isinstance(token, BaseStateToken):
             _release_state_tree(state)
@@ -624,10 +698,31 @@ class StateManagerDisk(StateManager):
                 )
             else:
                 queued_item.state = state
-        else:
-            # Immediate write to disk.
-            await self.set_state_for_substate(token, state)
-            self.states[token.cache_key] = state
+            try:
+                token_expiration = self.token_expiration
+                if (
+                    queued_item is None
+                    and self._should_renew_session(
+                        token,
+                        token_expiration,
+                        time.monotonic(),
+                        required_lifetime=self._write_debounce_seconds,
+                    )
+                    and (session_files := self._session_files(token))
+                ):
+                    # Keep persisted siblings alive before the queued write runs.
+                    await run_in_thread(
+                        functools.partial(self._save_state_files, [], session_files)
+                    )
+                    self._mark_session_renewed(
+                        token, token_expiration, time.monotonic()
+                    )
+            finally:
+                await self._schedule_process_write_queue()
+            return
+
+        await self.set_state_for_substate(token, state)
+        self.states[token.cache_key] = state
         # Ensure the processing task is scheduled to handle expirations and any deferred writes.
         await self._schedule_process_write_queue()
 
@@ -700,3 +795,25 @@ class StateManagerDisk(StateManager):
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
                     self._states_locks.pop(token)
+
+
+def _iter_saved_states(
+    token: StateToken[TOKEN_TYPE], substate: TOKEN_TYPE
+) -> Iterator[TOKEN_TYPE]:
+    """Visit loaded states in save order.
+
+    Args:
+        token: The token deciding whether this is a tree.
+        substate: The root of the subtree being saved.
+
+    Yields:
+        The supplied state followed by its loaded descendants.
+    """
+    remaining = [substate]
+    while remaining:
+        state = remaining.pop()
+        yield state
+        if isinstance(token, BaseStateToken) and isinstance(state, BaseState):
+            remaining.extend(
+                cast("Iterable[TOKEN_TYPE]", reversed(state.substates.values()))
+            )

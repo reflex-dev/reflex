@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Coroutine, Iterator
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Generic, TypedDict, overload
 
@@ -14,7 +14,7 @@ from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.event import Event
-from reflex_base.state.token import TOKEN_TYPE, StateToken
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex_base.utils.exceptions import InvalidStateManagerModeError
 from typing_extensions import ReadOnly, Unpack, deprecated
 
@@ -38,6 +38,11 @@ EmptyContext = StateModificationContext()
 @dataclasses.dataclass
 class StateManager(ABC):
     """A class to manage many client states."""
+
+    _session_last_renewed: dict[str, tuple[float, int]] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    _next_session_renewal_cleanup: float = dataclasses.field(default=0.0, init=False)
 
     @property
     def state(self):
@@ -115,6 +120,67 @@ class StateManager(ABC):
 
             return BaseStateToken.from_legacy_token(token, root_state=State)  # type: ignore[return-value]
         return token
+
+    def _should_renew_session(
+        self,
+        token: StateToken,
+        token_expiration: int,
+        now: float,
+        *,
+        required_lifetime: float = 0,
+    ) -> bool:
+        """Check whether the session's full state tree needs a TTL renewal.
+
+        Args:
+            token: The token identifying the session.
+            token_expiration: The configured session lifetime in seconds.
+            now: The current monotonic time.
+            required_lifetime: How long a queued write must be protected.
+
+        Returns:
+            Whether the entire session tree should be renewed.
+        """
+        if not isinstance(token, BaseStateToken):
+            return False
+        last_renewed = self._session_last_renewed.get(token.lock_key)
+        if last_renewed is None or last_renewed[1] != token_expiration:
+            return True
+        elapsed = now - last_renewed[0]
+        # Renew once per tenth of the TTL, without letting queued writes reach expiry.
+        return (
+            elapsed >= token_expiration / 10
+            or elapsed + required_lifetime >= token_expiration
+        )
+
+    def _mark_session_renewed(
+        self, token: StateToken, token_expiration: int, now: float
+    ) -> None:
+        """Record a successful full-tree renewal and discard expired entries.
+
+        Args:
+            token: The token identifying the session.
+            token_expiration: The configured session lifetime in seconds.
+            now: The current monotonic time.
+        """
+        if not isinstance(token, BaseStateToken):
+            return
+        self._session_last_renewed[token.lock_key] = (now, token_expiration)
+        if now >= self._next_session_renewal_cleanup:
+            for ident, (last_renewed, lifetime) in list(
+                self._session_last_renewed.items()
+            ):
+                if now - last_renewed > lifetime:
+                    del self._session_last_renewed[ident]
+            self._next_session_renewal_cleanup = now + max(token_expiration / 2, 1)
+
+    def _forget_session_renewal(self, token: StateToken) -> None:
+        """Forget renewal bookkeeping for a session that was purged.
+
+        Args:
+            token: The token identifying the session.
+        """
+        if isinstance(token, BaseStateToken):
+            self._session_last_renewed.pop(token.lock_key, None)
 
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
@@ -428,3 +494,20 @@ def get_state_manager() -> StateManager:
     from reflex_base.event.context import EventContext
 
     return EventContext.get().state_manager
+
+
+def _session_state_keys(token: StateToken | None) -> Iterator[str]:
+    """Walk all storage keys sharing the session deadline.
+
+    Args:
+        token: A state tree token, or a standalone token with no siblings.
+
+    Yields:
+        Keys for the entire tree, including branches absent from memory.
+    """
+    if isinstance(token, BaseStateToken):
+        remaining = [token.cls.get_root_state()]
+        while remaining:
+            cls = remaining.pop()
+            yield token._state_key(cls)
+            remaining.extend(cls.get_substates())

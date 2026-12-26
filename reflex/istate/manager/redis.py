@@ -34,6 +34,7 @@ from reflex.istate.manager import (
     _dev_hot_reload_active,
     _drop_cached_var_values,
     _save_after_failure,
+    _session_state_keys,
 )
 from reflex.state import BaseState
 from reflex.utils.tasks import ensure_task
@@ -60,11 +61,14 @@ end
 return owner
 """
 
-# Sets a lock's expiration only while it holds the given ID (ARGV[1]) to ARGV[2]
-# milliseconds, so a renewal never keeps another holder's lock alive. Replies
-# with 1 when it did, 0 otherwise.
+# Extends a lock only while it holds ARGV[1]. ARGV[2] is the lock TTL in
+# milliseconds. Optional state keys in KEYS[2:] get the TTL in ARGV[3] while a
+# local lease still has their write-back pending.
 _EXTEND_LOCK_SCRIPT = """
 if redis.call("get", KEYS[1]) == ARGV[1] then
+    for i = 2, #KEYS do
+        redis.call("pexpire", KEYS[i], ARGV[3])
+    end
     return redis.call("pexpire", KEYS[1], ARGV[2])
 end
 return 0
@@ -189,16 +193,18 @@ class OplockFound(Exception):  # noqa: N818
     """Indicates that an opportunistic lock was found."""
 
 
-# KEYS: the lock key, then the state keys. ARGV: the lock id, the state
-# expiration in seconds, then the serialized states in KEYS order. Writes only
-# while the lock is held by ARGV[1], and returns the lock's remaining PTTL, or
-# nil when the lock changed hands or expired and nothing was written.
+# KEYS: the lock key, the keys to write, then the keys to renew. ARGV: the lock
+# id, the session lifetime in seconds, then the payloads for the written keys.
+# Both writes and renewals require the expected lock owner.
 _FENCED_SAVE_SCRIPT = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then
     return nil
 end
-for i = 2, #KEYS do
+for i = 2, #ARGV - 1 do
     redis.call('SET', KEYS[i], ARGV[i + 1], 'EX', ARGV[2])
+end
+for i = #ARGV, #KEYS do
+    redis.call('EXPIRE', KEYS[i], ARGV[2])
 end
 return redis.call('PTTL', KEYS[1])
 """
@@ -612,13 +618,30 @@ class StateManagerRedis(StateManager):
             pickle_state = token.serialize(state)
             writes = [(str(token), pickle_state)] if pickle_state else []
 
+        if lock_id is None and not writes:
+            return
+
+        token_expiration = self.token_expiration
+        renew_session = self._should_renew_session(
+            token, token_expiration, time.monotonic()
+        )
+        written_keys = {key for key, _ in writes}
+        renewals = (
+            [key for key in _session_state_keys(token) if key not in written_keys]
+            if renew_session
+            else []
+        )
+
         if lock_id is None:
-            if writes:
-                pipeline = self.redis.pipeline(transaction=False)
-                for key, pickle_state in writes:
-                    pipeline.set(key, pickle_state, ex=self.token_expiration)
-                await pipeline.execute()
-                self._record_dev_writes(writes)
+            pipeline = self.redis.pipeline(transaction=bool(renewals))
+            for key, pickle_state in writes:
+                pipeline.set(key, pickle_state, ex=token_expiration)
+            for key in renewals:
+                pipeline.expire(key, token_expiration)
+            await pipeline.execute()
+            self._record_dev_writes(writes)
+            if renew_session:
+                self._mark_session_renewed(token, token_expiration, time.monotonic())
             return
 
         event_suffix = (
@@ -635,11 +658,12 @@ class StateManagerRedis(StateManager):
         fenced_save = cast("Callable[..., Awaitable[int | None]]", self.redis.eval)
         pttl = await fenced_save(
             _FENCED_SAVE_SCRIPT,
-            1 + len(writes),
+            1 + len(writes) + len(renewals),
             lock_key,
             *(key for key, _ in writes),
+            *renewals,
             lock_id,
-            self.token_expiration,
+            token_expiration,
             *(pickle_state for _, pickle_state in writes),
         )
         if pttl is None:
@@ -653,6 +677,8 @@ class StateManagerRedis(StateManager):
             )
             raise LockExpiredError(msg)
         self._record_dev_writes(writes)
+        if renew_session:
+            self._mark_session_renewed(token, token_expiration, time.monotonic())
         if (
             isinstance(token, BaseStateToken)
             and token.lock_key not in self._local_leases
@@ -963,7 +989,7 @@ class StateManagerRedis(StateManager):
                 # previous lease's flush), so it gets a full expiration of its
                 # own, unless the lock already expired.
                 if not await self._extend_lock(
-                    redis_lock_key, lock_id, self.lock_expiration
+                    redis_lock_key, lock_id, self.lock_expiration, token=token
                 ):
                     return None
                 # The lease owns the lock from here, with no await left that
@@ -1005,20 +1031,40 @@ class StateManagerRedis(StateManager):
         """
         return f"{token.lock_key}_lock".encode()
 
-    async def _extend_lock(self, lock_key: bytes, lock_id: bytes, px: int) -> bool:
+    async def _extend_lock(
+        self,
+        lock_key: bytes,
+        lock_id: bytes,
+        px: int,
+        *,
+        token: StateToken | None = None,
+    ) -> bool:
         """Set the lock's expiration, if it is still held by the given ID.
 
         Args:
             lock_key: The redis key for the lock.
             lock_id: The ID of the lock.
             px: The new expiration in milliseconds.
+            token: The session to keep alive during a deferred lease write, if any.
 
         Returns:
             True if the lock was extended.
         """
         # redis-py types EVAL arguments as str; the lock key and ID are bytes here.
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-        return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
+        state_keys = list(_session_state_keys(token))
+        ttl = (max(px, self.token_expiration * 1000),) if state_keys else ()
+        return bool(
+            await extend(
+                _EXTEND_LOCK_SCRIPT,
+                1 + len(state_keys),
+                lock_key,
+                *state_keys,
+                lock_id,
+                px,
+                *ttl,
+            )
+        )
 
     async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
         """Try to get a redis lock for a token.
@@ -1660,7 +1706,7 @@ class _Lease:
                     ) + expiration
                 ttl_ms = int((deadline - now) * 1000)
                 if ttl_ms <= 0 or not await manager._extend_lock(
-                    self.redis_lock_key, self.lock_id, ttl_ms
+                    self.redis_lock_key, self.lock_id, ttl_ms, token=self.token
                 ):
                     return
                 # The lock may now expire with the current user's deadline, so

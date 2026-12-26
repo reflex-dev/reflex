@@ -501,6 +501,9 @@ def test_state_manager_memory_read_only_modify(benchmark: BenchmarkFixture):
 
 # How many substates the wide trees hold: a handwritten app and a generated one.
 WIDE_TREE_SIZES = [20, 400]
+WIDE_TREE_CASES = [
+    (backend, count) for backend in ("disk", "redis") for count in WIDE_TREE_SIZES
+]
 
 
 def _wide_tree(count: int) -> tuple[type[BaseState], str]:
@@ -535,31 +538,36 @@ def _wide_tree(count: int) -> tuple[type[BaseState], str]:
 WIDE_TREES = {count: _wide_tree(count) for count in WIDE_TREE_SIZES}
 
 
-@pytest_asyncio.fixture(params=WIDE_TREE_SIZES)
+@pytest_asyncio.fixture(
+    params=WIDE_TREE_CASES,
+    ids=[f"{backend}-{count}" for backend, count in WIDE_TREE_CASES],
+)
 async def wide_tree_modify(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ):
-    """Save every substate of a wide tree through a disk state manager.
+    """Save every substate of a wide tree through a disk or Redis manager.
 
     Args:
-        request: The fixture request carrying the number of substates.
+        request: The fixture request carrying the backend and number of substates.
         monkeypatch: The pytest monkeypatch fixture.
 
     Yields:
         An operation that writes one substate, as an event handler would.
     """
-    root, written_name = WIDE_TREES[request.param]
+    backend, count = request.param
+    root, written_name = WIDE_TREES[count]
     token = BaseStateToken(ident=TOKEN_IDENT, cls=root)
     states_directory = _states_directory()
     monkeypatch.setenv(environment.REFLEX_STATES_WORKDIR.name, str(states_directory))
     try:
-        manager = _make_disk_manager()
+        manager = _make_disk_manager() if backend == "disk" else _make_redis_manager()
         try:
             async with manager.modify_state(token) as state:
                 for substate in state.substates.values():
                     substate.count += 1  # pyright: ignore[reportAttributeAccessIssue]
-            # The root holds no vars of its own, so only the substates are saved.
-            assert len(list(states_directory.iterdir())) == request.param
+            if isinstance(manager, StateManagerDisk):
+                # The root holds no vars, so only the substates are saved.
+                assert len(list(states_directory.iterdir())) == count
 
             async def modify() -> None:
                 async with manager.modify_state(token) as state:
@@ -572,10 +580,10 @@ async def wide_tree_modify(
         shutil.rmtree(states_directory, ignore_errors=True)
 
 
-def test_disk_modify_state_wide_tree(
+def test_state_manager_modify_state_wide_tree(
     wide_tree_modify: AsyncOperation, benchmark_op: AsyncOperationBenchmark
 ):
-    """Benchmark an event writing one substate of a wide, fully saved tree.
+    """Benchmark one changed substate in a wide, fully saved state tree.
 
     Every substate has a file on disk, as in a session that has visited the
     whole app, and each cycle dirties a single one. The work to save it should
