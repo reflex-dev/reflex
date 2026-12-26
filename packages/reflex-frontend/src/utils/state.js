@@ -3,11 +3,11 @@ import io from "socket.io-client";
 import { mergician } from "mergician";
 import env from "$/env.json";
 import Cookies from "universal-cookie";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  UNSAFE_DataRouterContext,
   useLocation,
   useNavigate,
-  useSearchParams,
   useParams,
 } from "react-router";
 import { app, eventLoop } from "$/utils/context-registry";
@@ -182,6 +182,7 @@ const lastLocalStorageWrites = {};
 // pre-seeded in embed mode with the memory router's initial path (see
 // initialEntries in entry.client.embed.js) so events dispatched before the
 // first effect commit don't briefly fall back to the host page's URL.
+/** @type {{ current: { pathname: string, search: string, hash: string } | null }} */
 const locationRef = {
   current: env.MOUNT_TARGET ? { pathname: "/", search: "", hash: "" } : null,
 };
@@ -1373,6 +1374,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
         ? syncLocalStorageEvent(event.payload)
         : event,
       params,
+      event.name === app.on_load_internal_event ? liveRoute(params) : undefined,
     );
     const stream = event[RESULT_STREAM];
     if (stream !== undefined) {
@@ -1403,17 +1405,63 @@ export const applyEvent = async (event, socket, navigate, params) => {
 };
 
 /**
+ * Strip the basename (frontend_path) off a pathname, as React Router does for useLocation.
+ * @param {string} pathname The pathname of a data router location.
+ * @param {string} [basename] The router's basename.
+ * @returns {string} The pathname below the basename, or the given one when it is not below it.
+ */
+const stripBasename = (pathname, basename = "/") => {
+  if (
+    basename === "/" ||
+    !pathname.toLowerCase().startsWith(basename.toLowerCase())
+  ) {
+    return pathname;
+  }
+  const start = basename.endsWith("/") ? basename.length - 1 : basename.length;
+  const next = pathname.charAt(start);
+  return next && next !== "/" ? pathname : pathname.slice(start) || "/";
+};
+
+/**
+ * Route params as the backend takes them, with a splat route's segments as a list.
+ * @param {Record<string, string | undefined>} params The params of a route match.
+ * @returns {Record<string, string | string[] | undefined>} The params to send.
+ */
+const routeParams = ({ "*": splat, ...params }) =>
+  splat ? { ...params, splat: splat.split("/") } : params;
+
+/** Read the data router directly for page loads that can precede React's commit. */
+const liveRoute = (params) => {
+  const router = params.router;
+  if (!router) {
+    return {
+      location: locationRef.current ?? window.location,
+      params: params.current,
+    };
+  }
+  const { location, matches } = router.state;
+  const pathname = stripBasename(location.pathname, router.basename);
+  return {
+    location: { ...location, pathname },
+    params: routeParams(matches.at(-1)?.params ?? {}),
+  };
+};
+
+const routeKey = (location) => location.pathname + (location.search ?? "");
+
+/**
  * Fill in the event's router data from the current location, if missing.
  * @param event The event to send.
- * @param params The params object from useParams
+ * @param params The committed params and optional data router.
+ * @param route The live route for a page load.
  * @returns The same event, with router_data populated.
  */
-const withRouterData = (event, params) => {
+const withRouterData = (event, params, route = undefined) => {
   if (
     event.router_data === undefined ||
     Object.keys(event.router_data).length === 0
   ) {
-    const loc = locationRef.current ?? window.location;
+    const loc = route?.location ?? locationRef.current ?? window.location;
     // React Router's location (mirrored in locationRef) does not observe direct
     // window.history.pushState/replaceState calls (e.g. via rx.call_script), so
     // read the live query string and hash to keep router_data in sync. The
@@ -1421,7 +1469,12 @@ const withRouterData = (event, params) => {
     // frontend_path prefix is not applied twice. In embed mode the host page's
     // window.location is unrelated to the in-widget memory router, so use the
     // mirrored location there.
-    const liveLoc = env.MOUNT_TARGET ? loc : window.location;
+    // During a transition an unmount belongs entirely to the old page.
+    const next = params.router?.state.location;
+    const transitioning = !route && next &&
+      (next.search !== loc.search || next.hash !== loc.hash ||
+        stripBasename(next.pathname, params.router.basename) !== loc.pathname);
+    const liveLoc = env.MOUNT_TARGET || transitioning ? loc : window.location;
     const search = liveLoc.search ?? "";
     const hash = liveLoc.hash ?? "";
     event.router_data = {
@@ -1430,7 +1483,7 @@ const withRouterData = (event, params) => {
     };
     const query = {
       ...Object.fromEntries(new URLSearchParams(search)),
-      ...params.current,
+      ...(route?.params ?? params.current),
     };
     if (query && Object.keys(query).length > 0) {
       event.router_data.query = query;
@@ -1439,8 +1492,7 @@ const withRouterData = (event, params) => {
   return event;
 };
 
-const currentRouteKey = () => {
-  const loc = locationRef.current ?? window.location;
+const currentRouteKey = (loc) => {
   const liveLoc = env.MOUNT_TARGET ? loc : window.location;
   return loc.pathname + (liveLoc.search ?? "");
 };
@@ -1711,8 +1763,15 @@ export const connect = async (
   // endpoint, which only the browser knows once getBackendURL has swapped in
   // the page's host.
   const bootAuth = (first) => (callback) => {
-    const boot_event = withRouterData(app.initialEvents(first)[0], params);
-    bootRoute = currentRouteKey();
+    const route = liveRoute(params);
+    const boot_event = withRouterData(app.initialEvents(first)[0], params, route);
+    bootRoute = currentRouteKey(route.location);
+    // Only a navigation still awaiting commit can queue a duplicate load.
+    const target = routeKey(route.location);
+    currentSocket.pendingHydrate =
+      locationRef.current && target !== routeKey(locationRef.current)
+        ? target
+        : undefined;
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -1968,7 +2027,7 @@ export const connect = async (
     // on_load loads the route current when it is sent. Keep the last queued
     // on_load, after every navigation's storage update, only if the route
     // changed after the auth event was built.
-    let keepOnLoad = bootRoute !== currentRouteKey();
+    let keepOnLoad = bootRoute !== currentRouteKey(liveRoute(params).location);
     for (let i = event_queue.length - 1; i >= 0; i--) {
       if (event_queue[i].name !== app.on_load_internal_event) continue;
       if (keepOnLoad) {
@@ -2505,26 +2564,16 @@ export const useEventLoop = (
   const navigate = useNavigate();
   const paramsR = useParams();
   const prevLocationRef = useRef(location);
-  const [searchParams] = useSearchParams();
   const [connectErrors, setConnectErrors] = useState([]);
-  // A splat route's segments are kept as a list, so the values are not all strings.
-  const params = useRef(
-    /** @type {Record<string, string | string[] | undefined>} */ (paramsR),
-  );
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const params = useRef({ current: routeParams(paramsR), router }).current;
   const mounted = useRef(false);
 
   useEffect(() => {
-    const { "*": splat, ...remainingParams } = paramsR;
-    if (splat) {
-      params.current = { ...remainingParams, splat: splat.split("/") };
-    } else {
-      params.current = remainingParams;
-    }
-  }, [paramsR]);
-
-  useEffect(() => {
     locationRef.current = location;
-  }, [location]);
+    params.current = routeParams(paramsR);
+    params.router = router;
+  }, [router, location, paramsR, params]);
 
   const ensureSocketConnected = useCallback(async () => {
     if (!mounted.current) {
@@ -2728,13 +2777,19 @@ export const useEventLoop = (
     return () => window.removeEventListener("storage", handleStorage);
   });
 
-  const handleNavigationEvents = useRef(false);
-  // Route after the initial page hydration
+  // The initial location is already in prevLocationRef. Back can restore
+  // that same object before React commits an intermediate navigation, so
+  // also observe the new route match and reconcile any in-flight hydrate.
   useEffect(() => {
-    // The first time this effect runs is initial load, so don't handle
-    // any navigation events.
-    if (!handleNavigationEvents.current) {
-      handleNavigationEvents.current = true;
+    const pending = socket.current?.pendingHydrate;
+    if (pending && routeKey(liveRoute(params).location) !== routeKey(location)) {
+      return;
+    }
+    if (!pending && location === prevLocationRef.current) return;
+    if (socket.current) socket.current.pendingHydrate = undefined;
+    if (pending === routeKey(location)) {
+      // CONNECT already ran on_load, even if the hash or history key changed.
+      prevLocationRef.current = location;
       return;
     }
     if (location.state?.fromNotFound) {
@@ -2742,15 +2797,12 @@ export const useEventLoop = (
       // since it was already run when the 404 page was first rendered.
       return;
     }
-    // This will run when the location changes
     if (
-      location.pathname + location.search ===
-      prevLocationRef.current.pathname + prevLocationRef.current.search
+      !pending &&
+      location.hash &&
+      routeKey(location) === routeKey(prevLocationRef.current)
     ) {
-      if (location.hash) {
-        // If the hash is the same, we don't need to do anything.
-        return;
-      }
+      return;
     }
 
     // Equivalent to routeChangeStart - runs when navigation begins
@@ -2764,7 +2816,7 @@ export const useEventLoop = (
 
     // Update the ref
     prevLocationRef.current = location;
-  }, [location, dispatch, addEvents]);
+  }, [location, paramsR, params, dispatch, addEvents]);
 
   return [addEvents, connectErrors];
 };
