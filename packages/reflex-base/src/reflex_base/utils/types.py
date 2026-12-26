@@ -1190,10 +1190,11 @@ def get_attribute_access_type(
         import sqlalchemy
         from sqlalchemy.ext.associationproxy import AssociationProxyInstance
         from sqlalchemy.orm import (
+            MANYTOONE,
             DeclarativeBase,
             Mapped,
             QueryableAttribute,
-            Relationship,
+            RelationshipProperty,
         )
 
         sqlmodel_type = getattr(sys.modules.get("sqlmodel"), "SQLModel", None)
@@ -1218,10 +1219,28 @@ def get_attribute_access_type(
                     return hint
                 if isinstance(descriptor, QueryableAttribute):
                     prop = descriptor.property
-                    if isinstance(prop, Relationship):
+                    if isinstance(prop, RelationshipProperty):
                         type_ = prop.mapper.class_
-                        # TODO: check for nullable?
-                        return list[type_] if prop.uselist else type_ | None
+                        if prop.uselist:
+                            return list[type_]
+                        pairs = prop.local_remote_pairs
+                        if (
+                            prop.direction is MANYTOONE
+                            and pairs
+                            and all(
+                                isinstance(local, sqlalchemy.Column)
+                                and not local.nullable
+                                and local.references(remote)
+                                for local, remote in pairs
+                            )
+                            and prop.primaryjoin.compare(
+                                sqlalchemy.and_(
+                                    *(local == remote for local, remote in pairs)
+                                )
+                            )
+                        ):
+                            return type_
+                        return type_ | None
                 if isinstance(attr, AssociationProxyInstance):
                     return list[
                         get_attribute_access_type(
