@@ -233,10 +233,14 @@ async def state_manager(
                 == SEEDED_VALUE
             )
 
+            if isinstance(manager, StateManagerRedis) and manager._oplock_enabled:
+                await manager._ensure_lock_task_subscribed()
             # One modify cycle leaves the opportunistic locking manager in the
             # steady state it is meant to be measured in: lease held and state
             # cached.
             await _modify_state(manager)
+            if isinstance(manager, StateManagerRedis) and manager._oplock_enabled:
+                assert await manager._get_local_lease(TOKEN.lock_key) is not None
 
             yield manager
         finally:

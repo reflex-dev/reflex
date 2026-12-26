@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import enum
 import gc
+import itertools
 import os
 import time
 import uuid
@@ -763,6 +764,178 @@ async def test_oplock_prunes_idle_state_locks(
     assert state_manager_redis._cached_states_locks == {}
 
 
+async def test_oplock_cached_modifications_let_other_tasks_run(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Other tasks run between back-to-back modifications served from a lease.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 0
+    lease_task = state_manager_redis._local_leases[token.lock_key]
+
+    bystander_steps = 0
+    lock = state_manager_redis._cached_states_locks[token.lock_key].lock
+    locked = []
+
+    async def bystander() -> None:
+        nonlocal bystander_steps
+        while True:
+            bystander_steps += 1
+            locked.append(lock.locked())
+            await asyncio.sleep(0)
+
+    bystander_task = asyncio.create_task(bystander())
+    steps_seen = []
+    for index in range(1, 11):
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = index
+            steps_seen.append(bystander_steps)
+    bystander_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await bystander_task
+
+    assert state_manager_redis._local_leases[token.lock_key] is lease_task
+    ran_in_between = [
+        later > earlier for earlier, later in itertools.pairwise(steps_seen)
+    ]
+    assert ran_in_between == [True] * 9
+    assert not any(locked)
+
+
+async def test_failed_cached_edit_releases_lock_and_wakes_waiter(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """A failed cached edit ends its handoff and wakes the next waiter.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with manager.modify_state(token) as state:
+        state.count = 1
+
+    key = manager._lock_key(token)
+    async with manager._lock_waiter(key) as first, manager._lock_waiter(key) as second:
+        with pytest.raises(RuntimeError, match=r"^edit failed$"):
+            async with manager.modify_state(token):
+                assert token.lock_key in manager._cached_state_users_since
+                msg = "edit failed"
+                raise RuntimeError(msg)
+
+        assert token.lock_key not in manager._cached_state_users_since
+        assert not manager._cached_states_locks[token.lock_key].lock.locked()
+        assert first.is_set()
+        assert not second.is_set()
+
+
+async def test_cancelled_substate_fetch_releases_cached_lock(
+    state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Cancellation during cache acquisition must leave the lease usable.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    await _subscribed(manager)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=SubState1)
+    async with manager.modify_state(token) as state:
+        assert SubState2.get_name() not in state.substates
+
+    lock = manager._cached_states_locks[token.lock_key]
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            manager, "get_state", AsyncMock(side_effect=asyncio.CancelledError)
+        )
+        with pytest.raises(asyncio.CancelledError):
+            async with manager.modify_state(token.with_cls(SubState2)):
+                pytest.fail("The cancelled edit must not start")
+
+    assert not lock.lock.locked()
+    assert lock.users == 0
+    assert token.lock_key not in manager._cached_state_users_since
+    async with manager.modify_state(token.with_cls(SubState2)) as state:
+        assert SubState2.get_name() in state.substates
+
+
+async def test_oplock_cancel_before_cached_edit(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Cancellation queued before a cached edit prevents the write.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 1
+    lease = state_manager_redis._local_leases[token.lock_key]
+
+    async def edit() -> None:
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = 2
+
+    task = asyncio.create_task(edit())
+    asyncio.get_running_loop().call_soon(task.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    async with state_manager_redis.modify_state(token) as state:
+        assert isinstance(state, root_state)
+        assert state.count == 1
+    assert state_manager_redis._local_leases[token.lock_key] is lease
+
+
+async def test_oplock_lease_ends_during_back_to_back_modifications(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """A lease ends on its hold time while its token is modified back to back.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = 50
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 1
+    lease_task = state_manager_redis._local_leases[token.lock_key]
+
+    loop = asyncio.get_running_loop()
+    give_up_at = loop.time() + 2
+    count = 1
+    while not lease_task.done() and loop.time() < give_up_at:
+        count += 1
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = count
+
+    assert lease_task.done()
+    assert not lease_task.cancelled()
+
+
 @pytest.mark.asyncio
 async def test_cached_state_lock_stays_registered_while_used():
     """Keep a lock registered through a cancelled waiter and a release, until its last user exits."""
@@ -1247,6 +1420,14 @@ async def test_oplock_immediate_cancel(
     lease_task = await task
     await asyncio.wait({lease_task})
     await asyncio.gather(*state_manager_redis._lease_cleanups)
+    assert lease_task.cancelled()
+
+    # The canceller ran before the cancelled lease served anything, so the
+    # modification took the lock again once that lease released it.
+    serving_lease = state_manager_redis._local_leases[token]
+    assert serving_lease is not lease_task
+    serving_lease.cancel()
+    await asyncio.wait({serving_lease})
 
     assert await state_manager_redis._get_local_lease(token) is None
     assert token not in state_manager_redis._cached_states_locks
