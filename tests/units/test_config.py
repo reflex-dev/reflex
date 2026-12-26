@@ -1235,7 +1235,46 @@ def test_get_config_reuses_rxconfig_imported_through_symlink(
     rxconfig = importlib.import_module("rxconfig")
 
     with RegistrationContext():
-        assert reflex_base.config.get_config() is rxconfig.config
+        config = reflex_base.config.get_config()
+
+    assert sys.modules["rxconfig"] is rxconfig
+    assert config is not rxconfig.config
+    assert config.app_name == "linked"
+
+
+def test_imported_rxconfig_config_is_copied_per_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Changing one context's config does not affect another or rxconfig.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("shared"))
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext():
+        first = reflex_base.config.get_config()
+        first.frontend_port = 1234
+    with RegistrationContext():
+        second = reflex_base.config.get_config()
+
+    assert first is not second
+    assert first is not rxconfig.config
+    assert second is not rxconfig.config
+    assert second.frontend_port != 1234
+    assert rxconfig.config.frontend_port != 1234
+    # _set_persistent mutates this set in place, so it must not be shared.
+    assert (
+        first._non_default_attributes
+        is not rxconfig.config._non_default_attributes
+    )
+    assert second._non_default_attributes is not first._non_default_attributes
 
 
 def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
