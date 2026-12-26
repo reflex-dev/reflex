@@ -1043,7 +1043,10 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
         forwarded_unchanged = (
             forwarded_args is not None
             and len(args) == len(forwarded_args)
-            and all(arg is forwarded for arg, forwarded in zip(args, forwarded_args))
+            and all(
+                arg is forwarded
+                for arg, forwarded in zip(args, forwarded_args, strict=True)
+            )
         )
         already_parsed = forwarded_unchanged and (
             current_primary_spec is primary_spec
@@ -1057,7 +1060,10 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
             check_fn_match_arg_spec(primary_spec, parameters, input_args)
             positional_count = sum(
                 parameter.kind
-                in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
                 for parameter in parameters.values()
             )
             if not any(
@@ -1101,8 +1107,7 @@ def _event_handler_output_spec(args_spec: Any, infer_values: bool = True) -> Any
     elif infer_values:
         parsed_args, _ = parse_args_spec(args_spec)
         output_types = tuple(
-            arg._var_type if isinstance(arg, Var) else type(arg)
-            for arg in parsed_args
+            arg._var_type if isinstance(arg, Var) else type(arg) for arg in parsed_args
         )
     else:
         output_types = tuple(
