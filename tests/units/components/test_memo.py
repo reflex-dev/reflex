@@ -43,7 +43,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
 from reflex_base.utils import format as format_utils
-from reflex_base.utils.exceptions import ReflexError
+from reflex_base.utils.exceptions import EventFnArgMismatchError, ReflexError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var
@@ -2041,6 +2041,37 @@ def test_memo_output_spec_does_not_run_unused_fallback_or_assume_var_result():
     values, _ = parse_args_spec(literal_result)
     assert len(values) == 1
     assert values[0]._var_type is str
+
+
+
+def test_memo_placeholder_validates_required_spec_args():
+    """A placeholder must not silently accept fewer values than its spec needs."""
+    def two_values(first: rx.Var[str], second: rx.Var[str]) -> tuple[rx.Var[str], rx.Var[str]]:
+        return (first, second)
+
+    placeholder = _event_handler_placeholder("onChangeRxMemo", two_values)
+    with pytest.raises(EventFnArgMismatchError):
+        placeholder(Var(_js_expr="only_one", _var_type=str))
+
+
+def test_memo_placeholder_converts_literal_for_var_only_spec():
+    """Body-supplied Python literals are converted before spec operations."""
+    def uppercase(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+        return (value.to(str).upper(),)
+
+    placeholder = _event_handler_placeholder("onChangeRxMemo", uppercase)
+    placeholder("literal")
+
+
+def test_memo_output_spec_uses_annotated_type_not_runtime_form_data_type():
+    """The documented event output annotation controls the forwarded value type."""
+    def form_spec() -> tuple[rx.Var[dict[str, str]]]:
+        return (rx.event.FORM_DATA,)
+
+    output_spec = _event_handler_output_spec(form_spec)
+    parsed, _ = parse_args_spec(output_spec)
+    assert len(parsed) == 1
+    assert parsed[0]._var_type == dict[str, str]
 
 
 def test_var_returning_memo_rejects_event_handler():
