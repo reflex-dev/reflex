@@ -9,6 +9,7 @@ class StateManagerMode(str, Enum):
     DISK = "disk"
     MEMORY = "memory"
     REDIS = "redis"
+    POSTGRES = "postgres"
 
 
 FIELD_MARKER = "_rx_state_"

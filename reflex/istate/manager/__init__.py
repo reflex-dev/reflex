@@ -15,7 +15,7 @@ from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.event import Event
 from reflex_base.state.token import TOKEN_TYPE, StateToken
-from reflex_base.utils.exceptions import InvalidStateManagerModeError
+from reflex_base.utils.exceptions import ConfigError, InvalidStateManagerModeError
 from typing_extensions import ReadOnly, Unpack, deprecated
 
 from reflex.utils import console, prerequisites
@@ -64,10 +64,11 @@ class StateManager(ABC):
         """Create a new state manager.
 
         Returns:
-            The state manager (either disk, memory or redis).
+            The disk, memory, Redis or PostgreSQL state manager.
 
         Raises:
             InvalidStateManagerModeError: If the state manager mode is invalid.
+            ConfigError: If the PostgreSQL state manager cannot be configured.
         """
         config = get_config()
         if (
@@ -95,7 +96,21 @@ class StateManager(ABC):
                     lock_expiration=config.redis_lock_expiration,
                     lock_warning_threshold=config.redis_lock_warning_threshold,
                 )
-        msg = f"Expected one of: DISK, MEMORY, REDIS, got {config.state_manager_mode}"
+        if config.state_manager_mode == constants.StateManagerMode.POSTGRES:
+            try:
+                from reflex.istate.manager.postgres import StateManagerPostgres
+            except ModuleNotFoundError as err:
+                if err.name != "sqlalchemy":
+                    raise
+                msg = "Install reflex[db] to use the postgres state manager."
+                raise ConfigError(msg) from err
+
+            return StateManagerPostgres(
+                url=config.postgres_state_url,
+                app_name=config.app_name,
+                token_expiration=config.postgres_token_expiration,
+            )
+        msg = f"Expected one of: DISK, MEMORY, REDIS, POSTGRES, got {config.state_manager_mode}"
         raise InvalidStateManagerModeError(msg)
 
     @staticmethod

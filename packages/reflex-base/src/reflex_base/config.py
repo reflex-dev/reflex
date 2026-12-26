@@ -192,6 +192,8 @@ class BaseConfig:
         redis_lock_expiration: Maximum expiration lock time for redis state manager.
         redis_lock_warning_threshold: Maximum lock time before warning for redis state manager.
         redis_token_expiration: Token expiration time for redis state manager.
+        postgres_state_url: PostgreSQL URL used by the postgres state manager.
+        postgres_token_expiration: Idle state expiration in seconds for the postgres state manager.
         session_token_ttl: Browser session lifetime in seconds, defaulting to seven days.
         session_token_refresh_interval: Session age in seconds before refreshing the cookie. None uses half the session TTL.
         session_token_max_age: Seconds after a browser session is first issued when renewal stops and the session ends, defaulting to seven days.
@@ -278,6 +280,10 @@ class BaseConfig:
     redis_lock_warning_threshold: int = constants.Expiration.LOCK_WARNING_THRESHOLD
 
     redis_token_expiration: int = constants.Expiration.TOKEN
+
+    postgres_state_url: str | None = None
+
+    postgres_token_expiration: int = constants.Expiration.TOKEN
 
     session_token_ttl: int = 7 * 24 * 60 * 60  # Seven days, in seconds.
 
@@ -573,6 +579,13 @@ class Config(BaseConfig):
             and not self.redis_url
         ):
             msg = f"{self._prefixes[0]}REDIS_URL is required when using the redis state manager."
+            raise ConfigError(msg)
+
+        if (
+            self.state_manager_mode == constants.StateManagerMode.POSTGRES
+            and not self.postgres_state_url
+        ):
+            msg = f"{self._prefixes[0]}POSTGRES_STATE_URL is required when using the postgres state manager."
             raise ConfigError(msg)
 
         allowed_color_modes = constants.LiteralColorMode.__args__

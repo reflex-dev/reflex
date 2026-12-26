@@ -134,6 +134,34 @@ both versions, or a rollback to 0.9 against the same store, resets the sessions
 that reach the older instance. Upgrade every instance of an app together, and
 clear the store (or point the app at a fresh one) when rolling back.
 
+### Share client state through PostgreSQL
+
+Self-hosted apps can opt into storing Reflex's per-client state in PostgreSQL.
+Install `reflex[db]` and `psycopg[binary]`, then set these environment variables
+on every backend worker. Supply the URL from your secret store.
+
+```bash
+export REFLEX_STATE_MANAGER_MODE=postgres
+export REFLEX_POSTGRES_STATE_URL=postgresql://user:password@db.example.com/reflex
+```
+
+Reflex uses the `reflex_client_state` table in the connection's default schema.
+The database role needs permission to create the table and index on first use
+and read, insert, update, and delete their state rows. Use the same URL and app
+name across workers. Give deployments that should have independent client state
+separate databases, schemas, or app names. Restrict writes to the state table to
+trusted backend roles because Reflex deserializes Python state from it.
+
+Updates to the same client state run in a transaction with a row lock. State
+expires after an hour without a write by default. Change this with
+`REFLEX_POSTGRES_TOKEN_EXPIRATION`, in seconds. Workers periodically remove
+expired rows. Keep workers on the same app build so they can read each other's
+serialized state.
+
+This setting shares stored state between workers. Forwarding socket messages to
+clients on other workers and detecting duplicate tabs across workers still use
+Redis.
+
 ### Reverse Proxy and WebSockets
 
 ````md guide-callout warning
