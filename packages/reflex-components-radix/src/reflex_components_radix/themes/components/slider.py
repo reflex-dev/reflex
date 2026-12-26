@@ -7,6 +7,7 @@ from typing import Literal
 
 from reflex_base.components.component import Component, field
 from reflex_base.event import EventHandler, passthrough_event_spec
+from reflex_base.style import Style
 from reflex_base.utils.types import typehint_issubclass
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
@@ -98,7 +99,8 @@ class Slider(RadixThemesComponent):
             The component.
         """
         default_value = props.pop("default_value", [50])
-        width = props.pop("width", "100%")
+        has_width = "width" in props
+        width = props.pop("width", None)
 
         if isinstance(default_value, Var):
             if typehint_issubclass(default_value._var_type, int | float):
@@ -107,11 +109,13 @@ class Slider(RadixThemesComponent):
         elif isinstance(default_value, (int, float)):
             default_value = [default_value]
 
-        style = props.setdefault("style", {})
-        style.update({
-            "width": width,
-        })
-        return super().create(*children, default_value=default_value, **props)
+        component = super().create(*children, default_value=default_value, **props)
+        if has_width:
+            # A new Style, so that the hooks of a replaced value are dropped too.
+            component.style = Style({**component.style, "width": width})
+        else:
+            component.style = Style({"width": "100%"}) | component.style
+        return component
 
 
 slider = Slider.create

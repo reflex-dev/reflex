@@ -68,14 +68,16 @@ class Progress(RadixThemesComponent):
         Returns:
             The Progress Component.
         """
-        props.setdefault("width", "100%")
         if "fill_color" in props:
             color = props.get("fill_color", "")
             style = props.get("style", {})
             style = style | cls._color_selector(color)
             props["style"] = style
 
-        return super().create(*children, **props)
+        component = super().create(*children, **props)
+        if "width" not in props:
+            component.style = Style({"width": "100%"}) | component.style
+        return component
 
 
 progress = Progress.create
