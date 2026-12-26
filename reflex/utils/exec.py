@@ -462,13 +462,21 @@ def get_routes_manifest_router() -> Callable[[str], str | None] | None:
     return get_router(routes)
 
 
-def get_frontend_mount(router: Callable[[str], str | None] | None = None):
+def get_frontend_mount(
+    router: Callable[[str], str | None] | None = None,
+    html_transformer: Any = None,
+    should_transform_html: Callable[[str, bool], bool] | None = None,
+):
     """Get a Starlette Mount for the compiled frontend static files.
 
     Args:
         router: Optional route matcher (e.g. ``app.router``) used to serve
             routable SPA paths with status 200 instead of 404. When None, a
             matcher is built from the compiled routes manifest if present.
+        html_transformer: Optional async callback to inject page metadata into
+            served HTML responses.
+        should_transform_html: Optional predicate indicating whether a matched
+            route needs HTML metadata transformation.
 
     Returns:
         A Mount serving the compiled frontend static files.
@@ -500,6 +508,8 @@ def get_frontend_mount(router: Callable[[str], str | None] | None = None):
             html=True,
             encodings=config.frontend_compression_formats,
             router=router,
+            html_transformer=html_transformer,
+            should_transform_html=should_transform_html,
         ),
         name="frontend",
     )

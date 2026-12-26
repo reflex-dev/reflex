@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def page(
     route: str | None = None,
     title: str | Var | None = None,
-    image: str | None = None,
+    image: str | Var | None = None,
     description: str | Var | None = None,
     meta: list[Any] | None = None,
     script_tags: list[Any] | None = None,
@@ -59,7 +59,7 @@ def page(
             kwargs["route"] = route
         if is_page_meta_set(title):
             kwargs["title"] = title
-        if image:
+        if is_page_meta_set(image):
             kwargs["image"] = image
         if is_page_meta_set(description):
             kwargs["description"] = description
@@ -125,7 +125,7 @@ class PageNamespace(metaclass=PageNamespaceMeta):
         cls,
         route: str | None = None,
         title: str | Var | None = None,
-        image: str | None = None,
+        image: str | Var | None = None,
         description: str | Var | None = None,
         meta: list[Any] | None = None,
         script_tags: list[Any] | None = None,

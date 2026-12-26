@@ -232,3 +232,68 @@ def get_router(routes: list[str]) -> Callable[[str], str | None]:
         return None
 
     return get_route
+
+
+@functools.lru_cache(maxsize=256)
+def _compile_param_regex(route: str) -> tuple[re.Pattern[str], tuple[str, ...]]:
+    """Compile a regex with named capture groups for a route's dynamic params.
+
+    Args:
+        route: The route pattern (e.g. ``"/page/[slug]"``).
+
+    Returns:
+        A tuple of ``(compiled_regex, splat_param_names)``.
+    """
+    if route == "index" or route == "/":
+        return re.compile(r"^/?$", re.IGNORECASE | re.ASCII), ()
+
+    path_parts = route.removeprefix("/").removesuffix("/").split("/")
+    regex_parts: list[str] = []
+    splat_params: list[str] = []
+    for part in path_parts:
+        if part == constants.RouteRegex.SPLAT_CATCHALL:
+            splat_params.append("splat")
+            regex_parts.append(r"(?:/(?P<splat>.*))?")
+            break
+        if optional_arg := constants.RouteRegex.OPTIONAL_ARG.match(part):
+            name = optional_arg.group(1)
+            regex_parts.append(rf"(?:/(?P<{name}>[^/]+))?")
+        elif arg := constants.RouteRegex.ARG.match(part):
+            name = arg.group(1)
+            regex_parts.append(rf"/(?P<{name}>[^/]*)")
+        else:
+            regex_parts.append(re.escape("/" + part))
+
+    pattern = "^" + "".join(regex_parts) + "/?$"
+    return re.compile(pattern, re.IGNORECASE | re.ASCII), tuple(splat_params)
+
+
+def extract_route_params(route: str, path: str) -> dict[str, str | list[str]]:
+    """Extract dynamic route parameter values from a request path.
+
+    Args:
+        route: The matched route pattern (e.g. ``"/page/[slug]"``).
+        path: The request path relative to ``frontend_path`` (e.g. ``"/page/hello"``).
+
+    Returns:
+        A mapping of parameter names to their matched string or segment-list values.
+    """
+    normalized = "/" + path.removeprefix("/").removesuffix("/")
+    if normalized == "/index":
+        normalized = "/"
+    pattern, splat_params = _compile_param_regex(route)
+    match = pattern.fullmatch(normalized)
+    if match is None:
+        return {}
+
+    params: dict[str, str | list[str]] = {}
+    splat_set = set(splat_params)
+    for name, value in match.groupdict().items():
+        if value is None:
+            continue
+        if name in splat_set:
+            if value:
+                params[name] = value.split("/")
+        else:
+            params[name] = value
+    return params

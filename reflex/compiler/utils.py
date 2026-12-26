@@ -1160,7 +1160,7 @@ def get_memo_module_path(segments: tuple[str, ...]) -> str:
 def add_meta(
     page: Component,
     title: str | Var,
-    image: str,
+    image: str | Var,
     meta: Sequence[Mapping[str, Any] | Component],
     description: str | Var | None = None,
 ) -> Component:

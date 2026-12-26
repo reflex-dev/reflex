@@ -532,3 +532,74 @@ def test_file_response_picks_the_sidecar_outside_get_response(tmp_path: Path):
     assert isinstance(response, FileResponse)
     assert response.path == str(tmp_path / "app.js.gz")
     assert response.headers["content-encoding"] == "gzip"
+
+
+def test_conditional_requests_preserved_when_transformer_returns_none_or_non_html(
+    tmp_path: Path,
+):
+    """Omitting should_transform_html preserves 304 when transformer returns None or file is non-HTML."""
+    from starlette.applications import Starlette
+    from starlette.routing import Mount
+    from starlette.testclient import TestClient
+
+    about_dir = tmp_path / "about"
+    about_dir.mkdir()
+    (about_dir / "index.html").write_text(
+        "<html><head><title>About</title></head><body>About</body></html>",
+        encoding="utf-8",
+    )
+    (tmp_path / "data.txt").write_text("plain text payload", encoding="utf-8")
+
+    transformer_calls: list[str] = []
+
+    async def noop_transformer(
+        request_path: str,
+        matched_route: str,
+        html_text: str,
+        scope,
+        is_fallback: bool,
+    ) -> str | None:
+        await anyio.lowlevel.checkpoint()
+        transformer_calls.append(request_path)
+        return None
+
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path,
+        html=True,
+        router=lambda p: p if p in ("/about/", "/about", "/data.txt") else None,
+        html_transformer=noop_transformer,
+    )
+    client = TestClient(Starlette(routes=[Mount("/", app=static_files)]))
+
+    about_base = client.get("/about/")
+    assert about_base.status_code == 200
+    assert transformer_calls == ["/about"]
+
+    about_etag_304 = client.get(
+        "/about/", headers={"If-None-Match": about_base.headers["etag"]}
+    )
+    assert about_etag_304.status_code == 304
+
+    about_mod_304 = client.get(
+        "/about/",
+        headers={"If-Modified-Since": about_base.headers["last-modified"]},
+    )
+    assert about_mod_304.status_code == 304
+
+    # Matched non-HTML file never invokes transformer and preserves 304 conditional caching.
+    calls_before_txt = len(transformer_calls)
+    txt_base = client.get("/data.txt")
+    assert txt_base.status_code == 200
+    assert len(transformer_calls) == calls_before_txt
+
+    txt_etag_304 = client.get(
+        "/data.txt", headers={"If-None-Match": txt_base.headers["etag"]}
+    )
+    assert txt_etag_304.status_code == 304
+    assert len(transformer_calls) == calls_before_txt
+
+    txt_mod_304 = client.get(
+        "/data.txt", headers={"If-Modified-Since": txt_base.headers["last-modified"]}
+    )
+    assert txt_mod_304.status_code == 304
+    assert len(transformer_calls) == calls_before_txt
