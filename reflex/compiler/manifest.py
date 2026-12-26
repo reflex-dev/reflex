@@ -78,6 +78,21 @@ def _pairs(value: object) -> bool:
     )
 
 
+def _named_items(value: object) -> bool:
+    """Check entries that the compiler looks up by their first element, a name.
+
+    Args:
+        value: Decoded JSON field.
+
+    Returns:
+        True for an array of pairs, each starting with a string.
+    """
+    return isinstance(value, list) and all(
+        isinstance(item, list) and len(item) == 2 and _strings(item[:1])
+        for item in value
+    )
+
+
 def _mapping(value: object, kind: type = str) -> bool:
     """Check values of an object whose keys are strings by JSON construction.
 
@@ -157,7 +172,7 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
                 and all(
                     len(groups) == 3
                     and all(_pairs(group) for group in groups[:2])
-                    and _strings(groups[2])
+                    and _named_items(groups[2])
                     for groups in added["schema"].values()
                 )
                 and all(_strings(names) for names in added["evaluated"].values())

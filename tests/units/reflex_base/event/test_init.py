@@ -1,5 +1,6 @@
 """Tests for trigger-argument placeholders, the event chains built on them, and event specs."""
 
+import functools
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -394,6 +395,74 @@ def test_a_callable_with_a_required_keyword_only_parameter_is_rejected() -> None
         "before the `*` so it takes one of the trigger's arguments.\n"
         "See https://reflex.dev/docs/events/event-arguments/"
     )
+
+
+def _with_db(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Supply a handler's ``db`` argument, as a decorator below ``@rx.event`` can.
+
+    Args:
+        fn: The handler function, taking ``db``.
+
+    Returns:
+        The wrapper, which takes any keyword.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(self: Any, **kwargs: Any) -> Any:
+        return fn(self, db="db", **kwargs)
+
+    return wrapper
+
+
+@_with_db
+def _handler_given_its_db(self: Any, db: str, count: int):
+    """Take a ``db`` that the decorator supplies."""
+
+
+def _positional_only(self: Any, a: int = 1, /, **kwargs: Any):
+    """Accept a keyword even if it shares a positional-only name."""
+
+
+def _keyword_only(self: Any, *, a: int, b: int = 0):
+    """Take keyword-only arguments."""
+
+
+def _with_kwargs(self: Any, a: int, **kwargs: Any):
+    """Take any keyword besides ``a``."""
+
+
+def _state_by_position_only(self: Any, /, **kwargs: Any):
+    """Take any keyword, ``self`` too, as the state is passed by position."""
+
+
+def _varargs(*args: Any, b: int):
+    """Take the state in ``args``."""
+
+
+@pytest.mark.parametrize(
+    ("fn", "payload"),
+    [
+        (lambda self, a, b=1: None, {"a": 1}),
+        (_keyword_only, {"a": 1}),
+        (_positional_only, {"a": 1}),
+        (_with_kwargs, {"a": 1, "extra": 2}),
+        (_state_by_position_only, {"self": 1}),
+        (_varargs, {"b": 1}),
+        (_handler_given_its_db, {"count": 1}),
+    ],
+)
+def test_payload_signature_accepts_valid_calls(
+    fn: Callable[..., Any],
+    payload: dict[str, int],
+):
+    """The processor binds valid calls to the wrapper that receives them.
+
+    Args:
+        fn: The registered handler function.
+        payload: A valid payload for the function.
+    """
+    EventHandler(fn=fn)._payload_signature.bind(None, **payload)
+    fn(None, **payload)
 
 
 class ForwardingState(rx.State):

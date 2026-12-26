@@ -2047,6 +2047,9 @@ async def _post_failing_upload(
     handler: str,
     token: str,
     processor: BaseStateEventProcessor,
+    *,
+    state: type[BaseState] = FileUploadState,
+    in_background: bool = False,
 ) -> tuple[httpx2.Response, list[tuple[Exception, list[str]]]]:
     """POST an upload to a failing handler through a real ASGI app.
 
@@ -2054,18 +2057,23 @@ async def _post_failing_upload(
     server would otherwise log a second time.
 
     Args:
-        handler: The FileUploadState handler to upload to.
+        handler: The handler of the state to upload to.
         token: The client token.
         processor: The event processor serving the upload.
+        state: The state of the handler.
+        in_background: Whether the handler runs in the background, so it
+            fails after the upload was answered; its report is awaited.
 
     Returns:
         The response, and each exception the backend exception handler
         received, with the names of its traceback's frames at that time.
     """
     handled: list[tuple[Exception, list[str]]] = []
+    reported = asyncio.Event()
 
     def _handle(ex: Exception) -> None:
         handled.append((ex, [f.name for f in traceback.extract_tb(ex.__traceback__)]))
+        reported.set()
 
     processor.backend_exception_handler = _handle
     api = Starlette(
@@ -2081,10 +2089,12 @@ async def _post_failing_upload(
             files=[("files", ("a.txt", b"data", "text/plain"))],
             headers={
                 "reflex-client-token": token,
-                "reflex-event-handler": f"{FileUploadState.get_full_name()}.{handler}",
+                "reflex-event-handler": f"{state.get_full_name()}.{handler}",
             },
         )
     await processor.join()
+    if in_background:
+        await asyncio.wait_for(reported.wait(), 2)
     return response, handled
 
 
@@ -2137,6 +2147,56 @@ async def test_upload_handler_error_after_update_ends_stream_with_error_frame(
     ((error, frames),) = handled
     assert isinstance(error, OSError)
     assert "yield_then_fail_upload" in frames
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", ["buffered", "streamed"])
+async def test_stale_upload_reaches_the_backend_exception_handler(
+    token: str,
+    forked_registration_context: RegistrationContext,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    handler: str,
+):
+    """An upload without an argument its handler now requires fails the handler's call.
+
+    A page built before the handler gained the parameter sends one. Unlike a
+    socket event, the upload is not refused: it is one action of its user, who
+    must see it fail, so the TypeError reaches the backend exception handler,
+    on the buffered and the streaming path alike.
+
+    Args:
+        token: a Token.
+        forked_registration_context: The registration context the state joins.
+        attached_mock_base_state_event_processor: The event processor serving the upload.
+        handler: The handler uploaded to, buffered or streaming.
+    """
+
+    class StaleUploadState(State):
+        @rx.event
+        async def buffered(self, files: list[rx.UploadFile], count: int):
+            pass
+
+        @rx.event(background=True)
+        async def streamed(self, chunk_iter: rx.UploadChunkIterator, count: int):
+            async for _ in chunk_iter:
+                pass
+
+    response, handled = await _post_failing_upload(
+        handler,
+        token,
+        attached_mock_base_state_event_processor,
+        state=StaleUploadState,
+        in_background=handler == "streamed",
+    )
+    if handler == "buffered":
+        assert (response.status_code, response.text) == (
+            500,
+            "The upload handler raised an exception.",
+        )
+    qualname = StaleUploadState.event_handlers[handler].fn.__qualname__
+    assert [(type(error), str(error)) for error, _ in handled] == [
+        (TypeError, f"{qualname}() missing 1 required positional argument: 'count'")
+    ]
 
 
 async def _raise_queue_shut_down(  # noqa: RUF029
@@ -6940,10 +7000,12 @@ async def test_on_event_uses_connect_time_router_data(
 
     enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
     enqueue_mock.assert_called_once()
-    assert (
-        enqueue_mock.call_args.kwargs["session_token"]
-        is event_namespace._sessions["sid1"].session
-    )
+    # The client built the payload, so the handler's parameters are checked.
+    assert enqueue_mock.call_args.kwargs == {
+        "request_id": None,
+        "session_token": event_namespace._sessions["sid1"].session,
+        "_from_client": True,
+    }
     enqueued_token, event = enqueue_mock.call_args[0]
     assert enqueued_token == token
     assert event.router_data[constants.RouteVar.CLIENT_TOKEN] == token
@@ -8443,8 +8505,8 @@ async def test_on_event_uses_frontend_traceparent(otel_exporter):
     }
     seen: list = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):
-        assert session_token is None
+    async def enqueue(token, event, request_id=None, *, session_token, _from_client):
+        assert (session_token, _from_client) == (None, True)
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()
@@ -8475,7 +8537,7 @@ def _request_id_namespace() -> tuple[EventNamespace, list[tuple[Event, Any]]]:
     }
     seen: list[tuple[Event, Any]] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, **_):  # noqa: RUF029
         seen.append((event, request_id))
         return unittest.mock.Mock()
 
@@ -8505,7 +8567,7 @@ async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
     ns._warn_dropped_results = True
     futures: list[unittest.mock.Mock] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, **_):  # noqa: RUF029
         futures.append(unittest.mock.Mock())
         return futures[-1]
 

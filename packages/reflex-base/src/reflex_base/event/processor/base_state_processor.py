@@ -42,9 +42,14 @@ from reflex_base.event.processor.event_processor import (
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    EventHandlerTypeError,
+    EventPayloadMismatchError,
+)
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
-from reflex_base.utils.format import format_event_handler
+from reflex_base.utils.format import format_event_handler, sanitize_client_log_value
+from reflex_base.utils.log import dedupe_once
 from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import Unset, is_non_string_sequence
 from reflex_base.vars import Var
@@ -513,6 +518,47 @@ def _transform_event_payload(
     return transformed
 
 
+def _report_payload_error(handler: EventHandler, message: str, error: Exception) -> str:
+    """Log a payload failure once per handler and category, with details at debug.
+
+    Args:
+        handler: Handler receiving the payload.
+        message: Description of the failure.
+        error: Error containing potentially untrusted client data.
+
+    Returns:
+        The sanitized failure description.
+    """
+    name = handler.fn.__qualname__
+    detail = f"{message} {name}: {sanitize_client_log_value(error)}"
+    logger.debug(detail)
+    if dedupe_once((message, handler.fn.__module__, name)):
+        logger.warning(detail)
+    return detail
+
+
+def _refuse_unbindable_payload(
+    handler: EventHandler, payload: Mapping[str, Any]
+) -> EventPayloadMismatchError | None:
+    """Check the same call the processor makes, with the state passed positionally.
+
+    Args:
+        handler: The registered handler.
+        payload: Arguments supplied by the browser.
+
+    Returns:
+        An error for the client if the payload cannot be bound.
+    """
+    signature = handler._payload_signature
+    try:
+        signature.bind(None, **payload)
+    except TypeError as error:
+        return EventPayloadMismatchError(
+            _report_payload_error(handler, "Invalid event payload for handler", error)
+        )
+    return None
+
+
 def _prepare_event_payload(
     handler: EventHandler, payload: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -535,8 +581,8 @@ def _prepare_event_payload(
             type_hints = types.get_type_hints(handler.fn)
         return _transform_event_payload(payload, type_hints)
     except Exception as ex:
-        logger.warning(
-            f"Error transforming event payload for handler {handler.fn.__qualname__}: {ex}"
+        _report_payload_error(
+            handler, "Error transforming event payload for handler", ex
         )
         return {arg: form_data_as_dict(value) for arg, value in payload.items()}
 
@@ -1240,6 +1286,21 @@ class BaseStateEventProcessor(EventProcessor):
 
             if needs_to_rehydrate:
                 await self._rehydrate(root_state)
+
+            # A frontend built for other parameters, or a script, can send a
+            # payload the handler cannot be called with over the socket, once
+            # per click. Other payloads are not checked: the call's TypeError
+            # reaches the backend exception handler, for a bug in backend code
+            # or for a single upload, whose user must see it fail.
+            if entry._from_client:
+                refused = _refuse_unbindable_payload(
+                    registered_handler.handler, event.payload
+                )
+                if refused is not None:
+                    await _flush_failed_handler(
+                        root_state, registered_handler.handler.fn.__qualname__
+                    )
+                    raise refused
 
             # Process non-background events while holding the lock.
             if not registered_handler.handler.is_background:

@@ -64,6 +64,25 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
             )
             for field in ("schema", "evaluated")
         ],
+        # A handler recorded by its name alone, without its parameters.
+        (
+            "pages.a.added_members",
+            {
+                "initial_state": {},
+                "client_storage": {},
+                "schema": {"state": [[], [], ["set_value"]]},
+                "evaluated": {},
+            },
+        ),
+        (
+            "pages.a.added_members",
+            {
+                "initial_state": {},
+                "client_storage": {},
+                "schema": {"state": [[], [], [["set\0value", []]]]},
+                "evaluated": {},
+            },
+        ),
         ("pages.a.dynamic_claims", [["state"]]),
         ("pages.a.declared", {"digest": None, "files": []}),
         ("pages.a.observed", {"dir:bad\0path": "digest"}),

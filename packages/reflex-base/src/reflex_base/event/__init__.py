@@ -723,6 +723,25 @@ class EventHandler(EventActionsMixin):
         return inspect.iscoroutinefunction(self.fn)
 
     @cached_property
+    def _payload_signature(self) -> inspect.Signature:
+        """The signature the processor calls, including decorators that supply arguments.
+
+        Returns:
+            The signature used when invoking the handler at runtime.
+        """
+        signature = inspect.signature(self.fn, follow_wrapped=False)
+        # bind() on Python 3.11 rejects an optional positional-only name
+        # supplied via **kwargs. Only the state is passed by position.
+        parameters = [
+            p
+            for i, p in enumerate(signature.parameters.values())
+            if not i or p.kind is not inspect.Parameter.POSITIONAL_ONLY
+        ]
+        if len(parameters) != len(signature.parameters):
+            return signature.replace(parameters=parameters)
+        return signature
+
+    @cached_property
     def supersedes(self) -> bool:
         """Whether a newer invocation supersedes an older one.
 
@@ -3940,6 +3959,7 @@ class EventNamespace:
     _check_event_args_subclass_of_callback = staticmethod(
         _check_event_args_subclass_of_callback
     )
+    _named_parameters = staticmethod(_named_parameters)
 
     @overload
     def __new__(
