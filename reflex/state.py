@@ -48,7 +48,9 @@ from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
     _close_coroutines,
+    _commit_delta_records,
     _computed_value,
+    _defer_delta_recording,
     _replay_client_storage,
     _resolve_delta,
     _snapshot_errors,
@@ -2131,7 +2133,8 @@ class State(BaseState):
         # Get the initial state if needed.
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
-            await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+            delta = await _resolve_delta(self.dict())
+            await _emit_hydration_snapshot(self, ctx, delta)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2203,10 +2206,7 @@ class State(BaseState):
                 delta = await _resolve_delta(self.dict())
                 if hashes:
                     delta = await _diff_against_initial_state(type(self), delta, hashes)
-                # Include the guard and values changed while resolving the snapshot.
-                for state_name, changes in (await self._get_resolved_delta()).items():
-                    delta.setdefault(state_name, {}).update(changes)
-                await ctx.emit_delta(delta=delta)
+                await _emit_hydration_snapshot(self, ctx, delta)
                 # Follow-up corrections must be allowed to write browser storage.
                 self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
                 if applied:
@@ -2226,6 +2226,24 @@ class State(BaseState):
         # event was enqueued (see BaseStateEventProcessor._supersede_previous).
         events.append(OnLoadInternalState.on_load_internal)
         return events
+
+
+async def _emit_hydration_snapshot(
+    state: BaseState, ctx: EventContext, delta: Delta
+) -> None:
+    """Include changes made during snapshot resolution and record successful delivery.
+
+    Args:
+        state: The state being hydrated.
+        ctx: The receiving client's event context.
+        delta: The resolved snapshot, possibly filtered by initial state hashes.
+    """
+    with _defer_delta_recording() as pending:
+        changes = await state._get_resolved_delta()
+    for state_name, values in changes.items():
+        delta.setdefault(state_name, {}).update(values)
+    await ctx.emit_delta(delta=delta)
+    _commit_delta_records(pending, delta)
 
 
 def _report_hydration_error(
