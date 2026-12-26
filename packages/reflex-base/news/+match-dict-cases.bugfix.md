@@ -1,0 +1,1 @@
+`rx.match` matches a dict case when the subject equals it as Python `==` does, whatever the order of its keys. A state dict built in a different key order than the case never matched, because `rx.match` compared the JSON of the two.

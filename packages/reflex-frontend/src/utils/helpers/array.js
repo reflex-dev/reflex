@@ -61,6 +61,27 @@ function valuesEqual(lhs, rhs) {
   return isNumeric(lhs) && isNumeric(rhs) && Number(lhs) === Number(rhs);
 }
 
+/** Swap an `rx.match` subject for the first case it equals like Python `==`.
+ *
+ * `rx.match` compares the JSON of the subject with the JSON of each case, and
+ * a dict serializes in its key order, so a dict subject equal to a case takes
+ * that case's form before the comparison. Each case is a function, called in
+ * order until one equals the subject, so no case is evaluated that the switch
+ * would not reach.
+ *
+ * @param {*} x The match subject.
+ * @param {Array<Function>} cases A function returning each case, in order.
+ * @returns {*} The first case equal to x, or x.
+ */
+export const pyDictMatch = (x, cases) => {
+  if (!isPlainObject(x)) return x;
+  for (const getCase of cases) {
+    const value = getCase();
+    if (valuesEqual(x, value)) return value;
+  }
+  return x;
+};
+
 /** Compare two arrays element-wise with Python list semantics.
  *
  * The first unequal pair of items decides the result; when every shared item

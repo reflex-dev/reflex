@@ -1,7 +1,7 @@
 """rx.match."""
 
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, cast, overload
 
 from reflex_base.components.component import BaseComponent, Component, field
@@ -9,16 +9,47 @@ from reflex_base.components.memoize_helpers import passthrough_children_var
 from reflex_base.components.tags import CommonTag
 from reflex_base.components.tags.match_tag import MatchTag
 from reflex_base.style import Style
-from reflex_base.utils import format
+from reflex_base.utils import format, types
 from reflex_base.utils.exceptions import MatchTypeError
 from reflex_base.utils.imports import ImportDict
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
-from reflex_base.vars.sequence import LiteralArrayVar
+from reflex_base.vars.function import ArgsFunctionOperation
+from reflex_base.vars.number import NumberVar
+from reflex_base.vars.object import ObjectVar, dict_match_operation
+from reflex_base.vars.sequence import ArrayVar, LiteralArrayVar, StringVar
 from reflex_base.vars.set import SetVar, set_match_operation
 
 from reflex_components_core.base import Fragment
 from reflex_components_core.base.bare import Bare
+
+
+def _is_dict_var(var: Var) -> bool:
+    """Check whether a var holds a dict, rather than a dataclass or model.
+
+    Args:
+        var: The var to check.
+
+    Returns:
+        Whether the var is an object var typed as a mapping.
+    """
+    return isinstance(var, ObjectVar) and types.typehint_issubclass(
+        types.value_inside_optional(var._var_type), Mapping
+    )
+
+
+def _may_equal_dict(subject: Var) -> bool:
+    """Check whether an rx.match subject can equal a dict case.
+
+    Args:
+        subject: The match subject.
+
+    Returns:
+        False for a number, string, list, set, dataclass or model subject.
+    """
+    if isinstance(subject, (NumberVar, StringVar, ArrayVar, SetVar)):
+        return False
+    return not isinstance(subject, ObjectVar) or _is_dict_var(subject)
 
 
 class Match(Component):
@@ -77,6 +108,27 @@ class Match(Component):
         if set_cases:
             match_cond_var = set_match_operation(
                 match_cond_var, LiteralArrayVar.create(set_cases)
+            )
+        case_conditions = [
+            condition for conditions, _ in match_cases for condition in conditions
+        ]
+        if any(map(_is_dict_var, case_conditions)) and _may_equal_dict(match_cond_var):
+            # Every case goes to the helper, in order and unevaluated, so the
+            # first case equal to the subject still wins and no case runs that
+            # the switch would not reach. A dataclass or model never equals a
+            # dict in Python, but serializes like one, so it stands in as None.
+            match_cond_var = dict_match_operation(
+                match_cond_var,
+                LiteralArrayVar.create([
+                    ArgsFunctionOperation.create(
+                        (),
+                        LiteralVar.create(None)
+                        if isinstance(condition, ObjectVar)
+                        and not _is_dict_var(condition)
+                        else condition,
+                    )
+                    for condition in case_conditions
+                ]),
             )
 
         match_cases = cls._validate_return_types(match_cases)
