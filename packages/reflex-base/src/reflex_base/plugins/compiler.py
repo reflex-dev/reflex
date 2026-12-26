@@ -610,6 +610,8 @@ class PageContext(BaseContext):
     # Set by the incremental renderer when all template inputs can be hashed.
     render_digest: str | None = None
     source_module: str | None = None
+    # The stylesheets only this page loads, as ``App.stylesheets`` takes them.
+    stylesheets: Sequence[str] = ()
     # Source files read while evaluating this page, when a recorder is installed.
     source_files: set[str] = dataclasses.field(default_factory=set)
     # The page's unique-name generator state after evaluation, resumed for its

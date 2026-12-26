@@ -1156,3 +1156,102 @@ app.add_page(index, route="/")
     assert expected == initial.replace(b"first", b"later")
     assert _outputs(web) == _outputs(clean)
     assert build(web, cache=True) == []
+
+
+def test_page_stylesheets_follow_their_files(tmp_path, monkeypatch):
+    """A reused page's stylesheets follow their files, its links the files' names."""
+    build = compiler_project(tmp_path, monkeypatch)
+    assets = tmp_path / "assets"
+    (assets / "pages" / "more").mkdir(parents=True)
+    write_input(assets / "pages" / "base.css", "p { color: red; }")
+    write_input(assets / "_colors.scss", "$accent: red;")
+    write_input(assets / "theme.scss", '@import "colors";\nh1 { color: $accent; }')
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+
+def about():
+    calls.append("about")
+    return rx.el.p("about")
+
+app = rx.App()
+app.add_page(index, route="/", stylesheets=["/pages", "/theme.scss"])
+app.add_page(about, route="/about")
+""",
+    )
+    web = tmp_path / ".web"
+    styles = web / "styles"
+    assert build(web, cache=True) == ["index", "about"]
+    assert build(web, cache=True) == []
+
+    # Edits to the files, a sass import's too, leave the page as it is.
+    write_input(assets / "pages" / "base.css", "p { color: blue; }")
+    write_input(assets / "_colors.scss", "$accent: blue;")
+    assert build(web, cache=True) == []
+    assert (styles / "pages" / "base.css").read_text() == "p { color: blue; }"
+    assert (styles / "theme.css").read_text() == "h1{color:blue}\n"
+
+    # A file added below the directory gets a link.
+    write_input(assets / "pages" / "more" / "extra.css", "a { color: red; }")
+    assert build(web, cache=True) == ["index"]
+    assert build(web, cache=True) == []
+    assert build(tmp_path / "clean", cache=True) == ["index", "about"]
+    assert _outputs(web) == _outputs(tmp_path / "clean")
+
+    # A namesake renames the compiled sass file the page links.
+    write_input(assets / "theme.css", "h2 { color: red; }")
+    assert build(web, cache=True) == ["index"]
+    assert build(web, cache=True) == []
+    assert build(tmp_path / "namesake", cache=True) == ["index", "about"]
+    route = Path("app/routes/_index.jsx")
+    assert (web / route).read_text() == (tmp_path / "namesake" / route).read_text()
+    assert (styles / "theme.scss.css").read_text() == "h1{color:blue}\n"
+
+
+def test_reused_pages_compile_a_shared_stylesheet_once(tmp_path, monkeypatch):
+    """Reused pages that share a sass file compile it once per rebuild."""
+    import sass
+
+    build = compiler_project(tmp_path, monkeypatch)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    write_input(assets / "_colors.scss", "$accent: red;")
+    write_input(assets / "theme.scss", '@import "colors";\nh1 { color: $accent; }')
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+calls = []
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+
+def about():
+    calls.append("about")
+    return rx.el.p("about")
+
+app = rx.App()
+app.add_page(index, route="/", stylesheets=["/theme.scss"])
+app.add_page(about, route="/about", stylesheets=["/theme.scss"])
+""",
+    )
+    web = tmp_path / ".web"
+    assert build(web, cache=True) == ["index", "about"]
+
+    compiled = []
+    sass_compile = sass.compile
+
+    def counting_compile(**kwargs):
+        compiled.append(Path(kwargs["filename"]).name)
+        return sass_compile(**kwargs)
+
+    monkeypatch.setattr(sass, "compile", counting_compile)
+    write_input(assets / "_colors.scss", "$accent: blue;")
+    assert build(web, cache=True) == []
+    assert compiled == ["theme.scss"]
+    assert (web / "styles" / "theme.css").read_text() == "h1{color:blue}\n"
