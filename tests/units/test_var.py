@@ -1,3 +1,4 @@
+import dataclasses
 import decimal
 import json
 import math
@@ -2670,3 +2671,89 @@ def test_numeric_literal_var_hashability_is_load_bearing(value):
     )
     assert var_data is not None
     assert var_data.hooks == ("const A = 1",)
+
+
+def test_object_var_field_shadowed_by_method():
+    """Show how to access a field even when its name is a method alias."""
+
+    @dataclasses.dataclass
+    class Order:
+        items: list[str]
+        length: int
+
+    order = cast(typing.Any, Var(_js_expr="order").to(ObjectVar, Order))
+    with pytest.raises(VarTypeError) as exc:
+        rx.foreach(order.items, rx.text)
+    assert str(exc.value) == (
+        'The field "items" conflicts with an ObjectVar method. '
+        'Use order["items"] to access the field.'
+    )
+    with pytest.raises(VarTypeError) as exc:
+        rx.text(order.length)
+    assert str(exc.value) == (
+        'The field "length" conflicts with an ObjectVar method. '
+        'Use order["length"] to access the field.'
+    )
+    assert str(order["items"]) == 'order?.["items"]'
+    assert str(order["length"]) == 'order?.["length"]'
+    assert str(order.items()) == "Object.entries(order ?? {})"
+
+
+def test_object_var_inherited_method_field():
+    """Suggest bracket access for methods inherited from Var."""
+
+    @dataclasses.dataclass
+    class Message:
+        to: str
+
+    message = Var(_js_expr="message").to(ObjectVar, Message)
+    with pytest.raises(VarTypeError) as exc:
+        LiteralVar.create(message.to)
+    assert str(exc.value) == (
+        'The field "to" conflicts with an ObjectVar method. '
+        'Use message["to"] to access the field.'
+    )
+
+
+def test_object_var_ambiguous_method_fields():
+    """A bound method cannot tell us which alias was used."""
+
+    @dataclasses.dataclass
+    class Order:
+        entries: list[str]
+        items: list[str]
+
+    order = Var(_js_expr="order").to(ObjectVar, Order)
+    for method in (order.entries, order.items):
+        with pytest.raises(VarTypeError) as exc:
+            LiteralVar.create(method)
+        assert str(exc.value) == (
+            "Multiple fields conflict with the same ObjectVar method. "
+            'Use bracket access for the intended field: order["entries"], order["items"].'
+        )
+
+
+def test_unrelated_object_method_keeps_literal_error():
+    """Do not suggest a field that the object does not declare."""
+    mapping = Var(_js_expr="mapping").to(ObjectVar, dict[str, int])
+    with pytest.raises(TypeError) as exc:
+        LiteralVar.create(mapping.keys)
+    assert str(exc.value) == (
+        f"Unsupported type {type(mapping.keys)} for LiteralVar. "
+        f"Tried to create a LiteralVar from {mapping.keys!r}."
+    )
+
+
+def test_model_field_shadowed_by_keys():
+    """Suggest bracket access for a Pydantic field on an optional object."""
+
+    class Record(Base):
+        keys: list[str]
+
+    record = Var(_js_expr="record").to(ObjectVar, Record | None)
+    with pytest.raises(VarTypeError) as exc:
+        LiteralVar.create(record.keys)
+    assert str(exc.value) == (
+        'The field "keys" conflicts with an ObjectVar method. '
+        'Use record["keys"] to access the field.'
+    )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections.abc
 import dataclasses
+import inspect
 import typing
 from collections.abc import Mapping
 from importlib.util import find_spec
@@ -18,7 +19,7 @@ from typing import (
 )
 
 from reflex_base.utils import serializers, types
-from reflex_base.utils.exceptions import VarAttributeError
+from reflex_base.utils.exceptions import VarAttributeError, VarTypeError
 from reflex_base.utils.types import (
     GenericType,
     get_attribute_access_type,
@@ -41,6 +42,44 @@ from .base import (
 from .hybrid_property import HybridProperty
 from .number import BooleanVar, NumberVar, raise_unsupported_operand_types
 from .sequence import ArrayVar, LiteralArrayVar, StringVar
+
+
+def get_object_var_field_error(value: Any) -> VarTypeError | None:
+    """Identify a model field hidden by a bound ObjectVar method.
+
+    Args:
+        value: The invalid literal or component child.
+
+    Returns:
+        An error with the bracket lookup, or None for an unrelated value.
+    """
+    if not inspect.ismethod(value) or not isinstance(value.__self__, ObjectVar):
+        return None
+
+    obj = value.__self__
+    model = types.value_inside_optional(obj._var_type)
+    # Aliases such as items = entries share the same function and __name__.
+    fields = [
+        name
+        for name in dir(ObjectVar)
+        if inspect.getattr_static(ObjectVar, name) is value.__func__
+        and get_attribute_access_type(model, name) is not None
+    ]
+    if not fields:
+        return None
+    if len(fields) == 1:
+        msg = (
+            f'The field "{fields[0]}" conflicts with an ObjectVar method. '
+            f'Use {obj!s}["{fields[0]}"] to access the field.'
+        )
+    else:
+        lookups = ", ".join(f'{obj!s}["{name}"]' for name in fields)
+        msg = (
+            "Multiple fields conflict with the same ObjectVar method. "
+            f"Use bracket access for the intended field: {lookups}."
+        )
+    return VarTypeError(msg)
+
 
 OBJECT_TYPE = TypeVar("OBJECT_TYPE", covariant=True)
 
