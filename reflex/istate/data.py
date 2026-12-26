@@ -218,7 +218,9 @@ class ReflexURL(str, _NetlocResultMixinStr):
         object.__setattr__(obj, "query", query)
         object.__setattr__(obj, "origin", f"{scheme}://{netloc}")
         object.__setattr__(
-            obj, "query_parameters", _FrozenDictStrStr(**dict(parse_qsl(query)))
+            obj,
+            "query_parameters",
+            _FrozenDictStrStr(**dict(parse_qsl(query, keep_blank_values=True))),
         )
         object.__setattr__(obj, "fragment", fragment)
         return obj
