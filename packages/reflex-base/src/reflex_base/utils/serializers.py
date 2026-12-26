@@ -680,6 +680,42 @@ def serialize_dataframe(df: _serializer_types.DataFrame) -> dict:
     }
 
 
+def serialize_numpy_generic(value: _serializer_types.generic) -> Any:
+    """Serialize a numpy scalar as the Python value it holds.
+
+    Values computed with pandas or numpy, such as ``df["price"].sum()``, are
+    numpy scalars, which JSON cannot encode.
+
+    Args:
+        value: The numpy scalar to serialize.
+
+    Returns:
+        The equivalent Python value.
+    """
+    item = value.item()
+    numpy = sys.modules["numpy"]
+    # longdouble and clongdouble have no wider Python type, so item() returns
+    # them unchanged. A longdouble narrows to a float; a complex value has no
+    # JSON form, as for Python's complex.
+    if isinstance(item, numpy.floating):
+        return float(item)
+    if isinstance(item, numpy.generic):
+        return None
+    return item
+
+
+def serialize_numpy_array(value: _serializer_types.ndarray) -> list:
+    """Serialize a numpy array as nested lists of Python values.
+
+    Args:
+        value: The numpy array to serialize.
+
+    Returns:
+        The array as nested lists.
+    """
+    return value.tolist()
+
+
 def serialize_figure(figure: _serializer_types.Figure) -> dict:
     """Serialize a plotly figure.
 
@@ -1010,6 +1046,8 @@ _DEFAULT_SERIALIZER_ORDER = {
 }
 _OPTIONAL_SERIALIZERS = {
     "DataFrame": serialize_dataframe,
+    "generic": serialize_numpy_generic,
+    "ndarray": serialize_numpy_array,
     "Figure": serialize_figure,
     "Template": serialize_template,
     "Image": serialize_image,
@@ -1018,6 +1056,8 @@ _OPTIONAL_SERIALIZERS = {
 }
 _OPTIONAL_SERIALIZER_TYPES = {
     "DataFrame": dict,
+    "generic": object,
+    "ndarray": list,
     "Figure": dict,
     "Template": dict,
     "Image": str,
@@ -1026,6 +1066,8 @@ _OPTIONAL_SERIALIZER_TYPES = {
 }
 _OPTIONAL_SERIALIZER_MODULES = {
     "DataFrame": ("pandas", "pandas.core.frame"),
+    "generic": ("numpy",),
+    "ndarray": ("numpy",),
     "Figure": ("plotly.graph_objs._figure",),
     "Template": ("plotly.graph_objs.layout._template",),
     "Image": ("PIL.Image",),

@@ -633,3 +633,38 @@ def test_serialize_unordered_enum_set_is_deterministic():
 
     values = {Choice.A, Choice.B}
     assert serializers.sorted_set(values) == serializers.sorted_set(ReversedSet(values))
+
+
+def test_serialize_numpy_values():
+    """Numpy scalars and arrays serialize as the Python values they hold.
+
+    Values computed with pandas or numpy, such as ``df["price"].sum()``, are
+    numpy scalars. Without a serializer they reached the browser as null.
+    """
+    np = pytest.importorskip("numpy")
+
+    assert json.loads(
+        json_dumps({
+            "total": np.int64(6),
+            "flag": np.bool_(True),
+            "ratio": np.float32(0.5),
+            "big": np.uint64(2**64 - 1),
+            "precise": np.longdouble(1.5),
+            "complex": np.clongdouble(1 + 2j),
+            "day": np.datetime64("2026-01-02"),
+            "missing": np.datetime64("NaT"),
+            "grid": np.array([[1, 2], [3, 4]]),
+            "nested": [np.int8(-3), {"k": np.array([True, False])}],
+        })
+    ) == {
+        "total": 6,
+        "flag": True,
+        "ratio": 0.5,
+        "big": 2**64 - 1,
+        "precise": 1.5,
+        "complex": None,
+        "day": "2026-01-02",
+        "missing": None,
+        "grid": [[1, 2], [3, 4]],
+        "nested": [-3, {"k": [True, False]}],
+    }
