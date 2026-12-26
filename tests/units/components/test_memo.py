@@ -22,13 +22,23 @@ from reflex_base.components.memo import (
     MemoParam,
     MemoParamKind,
     _analyze_params,
+    _event_handler_output_spec,
+    _event_handler_placeholder,
     _LazyBody,
     _MemoCallBinding,
     component_hash,
     memo_tag,
     registration_owner,
 )
-from reflex_base.event import EventChain, EventHandler, EventSpec, no_args_event_spec
+from reflex_base.event import (
+    _CURRENT_EVENT_ARGS,
+    _CURRENT_EVENT_ARGS_SPEC,
+    EventChain,
+    EventHandler,
+    EventSpec,
+    no_args_event_spec,
+    parse_args_spec,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
@@ -1932,6 +1942,105 @@ def test_component_memo_composes_different_event_handler_spec_after_trigger_spec
     assert component.render()["props"] == [
         f'onChange:((_ev_0) => (addEvents([(ReflexEvent("{handler_name}", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
     ]
+
+
+
+def test_memo_placeholder_only_skips_transform_for_forwarded_args():
+    """Only values passed through unchanged from a matching trigger are pre-parsed."""
+    calls = []
+
+    def tracked_spec(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+        calls.append(value)
+        return (value,)
+
+    parsed = Var(_js_expr="parsed_value", _var_type=str)
+    placeholder = _event_handler_placeholder("onChangeRxMemo", tracked_spec)
+
+    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(tracked_spec)
+    args_token = _CURRENT_EVENT_ARGS.set((parsed,))
+    try:
+        placeholder(parsed)
+        assert calls == []
+
+        placeholder("literal")
+    finally:
+        _CURRENT_EVENT_ARGS.reset(args_token)
+        _CURRENT_EVENT_ARGS_SPEC.reset(spec_token)
+
+    assert len(calls) == 1
+    assert isinstance(calls[0], Var)
+    assert calls[0]._var_type is str
+
+
+def test_memo_placeholder_does_not_reapply_spec_across_nested_output_boundary():
+    """A nested memo's output-spec boundary already contains converted values."""
+    calls = []
+
+    def tracked_spec(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+        calls.append(value)
+        return (value,)
+
+    output_spec = _event_handler_output_spec(tracked_spec)
+    parsed = Var(_js_expr="inner_value", _var_type=str)
+    placeholder = _event_handler_placeholder("onChangeRxMemo", tracked_spec)
+
+    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(output_spec)
+    args_token = _CURRENT_EVENT_ARGS.set((parsed,))
+    try:
+        placeholder(parsed)
+    finally:
+        _CURRENT_EVENT_ARGS.reset(args_token)
+        _CURRENT_EVENT_ARGS_SPEC.reset(spec_token)
+
+    assert calls == []
+
+
+def test_memo_placeholder_composes_distinct_spec_and_truncates_extra_args():
+    """A different spec transforms a forwarded trigger's values at its own arity."""
+    calls = []
+
+    def transform(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+        calls.append(value)
+        return (value.to(str).upper(),)
+
+    first = Var(_js_expr="first", _var_type=str)
+    second = Var(_js_expr="second", _var_type=str)
+    placeholder = _event_handler_placeholder("onChangeRxMemo", transform)
+
+    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(rx.event.key_event)
+    args_token = _CURRENT_EVENT_ARGS.set((first, second))
+    try:
+        placeholder(first, second)
+    finally:
+        _CURRENT_EVENT_ARGS.reset(args_token)
+        _CURRENT_EVENT_ARGS_SPEC.reset(spec_token)
+
+    assert len(calls) == 1
+    assert calls[0] is first
+
+
+def test_memo_output_spec_does_not_run_unused_fallback_or_assume_var_result():
+    """Secondary specs are inspected without executing their event conversion."""
+    calls = []
+
+    def primary(value: rx.Var[str]) -> tuple[rx.Var[str]]:
+        return (value,)
+
+    def fallback(value: rx.Var[str]):
+        calls.append(value)
+        return (value,)
+
+    result = _event_handler_output_spec((primary, fallback))
+    assert len(result) == 2
+    assert calls == []
+
+    def literal_output(value: rx.Var[str]):
+        return ("literal",)
+
+    literal_result = _event_handler_output_spec(literal_output)
+    values, _ = parse_args_spec(literal_result)
+    assert len(values) == 1
+    assert values[0]._var_type is str
 
 
 def test_var_returning_memo_rejects_event_handler():
