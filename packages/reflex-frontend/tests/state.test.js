@@ -1199,6 +1199,62 @@ describe("_redirect", () => {
     ]);
     expect(errors).not.toHaveBeenCalled();
   });
+
+  test.each([
+    "//reflex.dev/docs",
+    `${window.location.protocol === "https:" ? "http:" : "https:"}//${window.location.host}/docs`,
+  ])("disconnects on cross-origin navigation to %s", async (path) => {
+    const socket = { connected: true, disconnect: vi.fn() };
+    await applyEvent(
+      { name: "_redirect", payload: { path } },
+      socket,
+      navigate,
+      {},
+    );
+    expect(assign.mock.calls).toEqual([[path]]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  test("disconnects the socket only when it navigates the page to another site", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const socket = { connected: true, disconnect: vi.fn() };
+    const redirectOver = (path, external = false) =>
+      applyEvent(
+        { name: "_redirect", payload: { path, external } },
+        socket,
+        navigate,
+        {},
+      );
+    for (const path of [
+      "mailto:team@example.com",
+      "slack://open",
+      `${window.location.origin}/same/origin`,
+      `//${window.location.host}/same/host?q=1#top`,
+      `blob:${window.location.origin}/data`,
+      "/dashboard",
+    ]) {
+      await redirectOver(path);
+    }
+    expect(navigate.mock.calls).toEqual([
+      ["/same/origin"],
+      ["/same/host?q=1#top"],
+      ["/dashboard"],
+    ]);
+    await redirectOver("https://reflex.dev", true);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    expect(socket.leavingPage).toBeUndefined();
+
+    await redirectOver("http://reflex.dev");
+    await redirectOver("https://reflex.dev/docs");
+    expect(assign.mock.calls.slice(-2)).toEqual([
+      ["http://reflex.dev"],
+      ["https://reflex.dev/docs"],
+    ]);
+    expect(socket.disconnect).toHaveBeenCalledTimes(2);
+    expect(socket.leavingPage.signal.aborted).toBe(false);
+    socket.leavingPage.abort();
+  });
 });
 
 describe("_download urls", () => {

@@ -713,20 +713,6 @@ export const queueEventIfSocketExists = async (
   await queueEvents(events, socket, false, navigate, params);
 };
 
-/**
- * Check if a string is a valid HTTP URL.
- * @param string The string to check.
- *
- * @returns The URL object if valid, undefined otherwise.
- * */
-function urlFrom(string) {
-  try {
-    return new URL(string);
-  } catch {
-    return undefined;
-  }
-}
-
 // Schemes that run code in the page when navigated to.
 const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
 // A redirect also refuses data: urls, which render attacker content; a
@@ -736,35 +722,25 @@ const BLOCKED_SCHEMES = {
   _download: new Set(SCRIPT_SCHEMES),
 };
 
-// A relative url takes the scheme of the http(s) page it resolves against,
-// which no event refuses, and http and https bases parse a url alike, so this
-// base gives the verdict the page's own would without reading the document.
-const RELATIVE_URL_BASE = "http://relative.invalid/";
-
 /**
- * Check whether an event may navigate to a url, logging when it may not.
- *
- * Resolves the url as the browser will, so a relative path keeps the page's
- * scheme and a url that still fails to parse is refused: the browser cannot
- * navigate to it either, and its scheme cannot be read.
+ * Resolve a navigation target once for both scheme validation and routing.
  * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
  * @param {string} string The url the event navigates to.
- *
- * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ * @returns {URL | undefined} The resolved url unless invalid or blocked.
  */
-function isBlockedUrl(eventName, string) {
-  let protocol;
+function allowedUrl(eventName, string) {
+  let url;
   try {
-    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+    url = new URL(string, window.location.href);
   } catch {
     console.error(`Blocked ${eventName} with an invalid url.`);
-    return true;
+    return;
   }
-  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
-    console.error(`Blocked ${eventName} with a ${protocol} url.`);
-    return true;
+  if (BLOCKED_SCHEMES[eventName].has(url.protocol)) {
+    console.error(`Blocked ${eventName} with a ${url.protocol} url.`);
+    return;
   }
-  return false;
+  return url;
 }
 
 /**
@@ -1135,6 +1111,43 @@ const dataUrlToBlob = (href) => {
 };
 
 /**
+ * Disconnect the socket of a page that a redirect navigates to another site.
+ *
+ * disconnectTrigger does this on beforeunload, which iOS Safari never fires.
+ * Until the next page loads, an event the backend still sends could redirect
+ * again and cancel the navigation, so no reconnect starts either, including a
+ * retry or one already waiting, until the page is shown or used again.
+ * @param socket The socket to disconnect.
+ */
+const leavePage = (socket) => {
+  console.log("Disconnect websocket on external redirect");
+  // A 204 or download can leave this document visible. Listen in capture
+  // so the next real interaction can reconnect before its handler runs.
+  socket.leavingPage?.abort();
+  const departure = new AbortController();
+  socket.leavingPage = departure;
+  const resume = (event) => {
+    if (!event.isTrusted || document.visibilityState !== "visible") {
+      return;
+    }
+    departure.abort();
+    socket.leavingPage = null;
+    void socket.reconnect();
+  };
+  for (const type of ["click", "keydown"]) {
+    document.addEventListener(type, resume, {
+      capture: true,
+      signal: departure.signal,
+    });
+  }
+  // Disconnecting also cancels a connection attempt in progress, which then
+  // reports no disconnect, so release the session lock it holds here.
+  socket.wait_connect = false;
+  socket.releaseSessionBootstrap?.();
+  socket.disconnect();
+};
+
+/**
  * Handle frontend event or send the event to the backend via Websocket.
  * @param event The event to send.
  * @param socket The socket object to send the event on.
@@ -1150,7 +1163,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
-    if (isBlockedUrl(event.name, event.payload.path)) {
+    const url = allowedUrl(event.name, event.payload.path);
+    if (!url) {
       return;
     }
     if (event.payload.external) {
@@ -1161,17 +1175,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
-    const url = urlFrom(event.payload.path);
-    let pathname = event.payload.path;
-    if (url) {
-      if (url.host !== window.location.host) {
-        // External URL
-        window.location.assign(event.payload.path);
-        return;
-      } else {
-        pathname = url.pathname + url.search + url.hash;
+    const isWeb = url.protocol === "http:" || url.protocol === "https:";
+    if (!isWeb || url.origin !== window.location.origin) {
+      window.location.assign(event.payload.path);
+      if (socket && isWeb) {
+        leavePage(socket);
       }
+      return;
     }
+    // Keep relative paths relative to the current React Router route.
+    const pathname = /^\s*(?:https?:|\/\/)/i.test(event.payload.path)
+      ? url.pathname + url.search + url.hash
+      : event.payload.path;
     if (event.payload.replace) {
       navigate(pathname, { replace: true });
     } else {
@@ -1248,7 +1263,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     const a = document.createElement("a");
     a.hidden = true;
     a.href = url;
-    if (isBlockedUrl(event.name, a.href)) {
+    if (!allowedUrl(event.name, a.href)) {
       return;
     }
     a.download = event.payload.filename;
@@ -1853,12 +1868,19 @@ export const connect = async (
     if (
       socket.current &&
       !socket.current.connected &&
-      !socket.current.wait_connect
+      !socket.current.wait_connect &&
+      !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
       const current = socket.current;
       const start = () => {
-        if (socket.current !== current) {
+        // A request queued before leavePage can be granted after an attempt
+        // made once the page was visible again has already connected.
+        if (
+          socket.current !== current ||
+          current.leavingPage ||
+          current.connected
+        ) {
           releaseBootstrap();
           return;
         }
@@ -1904,6 +1926,10 @@ export const connect = async (
       return;
     }
     if (document.visibilityState === "visible") {
+      // Shown again: the navigation leavePage disconnected for did not leave
+      // the page (a download, a 204), or the page is back from the bfcache.
+      socket.current.leavingPage?.abort();
+      socket.current.leavingPage = null;
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -2657,6 +2683,7 @@ export const useEventLoop = (
         socket.current.releaseSessionBootstrap?.();
         socket.current.disconnect();
         socket.current.off();
+        socket.current.leavingPage?.abort();
         socket.current.stopWatchingVisibility();
         socket.current = null;
       }
