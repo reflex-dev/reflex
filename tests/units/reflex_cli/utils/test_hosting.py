@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import sys
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -2127,13 +2128,16 @@ def test_watch_grace_runs_out_however_long_a_failing_attempt_ran(
     assert client.api.deployments.wait.call_count == 2
 
 
-def test_generate_config_without_pyyaml_raises(mocker: MockFixture):
+def test_generate_config_without_pyyaml_raises(
+    mocker: MockFixture, monkeypatch: pytest.MonkeyPatch
+):
     """A missing PyYAML stops before authenticating, and is not reported as None.
 
     Args:
         mocker: Pytest mocker fixture.
+        monkeypatch: Pytest monkeypatch fixture.
     """
-    mocker.patch.dict("sys.modules", {"yaml": None})
+    monkeypatch.setitem(sys.modules, "yaml", None)
     get_client = mocker.patch("reflex_cli.utils.hosting.get_authenticated_client")
 
     with pytest.raises(click.exceptions.Exit) as exc_info:

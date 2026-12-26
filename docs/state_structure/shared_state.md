@@ -49,8 +49,9 @@ class CollaborativeCounter(rx.SharedState):
             linked_state.count += 1  # Increment count on link
 
     @rx.event
-    def set_count(self, count: int):
-        self.count = count
+    def increment(self):
+        # Increment on the server to avoid lost updates between linked clients.
+        self.count += 1
 
     @rx.var
     def is_linked(self) -> bool:
@@ -67,7 +68,7 @@ def shared_state_example():
         ),
         rx.button(
             "Increment",
-            on_click=CollaborativeCounter.set_count(CollaborativeCounter.count + 1),
+            on_click=CollaborativeCounter.increment,
         ),
     )
 ```

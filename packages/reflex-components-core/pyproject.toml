@@ -24,6 +24,9 @@ dependencies = [
     "typing_extensions >= 4.0.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
@@ -37,15 +40,8 @@ bump = true
 artifacts = ["/src/**/*.pyi"]
 
 [tool.hatch.build.hooks.reflex-pyi]
-dependencies = [
-    "ruff",
-    "reflex-base",
-    "reflex-components-lucide",
-    "reflex-components-sonner",
-    "python_multipart",
-    "starlette",
-    "typing_extensions",
-]
+dependencies = ["ruff"]
+require-runtime-dependencies = true
 
 
 [build-system]

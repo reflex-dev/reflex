@@ -474,6 +474,7 @@ class MutableProxy(wrapt.ObjectProxy):
         "extend",
         "insert",
         "intersection_update",
+        "move_to_end",
         "pop",
         "popitem",
         "remove",
@@ -841,6 +842,30 @@ class MutableProxy(wrapt.ObjectProxy):
     def __iter__(self) -> Any:
         """Iterate over the proxied object and return a proxy if mutable.
 
+        Returns:
+            An iterator over the items (possibly wrapped in MutableProxy).
+        """
+        return self._wrap_elements(iter)
+
+    def __reversed__(self) -> Any:
+        """Iterate over the proxied object in reverse and return a proxy if mutable.
+
+        Returns:
+            An iterator over the items (possibly wrapped in MutableProxy).
+        """
+        return self._wrap_elements(reversed)
+
+    def _wrap_elements(
+        self, get_iterator: Callable[[Any], Iterator[Any]]
+    ) -> Iterator[Any]:
+        """Iterate over the proxied object and wrap its mutable elements.
+
+        The proxied object is read on the first step, because the proxy may be
+        refreshed after the iterator was created.
+
+        Args:
+            get_iterator: Returns an iterator over the proxied object.
+
         Yields:
             Each item value (possibly wrapped in MutableProxy).
         """
@@ -852,7 +877,7 @@ class MutableProxy(wrapt.ObjectProxy):
         child_path = (*self._self_path, _UNREFRESHABLE_ACCESS_SPEC)
         item_type = None
         item_proxy_cls = base
-        for value in iter(self.__wrapped__):
+        for value in get_iterator(self.__wrapped__):
             value_type = type(value)
             if value_type in _SCALAR_TYPES:
                 yield value
