@@ -64,17 +64,8 @@ def write_file(path: str | Path, code: str):
     path.write_text(code, encoding="utf-8")
 
 
-def chmod_rm(path: Path):
-    """Remove a file or directory with chmod.
-
-    Args:
-        path: The path to the file or directory.
-    """
-    path.chmod(stat.S_IWRITE)
-    if path.is_dir():
-        shutil.rmtree(path)
-    elif path.is_file():
-        path.unlink()
+class _RetryRmtreeError(Exception):
+    """Restart a directory walk after restoring permissions."""
 
 
 def rm(path: str | Path):
@@ -84,11 +75,57 @@ def rm(path: str | Path):
         path: The path to the file or directory.
     """
     path = Path(path)
-    if path.is_dir():
-        # In Python 3.12, onerror is deprecated in favor of onexc
-        shutil.rmtree(path, onerror=lambda _func, _path, _info: chmod_rm(path))
-    elif path.is_file():
-        path.unlink()
+    if not path.is_dir():
+        if path.is_file():
+            path.unlink()
+        return
+
+    def on_error(func: Callable, name: str, error: BaseException) -> None:
+        if not isinstance(error, PermissionError):
+            raise error
+        entry = Path(name)
+        removing = func in (os.unlink, os.remove, os.rmdir)
+        if not removing and func not in (os.open, os.scandir, os.lstat):
+            raise error
+        if entry == path and func is os.rmdir and os.name == "posix":
+            with contextlib.ExitStack() as restore:
+                parent = os.open(
+                    path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                )
+                restore.callback(os.close, parent)
+                mode = stat.S_IMODE(os.fstat(parent).st_mode)
+                if mode & stat.S_IWUSR:
+                    raise error
+                os.fchmod(parent, mode | stat.S_IWUSR)
+                restore.callback(os.fchmod, parent, mode)
+                os.rmdir(path.name, dir_fd=parent)
+            return
+        target = entry
+        if func is os.lstat or (removing and os.name != "nt"):
+            if entry == path:
+                raise error
+            target = entry.parent
+        mode = target.lstat().st_mode
+        required = stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IWUSR
+        if stat.S_ISLNK(mode) or mode & required == required:
+            raise error
+        target.chmod(mode | required)
+        if removing and os.name == "nt":
+            func(name)
+            return
+        raise _RetryRmtreeError from error
+
+    while True:
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=on_error)
+            else:
+                shutil.rmtree(
+                    path, onerror=lambda fn, name, info: on_error(fn, name, info[1])
+                )
+        except _RetryRmtreeError:
+            continue
+        break
 
 
 def copy_tree(

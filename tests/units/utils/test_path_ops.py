@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import multiprocessing
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1066,3 +1068,55 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("mode", [stat.S_IRUSR | stat.S_IXUSR, 0])
+def test_rm_removes_a_read_only_tree(tmp_path: Path, mode: int) -> None:
+    """Recover from both a failed unlink and a failed directory walk."""
+    root = tmp_path / "tree"
+    package = root / "package"
+    package.mkdir(parents=True)
+    (package / "file.js").write_text("")
+    package.chmod(mode)
+    try:
+        path_ops.rm(root)
+    finally:
+        with contextlib.suppress(OSError):
+            package.chmod(stat.S_IRWXU)
+
+    assert not root.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_rm_restores_permissions_on_read_only_parent(tmp_path: Path) -> None:
+    """Removing a top-level directory must not leave its parent writable."""
+    parent = tmp_path / "parent"
+    root = parent / "tree"
+    root.mkdir(parents=True)
+    (root / "file.js").write_text("")
+    read_only = stat.S_IRUSR | stat.S_IXUSR
+    parent.chmod(read_only)
+    try:
+        path_ops.rm(root)
+        assert not root.exists()
+        assert stat.S_IMODE(parent.stat().st_mode) == read_only
+    finally:
+        parent.chmod(stat.S_IRWXU)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-only attribute")
+def test_rm_removes_a_read_only_file_in_a_tree(tmp_path: Path) -> None:
+    """Clear the file's read-only attribute before retrying unlink on Windows."""
+    root = tmp_path / "tree"
+    root.mkdir()
+    file = root / "file.js"
+    file.write_text("")
+    file.chmod(stat.S_IREAD)
+    try:
+        path_ops.rm(root)
+    finally:
+        with contextlib.suppress(OSError):
+            file.chmod(stat.S_IWRITE)
+
+    assert not root.exists()
