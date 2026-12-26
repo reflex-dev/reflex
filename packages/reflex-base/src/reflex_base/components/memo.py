@@ -47,9 +47,11 @@ from reflex_base.constants.compiler import (
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
 from reflex_base.event import (
+    _CURRENT_EVENT_ARGS,
     _CURRENT_EVENT_ARGS_SPEC,
     EventChain,
     EventHandler,
+    check_fn_match_arg_spec,
     no_args_event_spec,
     parse_args_spec,
     passthrough_event_spec,
@@ -69,7 +71,7 @@ from reflex_base.vars.function import (
     FunctionVar,
     ReflexCallable,
 )
-from reflex_base.vars.object import RestProp
+from reflex_base.vars.object import ObjectVar, RestProp
 
 # A `Var[Component]` default for memo `children` slots (and any prop typed
 # `rx.Var[rx.Component]`), mirroring `EMPTY_VAR_STR` / `EMPTY_VAR_INT`. It lives
@@ -1037,31 +1039,85 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
             if isinstance(current_args_spec, Sequence)
             else current_args_spec
         )
-        if current_primary_spec is not primary_spec:
-            args = () if primary_spec is no_args_event_spec else primary_spec(*args)
+        forwarded_args = _CURRENT_EVENT_ARGS.get()
+        forwarded_unchanged = (
+            forwarded_args is not None
+            and len(args) == len(forwarded_args)
+            and all(arg is forwarded for arg, forwarded in zip(args, forwarded_args))
+        )
+        already_parsed = forwarded_unchanged and (
+            current_primary_spec is primary_spec
+            or getattr(current_primary_spec, "_memo_output_of", None) is primary_spec
+        )
+        if not already_parsed:
+            input_args = tuple(
+                arg if isinstance(arg, Var) else LiteralVar.create(arg) for arg in args
+            )
+            parameters = inspect.signature(primary_spec).parameters
+            check_fn_match_arg_spec(primary_spec, parameters, input_args)
+            positional_count = sum(
+                parameter.kind
+                in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                for parameter in parameters.values()
+            )
+            if not any(
+                parameter.kind is inspect.Parameter.VAR_POSITIONAL
+                for parameter in parameters.values()
+            ):
+                input_args = input_args[:positional_count]
+            args = primary_spec(*input_args)
         return run_script(prop_callback.call(*args))
 
-    _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
 
 
 @lru_cache(maxsize=128)
-def _event_handler_output_spec(args_spec: Any) -> Any:
-    """Build a passthrough spec for the values emitted by an event-handler spec.
+def _event_handler_output_spec(args_spec: Any, infer_values: bool = True) -> Any:
+    """Build a passthrough spec for a handler's declared output arguments.
 
     Args:
-        args_spec: The user-declared spec, or a tuple of alternative specs.
+        args_spec: The declared spec or a tuple of alternative specs.
+        infer_values: Whether an unannotated spec may be evaluated for its outputs.
 
     Returns:
-        A spec that forwards the declared spec's output values unchanged.
+        A spec that forwards the declared output values unchanged.
     """
     if isinstance(args_spec, tuple):
-        return tuple(_event_handler_output_spec(spec) for spec in args_spec)
+        return tuple(
+            _event_handler_output_spec(spec, infer_values=index == 0)
+            for index, spec in enumerate(args_spec)
+        )
 
-    parsed_args, _ = parse_args_spec(args_spec)
-    if not parsed_args:
+    annotations = get_type_hints(args_spec)
+    return_type = annotations.get("return")
+    result_types = get_args(return_type) if get_origin(return_type) is tuple else ()
+    if get_origin(return_type) is tuple and Ellipsis not in result_types:
+        output_types = tuple(
+            get_args(annotation)[0]
+            if get_origin(annotation) in (Var, ObjectVar) and get_args(annotation)
+            else Any
+            for annotation in result_types
+        )
+    elif infer_values:
+        parsed_args, _ = parse_args_spec(args_spec)
+        output_types = tuple(
+            arg._var_type if isinstance(arg, Var) else type(arg)
+            for arg in parsed_args
+        )
+    else:
+        output_types = tuple(
+            get_args(annotation)[0]
+            if get_origin(annotation) in (Var, ObjectVar) and get_args(annotation)
+            else Any
+            for name in inspect.signature(args_spec).parameters
+            for annotation in (annotations.get(name),)
+        )
+
+    if not output_types:
         return no_args_event_spec
-    return passthrough_event_spec(*(arg._var_type for arg in parsed_args))
+    spec = passthrough_event_spec(*output_types)
+    setattr(spec, "_memo_output_of", args_spec)
+    return spec
 
 
 def _classify_value(annotation: Any, name: str) -> tuple[bool, Any]:
