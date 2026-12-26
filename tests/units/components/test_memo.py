@@ -2006,7 +2006,7 @@ def test_memo_placeholder_composes_distinct_spec_and_truncates_extra_args():
     second = Var(_js_expr="second", _var_type=str)
     placeholder = _event_handler_placeholder("onChangeRxMemo", transform)
 
-    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(rx.event.key_event)
+    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(cast(Any, rx.event.key_event))
     args_token = _CURRENT_EVENT_ARGS.set((first, second))
     try:
         placeholder(first, second)
