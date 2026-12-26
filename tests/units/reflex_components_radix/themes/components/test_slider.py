@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from reflex_base.vars.base import Var, VarData
 from reflex_components_radix.themes.components.slider import Slider
 
 
@@ -41,3 +42,15 @@ def test_create_leaves_the_given_style_unchanged():
     Slider.create(style=style)
 
     assert style == {"color": "red"}
+
+
+def test_replaced_width_leaves_no_hooks():
+    """The hooks of a style value that the prop replaces aren't rendered."""
+    kept, replaced = (
+        Var(_js_expr=name, _var_data=VarData(hooks={f"const {name} = 1": None}))
+        for name in ("kept", "replaced")
+    )
+
+    component = Slider.create(style={"color": kept, "width": replaced}, width="20%")
+
+    assert list(component._get_vars_hooks()) == ["const kept = 1"]

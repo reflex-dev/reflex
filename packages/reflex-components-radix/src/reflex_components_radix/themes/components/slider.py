@@ -111,7 +111,8 @@ class Slider(RadixThemesComponent):
 
         component = super().create(*children, default_value=default_value, **props)
         if has_width:
-            component.style.update({"width": width})
+            # A new Style, so that the hooks of a replaced value are dropped too.
+            component.style = Style({**component.style, "width": width})
         else:
             component.style = Style({"width": "100%"}) | component.style
         return component

@@ -80,8 +80,10 @@ class BaseList(BaseHTML, MarkdownComponentMap):
                 children = [ListItem.create(item) for item in items]
         props["direction"] = "column"
         component = super().create(*children, **props)
-        component.style.pop("listStyleType", None)
-        component.style = Style({"list_style_type": list_style_type}) | component.style
+        style = dict(component.style)
+        style.pop("listStyleType", None)
+        # A new Style, so that the hooks of a replaced value are dropped too.
+        component.style = Style({"list_style_type": list_style_type, **style})
         return component
 
     def add_style(self) -> dict[str, Any] | None:
