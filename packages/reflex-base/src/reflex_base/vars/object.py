@@ -117,9 +117,112 @@ if find_spec("pydantic"):
     PYTHON_TYPES += (pydantic.BaseModel,)
 
 
+# The public methods defined on ObjectVar itself. A declared field of the
+# object type with one of these names (an order's `items`, a track's `length`)
+# shadows the method on attribute access, as it would on the underlying
+# Python object; the method stays reachable as e.g. `ObjectVar.items(var)`.
+# Methods inherited from Var (`to`, `bool`, `equals`, ...) are not shadowed:
+# the framework calls those generically on vars of any type.
+_OBJECT_VAR_METHODS = frozenset({
+    "contains",
+    "entries",
+    "get",
+    "items",
+    "keys",
+    "length",
+    "merge",
+    "values",
+})
+
+
 class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
     """Base class for immutable object vars."""
 
+    def __getattribute__(self, name: str) -> Any:
+        """Get an attribute of the var, preferring a declared field over a method.
+
+        Args:
+            name: The name of the attribute.
+
+        Returns:
+            The declared field var when the object type declares a field
+            named like an ``ObjectVar`` method, otherwise the attribute
+            resolved by normal lookup.
+        """
+        if name in _OBJECT_VAR_METHODS:
+            try:
+                object.__getattribute__(self, "_var_type")
+            except AttributeError:
+                pass
+            else:
+                field = self._get_declared_attribute(name, shadow_method=True)
+                if field is not None:
+                    return field
+        return super().__getattribute__(name)
+
+    def _get_declared_attribute(
+        self, name: str, *, shadow_method: bool = False
+    ) -> Var | None:
+        """Resolve ``name`` against the fields declared by the object type.
+
+        Args:
+            name: The name of the attribute.
+            shadow_method: Whether ``name`` is an ``ObjectVar`` method being
+                shadowed by a declared field. Only a serialized field (or a
+                hybrid property with a frontend value) shadows the method;
+                an unserialized property of the same name leaves the method
+                in place instead of raising, as before field shadowing.
+
+        Returns:
+            The field var, or None when the object type declares no such
+            attribute (including mapping types, whose keys are not declared).
+
+        Raises:
+            VarAttributeError: The attribute is a property or hybrid property
+                that is not included in serialized state, and it is not
+                shadowing an ``ObjectVar`` method.
+        """
+        var_type = types.value_inside_optional(self._var_type)
+        fixed_type = get_origin(var_type) or var_type
+
+        if fixed_type in types.UnionTypes and types.is_unserialized_property(
+            var_type, name
+        ):
+            if shadow_method:
+                return None
+            raise _unserialized_property_error(var_type, name)
+        if isinstance(fixed_type, type) and not safe_issubclass(fixed_type, Mapping):
+            # Resolve the raw descriptor once and reuse it. A HybridProperty resolves to a
+            # frontend Var with this object var substituted as `self` (e.g. `State.info.a_b`);
+            # any other descriptor is passed to `get_attribute_access_type` so the class
+            # lookup is not repeated.
+            descriptor = types.get_attribute_descriptor(fixed_type, name)
+            if isinstance(descriptor, HybridProperty):
+                hybrid_var = descriptor._get_var(self)
+                if hybrid_var is None:
+                    if shadow_method:
+                        return None
+                    msg = (
+                        f"The hybrid property '{name}' of {fixed_type.__name__} has no "
+                        f"frontend value, so it cannot be accessed on `{self!s}`."
+                    )
+                    raise VarAttributeError(msg)
+                return hybrid_var
+            if isinstance(descriptor, property) and types.is_unserialized_property(
+                fixed_type, name, descriptor
+            ):
+                if shadow_method:
+                    return None
+                raise _unserialized_property_error(fixed_type, name)
+            attribute_type = get_attribute_access_type(var_type, name, descriptor)
+        elif is_typeddict(fixed_type) or fixed_type in types.UnionTypes:
+            attribute_type = get_attribute_access_type(var_type, name)
+        else:
+            return None
+
+        if attribute_type is None:
+            return None
+        return ObjectItemOperation.create(self, name, attribute_type).guess_type()
     def _or_empty(self) -> ObjectVar:
         """View an optional object as an empty object while it holds None.
 
@@ -202,7 +305,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The length of the object.
         """
-        return self.keys().length()
+        # Not self.keys(): a declared `keys` field shadows that method.
+        return object_keys_operation(self).length()
 
     def merge(self, other: ObjectVar):
         """Merge two objects.
@@ -372,14 +476,16 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         if name.startswith("__") and name.endswith("__"):
             return getattr(super(type(self), self), name)
 
-        var_type = self._var_type
+        field = self._get_declared_attribute(name)
+        if field is not None:
+            return field
 
-        var_type = types.value_inside_optional(var_type)
-
+        var_type = types.value_inside_optional(self._var_type)
         fixed_type = get_origin(var_type) or var_type
-
-        if fixed_type in types.UnionTypes and types.is_unserialized_property(
-            var_type, name
+        if (
+            (isinstance(fixed_type, type) and not safe_issubclass(fixed_type, Mapping))
+            or is_typeddict(fixed_type)
+            or fixed_type in types.UnionTypes
         ):
             raise _unserialized_property_error(var_type, name)
         if isinstance(fixed_type, type) and not safe_issubclass(fixed_type, Mapping):
@@ -411,7 +517,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
                 f"wrongly."
             )
             raise VarAttributeError(msg)
-        return ObjectItemOperation.create(self, name, attribute_type).guess_type()
+        return ObjectItemOperation.create(self, name).guess_type()
 
     def contains(self, key: Var | Any) -> BooleanVar:
         """Check if the object contains a key.

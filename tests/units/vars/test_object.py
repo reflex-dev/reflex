@@ -1,6 +1,6 @@
 import dataclasses
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, Union, assert_type
+from typing import Annotated, Any, Literal, TypedDict, Union, assert_type
 
 import pytest
 from reflex_base.utils import serializers
@@ -612,3 +612,193 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+@dataclasses.dataclass
+class _ClashingFields:
+    """A dataclass whose fields shadow every ``ObjectVar`` method name."""
+
+    id: int = 1
+    contains: bool = True
+    entries: list[str] = dataclasses.field(default_factory=list)
+    get: str = ""
+    items: list[str] = dataclasses.field(default_factory=list)
+    keys: list[str] = dataclasses.field(default_factory=list)
+    length: int = 0
+    merge: str = ""
+    values: list[int] = dataclasses.field(default_factory=list)
+
+
+def test_declared_fields_shadow_object_var_methods() -> None:
+    """Fields named like ``ObjectVar`` methods resolve to the field, not the method."""
+    # Typed as Any: statically `order.items` is the ObjectVar method; at
+    # runtime the declared field shadows it, which is what is under test.
+    order: Any = ObjectVar(_js_expr="order", _var_type=_ClashingFields)
+
+    assert str(order.contains) == 'order?.["contains"]'
+    assert order.contains._var_type is bool
+    assert str(order.entries) == 'order?.["entries"]'
+    assert order.entries._var_type == list[str]
+    assert str(order.get) == 'order?.["get"]'
+    assert order.get._var_type is str
+    assert str(order.items) == 'order?.["items"]'
+    assert order.items._var_type == list[str]
+    assert isinstance(order.items, ArrayVar)
+    assert str(order.items.length()) == 'order?.["items"].length'
+    assert str(order.keys) == 'order?.["keys"]'
+    assert order.keys._var_type == list[str]
+    assert str(order.length) == 'order?.["length"]'
+    assert order.length._var_type is int
+    assert isinstance(order.length, NumberVar)
+    assert str(order.merge) == 'order?.["merge"]'
+    assert order.merge._var_type is str
+    assert str(order.values) == 'order?.["values"]'
+    assert order.values._var_type == list[int]
+
+
+def test_declared_fields_shadow_object_var_methods_on_state_var() -> None:
+    """Attribute access on a state var matches item access for clashing fields."""
+
+    class OrderState(rx.State):
+        order: rx.Field[_ClashingFields] = rx.field(_ClashingFields())
+        orders: rx.Field[list[_ClashingFields]] = rx.field([_ClashingFields()])
+
+    order: Any = OrderState.order
+    assert str(order.items) == str(order["items"])
+    assert str(order.length) == str(order["length"])
+    assert order.items._var_type == list[str]
+    assert order.length._var_type is int
+
+
+def test_declared_fields_shadow_object_var_methods_on_model_and_typeddict() -> None:
+    """Pydantic model and TypedDict fields also win over ``ObjectVar`` methods."""
+
+    class Track(pydantic.BaseModel):
+        items: list[str] = []
+        length: int = 0
+
+    class Series(TypedDict):
+        keys: list[str]
+        values: list[int]
+
+    track: Any = ObjectVar(_js_expr="track", _var_type=Track)
+    assert str(track.items) == 'track?.["items"]'
+    assert track.items._var_type == list[str]
+    assert str(track.length) == 'track?.["length"]'
+    assert track.length._var_type is int
+
+    series: Any = ObjectVar(_js_expr="series", _var_type=Series)
+    assert str(series.keys) == 'series?.["keys"]'
+    assert series.keys._var_type == list[str]
+    assert str(series.values) == 'series?.["values"]'
+    assert series.values._var_type == list[int]
+
+    optional: Any = ObjectVar(_js_expr="order", _var_type=_ClashingFields | None)
+    assert str(optional.items) == 'order?.["items"]'
+    assert optional.items._var_type == list[str]
+
+
+def test_object_var_methods_kept_without_declared_fields() -> None:
+    """Without a declared field of the same name, the methods keep working."""
+
+    @dataclasses.dataclass
+    class Plain:
+        id: int = 1
+
+    plain = ObjectVar(_js_expr="plain", _var_type=Plain)
+    assert str(plain.keys()) == "Object.keys(plain ?? {})"
+    assert str(plain.values()) == "Object.values(plain ?? {})"
+    assert str(plain.entries()) == "Object.entries(plain ?? {})"
+    assert str(plain.items()) == "Object.entries(plain ?? {})"
+    assert str(plain.length()) == "Object.keys(plain ?? {}).length"
+    assert str(plain.contains("id")) == 'plain.hasOwnProperty("id")'
+    assert str(plain.merge(plain)) == "({...plain, ...plain})"
+
+    mapping = ObjectVar(_js_expr="mapping", _var_type=dict[str, int])
+    assert str(mapping.keys()) == "Object.keys(mapping ?? {})"
+    assert str(mapping.values()) == "Object.values(mapping ?? {})"
+    assert str(mapping.items()) == "Object.entries(mapping ?? {})"
+    assert str(mapping.length()) == "Object.keys(mapping ?? {}).length"
+    assert str(mapping.get("a")) == '(isTrue(mapping?.["a"]) ? mapping?.["a"] : null)'
+
+
+def test_object_var_length_method_ignores_keys_field() -> None:
+    """``length()`` still counts keys when only a ``keys`` field is declared."""
+
+    @dataclasses.dataclass
+    class Keyed:
+        keys: list[str] = dataclasses.field(default_factory=list)
+
+    keyed: Any = ObjectVar(_js_expr="keyed", _var_type=Keyed)
+    assert str(keyed.keys) == 'keyed?.["keys"]'
+    assert str(keyed.length()) == "Object.keys(keyed ?? {}).length"
+
+
+def test_unserialized_property_named_like_method_keeps_method() -> None:
+    """An unserialized property does not shadow the ``ObjectVar`` method.
+
+    Only a declared (serialized) field wins over the method; a plain
+    property is never sent to the frontend, so ``var.items`` and friends
+    keep resolving to the methods, as they did before field shadowing.
+    """
+
+    @dataclasses.dataclass
+    class Basket:
+        id: int = 1
+
+        @property
+        def items(self) -> list[str]:
+            return []
+
+        @property
+        def label(self) -> str:
+            return "basket"
+
+    basket = ObjectVar(_js_expr="basket", _var_type=Basket)
+    assert str(basket.items()) == "Object.entries(basket ?? {})"
+    with pytest.raises(VarAttributeError, match="declared dataclass fields"):
+        _ = basket.label  # pyright: ignore[reportAttributeAccessIssue]
+
+    class Cart(pydantic.BaseModel):
+        id: int = 1
+
+        @property
+        def keys(self) -> list[str]:
+            return []
+
+        @property
+        def values(self) -> list[int]:
+            return []
+
+    cart = ObjectVar(_js_expr="cart", _var_type=Cart)
+    assert str(cart.keys()) == "Object.keys(cart ?? {})"
+    assert str(cart.values()) == "Object.values(cart ?? {})"
+
+    class BoxA(pydantic.BaseModel):
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    class BoxB(pydantic.BaseModel):
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    box = ObjectVar(_js_expr="box", _var_type=Union[BoxA, BoxB])  # noqa: UP007
+    assert str(box.items()) == "Object.entries(box ?? {})"
+
+
+def test_serialized_computed_field_named_like_method_shadows_it() -> None:
+    """A serialized computed field named ``items`` wins over the method."""
+
+    class Order(pydantic.BaseModel):
+        id: int = 1
+
+        @pydantic.computed_field
+        @property
+        def items(self) -> list[str]:
+            return []
+
+    order: Any = ObjectVar(_js_expr="order", _var_type=Order)
+    assert str(order.items) == 'order?.["items"]'
+    assert order.items._var_type == list[str]
