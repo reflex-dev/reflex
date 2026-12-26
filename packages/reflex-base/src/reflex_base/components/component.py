@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import contextlib
 import copy
 import dataclasses
 import functools
@@ -2244,21 +2243,18 @@ class NoSSRComponent(Component):
             f"$/{constants.Dirs.UTILS}/context": [ImportVar(tag="ClientSide")],
         }
 
-        # The normal imports for this component.
-        imports_ = super()._get_imports()
+        imports_ = super()._get_imports().copy()
+        if self.library is not None:
+            main_import = self.import_var
+            fields = [
+                field
+                for field in imports_.get(self.library, ())
+                if field != main_import
+            ]
+            fields.append(ImportVar(tag=None, render=False))
+            imports_[self.library] = fields
 
-        # Do NOT import the main library/tag statically.
-        import_name = self._get_import_name()
-        if import_name is not None:
-            with contextlib.suppress(ValueError):
-                imports_[import_name].remove(self.import_var)
-            imports_[import_name].append(ImportVar(tag=None, render=False))
-
-        return imports.merge_imports(
-            dynamic_import,
-            imports_,
-            self._get_dependencies_imports(),
-        )
+        return imports.merge_imports(dynamic_import, imports_)
 
     def _get_dynamic_imports(self) -> str:
         # extract the correct import name from library name
