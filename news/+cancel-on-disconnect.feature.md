@@ -1,0 +1,1 @@
+Mark an event handler with `@rx.event(cancel_on_disconnect=True)` to stop it, for example a background task polling for its tab, when that tab disconnects, instead of letting it run on for a client that is gone. See [Stopping background tasks on disconnect](https://reflex.dev/docs/events/background-events/#stopping-background-tasks-on-disconnect).

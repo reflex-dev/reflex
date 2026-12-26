@@ -1,0 +1,1 @@
+Add `@rx.event(cancel_on_disconnect=True)`: an invocation of the handler is cancelled, with the events it chained that are still unfinished, when the connection of its client to the backend worker running it closes. An invocation that is about to start while its client is not connected there is cancelled instead of started. `EventHandler.cancel_on_disconnect` reports the flag.

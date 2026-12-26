@@ -215,6 +215,16 @@ class EventProcessor:
     _superseded: dict[tuple[str, str], dict[str, EventFuture]] = dataclasses.field(
         default_factory=dict, init=False
     )
+    # The started invocations of handlers marked cancel_on_disconnect, by
+    # client token and txid, cancelled when that client disconnects.
+    _disconnect_cancelled: dict[str, dict[str, EventFuture]] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    # Whether a client token is connected to this backend worker; None without
+    # an event namespace, where no client is ever reported disconnected.
+    _is_connected: Callable[[str], bool] | None = dataclasses.field(
+        default=None, init=False, repr=False
+    )
     # Monotonic stamp handed to each root enqueue; a global counter keeps
     # per-token ordering without per-token state.
     _root_gen_counter: itertools.count = dataclasses.field(
@@ -359,6 +369,20 @@ class EventProcessor:
                 )
 
             call_frontend_impl = call_frontend
+
+            def is_connected(token: str) -> bool:
+                """Whether a client token is connected to this backend worker.
+
+                Args:
+                    token: The client token.
+
+                Returns:
+                    True while the token has a socket here; False from the
+                    moment that socket starts disconnecting.
+                """
+                return event_namespace._page_of(ClientToken(token)) is not None
+
+            self._is_connected = is_connected
 
         if state_manager is None:
             # For testing use cases, default to a new in-memory state manager if one is not provided.
@@ -530,6 +554,7 @@ class EventProcessor:
         # Discard any pending per-token queue entries.
         self._token_queues.clear()
         self._superseded.clear()
+        self._disconnect_cancelled.clear()
         # Cancel any remaining unresolved futures.
         for future in self._futures.values():
             if not future.done():
@@ -690,9 +715,10 @@ class EventProcessor:
     def _on_disconnect(self, token: str) -> None:
         """Handle a client disconnect without cancelling independent event work.
 
-        Subclasses may cancel work tied to the disconnected page's lifecycle.
-        The browser calls awaiting the client's results get a grace period to
-        reconnect in.
+        The client's unfinished invocations of handlers marked
+        ``cancel_on_disconnect`` are cancelled. Subclasses may cancel work tied
+        to the disconnected page's lifecycle. The browser calls awaiting the
+        client's results get a grace period to reconnect in.
 
         Args:
             token: The disconnected client token.
@@ -700,6 +726,58 @@ class EventProcessor:
         self._browser_calls.disconnect(
             ClientToken(token), self.browser_call_grace_period
         )
+        for future in self._disconnect_cancelled.pop(token, {}).values():
+            future.cancel()
+
+    def _start_while_connected(
+        self,
+        *,
+        entry: EventQueueEntry,
+        registered_handler: RegisteredEventHandler,
+        future: EventFuture,
+    ) -> bool:
+        """Track an event to cancel when its client disconnects, if its handler asks for it.
+
+        Called as its task is about to start, so a client that disconnected
+        while the event waited in a queue cancels it here instead.
+
+        Args:
+            entry: The event queue entry about to start.
+            registered_handler: The registered handler for the event.
+            future: The event's future.
+
+        Returns:
+            False if the event was cancelled instead of started, because its
+            handler is marked ``cancel_on_disconnect`` and its client is not
+            connected to this backend worker.
+        """
+        if not registered_handler.handler.cancel_on_disconnect:
+            return True
+        token = entry.ctx.token
+        if self._is_connected is not None and not self._is_connected(token):
+            logger.debug(
+                f"Cancelling {entry.event.name} for token {token}: the client "
+                "is not connected to this backend worker."
+            )
+            future.cancel()
+            return False
+        self._disconnect_cancelled.setdefault(token, {})[future.txid] = future
+        future.add_done_callback(
+            functools.partial(self._forget_disconnect_cancelled, token)
+        )
+        return True
+
+    def _forget_disconnect_cancelled(self, token: str, future: EventFuture) -> None:
+        """Stop tracking a finished invocation for cancellation on disconnect.
+
+        Args:
+            token: The client token.
+            future: The finished future.
+        """
+        if (tracked := self._disconnect_cancelled.get(token)) is not None:
+            tracked.pop(future.txid, None)
+            if not tracked:
+                del self._disconnect_cancelled[token]
 
     async def enqueue_many(self, token: str, *events: Event) -> Sequence[EventFuture]:
         """Enqueue multiple events to be processed.
@@ -1187,10 +1265,11 @@ class EventProcessor:
     ) -> None:
         """Create a task for the first live entry in the per-token queue.
 
-        Cancelled entries at the front are dropped, and a queue left empty is
-        removed. A loop rather than recursion: it runs in a task's done
-        callback, where a RecursionError from a long cancelled backlog would
-        leave the token's queue stuck for good.
+        Cancelled entries at the front are dropped, as are those cancelled
+        because their client disconnected, and a queue left empty is removed.
+        A loop rather than recursion: it runs in a task's done callback, where
+        a RecursionError from a long cancelled backlog would leave the token's
+        queue stuck for good.
 
         Args:
             token: The client token whose queue to dispatch from.
@@ -1203,7 +1282,13 @@ class EventProcessor:
             # removes it from _futures, so a missing future also means the entry
             # was cancelled.
             future = self._futures.get(entry.ctx.txid)
-            if future is not None and not future.cancelled():
+            if (
+                future is not None
+                and not future.cancelled()
+                and self._start_while_connected(
+                    entry=entry, registered_handler=registered_handler, future=future
+                )
+            ):
                 self._create_event_task(
                     entry=entry, registered_handler=registered_handler
                 )
@@ -1237,9 +1322,14 @@ class EventProcessor:
                         raise KeyError(msg) from ke
                     if registered_handler.handler.is_background:
                         # Background events run immediately, bypassing per-token ordering.
-                        self._create_event_task(
-                            entry=entry, registered_handler=registered_handler
-                        )
+                        if self._start_while_connected(
+                            entry=entry,
+                            registered_handler=registered_handler,
+                            future=future,
+                        ):
+                            self._create_event_task(
+                                entry=entry, registered_handler=registered_handler
+                            )
                     else:
                         # Sequential events go through the per-token queue.
                         self._enqueue_for_token(
