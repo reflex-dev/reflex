@@ -9,7 +9,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
 from enum import Enum
-from functools import cache, partial, update_wrapper
+from functools import cache, lru_cache, partial, update_wrapper
 from types import UnionType
 from typing import (
     Annotated,
@@ -1038,16 +1038,14 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
             else current_args_spec
         )
         if current_primary_spec is not primary_spec:
-            if primary_spec is no_args_event_spec:
-                args = ()
-            else:
-                args = primary_spec(*args)
+            args = () if primary_spec is no_args_event_spec else primary_spec(*args)
         return run_script(prop_callback.call(*args))
 
+    _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
 
 
-@cache
+@lru_cache(maxsize=128)
 def _event_handler_output_spec(args_spec: Any) -> Any:
     """Build a passthrough spec for the values emitted by an event-handler spec.
 
