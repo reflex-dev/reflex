@@ -88,6 +88,9 @@ logger = logging.getLogger(__name__)
 _CURRENT_EVENT_ARGS_SPEC: ContextVar[ArgsSpec | Sequence[ArgsSpec] | None] = ContextVar(
     "_CURRENT_EVENT_ARGS_SPEC", default=None
 )
+_CURRENT_EVENT_ARGS: ContextVar[tuple[Var, ...] | None] = ContextVar(
+    "_CURRENT_EVENT_ARGS", default=None
+)
 
 if TYPE_CHECKING:
     from reflex_components_core.core._upload import UploadChunkIterator, UploadFile
@@ -3061,11 +3064,14 @@ def call_event_fn(
     # Keep the trigger spec available to memo placeholders: matching specs
     # already produced the values their caller expects, while distinct specs
     # must still transform the trigger's output.
-    token = _CURRENT_EVENT_ARGS_SPEC.set(arg_spec)
+    forwarded_args = tuple(parsed_args[: _max_positional_args(parameters)])
+    spec_token = _CURRENT_EVENT_ARGS_SPEC.set(arg_spec)
+    args_token = _CURRENT_EVENT_ARGS.set(forwarded_args)
     try:
-        out = fn(*parsed_args[: _max_positional_args(parameters)])
+        out = fn(*forwarded_args)
     finally:
-        _CURRENT_EVENT_ARGS_SPEC.reset(token)
+        _CURRENT_EVENT_ARGS.reset(args_token)
+        _CURRENT_EVENT_ARGS_SPEC.reset(spec_token)
 
     def _dispatch_mixed_event_var(event_like_var: Var) -> FunctionVar:
         """Wrap a mixed event-like Var into a callable frontend dispatcher.
@@ -3927,6 +3933,7 @@ class EventNamespace:
     SUPERSEDES_MARKER = SUPERSEDES_MARKER
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
     _CURRENT_EVENT_ARGS_SPEC = _CURRENT_EVENT_ARGS_SPEC
+    _CURRENT_EVENT_ARGS = _CURRENT_EVENT_ARGS
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
     _UNDECORATED_STATE_METHOD_HINT = _UNDECORATED_STATE_METHOD_HINT
