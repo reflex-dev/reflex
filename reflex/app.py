@@ -107,7 +107,7 @@ from typing_extensions import Unpack, evaluate_forward_ref
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.app_mixins.lifespan import _transformer_lifespans
-from reflex.compiler import compiler
+from reflex.compiler import compiler, state_cache
 from reflex.compiler.compiler import readable_name_from_component
 from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import SessionData
@@ -128,7 +128,7 @@ from reflex.session_middleware import (
     session_endpoint,
     trusted_session_origins,
 )
-from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
+from reflex.state import BaseState, State, StateUpdate
 from reflex.utils import (
     exceptions,
     format,
@@ -1935,7 +1935,7 @@ class App(MiddlewareMixin, LifespanMixin):
         if route in self._evaluated_pages and (not save_page or route in self._pages):
             return None
 
-        n_states_before = len(all_base_state_classes)
+        members_before = state_cache.member_counts()
         # The same names the compiling process drew for this page (a
         # ``ClientStateVar`` created inside the page function is used by both).
         with seeded_unique_variable_names(route):
@@ -1946,8 +1946,9 @@ class App(MiddlewareMixin, LifespanMixin):
                 self.theme,
             )
 
-        # Indicate that evaluating this page creates one or more state classes.
-        if len(all_base_state_classes) > n_states_before:
+        # Evaluating this page creates states or adds vars or event handlers to
+        # existing ones, so a backend that skips it would miss them.
+        if state_cache.member_counts() != members_before:
             self._stateful_pages[route] = None
 
         self._evaluated_pages.add(route)
@@ -2342,17 +2343,26 @@ class App(MiddlewareMixin, LifespanMixin):
                 # from leaving them behind.
                 clear_hash_caches()
 
-    def _write_stateful_pages_marker(self):
-        """Write list of routes that create dynamic states for the backend to use later.
+    def _write_stateful_pages_marker(self, state_schema: str | None):
+        """Write the routes that change the state tree for the backend to use later.
 
         Multiple backend workers may write the marker at the same time, so the
         content is written to a temporary file and swapped into place with
         ``Path.replace`` to ensure readers only ever see a complete marker.
+
+        Args:
+            state_schema: The frontend schema hash of the state tree once every
+                page is evaluated, which a backend evaluating only these routes
+                must reproduce.
         """
         stateful_pages_marker = (
             prerequisites.get_backend_dir() / constants.Dirs.STATEFUL_PAGES
         )
-        content = json.dumps(list(self._stateful_pages))
+        content = json.dumps(
+            compiler.StatefulPagesMarker(
+                list(self._stateful_pages), state_schema
+            )._asdict()
+        )
         # Skip an identical rewrite so file watchers see no spurious change.
         if (
             stateful_pages_marker.exists()

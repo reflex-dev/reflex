@@ -8817,6 +8817,47 @@ def test_compile_reuses_pages_the_incremental_attempt_already_evaluated(
     assert all(not name.endswith("_0") for name in registered)
 
 
+@pytest.mark.parametrize(
+    "cache", [pytest.param(False, id="uncached"), pytest.param(True, id="cached")]
+)
+def test_compile_marks_pages_that_add_vars_to_existing_states(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    cache: bool,
+):
+    """A compile lists a page that adds a var to an existing state as stateful.
+
+    Args:
+        compilable_app: The app and its web directory.
+        mocker: Fixture for redirecting the web directory.
+        monkeypatch: Fixture for switching the compile cache.
+        cache: Whether the compile cache is on.
+    """
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
+
+    class ExistingMembersState(rx.State):
+        label: str = ""
+
+    def adding_page():
+        ExistingMembersState.add_var("extra", int, 0)
+        return rx.el.div(ExistingMembersState.label)
+
+    app.add_page(lambda: rx.el.div(ExistingMembersState.label), route="plain")
+    app.add_page(adding_page, route="adding")
+
+    app._compile()
+
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
+    content = json.loads(marker.read_text())
+    assert "adding" in content["routes"]
+    assert "plain" not in content["routes"]
+    assert app._state is not None
+    assert content["state_schema"] == app._state._to_frontend_schema()
+
+
 def test_write_stateful_pages_marker_never_truncates_final_path(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
@@ -8835,10 +8876,13 @@ def test_write_stateful_pages_marker_never_truncates_final_path(
     app = App(_state=rx.State)
     app._stateful_pages = dict.fromkeys(["index", "about"])
 
-    app._write_stateful_pages_marker()
+    app._write_stateful_pages_marker(None)
 
     assert write_opens == []
-    assert json.loads(marker.read_text()) == ["index", "about"]
+    assert json.loads(marker.read_text()) == {
+        "routes": ["index", "about"],
+        "state_schema": None,
+    }
     assert [p.name for p in tmp_path.iterdir()] == [constants.Dirs.STATEFUL_PAGES]
 
 
@@ -8849,9 +8893,12 @@ def test_write_stateful_pages_marker_is_always_written(
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
     app = App(enable_state=False)
 
-    app._write_stateful_pages_marker()
+    app._write_stateful_pages_marker(None)
 
-    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == {
+        "routes": [],
+        "state_schema": None,
+    }
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Unix file permissions")
@@ -8859,7 +8906,7 @@ def test_write_stateful_pages_marker_is_shared_readable(tmp_path, mocker):
     """Backend workers running as another user can read the compiled marker."""
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
     app = App(enable_state=False)
-    app._write_stateful_pages_marker()
+    app._write_stateful_pages_marker(None)
     assert (tmp_path / constants.Dirs.STATEFUL_PAGES).stat().st_mode & 0o777 == 0o644
 
 
@@ -8872,7 +8919,7 @@ def test_write_stateful_pages_marker_closes_descriptor_on_open_failure(
     mocker.patch("os.fdopen", side_effect=OSError("open failed"))
     mocker.patch.object(Path, "open", side_effect=OSError("open failed"))
     with pytest.raises(OSError, match="open failed"):
-        App(enable_state=False)._write_stateful_pages_marker()
+        App(enable_state=False)._write_stateful_pages_marker(None)
     descriptor, _ = created.spy_return
     try:
         with pytest.raises(OSError):
@@ -8917,13 +8964,16 @@ def test_write_stateful_pages_marker_sharing_violation(
     mocker.patch.object(Path, "replace", replace)
     app = App(enable_state=False)
     if windows and failures == 1:
-        app._write_stateful_pages_marker()
-        assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+        app._write_stateful_pages_marker(None)
+        assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == {
+            "routes": [],
+            "state_schema": None,
+        }
         assert attempts == 2
         sleep.assert_called_once_with(0.01)
     else:
         with pytest.raises(PermissionError, match="marker is open"):
-            app._write_stateful_pages_marker()
+            app._write_stateful_pages_marker(None)
         assert attempts == (100 if windows else 1)
         assert sleep.call_count == attempts - 1
         assert list(tmp_path.iterdir()) == []
@@ -8953,14 +9003,14 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
     routes = [f"route-{i}" for i in range(4000)]
     app = App(_state=rx.State)
     app._stateful_pages = dict.fromkeys(routes)
-    app._write_stateful_pages_marker()
+    app._write_stateful_pages_marker(None)
     round_started = threading.Barrier(8, timeout=10)
 
     def writer():
         """Repeatedly replace the marker."""
         for _ in range(50):
             round_started.wait()
-            app._write_stateful_pages_marker()
+            app._write_stateful_pages_marker(None)
 
     def reader():
         """Check that every observed marker is complete."""
@@ -8971,7 +9021,7 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             content = _read_stateful_pages_marker()
             if content is None:
                 continue
-            assert content == routes
+            assert content == (routes, None)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         readers = [pool.submit(reader) for _ in range(4)]
@@ -8987,7 +9037,7 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             raise
         for future in readers:
             future.result()
-    assert json.loads(marker.read_text()) == routes
+    assert json.loads(marker.read_text()) == {"routes": routes, "state_schema": None}
 
 
 def test_backend_compile_is_marked_serving(mocker):

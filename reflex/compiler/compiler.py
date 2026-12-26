@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from inspect import getattr_static, getmodule
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from reflex_base import constants, otel
 from reflex_base.client_state import _check_declarations, _collect_declarations
@@ -266,6 +266,26 @@ def _head_components(
     ]
 
 
+def _state_schema(
+    state: type[BaseState] | None,
+    contexts_snapshot: utils.ContextsSnapshot | None = None,
+) -> str | None:
+    """Hash the frontend schema of the state tree a contexts file is compiled for.
+
+    Args:
+        state: The app state.
+        contexts_snapshot: See :func:`_compile_contexts`.
+
+    Returns:
+        The hash, or None for an app without state.
+    """
+    if state is None:
+        return None
+    if contexts_snapshot is None:
+        return state._to_frontend_schema()
+    return _hash_frontend_schema(contexts_snapshot[2])
+
+
 def _compile_contexts(
     state: type[BaseState] | None,
     theme: Component | None,
@@ -302,19 +322,17 @@ def _compile_contexts(
             state, component_imports=component_imports
         )
         client_storage = utils.compile_client_storage(state)
-        state_schema = state._to_frontend_schema()
     else:
-        initial_state, client_storage, schema_entries = contexts_snapshot
+        initial_state, client_storage, _ = contexts_snapshot
         initial_state_json = utils._serialize_initial_state(
             initial_state, component_imports=component_imports
         )
-        state_schema = _hash_frontend_schema(schema_entries)
     return templates.context_template(
         initial_state=initial_state,
         initial_state_json=initial_state_json,
         initial_state_hashes=state_snapshot_hashes(initial_state),
         state_name=state.get_name(),
-        state_schema=state_schema,
+        state_schema=_state_schema(state, contexts_snapshot),
         client_storage=client_storage,
         is_dev_mode=not is_prod_mode(),
         default_color_mode=default_color_mode,
@@ -1587,18 +1605,29 @@ def _run_post_frontend_compile(app: App) -> None:
         plugin.post_frontend_compile(app=app)
 
 
-def _read_stateful_pages_marker() -> list[str] | None:
-    """Read the routes that create state classes from a previous compile.
+class StatefulPagesMarker(NamedTuple):
+    """What a backend that skips the compile needs to evaluate, from the last compile."""
 
-    A missing marker or one corrupted by an older writer requires full page
-    evaluation. New writers replace the marker atomically.
+    #: The routes whose evaluation changes the state tree, in evaluation order.
+    routes: list[str]
+    #: The frontend schema hash of the state tree once every page is evaluated,
+    #: None for an app without state or when the writer did not know it.
+    state_schema: str | None
+
+
+def _read_stateful_pages_marker() -> StatefulPagesMarker | None:
+    """Read the routes that change the state tree from a previous compile.
+
+    A missing marker, one corrupted by an older writer or one in an older
+    format requires full page evaluation. New writers replace the marker
+    atomically.
 
     Returns:
-        The stateful routes, or None if no valid marker has been written yet.
+        The marker, or None if no valid marker has been written yet.
     """
     marker = prerequisites.get_backend_dir() / constants.Dirs.STATEFUL_PAGES
     try:
-        return json.loads(marker.read_bytes())
+        content = json.loads(marker.read_bytes())
     except (FileNotFoundError, ValueError):
         # ValueError covers both JSONDecodeError and the UnicodeDecodeError of a
         # marker that is not valid UTF-8.
@@ -1608,6 +1637,16 @@ def _read_stateful_pages_marker() -> list[str] | None:
             # A concurrent atomic replacement can temporarily block Windows readers.
             return None
         raise
+    # Older versions wrote a bare list of the routes that created state classes.
+    if (
+        isinstance(content, dict)
+        and content.keys() == set(StatefulPagesMarker._fields)
+        and isinstance(routes := content["routes"], list)
+        and all(isinstance(route, str) for route in routes)
+        and isinstance(content["state_schema"], str | None)
+    ):
+        return StatefulPagesMarker(**content)
+    return None
 
 
 @_collect_declarations()
@@ -1785,18 +1824,30 @@ def compile_app(
         and (not outputs_current or not utils._restore_bundled_libraries())
     )
     if use_markers and not should_compile and not derive_libraries:
-        stateful_pages = _read_stateful_pages_marker()
+        marker = _read_stateful_pages_marker()
     else:
-        stateful_pages = None
-    if stateful_pages is not None and all(
-        route in app._unevaluated_pages for route in stateful_pages
+        marker = None
+    if (
+        marker is not None
+        # Without the compiled schema the evaluated tree cannot be checked.
+        and (marker.state_schema is not None or app._state is None)
+        and all(route in app._unevaluated_pages for route in marker.routes)
     ):
-        for route in stateful_pages:
+        for route in marker.routes:
             logger.debug(f"BE Evaluating stateful page: {route}")
             app._compile_page(route, save_page=False)
-        if compile_initial_state and app._state is not None:
-            utils._compile_initial_state(app._state)
-        return False
+        state_schema = _state_schema(app._state)
+        if state_schema == marker.state_schema:
+            if compile_initial_state and app._state is not None:
+                utils._compile_initial_state(app._state)
+            return False
+        # The frontend would not match this backend. The remaining pages run
+        # after the stateful ones, so a name drawn in evaluation order (as
+        # ``State._evaluate`` does) can still differ from the frontend's.
+        logger.warning(
+            f"The stateful pages give the state schema {state_schema}, not the "
+            f"{marker.state_schema} of the last compile: evaluating every page."
+        )
 
     if constants.Page404.SLUG not in app._unevaluated_pages:
         app.add_page(route=constants.Page404.SLUG)
@@ -1828,7 +1879,7 @@ def compile_app(
         _bundle_plugin_frontend_dependencies(compiler_plugins)
 
         if use_markers:
-            app._write_stateful_pages_marker()
+            app._write_stateful_pages_marker(_state_schema(app._state))
         if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
             if derive_libraries and use_markers:
@@ -1988,7 +2039,7 @@ def _compile_frontend(
         # Full rebuilds (including fallbacks) may touch outputs before
         # rendering completes. Retire the old manifest before the first write.
         disk_cache._manifest_path().unlink(missing_ok=True)
-        app._write_stateful_pages_marker()
+        app._write_stateful_pages_marker(_state_schema(app._state))
     app._validate_var_dependencies()
 
     if config.show_built_with_reflex is None:

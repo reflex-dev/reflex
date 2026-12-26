@@ -1,6 +1,7 @@
 """Code generation tests for dynamic components."""
 
 import dataclasses
+import json
 from pathlib import Path
 
 import pytest
@@ -277,7 +278,12 @@ def test_backend_startup_discovers_initial_component_imports(
         )
         if with_backend_dir:
             backend_dir.mkdir()
-            (backend_dir / rx.constants.Dirs.STATEFUL_PAGES).write_text('["index"]')
+            marker = compiler.StatefulPagesMarker(
+                ["index"], compiler._state_schema(app._state)
+            )
+            (backend_dir / rx.constants.Dirs.STATEFUL_PAGES).write_text(
+                json.dumps(marker._asdict())
+            )
         compile_root = mocker.patch.object(compiler, "compile_app_root")
         assert "lucide-react/dist/esm/icons/tag.mjs" not in context.bundled_libraries
         assert compiler.compile_app(app, use_rich=False) is False

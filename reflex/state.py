@@ -1289,9 +1289,11 @@ class BaseState(StateNode, state_root=True):
 
         handler = event_handler_cls(fn=fn, state=cls, event_actions=event_actions)
         if cls.get_full_name() in all_base_state_classes:
-            # Register handlers created after the class was registered.
+            # Register handlers created after the class was registered. The
+            # cached frontend schema does not have their names yet.
             reg_ctx = RegistrationContext.get()
             reg_ctx.register_event_handler(handler, states=(cls,))
+            _frontend_schema.cache_clear()
         return handler
 
     @classmethod

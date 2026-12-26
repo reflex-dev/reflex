@@ -6494,6 +6494,40 @@ def test_frontend_schema_changes_when_state_added():
     assert FrontendSchemaRoot._to_frontend_schema() == schema
 
 
+def _extra_handler(self: BaseState) -> None:
+    """An event handler added to a registered state.
+
+    Args:
+        self: The state.
+    """
+
+
+@pytest.mark.parametrize(
+    "member",
+    [pytest.param("var", id="var"), pytest.param("event_handler", id="event_handler")],
+)
+@pytest.mark.usefixtures("forked_registration_context")
+def test_frontend_schema_changes_when_members_are_added(member: str):
+    """Adding a var or event handler to a registered state invalidates the cached hash.
+
+    Args:
+        member: What is added.
+    """
+
+    class FrontendSchemaMembers(FrontendSchemaRoot):
+        pass
+
+    try:
+        schema = FrontendSchemaRoot._to_frontend_schema()
+        if member == "var":
+            FrontendSchemaMembers.add_var("extra", int, 0)
+        else:
+            FrontendSchemaMembers._add_event_handler("extra", _extra_handler)
+        assert FrontendSchemaRoot._to_frontend_schema() != schema
+    finally:
+        _forget_state(FrontendSchemaMembers)
+
+
 def _forget_state(state: type[BaseState]) -> None:
     """Remove a substate defined by a test from the registry and the caches.
 

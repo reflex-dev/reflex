@@ -511,15 +511,65 @@ def hit_page_states(manifest: dict[str, Any], miss_routes: set[str]) -> set[str]
     }
 
 
+def hit_page_members(
+    manifest: dict[str, Any], miss_routes: set[str]
+) -> dict[str, set[str]]:
+    """The members the manifest records as added by stateful pages that hit.
+
+    A page that is not stateful may still record members: those it added in
+    a process that did not evaluate the page that adds them first.
+
+    Args:
+        manifest: The loaded manifest.
+        miss_routes: The recompiled routes.
+
+    Returns:
+        The names of the vars and event handlers the hit pages added, by state.
+    """
+    owned: dict[str, set[str]] = {}
+    for route, entry in manifest["pages"].items():
+        if (
+            route not in miss_routes
+            and entry["is_stateful"]
+            and (added := entry["added_members"])
+        ):
+            for state, groups in added["schema"].items():
+                owned.setdefault(state, set()).update(_schema_names(groups))
+    return owned
+
+
+def _adds_unowned_members(added: AddedMembers, owned: dict[str, set[str]]) -> bool:
+    """Whether a page added a member that no hit page records.
+
+    Args:
+        added: The members the page added (see :func:`members_added`).
+        owned: The members the hit pages added (see :func:`hit_page_members`).
+
+    Returns:
+        True when the page added a member of its own.
+    """
+    states = RegistrationContext.ensure_context().base_states
+    for state, (var_names, handlers, _) in added.items():
+        parent = states[state].get_parent_state()
+        for name in (*var_names, *handlers):
+            # A var added to a state is also added to the vars of its substates.
+            if name not in owned.get(state, ()) and (
+                parent is None or name not in parent.vars
+            ):
+                return True
+    return False
+
+
 def disown_hit_page_states(
     miss_ctx: CompileContext, manifest: dict[str, Any], miss_routes: set[str]
 ) -> None:
-    """Leave a hit page's states to it when a recompiled page registers them.
+    """Leave a hit page's states and members to it when a recompiled page registers them.
 
     A module state is recorded by the page whose evaluation first imported
-    its module. In a process that evaluates only the recompiled pages, one
-    of them can import that module first and would otherwise claim the
-    state, marking itself stateful where a full compile would not.
+    its module, a member a page adds only if it is missing by the first page
+    adding it. In a process that evaluates only the recompiled pages, one of
+    them can do either first and would otherwise claim the state or member,
+    marking itself stateful where a full compile would not.
 
     Args:
         miss_ctx: The compile context of the recompiled pages (mutated).
@@ -527,8 +577,14 @@ def disown_hit_page_states(
         miss_routes: The recompiled routes.
     """
     owned = hit_page_states(manifest, miss_routes)
+    owned_members = hit_page_members(manifest, miss_routes)
     for route, names in list(miss_ctx.stateful_routes.items()):
-        if kept := [name for name in names if name not in owned]:
+        kept = [name for name in names if name not in owned]
+        reads = miss_ctx.compiled_pages[route].source_files
+        if kept or (
+            isinstance(reads, page_cache.SourceReads)
+            and _adds_unowned_members(reads.added_members, owned_members)
+        ):
             miss_ctx.stateful_routes[route] = kept
         else:
             del miss_ctx.stateful_routes[route]
