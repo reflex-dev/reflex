@@ -1,0 +1,1 @@
+State values computed with numpy or pandas, such as `self.total = df["price"].sum()`, now reach the browser. A numpy scalar is sent as the Python value it holds and a numpy array as nested lists, where both were sent as `null`.

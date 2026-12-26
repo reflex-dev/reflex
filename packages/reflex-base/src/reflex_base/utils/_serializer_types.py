@@ -4,6 +4,8 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from numpy import generic as generic
+    from numpy import ndarray as ndarray
     from pandas import DataFrame as DataFrame
     from PIL.Image import Image as Image
     from plotly.graph_objects import Figure as Figure
@@ -13,6 +15,8 @@ if TYPE_CHECKING:
 
 _TYPE_MODULES = {
     "DataFrame": "pandas",
+    "generic": "numpy",
+    "ndarray": "numpy",
     "Image": "PIL.Image",
     "Figure": "plotly.graph_objects",
     "Template": "plotly.graph_objs.layout",
