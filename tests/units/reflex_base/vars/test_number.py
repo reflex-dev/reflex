@@ -9,6 +9,9 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
 from wrapt import ObjectProxy
 
+# toLocaleString spells Infinity and NaN differently from Python's float format.
+_FLOAT_NON_FINITE = """.replace("\\u221e", "inf").replace("NaN", "nan")"""
+
 
 def test_exponent_parenthesizes_a_unary_base():
     """JavaScript rejects a unary expression as the base of `**` (`-2 ** 2` is a SyntaxError)."""
@@ -33,11 +36,11 @@ def test_group_float_var_keeps_fraction_digits():
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{x:,}")) == (
         """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
-        """.replaceAll(',', ","))"""
+        f""".replaceAll(',', ","){_FLOAT_NON_FINITE})"""
     )
     assert str(Var.create(f"{x:_}")) == (
         """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
-        """.replaceAll(',', "_"))"""
+        f""".replaceAll(',', "_"){_FLOAT_NON_FINITE})"""
     )
 
 
@@ -54,7 +57,7 @@ def test_group_negative_var_parenthesizes_the_value():
     x = Var(_js_expr="x").to(float)
     assert str(Var.create(f"{-x:,}")) == (
         """((-(x))?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
-        """.replaceAll(',', ","))"""
+        f""".replaceAll(',', ","){_FLOAT_NON_FINITE})"""
     )
     assert str(Var.create(f"{Var.create(1234):,}")) == (
         """((1234)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
@@ -63,7 +66,7 @@ def test_group_negative_var_parenthesizes_the_value():
     assert str(Var.create(f"{-x:,.2f}")) == (
         """(pyRound(-(x), 2)?.toLocaleString('en-US', ((decimals) => """
         """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
-        """.replaceAll(',', ","))"""
+        f""".replaceAll(',', ","){_FLOAT_NON_FINITE})"""
     )
 
 
@@ -81,12 +84,12 @@ def test_group_optional_chain_var_stays_undefined():
     balance = Var(_js_expr='rows?.[0]?.["balance"]').to(float)
     assert str(Var.create(f"{balance:,}")) == (
         """((rows?.[0]?.["balance"])?.toLocaleString('en-US', """
-        """{maximumSignificantDigits: 21}).replaceAll(',', ","))"""
+        f"""{{maximumSignificantDigits: 21}}).replaceAll(',', ","){_FLOAT_NON_FINITE})"""
     )
     assert str(Var.create(f"{balance:,.2f}")) == (
         """(pyRound(rows?.[0]?.["balance"], 2)?.toLocaleString('en-US', ((decimals) => """
         """({minimumFractionDigits: decimals, maximumFractionDigits: decimals}))(2))"""
-        """.replaceAll(',', ","))"""
+        f""".replaceAll(',', ","){_FLOAT_NON_FINITE})"""
     )
 
 
@@ -147,7 +150,7 @@ def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: 
         formatted = Var.create(f"{value:{spec}}")
         assert str(formatted) == (
             f"(pyRound({js}, {decimals})?.toLocaleString('en-US', {options})"
-            f""".replaceAll(',', "{separator}"))"""
+            f""".replaceAll(',', "{separator}"){_FLOAT_NON_FINITE})"""
         )
         var_data = formatted._get_all_var_data()
         assert var_data is not None
@@ -210,3 +213,45 @@ def test_numeric_literal_ignores_overridden_class():
             raise AssertionError
 
     assert str(LiteralNumberVar.create(Number(3))) == "3"
+
+
+_FIXED_2 = (
+    "((decimals) => ({minimumFractionDigits: decimals, "
+    "maximumFractionDigits: decimals}))(2)"
+)
+
+
+@pytest.mark.parametrize(
+    ("var_type", "replacements"),
+    [
+        (float, _FLOAT_NON_FINITE),
+        (float | None, _FLOAT_NON_FINITE),
+        (int | float, _FLOAT_NON_FINITE),
+        (Decimal | float, _FLOAT_NON_FINITE),
+        (Decimal, """.replace("\\u221e", "Infinity")"""),
+        (Decimal | int, """.replace("\\u221e", "Infinity")"""),
+        (Decimal | int | None, """.replace("\\u221e", "Infinity")"""),
+        (int, ""),
+        (int | None, ""),
+        (bool, ""),
+    ],
+)
+def test_number_format_spells_non_finite_values_like_python(
+    var_type: type, replacements: str
+):
+    """A number format shows inf, -inf and nan as Python's format does.
+
+    toLocaleString renders Infinity as ``∞`` and NaN as ``NaN``, where Python's
+    format gives ``inf`` and ``nan`` for a float and ``Infinity`` and ``NaN``
+    for a Decimal. An int is never infinite, so its format is left as is, and
+    a union of ints and Decimals is formatted as a Decimal.
+    """
+    x = Var(_js_expr="x").to(NumberVar, var_type)
+    assert str(Var.create(f"{x:,}")) == (
+        """((x)?.toLocaleString('en-US', {maximumSignificantDigits: 21})"""
+        f""".replaceAll(',', ","){replacements})"""
+    )
+    assert str(Var.create(f"{x:_.2f}")) == (
+        f"(pyRound(x, 2)?.toLocaleString('en-US', {_FIXED_2})"
+        f""".replaceAll(',', "_"){replacements})"""
+    )

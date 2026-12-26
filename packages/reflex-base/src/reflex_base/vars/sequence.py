@@ -1577,6 +1577,35 @@ def string_replace_operation(
     )
 
 
+def _non_finite_replacements(value: NumberVar) -> str:
+    """Get the replacements that spell a non-finite number as Python's format does.
+
+    toLocaleString renders Infinity as "\u221e" and NaN as "NaN". Python formats a
+    float as "inf" and "nan", and a Decimal as "Infinity" and "NaN". A finite
+    number never formats to either symbol, so a plain replace is exact. An int
+    is never infinite, so its format needs no replacement, and a union of ints
+    and Decimals is formatted as a Decimal.
+
+    Args:
+        value: The number to format.
+
+    Returns:
+        The replace calls, ready to append to the formatted string, or an empty
+        string.
+    """
+    var_type = value._var_type
+    members = (
+        [arg for arg in get_args(var_type) if arg is not type(None)]
+        if types.is_union(var_type)
+        else [var_type]
+    )
+    if all(types.safe_issubclass(member, int) for member in members):
+        return ""
+    if all(types.safe_issubclass(member, (int, decimal.Decimal)) for member in members):
+        return '.replace("\\u221e", "Infinity")'
+    return '.replace("\\u221e", "inf").replace("NaN", "nan")'
+
+
 @var_operation
 def get_decimal_string_separator_operation(value: NumberVar, separator: StringVar):
     """Get the decimal string separator.
@@ -1599,7 +1628,7 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
     # empty list) rendering as undefined instead of throwing, as the
     # unparenthesized `?.` chain did before.
     return var_operation_return(
-        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
+        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}){_non_finite_replacements(value)})",
         var_type=str,
     )
 
@@ -1623,7 +1652,7 @@ def get_decimal_string_operation(
     # format does, leaving toLocaleString to pad and group. The call is optional
     # because pyRound returns undefined for a missing value.
     return var_operation_return(
-        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}){_non_finite_replacements(value)})",
         var_type=str,
         var_data=VarData(imports=_PY_ROUND_IMPORT),
     )

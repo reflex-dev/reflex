@@ -1,0 +1,1 @@
+Formatting a float Var that holds infinity or NaN, such as `f"{State.ratio:,.2f}"`, now shows `inf`, `-inf` and `nan` as Python does, where the browser showed `∞`, `-∞` and `NaN`. A Decimal Var shows `Infinity`, `-Infinity` and `NaN`, as Python formats a Decimal.
