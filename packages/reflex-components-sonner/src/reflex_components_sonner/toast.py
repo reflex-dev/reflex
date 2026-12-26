@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
+from collections.abc import Callable
 from typing import Any, Literal
 
-from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.component import (
+    Component,
+    ComponentNamespace,
+    LiteralComponentVar,
+    field,
+)
 from reflex_base.components.props import NoExtrasAllowedProps
 from reflex_base.components.tags import CommonTag
 from reflex_base.constants.base import Dirs
-from reflex_base.event import EventSpec, run_script
+from reflex_base.event import EventSpec, call_function, run_script
 from reflex_base.style import Style, resolved_color_mode
 from reflex_base.utils import format
 from reflex_base.utils.imports import ImportDict, ImportVar
-from reflex_base.utils.serializers import serializer
+from reflex_base.utils.serializers import serialize, serializer
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
-from reflex_base.vars.function import FunctionVar
+from reflex_base.vars.function import ArgsFunctionOperation, FunctionVar
 from reflex_base.vars.number import ternary_operation
 from reflex_base.vars.object import ObjectVar
 from reflex_components_lucide.icon import Icon
@@ -77,7 +83,7 @@ def _toast_callback_signature(toast: Var) -> list[Var]:
     """
     return [
         Var(
-            _js_expr=f"(() => {{let {{action, cancel, onDismiss, onAutoClose, ...rest}} = {toast!s}; return rest}})()"
+            _js_expr=f"(() => {{let {{action, cancel, icon, onDismiss, onAutoClose, ...rest}} = {toast!s}; return rest}})()"
         )
     ]
 
@@ -109,9 +115,8 @@ class ToastProps(NoExtrasAllowedProps):
     # If false, it'll prevent the user from dismissing the toast.
     dismissible: bool | None
 
-    # TODO: fix serialization of icons for toast? (might not be possible yet)
     # Icon displayed in front of toast's text, aligned vertically.
-    # icon: Icon | None = None # noqa: ERA001
+    icon: Component | Var | None
 
     # Renders a primary button, clicking it will close the toast.
     action: ToastAction | None
@@ -174,6 +179,31 @@ class ToastProps(NoExtrasAllowedProps):
                 self.on_auto_close, _toast_callback_signature
             )
         return d
+
+
+@dataclasses.dataclass(frozen=True, eq=False, kw_only=True)
+class _ToastWithComponentIcon(Var):
+    """A toast function with a self-contained component for backend events."""
+
+    _icon: Component
+    _render_toast: Callable[[Var], Var]
+
+    def _decode(self) -> str:
+        """Encode the function evaluated by the browser's event loop.
+
+        Returns:
+            JavaScript that renders the icon through the dynamic component loader.
+        """
+        source = LiteralVar.create(serialize(self._icon))
+        icon = Var(
+            "(() => {"
+            "const {createElement, lazy, Suspense} = window.__reflex.react;"
+            f"const Icon = lazy(() => evalReactComponent({source!s})"
+            ".then(component => ({default: component})));"
+            "return createElement(Suspense, null, createElement(Icon));"
+            "})()"
+        )
+        return str(ArgsFunctionOperation.create((), self._render_toast(icon)))
 
 
 _BODY_PORTAL = """
@@ -391,28 +421,57 @@ class Toaster(Component):
         # that has the same id, so the title is passed as the message.
         text = message if title is None else title
 
-        if props:
-            args = LiteralVar.create(ToastProps(component_name="rx.toast", **props))  # pyright: ignore [reportCallIssue]
-            toast = toast_command.call(text, args)
-        else:
-            toast = toast_command.call(text)
-
+        options = ToastProps(component_name="rx.toast", **props) if props else None  # pyright: ignore [reportCallIssue]
+        toast_props = options.dict() if options is not None else None
+        fallback = None
         if fallback_to_alert:
-            toast = ternary_operation(
-                toast_ref.bool(),
-                toast,
-                FunctionVar("window.alert").call(
-                    Var
-                    .create(
-                        message
-                        if isinstance(message, str) and message
-                        else (props.get("description", "") if title is None else title)
-                    )
-                    .to(str)
-                    .replace("<br/>", "\n")
-                ),
+            fallback = FunctionVar("window.alert").call(
+                Var
+                .create(
+                    message
+                    if isinstance(message, str) and message
+                    else (props.get("description", "") if title is None else title)
+                )
+                .to(str)
+                .replace("<br/>", "\n")
             )
 
+        def render_toast(icon: Var | None = None) -> Var:
+            """Render the toast call with an optional backend icon expression.
+
+            Args:
+                icon: Replacement for the original icon when sent from the backend.
+
+            Returns:
+                The toast call, with an alert fallback if requested.
+            """
+            if toast_props is None:
+                toast = toast_command.call(text)
+            else:
+                args = (
+                    {**toast_props, "icon": icon} if icon is not None else toast_props
+                )
+                toast = toast_command.call(text, args)
+            return (
+                ternary_operation(toast_ref.bool(), toast, fallback)
+                if fallback is not None
+                else toast
+            )
+
+        toast = render_toast()
+        icon = options.icon if options is not None else None
+        if isinstance(icon, LiteralComponentVar):
+            icon = icon._var_value
+        if isinstance(icon, Component):
+            # Compiled events use the page's imports. Backend events invoke _decode().
+            return call_function(
+                _ToastWithComponentIcon(
+                    _js_expr=str(ArgsFunctionOperation.create((), toast)),
+                    _var_data=toast._get_all_var_data(),
+                    _icon=icon,
+                    _render_toast=render_toast,
+                )
+            )
         return run_script(toast)
 
     @staticmethod

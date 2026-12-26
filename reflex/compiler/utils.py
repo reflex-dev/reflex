@@ -793,7 +793,7 @@ def _root_only_hooks(
 def _root_only_custom_code(
     component: Component, *, analysis: _MemoBodyAnalysis | None = None
 ) -> dict[str, None]:
-    """Return custom code contributed by ``component`` itself, not its subtree.
+    """Return custom code contributed by the memo root and its event arguments.
 
     Args:
         component: The root component whose own custom code to collect.
@@ -814,6 +814,8 @@ def _root_only_custom_code(
         additions = analysis.added_custom_code
     if own is not None:
         code[own] = None
+    if analysis is None:
+        component._collect_event_custom_code(code)
     for items in additions:
         for item in items:
             code[item] = None

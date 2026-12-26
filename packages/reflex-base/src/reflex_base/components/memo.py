@@ -2088,6 +2088,10 @@ def _component_artifacts(component: Component, *, recursive: bool) -> Iterator[A
         yield component._get_hooks()
         yield component._get_added_hooks()
         yield component._get_custom_code()
+        event_code: dict[str, None] = {}
+        component._collect_event_custom_code(event_code)
+        if event_code:
+            yield list(event_code)
         # ``_get_all_custom_code`` folds in ``add_custom_code`` on the
         # recursive side; the own-node side has to ask for it explicitly.
         for clz in component._iter_parent_classes_with_method("add_custom_code"):
