@@ -51,6 +51,8 @@ from reflex_base.event import (
     _CURRENT_EVENT_ARGS_SPEC,
     EventChain,
     EventHandler,
+    _check_no_required_keyword_only,
+    _max_positional_args,
     check_fn_match_arg_spec,
     no_args_event_spec,
     parse_args_spec,
@@ -1057,21 +1059,9 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
                 arg if isinstance(arg, Var) else LiteralVar.create(arg) for arg in args
             )
             parameters = inspect.signature(primary_spec).parameters
+            _check_no_required_keyword_only(primary_spec, parameters, key=None)
             check_fn_match_arg_spec(primary_spec, parameters, input_args)
-            positional_count = sum(
-                parameter.kind
-                in (
-                    inspect.Parameter.POSITIONAL_ONLY,
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                )
-                for parameter in parameters.values()
-            )
-            if not any(
-                parameter.kind is inspect.Parameter.VAR_POSITIONAL
-                for parameter in parameters.values()
-            ):
-                input_args = input_args[:positional_count]
-            args = primary_spec(*input_args)
+            args = primary_spec(*input_args[: _max_positional_args(parameters)])
         return run_script(prop_callback.call(*args))
 
     return _placeholder
@@ -1118,8 +1108,7 @@ def _event_handler_output_spec(args_spec: Any, infer_values: bool = True) -> Any
             for annotation in (annotations.get(name),)
         )
 
-    if not output_types:
-        return no_args_event_spec
+    # Even an empty output needs its own origin marker for nested forwarding.
     spec = passthrough_event_spec(*output_types)
     spec._memo_output_of = args_spec  # pyright: ignore[reportAttributeAccessIssue]
     return spec

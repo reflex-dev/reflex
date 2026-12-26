@@ -2077,6 +2077,61 @@ def test_memo_output_spec_uses_annotated_type_not_runtime_form_data_type():
     assert parsed[0]._var_type == dict[str, str]
 
 
+def _drop_value_event_spec(value: rx.Var[str]) -> tuple[()]:
+    return ()
+
+
+def test_nested_component_memo_forwards_empty_event_spec_output():
+    """Nested memos must not re-run a spec which consumed its input."""
+
+    class State(rx.State):
+        @rx.event
+        def changed(self):
+            pass
+
+    @rx.memo
+    def inner(on_change: rx.EventHandler[_drop_value_event_spec]) -> rx.Component:
+        return rx.input(on_change=on_change)
+
+    @rx.memo
+    def outer(on_change: rx.EventHandler[_drop_value_event_spec]) -> rx.Component:
+        return inner(on_change=on_change)
+
+    component = outer(on_change=State.changed)
+    chain = component.event_triggers["onChange"]
+    assert isinstance(chain, EventChain)
+    event = chain.events[0]
+    assert isinstance(event, EventSpec)
+    assert event.handler.fn is State.changed.fn
+    assert event.args == ()
+
+
+def test_memo_placeholder_rejects_required_keyword_only_spec_arg():
+    """The placeholder cannot supply a required keyword-only spec argument."""
+
+    def spec(value: rx.Var[str], *, required: rx.Var[str]) -> tuple[rx.Var[str]]:
+        return (value.to(str) + required.to(str),)
+
+    placeholder = _event_handler_placeholder("onChangeRxMemo", spec)
+    with pytest.raises(EventFnArgMismatchError) as exc:
+        placeholder("value", "extra")
+    assert str(exc.value) == (
+        f"Event None cannot pass the keyword-only argument 'required' of {spec}: "
+        "a function given to an event trigger gets the trigger's arguments by position only. "
+        "Give 'required' a default value, or move it before the `*` so it takes one of "
+        "the trigger's arguments.\nSee https://reflex.dev/docs/events/event-arguments/"
+    )
+
+
+def test_memo_output_spec_cache_is_bounded():
+    """Repeated dynamic specs must not accumulate without a limit."""
+    for _ in range(129):
+        _event_handler_output_spec(rx.event.passthrough_event_spec(str))
+
+    info = _event_handler_output_spec.cache_info()
+    assert (info.maxsize, info.currsize) == (128, 128)
+
+
 def test_var_returning_memo_rejects_event_handler():
     """Var-returning memos should reject EventHandler params."""
     with pytest.raises(TypeError, match="component-returning"):

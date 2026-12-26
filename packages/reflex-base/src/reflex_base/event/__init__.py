@@ -4163,6 +4163,8 @@ class EventNamespace:
     call_event_fn = staticmethod(call_event_fn)
     get_handler_args = staticmethod(get_handler_args)
     check_fn_match_arg_spec = staticmethod(check_fn_match_arg_spec)
+    _check_no_required_keyword_only = staticmethod(_check_no_required_keyword_only)
+    _max_positional_args = staticmethod(_max_positional_args)
     resolve_annotation = staticmethod(resolve_annotation)
     parse_args_spec = staticmethod(parse_args_spec)
     EventArgVar = EventArgVar
