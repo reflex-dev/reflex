@@ -187,24 +187,27 @@ const locationRef = {
 };
 
 /**
- * Generate a UUID for component identifiers.
- * Taken from: https://stackoverflow.com/questions/105034/how-do-i-create-a-guid-uuid
- * @returns A UUID.
+ * Generate a random version 4 UUID.
+ *
+ * The page id a reconnect takes its token over with is one, so it comes from
+ * crypto.getRandomValues: unlike crypto.randomUUID, that is there outside a
+ * secure context too, for an app served over plain http on a LAN host.
+ * @returns {string} A UUID.
  */
 export const generateUUID = () => {
-  let d = Date.now(),
-    d2 = performance?.now?.() * 1000 || 0;
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    let r = Math.random() * 16;
-    if (d > 0) {
-      r = ((d + r) % 16) | 0;
-      d = Math.floor(d / 16);
-    } else {
-      r = ((d2 + r) % 16) | 0;
-      d2 = Math.floor(d2 / 16);
-    }
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
+  return [
+    hex.slice(0, 4),
+    hex.slice(4, 6),
+    hex.slice(6, 8),
+    hex.slice(8, 10),
+    hex.slice(10),
+  ]
+    .map((group) => group.join(""))
+    .join("-");
 };
 
 /**

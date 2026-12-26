@@ -9,14 +9,17 @@ import logging
 import pickle
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexRuntimeError
 
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import (
+    _RELEASE_LOCK_SCRIPT,
+    enable_keyspace_notifications,
+)
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
@@ -26,6 +29,34 @@ logger = logging.getLogger(__name__)
 # Seconds after the lost and found subscriber starts that connects wait for
 # redis to confirm its subscription before going ahead without it.
 LOST_AND_FOUND_SUBSCRIBE_TIMEOUT = 5
+
+# How often a socket record is renewed within its expiration, so that a few
+# failed renewals in a row still leave a connected socket's record in place.
+SOCKET_RECORD_RENEWALS_PER_EXPIRATION = 4
+
+# Sets a socket record's expiration to ARGV[2] seconds only while it holds this
+# instance's record ARGV[1], so a renewal never keeps another socket's record
+# alive. Replies with 1 when it did, else with the record held, nil for none.
+_RENEW_SOCKET_RECORD_SCRIPT = """
+local record = redis.call("get", KEYS[1])
+if record == ARGV[1] then
+    return redis.call("expire", KEYS[1], ARGV[2])
+end
+return record
+"""
+
+# Stores the socket record ARGV[2] with an expiration of ARGV[3] seconds while
+# the record in KEYS[1] is absent or still ARGV[1], the one its claimant
+# expects, so of two sockets claiming a token one wins. Replies with 1 when it
+# did, else with the record held.
+_CLAIM_SOCKET_RECORD_SCRIPT = """
+local record = redis.call("get", KEYS[1])
+if record == false or record == ARGV[1] then
+    redis.call("set", KEYS[1], ARGV[2], "ex", ARGV[3])
+    return 1
+end
+return record
+"""
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -69,6 +100,25 @@ class SocketRecord:
 
     instance_id: str
     sid: str
+    # The page load the socket connects from, empty if unknown. A record that a
+    # worker predating it stored unpickles with this default.
+    page: str = ""
+
+
+def _same_page_load(holder: SocketRecord, page: str) -> bool:
+    """Whether a socket connects from the page load of the socket holding its token.
+
+    It is then the tab reconnecting before its old socket's disconnect was
+    handled, not a duplicate of the tab.
+
+    Args:
+        holder: The record of the socket holding the token.
+        page: The page load the connecting socket comes from, empty if unknown.
+
+    Returns:
+        True if both name the same page load.
+    """
+    return bool(page) and holder.page == page
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -131,7 +181,12 @@ class TokenManager(ABC):
 
     @abstractmethod
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID.
 
@@ -139,6 +194,8 @@ class TokenManager(ABC):
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -274,7 +331,12 @@ class LocalTokenManager(TokenManager):
         super().__init__()
 
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID.
 
@@ -282,38 +344,64 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
         """
-        # Check if token is already mapped to a different SID (duplicate tab)
+        new_token = None
+        # Only redis can settle that a socket on another instance is gone.
         if (
-            socket_record := self.token_to_socket.get(token)
-        ) is not None and sid != socket_record.sid:
-            new_token = token_factory()
-            self.token_to_socket[new_token] = SocketRecord(
-                instance_id=self.instance_id, sid=sid
+            (holder := self.token_to_socket.get(token)) is not None
+            and sid != holder.sid
+            and (
+                holder.instance_id != self.instance_id
+                or not _same_page_load(holder, page)
             )
-            self.sid_to_token[sid] = new_token
-            return new_token
-
-        # Normal case - link token to SID
-        self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
+        ):
+            token = new_token = token_factory()
+        self._link(
+            token, SocketRecord(instance_id=self.instance_id, sid=sid, page=page)
         )
-        self.sid_to_token[sid] = token
-        return None
+        return new_token
+
+    def _link(self, token: str, socket_record: SocketRecord) -> None:
+        """Map a token to its socket, unlinking the socket it moved from.
+
+        Args:
+            token: The client token.
+            socket_record: The token's current socket.
+        """
+        if (
+            (previous := self.token_to_socket.get(token)) is not None
+            and previous.sid != socket_record.sid
+            and self.sid_to_token.get(previous.sid) == token
+        ):
+            self.sid_to_token.pop(previous.sid, None)
+        self.token_to_socket[token] = socket_record
+        self.sid_to_token[socket_record.sid] = token
+        # The socket here that the token moved from no longer counts as
+        # connected to this instance.
+        if (
+            previous is not None
+            and previous.instance_id == self.instance_id
+            and previous.sid != socket_record.sid
+        ):
+            self._notify_disconnect(token, previous.sid)
 
     async def disconnect_token(self, token: str, sid: str) -> None:
         """Clean up token mapping when client disconnects.
+
+        A token another socket took over stays with that socket.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
         """
         if (
-            record := self.token_to_socket.get(token)
-        ) is not None and record.sid == sid:
+            holder := self.token_to_socket.get(token)
+        ) is not None and holder.sid == sid:
             del self.token_to_socket[token]
         self.sid_to_token.pop(sid, None)
         self._notify_disconnect(token, sid)
@@ -350,6 +438,7 @@ class RedisTokenManager(LocalTokenManager):
 
         # Pub/sub tasks for handling sockets owned by other instances.
         self._socket_record_task: asyncio.Task | None = None
+        self._socket_record_renewal_task: asyncio.Task | None = None
         self._lost_and_found_task: asyncio.Task | None = None
         self._lost_and_found_subscribed = asyncio.Event()
         # Event loop time until which connects wait for the subscription.
@@ -389,7 +478,8 @@ class RedisTokenManager(LocalTokenManager):
         self-owned record still present locally was created by a newer link
         and refers to a live socket; the deletion is an expiration or an
         outdated notification, and the record is re-stored to keep it alive.
-        A cached foreign record is dropped and refetched on demand.
+        A restore that lands after the socket disconnected is undone. A cached
+        foreign record is dropped and refetched on demand.
 
         Args:
             token: The client token whose record was deleted.
@@ -403,8 +493,46 @@ class RedisTokenManager(LocalTokenManager):
                 # Adopt the newer record without waiting for its set
                 # notification, which may be lost across pubsub reconnects.
                 await self._get_token_owner(token, refresh=True)
+            elif self.token_to_socket.get(token) != socket_record:
+                # The socket disconnected while the restore was in flight, and
+                # its delete may have landed first.
+                await self._delete_socket_record_if_held(token, socket_record)
         else:
             self.token_to_socket.pop(token, None)
+
+    async def _delete_socket_record_if_held(
+        self, token: str, socket_record: SocketRecord
+    ) -> None:
+        """Delete a token's record from redis while it is the given one, logging errors.
+
+        A newer record, from a relink or another instance's claim, stays. A
+        cancellation waits for the delete to finish, then propagates even if
+        the delete failed.
+
+        Args:
+            token: The client token.
+            socket_record: The record to delete.
+        """
+        # redis-py types EVAL arguments as str; the record is bytes here.
+        release = cast("Callable[..., Awaitable[bytes | None]]", self.redis.eval)
+        key, record = self._get_redis_key(token), pickle.dumps(socket_record)
+
+        async def delete() -> None:
+            """Delete the record while it is the given one, logging redis errors."""
+            try:
+                await release(_RELEASE_LOCK_SCRIPT, 1, key, record)
+            except Exception as e:
+                logger.error(f"Redis error deleting token: {e}")
+
+        try:
+            await delete()
+        except asyncio.CancelledError:
+            # The delete may not have reached redis, so run it again where the
+            # cancellation cannot stop it, as the state manager's lock release
+            # does. An error there is only logged: in place of the cancellation,
+            # the renewal loop would suppress it and run on.
+            await asyncio.shield(delete())
+            raise
 
     async def _subscribe_socket_record_updates(self) -> None:
         """Subscribe to Redis keyspace notifications for socket record updates."""
@@ -439,53 +567,158 @@ class RedisTokenManager(LocalTokenManager):
             suppress_exceptions=[Exception],
         )
 
+    def _ensure_socket_record_renewal(self) -> None:
+        """Ensure the task renewing this instance's socket records is running.
+
+        Redis refuses to store a record with a non-positive expiration, so
+        there is none to renew, and the renewal would run back to back.
+        """
+        if self.token_expiration <= 0:
+            return
+        ensure_task(
+            owner=self,
+            task_attribute="_socket_record_renewal_task",
+            coro_function=self._renew_socket_records_periodically,
+            suppress_exceptions=[Exception],
+        )
+
+    async def _renew_socket_records_periodically(self) -> None:
+        """Wait for the next renewal of this instance's socket records, then renew them."""
+        await asyncio.sleep(
+            self.token_expiration / SOCKET_RECORD_RENEWALS_PER_EXPIRATION
+        )
+        await self._renew_socket_records()
+
+    async def _renew_socket_records(self) -> None:
+        """Renew the records of this instance's sockets, so none lapses while connected.
+
+        A record found gone (evicted, lost in a redis restart, or lapsed while
+        renewals failed) is restored, and one another instance claimed
+        meanwhile is adopted, as on the deletion notification.
+        """
+        own_records = [
+            (token, socket_record)
+            for token, socket_record in self.token_to_socket.items()
+            if socket_record.instance_id == self.instance_id
+        ]
+        if not own_records:
+            return
+        pipeline = self.redis.pipeline(transaction=False)
+        # redis-py types EVAL arguments as str; the record is bytes and the
+        # expiration an int here.
+        renew = cast("Callable[..., object]", pipeline.eval)
+        for token, socket_record in own_records:
+            renew(
+                _RENEW_SOCKET_RECORD_SCRIPT,
+                1,
+                self._get_redis_key(token),
+                pickle.dumps(socket_record),
+                self.token_expiration,
+            )
+        try:
+            results = await pipeline.execute()
+        except Exception as e:
+            logger.error(f"Redis error renewing socket records: {e}")
+            return
+        for (token, _), result in zip(own_records, results, strict=True):
+            if result != 1:
+                await self._handle_socket_record_del(token)
+
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
+
+        A token held by a socket of this instance stays with that socket, even
+        if redis lost its record; one held elsewhere is a duplicate while its
+        record exists. A socket from the holder's page load takes the token
+        over instead, wherever the holder is; while redis fails, only from a
+        holder on this instance.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
         """
         # Fast local check first (handles reconnections)
         if (
-            socket_record := self.token_to_socket.get(token)
-        ) is not None and sid == socket_record.sid:
+            holder := self.token_to_socket.get(token)
+        ) is not None and sid == holder.sid:
             return None  # Same token, same SID = reconnection, no Redis check needed
 
-        # Make sure the update subscriber is running
+        # Make sure the update subscriber and the renewal are running
         self._ensure_socket_record_task()
+        self._ensure_socket_record_renewal()
 
-        # Check Redis for cross-worker duplicates
-        redis_key = self._get_redis_key(token)
-
+        socket_record = SocketRecord(instance_id=self.instance_id, sid=sid, page=page)
         try:
-            token_exists_in_redis = await self.redis.exists(redis_key)
+            claimed = await self._claim_socket_record(token, holder, socket_record)
         except Exception as e:
-            logger.error(f"Redis error checking token existence: {e}")
+            logger.error(f"Redis error claiming token: {e}")
             return await super().link_token_to_sid(
-                token, sid, token_factory=token_factory
+                token, sid, token_factory=token_factory, page=page
+            )
+        if claimed:
+            self._link(token, socket_record)
+            return None
+        new_token = token_factory()
+        self._link(new_token, socket_record)
+        await self._store_socket_record(new_token, socket_record)
+        return new_token
+
+    async def _claim_socket_record(
+        self, token: str, holder: SocketRecord | None, socket_record: SocketRecord
+    ) -> bool:
+        """Store a socket's record for its token, unless a socket of another page load holds it.
+
+        The record replaces only the one expected, or none, so of two sockets
+        claiming the token at once one wins. A token without a record, as after
+        its socket disconnected, takes one round trip. Redis errors propagate.
+
+        Args:
+            token: The client token.
+            holder: The record of the token's socket cached here, if any.
+            socket_record: The record of the socket claiming the token.
+
+        Returns:
+            Whether the record was stored.
+        """
+        if holder is None or holder.instance_id != self.instance_id:
+            expected = b""
+        elif _same_page_load(holder, socket_record.page):
+            expected = pickle.dumps(holder)
+        else:
+            return False
+        key, record = self._get_redis_key(token), pickle.dumps(socket_record)
+        # redis-py types EVAL arguments as str; the records are bytes and the
+        # expiration an int here.
+        evaluate = cast("Callable[..., Awaitable[Literal[1] | bytes]]", self.redis.eval)
+
+        async def claim(expected: bytes) -> Literal[1] | bytes:
+            return await evaluate(
+                _CLAIM_SOCKET_RECORD_SCRIPT,
+                1,
+                key,
+                expected,
+                record,
+                self.token_expiration,
             )
 
-        new_token = None
-        if token_exists_in_redis:
-            # Duplicate exists somewhere - generate new token
-            token = new_token = token_factory()
-
-        # Store in local dicts
-        socket_record = self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
-        )
-        self.sid_to_token[sid] = token
-
-        await self._store_socket_record(token, socket_record)
-        # Return the new token if one was generated
-        return new_token
+        if (held := await claim(expected)) == 1:
+            return True
+        if not _same_page_load(pickle.loads(held), socket_record.page):
+            return False
+        return await claim(held) == 1
 
     async def _store_socket_record(
         self, token: str, socket_record: SocketRecord, nx: bool = False
@@ -530,12 +763,8 @@ class RedisTokenManager(LocalTokenManager):
             # locally-owned fast paths stop treating the token as connected
             # while the delete is in flight.
             await super().disconnect_token(token, sid)
-
-            redis_key = self._get_redis_key(token)
-            try:
-                await self.redis.delete(redis_key)
-            except Exception as e:
-                logger.error(f"Redis error deleting token: {e}")
+            # A socket that took the token over meanwhile keeps its record.
+            await self._delete_socket_record_if_held(token, socket_record)
 
     @staticmethod
     def _get_lost_and_found_key(instance_id: str) -> str:
@@ -686,23 +915,12 @@ class RedisTokenManager(LocalTokenManager):
             and self.sid_to_token.get(socket_record.sid) != token
         ):
             return None
-        # Drop the reverse mapping of a superseded record (client moved sids).
+        # Keep the original serialization for compare-and-delete on disconnect.
         if (
-            (previous := self.token_to_socket.get(token)) is not None
-            and previous.sid != socket_record.sid
-            and self.sid_to_token.get(previous.sid) == token
-        ):
-            self.sid_to_token.pop(previous.sid, None)
-        self.token_to_socket[token] = socket_record
-        self.sid_to_token[socket_record.sid] = token
-        # A newer record took the token from a socket here, which is no
-        # longer connected to this instance.
-        if (
-            previous is not None
-            and previous.instance_id == self.instance_id
-            and previous != socket_record
-        ):
-            self._notify_disconnect(token, previous.sid)
+            linked := self.token_to_socket.get(token)
+        ) is not None and linked == socket_record:
+            return linked
+        self._link(token, socket_record)
         return socket_record
 
     async def is_token_connected(self, token: str) -> bool:
@@ -768,12 +986,17 @@ class RedisTokenManager(LocalTokenManager):
 
     async def close(self) -> None:
         """Cancel background pub/sub tasks and close the Redis client."""
-        for task in (self._socket_record_task, self._lost_and_found_task):
+        for task in (
+            self._socket_record_task,
+            self._socket_record_renewal_task,
+            self._lost_and_found_task,
+        ):
             if task is not None and not task.done():
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         self._socket_record_task = None
+        self._socket_record_renewal_task = None
         self._lost_and_found_task = None
         await self.redis.aclose()
 

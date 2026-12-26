@@ -36,7 +36,7 @@ from contextvars import Token
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ForwardRef, overload
+from typing import TYPE_CHECKING, Any, ForwardRef, cast, overload
 
 from reflex_base import constants, otel
 from reflex_base.client_state import _collect_declarations
@@ -2703,6 +2703,12 @@ def _decode_asgi_headers(headers: Iterable[tuple[bytes, bytes]]) -> dict[str, st
     return decoded
 
 
+# A page load id longer than this, which the frontend's UUIDs never are, is
+# ignored: the token manager stores it with the socket's redis record.
+_MAX_PAGE_ID_LENGTH = 64
+_NO_PAGE = PageId("")
+
+
 @dataclasses.dataclass(slots=True)
 class _SocketSession:
     """The browser session of one socket connection.
@@ -2810,7 +2816,7 @@ class EventNamespace(AsyncNamespace):
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
         token = backend_url = ""
-        page = PageId("")
+        page = _NO_PAGE
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
             frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
@@ -2818,7 +2824,14 @@ class EventNamespace(AsyncNamespace):
                 client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
             ):
                 token = client_token
-            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
+            if (
+                isinstance(
+                    client_page := auth.get(constants.CompileVars.CONNECT_AUTH_PAGE),
+                    str,
+                )
+                and len(client_page) <= _MAX_PAGE_ID_LENGTH
+            ):
+                page = PageId(client_page)
             backend_url = format.reported_backend_url(
                 auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
             )
@@ -2869,7 +2882,7 @@ class EventNamespace(AsyncNamespace):
             if token:
                 # The boot event records the new sid and token under its state lock.
                 new_token = await self.link_token_to_sid(
-                    sid, token, update_state=boot_event is None
+                    sid, token, update_state=boot_event is None, page=page
                 )
                 if (processor := self.app._event_processor) is not None:
                     # A tab that reloaded or left the page stopped its scripts;
@@ -2912,6 +2925,41 @@ class EventNamespace(AsyncNamespace):
             await self._drop_refused_connect(sid)
             raise
         self._resume_browser_calls(sid)
+
+    async def _close_connection(self, sid: str) -> None:
+        """Close the engine.io connection of a session, for its client to reconnect.
+
+        A namespace disconnect would tell the client that the server ended the
+        session, which it does not retry.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        # Registered with the server, as a namespace receiving events is.
+        server = cast("AsyncServer", self.server)
+        eio_sid = server.manager.eio_sid_from_sid(sid, self.namespace)
+        if (connection := server.eio.sockets.get(eio_sid)) is not None:
+            # Not waiting until the close packet is sent, which a stalled
+            # client would hold up.
+            await connection.close(wait=False)
+            # A websocket client ignores the close packet, and engine.io only
+            # closes the websocket once its writer takes this end marker.
+            await connection.queue.put(None)
+
+    async def _close_if_token_moved(self, sid: str) -> bool:
+        """Close a session whose token moved to another socket, as on_event does.
+
+        Args:
+            sid: The Socket.IO session id.
+
+        Returns:
+            Whether the session was closed.
+        """
+        if sid in self.sid_to_token:
+            return False
+        logger.debug(f"Closing session {sid}, whose token moved to another socket.")
+        await self._close_connection(sid)
+        return True
 
     def _resume_browser_calls(self, sid: str) -> None:
         """End the grace period of the browser calls of a socket's token, its connect accepted.
@@ -2958,6 +3006,8 @@ class EventNamespace(AsyncNamespace):
         Args:
             sid: The Socket.IO session id requesting renewal.
         """
+        if await self._close_if_token_moved(sid):
+            return
         if (socket_session := self._sessions.get(sid)) is None:
             return
         manager = self.app._session_token_manager
@@ -3122,9 +3172,10 @@ class EventNamespace(AsyncNamespace):
         """
         # Determine the token for this SID
         if (token := self.sid_to_token.get(sid)) is None:
-            logger.warning(
-                f"Received event from session {sid} with no associated token. This may indicate a bug. Event data: {data}"
-            )
+            # Another socket claimed the token, which dropped this one's link.
+            # Closed, the client reconnects and gets a token of its own.
+            logger.debug(f"Closing session {sid}, whose token moved to another socket.")
+            await self._close_connection(sid)
             return
 
         session = None
@@ -3255,6 +3306,8 @@ class EventNamespace(AsyncNamespace):
         Args:
             sid: The Socket.IO session id.
         """
+        if await self._close_if_token_moved(sid):
+            return
         # Emit the test event.
         await self.emit(str(constants.SocketEvent.PING), "pong", to=sid)
 
@@ -3281,20 +3334,16 @@ class EventNamespace(AsyncNamespace):
                 ``on_client_error(sid)``; the malformed-payload guard below
                 then drops it without raising.
         """
+        if await self._close_if_token_moved(sid):
+            return
         if not isinstance(data, dict):
             logger.debug(f"Ignoring malformed client_error payload from SID {sid}.")
             return
 
-        # Check the sender and the rate limits before sanitizing: sanitizing is
-        # linear in the size of the client-supplied values, and reports that are
-        # dropped here must not cost more than the check itself.
-        if sid not in self.sid_to_token:
-            # Sockets without a linked token are not known clients; don't let
-            # them write error-level entries into the backend logs.
-            logger.debug(f"Ignoring client_error report from unknown SID {sid}.")
-            return
-
         # Rate limit per session so a client cannot flood the backend logs.
+        # Checked before sanitizing: sanitizing is linear in the size of the
+        # client-supplied values, and reports that are dropped here must not
+        # cost more than the check itself.
         error_count = self._client_error_counts.get(sid, 0)
         if error_count >= self._MAX_CLIENT_ERRORS_PER_SID:
             return
@@ -3353,9 +3402,17 @@ class EventNamespace(AsyncNamespace):
         self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
 
     async def link_token_to_sid(
-        self, sid: str, token: str, *, update_state: bool = True
+        self,
+        sid: str,
+        token: str,
+        *,
+        update_state: bool = True,
+        page: PageId = _NO_PAGE,
     ) -> str | None:
         """Link a token to a session id.
+
+        A socket from the page load of the socket holding the token takes the
+        token over, and the old socket is closed.
 
         Args:
             sid: The Socket.IO session id.
@@ -3364,10 +3421,12 @@ class EventNamespace(AsyncNamespace):
                 now. The connect skips it when the CONNECT packet carries the
                 boot event, which records them as the connection's first event
                 without an extra load and save of the whole state tree.
+            page: The page load the socket connects from, empty if unknown.
 
         Returns:
             The new token the tab was given when its token is a duplicate, or None.
         """
+        holder = self._token_manager.token_to_socket.get(token)
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
         session = socket_session.session if socket_session is not None else None
@@ -3388,13 +3447,28 @@ class EventNamespace(AsyncNamespace):
                     token_factory=functools.partial(
                         self.app._session_token_manager.create_client_token, session
                     ),
+                    page=page,
                 )
         else:
-            new_token = await self._token_manager.link_token_to_sid(token, sid)
+            new_token = await self._token_manager.link_token_to_sid(
+                token, sid, page=page
+            )
 
         if new_token:
             # Duplicate detected, emit new token to client
             await self.emit("new_token", new_token, to=sid)
+        elif (
+            holder is not None
+            and holder.sid != sid
+            and holder.instance_id == self._token_manager.instance_id
+        ):
+            # The tab reconnected before its old socket's disconnect was
+            # handled, and took the token over. Another worker closes its own
+            # socket on that socket's next event.
+            logger.debug(
+                f"Closing session {holder.sid}, whose tab reconnected as {sid}."
+            )
+            await self._close_connection(holder.sid)
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:

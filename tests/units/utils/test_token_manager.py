@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
+from redis.exceptions import RedisError
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionTokenManager
@@ -23,16 +24,18 @@ import reflex as rx
 from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
+from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
 from reflex.state import StateUpdate
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
+    _CLAIM_SOCKET_RECORD_SCRIPT,
     LocalTokenManager,
     RedisTokenManager,
     SocketRecord,
     TokenManager,
     get_token_manager,
 )
-from tests.units.mock_redis import mock_redis
+from tests.units.mock_redis import mock_redis, real_redis
 
 
 @pytest.mark.parametrize("backend", ["local", "redis", "redis-down"])
@@ -50,17 +53,18 @@ async def test_duplicate_token_uses_session_bound_factory(
     token = codec.create_client_token(session)
     if backend == "local":
         manager = LocalTokenManager()
+        holder = SocketRecord(instance_id=manager.instance_id, sid="sid1")
     else:
+        # A holder on another instance makes the link consult redis.
+        holder = SocketRecord(instance_id="other-instance", sid="sid1")
         redis = AsyncMock()
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
-        redis.exists.return_value = True
+        redis.eval.return_value = pickle.dumps(holder)
         if backend == "redis-down":
-            redis.exists.side_effect = ConnectionError("unavailable")
+            redis.eval.side_effect = ConnectionError("unavailable")
         manager = RedisTokenManager(redis)
         mocker.patch.object(manager, "_ensure_socket_record_task")
-    manager.token_to_socket[token] = SocketRecord(
-        instance_id=manager.instance_id, sid="sid1"
-    )
+    manager.token_to_socket[token] = holder
     manager.sid_to_token["sid1"] = token
     factory = Mock(side_effect=partial(codec.create_client_token, session))
 
@@ -537,9 +541,9 @@ class TestRedisTokenManager:
             AsyncMock configured as Redis client for testing.
         """
         redis = AsyncMock()
-        redis.exists = AsyncMock()
+        redis.get = AsyncMock(return_value=None)
         redis.set = AsyncMock()
-        redis.delete = AsyncMock()
+        redis.eval = AsyncMock(return_value=1)
 
         # Non-async call
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
@@ -601,20 +605,21 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = False
+        mock_redis.eval.return_value = 1
 
         result = await manager.link_token_to_sid(token, sid)
 
         assert result is None
-        mock_redis.exists.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
-        )
-        mock_redis.set.assert_called_once_with(
+        mock_redis.get.assert_not_called()
+        mock_redis.eval.assert_called_once_with(
+            _CLAIM_SOCKET_RECORD_SCRIPT,
+            1,
             f"token_manager_socket_record_{token}",
+            b"",
             pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid)),
-            ex=3600,
-            nx=False,
+            3600,
         )
+        mock_redis.set.assert_not_called()
         assert manager.token_to_socket[token].sid == sid
         assert manager.sid_to_token[sid] == token
 
@@ -635,7 +640,8 @@ class TestRedisTokenManager:
         result = await manager.link_token_to_sid(token, sid)
 
         assert result is None
-        mock_redis.exists.assert_not_called()
+        mock_redis.get.assert_not_called()
+        mock_redis.eval.assert_not_called()
         mock_redis.set.assert_not_called()
 
     async def test_link_token_to_sid_duplicate_detected(self, manager, mock_redis):
@@ -646,7 +652,10 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = True
+        record = pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid))
+        mock_redis.eval.return_value = pickle.dumps(
+            SocketRecord(instance_id="other-instance", sid="sid0")
+        )
 
         result = await manager.link_token_to_sid(token, sid)
 
@@ -654,14 +663,17 @@ class TestRedisTokenManager:
         assert result != token
         assert len(result) == 36  # UUID4 length
 
-        mock_redis.exists.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
+        mock_redis.get.assert_not_called()
+        mock_redis.eval.assert_called_once_with(
+            _CLAIM_SOCKET_RECORD_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            b"",
+            record,
+            3600,
         )
         mock_redis.set.assert_called_once_with(
-            f"token_manager_socket_record_{result}",
-            pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid)),
-            ex=3600,
-            nx=False,
+            f"token_manager_socket_record_{result}", record, ex=3600, nx=False
         )
         assert manager.token_to_sid[result] == sid
         assert manager.sid_to_token[sid] == result
@@ -674,7 +686,7 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.side_effect = Exception("Redis connection error")
+        mock_redis.eval.side_effect = Exception("Redis connection error")
         token_factory = Mock(return_value="replacement-token")
 
         with patch.object(
@@ -687,20 +699,21 @@ class TestRedisTokenManager:
             )
 
             assert result is None
-            mock_super.assert_called_once_with(token, sid, token_factory=token_factory)
+            mock_super.assert_called_once_with(
+                token, sid, token_factory=token_factory, page=""
+            )
 
     async def test_link_token_to_sid_redis_set_error_continues(
         self, manager, mock_redis
     ):
-        """Test Redis set error doesn't prevent local storage.
+        """Test a Redis error storing the record doesn't prevent local storage.
 
         Args:
             manager: RedisTokenManager fixture instance.
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.return_value = False
-        mock_redis.set.side_effect = Exception("Redis set error")
+        mock_redis.eval.side_effect = Exception("Redis eval error")
 
         result = await manager.link_token_to_sid(token, sid)
 
@@ -716,15 +729,18 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        manager.token_to_socket[token] = SocketRecord(
+        record = manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
 
         await manager.disconnect_token(token, sid)
 
-        mock_redis.delete.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
+        mock_redis.eval.assert_called_once_with(
+            _RELEASE_LOCK_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            pickle.dumps(record),
         )
         assert token not in manager.token_to_sid
         assert sid not in manager.sid_to_token
@@ -740,30 +756,33 @@ class TestRedisTokenManager:
 
         await manager.disconnect_token(token, sid)
 
-        mock_redis.delete.assert_not_called()
+        mock_redis.eval.assert_not_called()
 
     async def test_disconnect_token_clears_local_before_redis_delete(
         self, manager, mock_redis
     ):
         """Local mappings are dropped before the redis delete round-trip starts."""
         token, sid = "token1", "sid1"
-        manager.token_to_socket[token] = SocketRecord(
+        record = manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
 
         cached_at_delete = {}
 
-        def delete(key):
+        def delete(*args):
             cached_at_delete["token"] = token in manager.token_to_socket
             cached_at_delete["sid"] = sid in manager.sid_to_token
 
-        mock_redis.delete.side_effect = delete
+        mock_redis.eval.side_effect = delete
 
         await manager.disconnect_token(token, sid)
 
-        mock_redis.delete.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
+        mock_redis.eval.assert_called_once_with(
+            _RELEASE_LOCK_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            pickle.dumps(record),
         )
         assert cached_at_delete == {"token": False, "sid": False}
 
@@ -843,7 +862,6 @@ class TestRedisTokenManager:
     ):
         """A late del notification for a relinked token must not break delivery."""
         token = "token1"
-        mock_redis.exists.return_value = False
         await manager.link_token_to_sid(token, "sid1")
         # Old socket disconnects; the client relinks before the notification arrives.
         await manager.disconnect_token(token, "sid1")
@@ -869,7 +887,7 @@ class TestRedisTokenManager:
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
-        mock_redis.delete.side_effect = Exception("Redis delete error")
+        mock_redis.eval.side_effect = Exception("Redis delete error")
 
         await manager.disconnect_token(token, sid)
 
@@ -895,7 +913,7 @@ class TestRedisTokenManager:
             redis_error: Exception to test error handling.
         """
         token, sid = "token1", "sid1"
-        mock_redis.exists.side_effect = redis_error
+        mock_redis.eval.side_effect = redis_error
 
         with patch.object(
             LocalTokenManager, "link_token_to_sid", new_callable=AsyncMock
@@ -1039,6 +1057,480 @@ async def test_socket_record_subscriber_restores_deleted_live_record():
     finally:
         await manager.close()
     assert pickle.loads(cast("bytes", await redis.get(key))) == record
+
+
+@pytest.fixture
+async def redis_token_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncGenerator[RedisTokenManager, None]:
+    """A RedisTokenManager on the configured redis, or on the mock without one.
+
+    Its socket records get keys of their own, and its keyspace subscriber does
+    not run, so a record that lapses or is lost stays gone until the manager
+    itself restores it.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The token manager.
+    """
+    monkeypatch.setattr(
+        RedisTokenManager,
+        "_token_socket_record_prefix",
+        f"{RedisTokenManager._token_socket_record_prefix}{uuid.uuid4().hex}_",
+    )
+    async with real_redis() as redis:
+        manager = RedisTokenManager(redis if redis is not None else mock_redis())
+        monkeypatch.setattr(manager, "_ensure_socket_record_task", Mock())
+        try:
+            yield manager
+        finally:
+            await manager.disconnect_all()
+            await manager.close()
+
+
+async def _stored_record(manager: RedisTokenManager, token: str) -> SocketRecord | None:
+    """Read a token's socket record from redis.
+
+    Args:
+        manager: The token manager.
+        token: The client token.
+
+    Returns:
+        The stored record, or None if there is none.
+    """
+    record = await manager.redis.get(manager._get_redis_key(token))
+    return None if record is None else pickle.loads(cast("bytes", record))
+
+
+async def test_a_socket_keeps_its_token_when_its_record_lapsed(
+    redis_token_manager: RedisTokenManager,
+):
+    """A token held by a socket here stays with it once its record is gone.
+
+    Redis can lose the record of a connected socket, by eviction or in a
+    restart. A tab duplicated from the socket's tab gets a token of its own, as
+    while the record exists, rather than take the token over: the tab the user
+    was working in would lose its state to the duplicate.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    await manager.redis.pexpire(manager._get_redis_key("token1"), 0)
+
+    assert (
+        await manager.link_token_to_sid(
+            "token1", "sid2", token_factory=lambda: "token2"
+        )
+        == "token2"
+    )
+
+    first = SocketRecord(instance_id=manager.instance_id, sid="sid1")
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2")
+    assert manager.token_to_socket == {"token1": first, "token2": second}
+    assert manager.sid_to_token == {"sid1": "token1", "sid2": "token2"}
+    assert [
+        await _stored_record(manager, "token1"),
+        await _stored_record(manager, "token2"),
+    ] == [None, second]
+
+
+async def test_renewal_keeps_the_records_of_connected_sockets(
+    redis_token_manager: RedisTokenManager,
+):
+    """A renewal extends this instance's records and restores a lost one.
+
+    A cached record of another instance's socket is left to lapse with that
+    instance.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    await manager.link_token_to_sid("token2", "sid2")
+    foreign = SocketRecord(instance_id="other-instance", sid="sid3")
+    await manager.redis.set(
+        manager._get_redis_key("token3"), pickle.dumps(foreign), px=300
+    )
+    assert await manager._get_token_owner("token3") == "other-instance"
+    await manager.redis.pexpire(manager._get_redis_key("token1"), 300)
+    await manager.redis.delete(manager._get_redis_key("token2"))
+
+    await manager._renew_socket_records()
+    await asyncio.sleep(0.5)
+
+    assert [
+        await _stored_record(manager, "token1"),
+        await _stored_record(manager, "token2"),
+        await _stored_record(manager, "token3"),
+    ] == [
+        SocketRecord(instance_id=manager.instance_id, sid="sid1"),
+        SocketRecord(instance_id=manager.instance_id, sid="sid2"),
+        None,
+    ]
+
+
+async def test_renewal_yields_a_token_another_instance_claimed(
+    redis_token_manager: RedisTokenManager,
+):
+    """A renewal finding another instance's record adopts it, as a lost restore does.
+
+    Between instances the record decides: the socket here loses the token, like
+    on the notification of the claim.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    claim = SocketRecord(instance_id="other-instance", sid="sid2")
+    await manager.redis.set(
+        manager._get_redis_key("token1"), pickle.dumps(claim), ex=60
+    )
+
+    await manager._renew_socket_records()
+
+    assert manager.token_to_socket == {"token1": claim}
+    assert manager.sid_to_token == {"sid2": "token1"}
+    assert await _stored_record(manager, "token1") == claim
+
+
+@pytest.mark.parametrize("during", ["renewal", "restore"])
+async def test_no_record_is_left_for_a_socket_that_disconnects_meanwhile(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    during: str,
+):
+    """A record deleted by a disconnect while a renewal or restore is in flight stays deleted.
+
+    The disconnect's delete lands first. Restored after it, the record would
+    make the tab's reconnect look like a duplicate tab until the record lapsed.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    if during == "restore":
+        await manager.redis.delete(manager._get_redis_key("token1"))
+        store = manager._store_socket_record
+
+        async def store_after_disconnect(*args: Any, **kwargs: Any) -> bool:
+            await manager.disconnect_token("token1", "sid1")
+            return await store(*args, **kwargs)
+
+        monkeypatch.setattr(manager, "_store_socket_record", store_after_disconnect)
+    else:
+        pipeline = manager.redis.pipeline
+
+        def pipeline_disconnecting_first(*args: Any, **kwargs: Any) -> Any:
+            pipe = pipeline(*args, **kwargs)
+            execute = pipe.execute
+
+            async def execute_after_disconnect() -> Any:
+                await manager.disconnect_token("token1", "sid1")
+                return await execute()
+
+            pipe.execute = execute_after_disconnect  # pyright: ignore[reportAttributeAccessIssue]
+            return pipe
+
+        monkeypatch.setattr(manager.redis, "pipeline", pipeline_disconnecting_first)
+
+    await manager._renew_socket_records()
+
+    assert manager.token_to_socket == {}
+    assert await _stored_record(manager, "token1") is None
+
+
+@pytest.mark.parametrize("retry_fails", [False, True], ids=["retried", "retry-failed"])
+async def test_a_cancelled_restore_retries_the_delete_and_stays_cancelled(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    retry_fails: bool,
+):
+    """Cancelling a restore while it undoes itself runs the delete again and ends cancelled.
+
+    Shutdown cancels the renewal, which may be undoing a restore that the
+    disconnect of the socket overtook. The delete is run again where the
+    cancellation cannot stop it. A redis error there is logged: in place of the
+    cancellation, the renewal loop would suppress it and run on, and shutdown
+    would wait for it.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    record = manager.token_to_socket["token1"]
+    await manager.redis.delete(manager._get_redis_key("token1"))
+    store = manager._store_socket_record
+    evaluate = manager.redis.eval
+    stalled = asyncio.Event()
+
+    async def stall_first_eval(*args: Any) -> Any:
+        if not stalled.is_set():
+            stalled.set()
+            await asyncio.Event().wait()
+        if retry_fails:
+            msg = "connection lost"
+            raise RedisError(msg)
+        return await evaluate(*args)
+
+    async def store_after_disconnect(*args: Any, **kwargs: Any) -> bool:
+        await manager.disconnect_token("token1", "sid1")
+        # Only the delete that undoes the restore stalls.
+        monkeypatch.setattr(manager.redis, "eval", stall_first_eval)
+        return await store(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "_store_socket_record", store_after_disconnect)
+    restore = asyncio.create_task(manager._handle_socket_record_del("token1"))
+    await stalled.wait()
+
+    restore.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await restore
+
+    assert await _stored_record(manager, "token1") == (record if retry_fails else None)
+    assert [
+        log.getMessage()
+        for log in caplog.records
+        if log.name == "reflex.utils.token_manager"
+    ] == (["Redis error deleting token: connection lost"] if retry_fails else [])
+
+
+async def test_a_connected_sockets_record_outlives_the_token_expiration(
+    redis_token_manager: RedisTokenManager,
+):
+    """Linking a token starts the renewal that keeps its record while connected."""
+    manager = redis_token_manager
+    manager.token_expiration = 1
+    await manager.link_token_to_sid("token1", "sid1")
+
+    await asyncio.sleep(1.5)
+
+    assert await _stored_record(manager, "token1") == SocketRecord(
+        instance_id=manager.instance_id, sid="sid1"
+    )
+
+
+@pytest.mark.parametrize("expiration", [0, -1])
+async def test_no_renewal_runs_without_a_positive_token_expiration(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    expiration: int,
+):
+    """A non-positive redis_token_expiration starts no renewal.
+
+    Its interval would be zero or less, so it would run back to back. Redis
+    refuses to store a record with such an expiration, so none needs renewing.
+    """
+    manager = redis_token_manager
+    manager.token_expiration = expiration
+    renew = AsyncMock()
+    monkeypatch.setattr(manager, "_renew_socket_records", renew)
+
+    await manager.link_token_to_sid("token1", "sid1")
+    await asyncio.sleep(0.05)
+
+    assert renew.await_count == 0
+    record = manager.token_to_socket["token1"]
+    assert await manager._store_socket_record("token1", record) is False
+
+
+@pytest.fixture(params=["local", "redis"])
+def token_manager(request: pytest.FixtureRequest) -> LocalTokenManager:
+    """A LocalTokenManager, or a RedisTokenManager as redis_token_manager makes it.
+
+    Args:
+        request: The pytest request, whose param names the backend.
+
+    Returns:
+        The token manager.
+    """
+    if request.param == "local":
+        return LocalTokenManager()
+    return request.getfixturevalue("redis_token_manager")
+
+
+async def test_a_tab_reconnecting_from_its_page_load_takes_its_token_over(
+    token_manager: LocalTokenManager,
+):
+    """A tab reconnecting before its old socket's disconnect was handled keeps its token.
+
+    The connect comes from the page load the old socket did, so it is the same
+    tab, not a duplicate. The old socket's late disconnect leaves the token
+    with the new one. The old socket's watchers wake at the takeover, the
+    token's stay waiting on the new socket.
+    """
+    manager = token_manager
+    await manager.link_token_to_sid("token1", "sid1", page="page1")
+    old_session = manager.when_session_disconnects("sid1")
+    token_watch = manager.when_token_disconnects("token1")
+
+    assert await manager.link_token_to_sid("token1", "sid2", page="page1") is None
+    assert (old_session.is_set(), token_watch.is_set()) == (True, False)
+    await manager.disconnect_token("token1", "sid1")
+
+    assert not token_watch.is_set()
+    assert manager.when_token_disconnects("token1") is token_watch
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+    assert manager.token_to_socket == {"token1": record}
+    assert manager.sid_to_token == {"sid2": "token1"}
+    assert manager._sid_disconnect_events == {}
+    if isinstance(manager, RedisTokenManager):
+        assert await _stored_record(manager, "token1") == record
+
+
+@pytest.mark.parametrize(
+    ("held_page", "page"),
+    [("page1", "page2"), ("page1", ""), ("", "")],
+    ids=["another-page-load", "no-page-load", "neither-page-load"],
+)
+async def test_a_connect_from_another_page_load_gets_a_token_of_its_own(
+    token_manager: LocalTokenManager, held_page: str, page: str
+):
+    """A duplicated tab is a page load of its own, and gets a new token.
+
+    So does a frontend that names no page load, which tells no tab apart.
+    """
+    manager = token_manager
+    await manager.link_token_to_sid("token1", "sid1", page=held_page)
+
+    assert (
+        await manager.link_token_to_sid(
+            "token1", "sid2", page=page, token_factory=lambda: "token2"
+        )
+        == "token2"
+    )
+
+    first = SocketRecord(instance_id=manager.instance_id, sid="sid1", page=held_page)
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2", page=page)
+    assert manager.token_to_socket == {"token1": first, "token2": second}
+    assert manager.sid_to_token == {"sid1": "token1", "sid2": "token2"}
+    if isinstance(manager, RedisTokenManager):
+        assert [
+            await _stored_record(manager, "token1"),
+            await _stored_record(manager, "token2"),
+        ] == [first, second]
+
+
+async def test_a_tab_takes_its_token_over_from_another_instance(
+    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+):
+    """A tab whose old socket is on another instance takes its token over from there.
+
+    That instance has not seen the old socket die. Its disconnect of the old
+    socket, handled before it learns of the takeover, leaves the new record.
+    """
+    manager = redis_token_manager
+    other = RedisTokenManager(manager.redis)
+    monkeypatch.setattr(other, "_ensure_socket_record_task", Mock())
+    monkeypatch.setattr(other, "_ensure_socket_record_renewal", Mock())
+    await other.link_token_to_sid("token1", "sid1", page="page1")
+
+    assert await manager.link_token_to_sid("token1", "sid2", page="page1") is None
+    await other.disconnect_token("token1", "sid1")
+
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+    assert manager.token_to_socket == {"token1": record}
+    assert manager.sid_to_token == {"sid2": "token1"}
+    assert await _stored_record(manager, "token1") == record
+
+
+async def test_a_takeover_loses_to_a_record_that_changed_meanwhile(
+    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+):
+    """A takeover replaces only the record it found, so of two claims one wins.
+
+    Another socket claimed the token between the claim that found the tab's old
+    record and the takeover: the tab is then a duplicate, and gets a token of
+    its own.
+    """
+    manager = redis_token_manager
+    key = manager._get_redis_key("token1")
+    found = SocketRecord(instance_id="other-instance", sid="sid1", page="page1")
+    rival = SocketRecord(instance_id="third-instance", sid="sid3", page="page3")
+    await manager.redis.set(key, pickle.dumps(found), ex=60)
+    evaluate = manager.redis.eval
+
+    async def evaluate_then_claimed(*args: Any) -> Any:
+        reply = await evaluate(*args)
+        monkeypatch.setattr(manager.redis, "eval", evaluate)
+        await manager.redis.set(key, pickle.dumps(rival), ex=60)
+        return reply
+
+    monkeypatch.setattr(manager.redis, "eval", evaluate_then_claimed)
+
+    assert (
+        await manager.link_token_to_sid(
+            "token1", "sid2", page="page1", token_factory=lambda: "token2"
+        )
+        == "token2"
+    )
+
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+    assert manager.token_to_socket == {"token2": second}
+    assert manager.sid_to_token == {"sid2": "token2"}
+    assert [
+        await _stored_record(manager, "token1"),
+        await _stored_record(manager, "token2"),
+    ] == [rival, second]
+
+
+async def test_a_record_of_a_worker_without_page_loads_is_never_taken_over(
+    redis_token_manager: RedisTokenManager,
+):
+    """A record from a worker that predates page loads holds its token as before.
+
+    It unpickles with an empty page load, which matches none.
+    """
+    manager = redis_token_manager
+    record = object.__new__(SocketRecord)
+    object.__setattr__(record, "instance_id", "older-worker")
+    object.__setattr__(record, "sid", "sid1")
+    await manager.redis.set(
+        manager._get_redis_key("token1"), pickle.dumps(record), ex=60
+    )
+
+    assert (
+        await manager.link_token_to_sid(
+            "token1", "sid2", page="page1", token_factory=lambda: "token2"
+        )
+        == "token2"
+    )
+
+    assert await _stored_record(manager, "token1") == SocketRecord(
+        instance_id="older-worker", sid="sid1"
+    )
+
+
+@pytest.mark.parametrize(
+    "on_this_instance", [True, False], ids=["this-instance", "other-instance"]
+)
+async def test_without_redis_a_tab_takes_its_token_over_only_on_this_instance(
+    redis_token_manager: RedisTokenManager, on_this_instance: bool
+):
+    """While redis fails, a tab takes its token over only from a socket of this instance.
+
+    Whether a socket on another instance is gone, only redis can settle: a tab
+    reconnecting from its page load gets a token of its own then, as a
+    duplicate does.
+    """
+    manager = redis_token_manager
+    instance_id = manager.instance_id if on_this_instance else "other-instance"
+    holder = SocketRecord(instance_id=instance_id, sid="sid1", page="page1")
+    if on_this_instance:
+        await manager.link_token_to_sid("token1", "sid1", page="page1")
+    else:
+        key = manager._get_redis_key("token1")
+        await manager.redis.set(key, pickle.dumps(holder), ex=60)
+        assert await manager._get_token_owner("token1") == "other-instance"
+
+    with patch.object(manager.redis, "eval", side_effect=RedisError("unavailable")):
+        replacement = await manager.link_token_to_sid(
+            "token1", "sid2", page="page1", token_factory=lambda: "token2"
+        )
+
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+    assert (replacement, manager.token_to_socket, manager.sid_to_token) == (
+        (None, {"token1": second}, {"sid2": "token1"})
+        if on_this_instance
+        else (
+            "token2",
+            {"token1": holder, "token2": second},
+            {"sid1": "token1", "sid2": "token2"},
+        )
+    )
 
 
 @pytest.fixture
@@ -1509,6 +2001,30 @@ async def test_redis_token_manager_lost_and_found_router_data(
     assert isinstance(emit1_mock.call_args[0][1].delta["state"]["router"], RouterData)
     assert emit1_mock.call_args[0][1].delta["state"]["router"] == router
     emit1_mock.reset_mock()
+
+
+async def test_disconnect_deletes_a_refreshed_record():
+    """A disconnect deletes the socket's record after a refresh.
+
+    The copy read back from redis is equal to the stored record, but need not
+    pickle to the same bytes.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    try:
+        await manager.link_token_to_sid("token1", "sid", page="page1")
+        linked = manager.token_to_socket["token1"]
+        assert await manager._get_token_owner("token1", refresh=True) == (
+            manager.instance_id
+        )
+        assert manager.token_to_socket["token1"] is linked
+        await manager.disconnect_token("token1", "sid")
+
+        assert await redis.get(manager._get_redis_key("token1")) is None
+        assert manager.token_to_socket == {}
+        assert manager.sid_to_token == {}
+    finally:
+        await manager.close()
 
 
 async def test_late_disconnect_preserves_token_watcher():

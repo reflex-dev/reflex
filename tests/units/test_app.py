@@ -30,6 +30,8 @@ from unittest.mock import AsyncMock, Mock
 import httpx2
 import pytest
 import pytest_asyncio
+from engineio import packet as engineio_packet
+from engineio.async_socket import AsyncSocket
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -6621,6 +6623,8 @@ async def test_client_error_no_argument_emit_is_ignored(
         client_error_console: Captured console messages.
         sid: The Socket.IO session id to report from.
     """
+    # An unknown session's connection is closed, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(event_namespace)
     await event_namespace.on_client_error(sid)
     assert not frontend_errors
     assert not client_error_console["error"]
@@ -6640,6 +6644,8 @@ async def test_client_error_unknown_sid_does_not_report_error(
         frontend_errors: Captured frontend exception handler messages.
         client_error_console: Captured console messages.
     """
+    # Its connection is closed instead, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(event_namespace)
     await event_namespace.on_client_error(
         "unknown_sid",
         {
@@ -7258,26 +7264,60 @@ async def test_refused_reconnects_do_not_extend_the_grace_period():
 
 
 @pytest.mark.asyncio
-async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
-    """A tab whose old socket lingers half-open reconnects under a new token; reaping the old socket does not fail its calls.
+async def test_a_tab_reconnecting_before_its_old_socket_dropped_keeps_its_token():
+    """A tab whose old socket lingers half-open reconnects under its token, and its calls go on.
 
-    The server still links the token to the old socket, so the reconnect of
-    the same page load is given a new token, and the old socket disconnects
-    only when its pings time out.
+    The server still links the token to the old socket, but the reconnect
+    comes from the same page load: it takes the token over, and the old socket
+    is closed. Its disconnect then leaves the token alone.
     """
     namespace, processor = _namespace_with_browser_calls()
     processor.browser_call_grace_period = 0
+    close_connection = AsyncMock()
+    namespace._close_connection = close_connection
+    emit = cast(AsyncMock, namespace.emit)
     async with processor:
         await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
         call, rid = await _start_browser_call(namespace, processor)
         await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
-        assert namespace.sid_to_token["sid2"] != "tok"
-        await _disconnect(namespace, "sid1")
+        assert namespace.sid_to_token == {"sid2": "tok"}
+        close_connection.assert_awaited_once_with("sid1")
+        assert [
+            sent.args[0] for sent in emit.await_args_list if sent.kwargs["to"] == "sid2"
+        ] == ["session_token"]
+        assert namespace.on_disconnect("sid1") is None
         await asyncio.sleep(0)
         assert not call.done()
         await namespace.on_result("sid2", {"rid": rid, "json": b"1"})
         assert await call == 1
     assert processor._browser_calls._tabs == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page", [["p1"], "p" * 65], ids=["not-a-string", "too-long"])
+async def test_a_page_load_id_that_is_no_short_string_counts_as_none(page: Any):
+    """A connect whose page load id is no string of at most 64 characters names no page load.
+
+    The token manager stores the id with the socket's redis record, so a client
+    cannot make it large, and a page load that is none takes no token over.
+
+    Args:
+        page: The page load id the connects carry.
+    """
+    namespace, _ = _namespace_with_browser_calls()
+    namespace._close_connection = AsyncMock()
+    instance_id = namespace._token_manager.instance_id
+
+    await namespace.on_connect("sid1", {}, {"token": "tok", "page": page})
+    await namespace.on_connect("sid2", {}, {"token": "tok", "page": page})
+
+    new_token = namespace.sid_to_token["sid2"]
+    assert new_token != "tok"
+    assert namespace._token_manager.token_to_socket == {
+        "tok": SocketRecord(instance_id=instance_id, sid="sid1"),
+        new_token: SocketRecord(instance_id=instance_id, sid="sid2"),
+    }
+    assert namespace._sid_pages == {"sid1": "", "sid2": ""}
 
 
 @pytest.mark.asyncio
@@ -7359,6 +7399,60 @@ async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
     async with app.state_manager.modify_state(state_token) as state:
         assert state.rx_router_session.session_id == "sid1"
         assert state.rx_router_session.client_token == token
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        ("on_event", ({"name": "state.increment"},)),
+        ("on_ping", ()),
+        ("on_session_refresh", ()),
+        ("on_client_error", ({"error_type": "error", "message": "failed"},)),
+    ],
+    ids=["event", "ping", "session_refresh", "client_error"],
+)
+async def test_a_message_from_a_socket_whose_token_moved_closes_its_connection(
+    caplog: pytest.LogCaptureFixture, handler: str, args: tuple[Any, ...]
+):
+    """A socket whose token another socket claimed is closed instead of served.
+
+    Closing its engine.io connection, unlike a namespace disconnect, which the
+    client does not retry, makes the client reconnect, and its token is then
+    a duplicate that gets replaced. Only a browser call's result is still
+    taken from it.
+
+    Args:
+        caplog: The pytest log capture fixture.
+        handler: The namespace's handler for the message.
+        args: The message's arguments after the session id.
+    """
+    app = Mock()
+    app.event_processor.enqueue = AsyncMock()
+    sio = AsyncServer(async_mode="asgi")
+    namespace = EventNamespace("/_event", app)
+    sio.register_namespace(namespace)
+    # The asgi server's manager connects asynchronously.
+    sid = await cast("Awaitable[str]", sio.manager.connect("eio", "/_event"))
+    connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+    namespace.emit = AsyncMock()
+
+    with caplog.at_level(logging.DEBUG, logger="reflex.app"):
+        await getattr(namespace, handler)(sid, *args)
+
+    assert connection.closed
+    queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
+    # The close packet for a polling client, and the end of a websocket.
+    assert [None if pkt is None else pkt.packet_type for pkt in queued] == [
+        engineio_packet.CLOSE,
+        None,
+    ]
+    app.event_processor.enqueue.assert_not_awaited()
+    namespace.emit.assert_not_awaited()
+    app.frontend_exception_handler.assert_not_called()
+    assert [
+        record.getMessage() for record in caplog.records if record.name == "reflex.app"
+    ] == [f"Closing session {sid}, whose token moved to another socket."]
 
 
 @pytest.mark.asyncio
@@ -7633,6 +7727,8 @@ async def test_socket_without_cookie_renews_its_session_in_band(
 ):
     """A socket that connected without a cookie renews through an exchange credential."""
     namespace = event_namespace_with_processor_mock
+    # A refresh after the disconnect closes the connection, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(namespace)
     manager = namespace.app._session_token_manager
     # A cookie lifetime below the maximum session age leaves room to renew.
     mocker.patch.object(manager, "ttl", 100)
@@ -8118,7 +8214,7 @@ async def test_on_connect_processes_boot_event_from_auth(
         "new_sid", {}, {"event": boot_event, "token": "abc"}
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc", "new_sid", token_factory=unittest.mock.ANY
+        "abc", "new_sid", token_factory=unittest.mock.ANY, page=""
     )
     event_namespace.on_event.assert_awaited_once_with("new_sid", boot_event)
     modify_state.assert_not_called()
@@ -8183,7 +8279,10 @@ async def test_on_connect_reads_token_from_auth_payload(
         ["session_token"] if kept else ["new_token", "session_token"]
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc" if kept else issued[0], "new_sid", token_factory=unittest.mock.ANY
+        "abc" if kept else issued[0],
+        "new_sid",
+        token_factory=unittest.mock.ANY,
+        page="",
     )
 
 
