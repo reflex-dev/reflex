@@ -1,0 +1,1 @@
+`contains` on a list or tuple Var now finds tuples, lists and dicts by value. It used to be false for them even when the item was in the list. A tuple and a list with the same items match each other, because both reach the browser as arrays.

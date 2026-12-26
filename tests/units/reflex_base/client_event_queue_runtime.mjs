@@ -83,6 +83,7 @@ export async function createQueueRuntime(
       eventLoop: { addEvents: unused, dispatch },
     },
     "$/utils/helpers/debounce": { default: unused },
+    "$/utils/helpers/array": { pyArrayContains: unused },
     "$/utils/helpers/json": { parseJson: unused },
     "$/utils/helpers/message_size": {
       EVENT_TOO_LARGE: Symbol("event_too_large"),
