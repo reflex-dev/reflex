@@ -153,13 +153,13 @@ jobs:
           export REFLEX_REDIS_URL=redis://localhost:6379
           export REFLEX_OPLOCK_ENABLED=true
           uv run pytest tests/units $COV
-      - name: Run workflow unit tests w/ postgres
+      - name: Run unit tests that require PostgreSQL
         if: ${{ matrix.suite == 'workflow-postgres' }}
         run: |
           export REFLEX_TEST_POSTGRES=postgresql://postgres:postgres@localhost:5432/reflex_workflow
-          # One package's suite: its coverage of the whole source is reported
+          # These suites' coverage of the whole source is reported
           # combined with the other suites', not held to the threshold alone.
-          uv run pytest tests/units/reflex_workflow $COV ${COV:+--cov-fail-under=0}
+          uv run pytest tests/units/reflex_workflow tests/units/istate/manager/test_postgres.py $COV ${COV:+--cov-fail-under=0}
       - name: Upload coverage data
         if: ${{ matrix.coverage }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
