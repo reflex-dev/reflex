@@ -1130,3 +1130,147 @@ def test_form_message_force_match_requires_match():
         "msg", name="field", match="valueMissing", force_match=True
     ).render()["props"]
     assert "forceMatch:true" in props
+
+
+def test_on_submit_typed_dict_ignores_controls_in_disabled_fieldset():
+    """Static disabled fieldsets omit controls except in the first direct legend."""
+
+    class EmailData(TypedDict):
+        email: str
+
+    class EmailState(rx.State):
+        @rx.event
+        def on_submit(self, form_data: EmailData):
+            pass
+
+    # Disabled fieldset with no legend omits the field.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(rx.el.input(name="email"), disabled=True),
+            on_submit=EmailState.on_submit,
+        )
+
+    # custom_attrs={"disabled": True} disables the fieldset too.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(rx.el.input(name="email"), custom_attrs={"disabled": True}),
+            on_submit=EmailState.on_submit,
+        )
+
+    # First direct legend remains enabled (even after non-legend children).
+    HTMLForm.create(
+        rx.el.fieldset(
+            rx.el.input(name="other"),
+            rx.el.legend(rx.el.input(name="email")),
+            disabled=True,
+        ),
+        on_submit=EmailState.on_submit,
+    )
+
+    # Second direct legend is still disabled.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.legend(rx.el.input(name="other")),
+                rx.el.legend(rx.el.input(name="email")),
+                disabled=True,
+            ),
+            on_submit=EmailState.on_submit,
+        )
+
+    # Nested (non-direct) legend does not exempt descendants.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.div(rx.el.legend(rx.el.input(name="email"))),
+                disabled=True,
+            ),
+            on_submit=EmailState.on_submit,
+        )
+
+    # Another enabled control with the same name still satisfies the contract.
+    HTMLForm.create(
+        rx.el.fieldset(rx.el.input(name="email"), disabled=True),
+        rx.el.input(name="email"),
+        on_submit=EmailState.on_submit,
+    )
+
+    # Nested disabled fieldset inside outer first legend still disables its body,
+    # while keeping its own first legend enabled.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.legend(rx.el.fieldset(rx.el.input(name="email"), disabled=True)),
+                disabled=True,
+            ),
+            on_submit=EmailState.on_submit,
+        )
+    HTMLForm.create(
+        rx.el.fieldset(
+            rx.el.legend(
+                rx.el.fieldset(
+                    rx.el.legend(rx.el.input(name="email")),
+                    disabled=True,
+                )
+            ),
+            disabled=True,
+        ),
+        on_submit=EmailState.on_submit,
+    )
+
+    # Inner enabled fieldset outside outer first legend does not re-enable controls.
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.fieldset(
+                    rx.el.legend(rx.el.input(name="email")),
+                    disabled=False,
+                ),
+                disabled=True,
+            ),
+            on_submit=EmailState.on_submit,
+        )
+
+    # Dynamic disabled Var stays conservative and continues to count the field.
+    HTMLForm.create(
+        rx.el.fieldset(
+            rx.el.input(name="email"),
+            disabled=Var(_js_expr="is_disabled", _var_type=bool),
+        ),
+        on_submit=EmailState.on_submit,
+    )
+
+
+def test_on_submit_does_not_warn_for_unnamed_control_in_disabled_fieldset(caplog):
+    """Unnamed controls inside a disabled fieldset are omitted and need no warning."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.input(id="disabled_fs_input"),
+                rx.el.legend(rx.el.input(id="enabled_legend_input")),
+                disabled=True,
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert caplog.messages == [_id_only_warning("enabled_legend_input")]
+
+
+def test_on_submit_typed_dict_ignores_dynamic_name_in_disabled_fieldset():
+    """A dynamic name inside a disabled fieldset cannot fill required fields."""
+
+    class EmailData(TypedDict):
+        email: str
+
+    class EmailState(rx.State):
+        @rx.event
+        def on_submit(self, form_data: EmailData):
+            pass
+
+    with pytest.raises(EventHandlerValueError, match='"email"'):
+        HTMLForm.create(
+            rx.el.fieldset(
+                rx.el.input(name=Var(_js_expr="dynamic_name", _var_type=str)),
+                disabled=True,
+            ),
+            on_submit=EmailState.on_submit,
+        )
