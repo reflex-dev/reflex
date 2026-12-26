@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -373,3 +373,69 @@ def test_backend_url_var_resolves_only_backend_strings():
         # Outside a url argument, a var keeps decoding to its frontend source.
         assert (upload + "/a")._decode() == '(getBackendURL(env.UPLOAD)+"/a")'
     assert BackendUrlVar.create(Var.create("/a.txt"))._decode() == "/a.txt"
+
+
+_ROW = Var(_js_expr="row").to(int)
+_COL = Var(_js_expr="col").to(int)
+_PRICE = Var(_js_expr="price").to(float)
+_FLAG = Var(_js_expr="flag").to(bool)
+_NAME = Var(_js_expr="name").to(str)
+_SIZE = Var(_js_expr="size", _var_type=Literal["sm", "lg"]).guess_type()
+_NICKNAME = Var(_js_expr="nickname", _var_type=str | None).guess_type()
+
+_CONCATENATIONS = [
+    # Without a string among the first two parts, `+` would add them.
+    pytest.param(f"{_ROW}{_COL}", '(""+row+col)', "32", id="int-int"),
+    pytest.param(f"{_ROW}{_COL}px", '(""+row+col+"px")', "32px", id="int-int-str"),
+    pytest.param(f"{_PRICE}{_ROW}", '(""+price+row)', "1.53", id="float-int"),
+    pytest.param(f"{_FLAG}{_ROW}", '(""+flag+row)', "true3", id="bool-int"),
+    pytest.param(
+        f"{_NICKNAME}{_ROW}", '(""+nickname+row)', "null3", id="optional-str-int"
+    ),
+    pytest.param(
+        _NAME + f"{_ROW}{_COL}", '(name+(""+row+col))', "Ann32", id="nested-int-int"
+    ),
+    pytest.param(
+        Var.create(f"{_ROW}") + f"{_COL}", '(""+row+col)', "32", id="add-int-int"
+    ),
+    # A string among the first two parts already makes `+` concatenate.
+    pytest.param(f"{_ROW}px", '(row+"px")', "3px", id="int-str"),
+    pytest.param(f"x{_ROW}{_COL}", '("x"+row+col)', "x32", id="str-int-int"),
+    pytest.param(f"{_NAME}{_ROW}{_COL}", "(name+row+col)", "Ann32", id="strvar-int"),
+    pytest.param(f"{_ROW}{_NAME}{_COL}", "(row+name+col)", "3Ann2", id="int-strvar"),
+    pytest.param(f"{_SIZE}{_ROW}", "(size+row)", "lg3", id="literal-type-int"),
+]
+
+
+@pytest.mark.parametrize(("value", "expected_js", "_expected"), _CONCATENATIONS)
+def test_concat_starts_from_a_string(value: Any, expected_js: str, _expected: str):
+    """A concatenation compiles to a `+` chain that joins its parts as text."""
+    assert str(Var.create(value)) == expected_js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_concat_joins_numbers_as_text():
+    """Numbers next to each other in an f-string are joined, not added."""
+    values = {
+        "row": 3,
+        "col": 2,
+        "price": 1.5,
+        "flag": True,
+        "name": "Ann",
+        "size": "lg",
+        "nickname": None,
+    }
+    script = "".join(
+        f"const {name} = {json.dumps(value)};" for name, value in values.items()
+    )
+    concatenations = ",".join(
+        str(Var.create(param.values[0])) for param in _CONCATENATIONS
+    )
+    result = subprocess.run(
+        ["node", "-e", f"{script}console.log(JSON.stringify([{concatenations}]));"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == [param.values[2] for param in _CONCATENATIONS]
