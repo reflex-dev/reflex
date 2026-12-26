@@ -493,6 +493,53 @@ def test_style_update_with_var_data():
     assert "_varData" not in s3
 
 
+def test_style_create_with_kwargs_keeps_source_dict():
+    """Creating a Style from a dict and kwargs leaves the dict unchanged."""
+    shared = {"padding": "1em", "background": "white"}
+
+    danger = Style(shared, background="red")
+
+    assert shared == {"padding": "1em", "background": "white"}
+    assert str(LiteralVar.create(danger)) == str(
+        LiteralVar.create({"padding": "1em", "background": "red"})
+    )
+
+
+def test_style_create_with_kwargs_keeps_source_style():
+    """Creating a Style from another Style and kwargs leaves the source unchanged."""
+    shared = Style({"padding": "1em"})
+
+    danger = Style(shared, background="red")
+
+    assert str(LiteralVar.create(shared)) == str(LiteralVar.create({"padding": "1em"}))
+    assert str(LiteralVar.create(danger)) == str(
+        LiteralVar.create({"padding": "1em", "background": "red"})
+    )
+
+
+def test_style_update_with_kwargs_keeps_source_style():
+    """Updating from another Style and kwargs leaves its values and VarData unchanged."""
+    blue_var = LiteralVar.create("blue")._replace(
+        merge_var_data=VarData(hooks={"const blue = true": None}),
+    )
+    shared = Style({"padding": "1em"})
+    target = Style({"color": "red"})
+
+    target.update(shared, background_color=blue_var)
+
+    assert str(LiteralVar.create(shared)) == str(LiteralVar.create({"padding": "1em"}))
+    assert shared._var_data is None
+    assert str(LiteralVar.create(target)) == str(
+        LiteralVar.create({
+            "color": "red",
+            "padding": "1em",
+            "backgroundColor": "blue",
+        })
+    )
+    assert target._var_data is not None
+    assert target._var_data.hooks == ("const blue = true",)
+
+
 def test_component_as_css_value_raises_error():
     """Test that passing a component as a CSS prop value raises ReflexError."""
     with pytest.raises(ReflexError, match="cannot be used as style values"):

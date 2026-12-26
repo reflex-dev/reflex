@@ -250,13 +250,13 @@ class Style(dict[str, Any]):
             style_dict: The style dictionary.
             kwargs: Other key value pairs to apply to the dict update.
         """
-        if style_dict:
-            style_dict.update(kwargs)
-        else:
-            style_dict = kwargs
+        if kwargs:
+            # Merge into a new dict: the caller may reuse the one it passed.
+            style_dict = {**(style_dict or {}), **kwargs}
         if style_dict:
             style_dict, self._var_data = convert(style_dict)
         else:
+            style_dict = {}
             self._var_data = EMPTY_VAR_DATA
         super().__init__(style_dict)
 
@@ -272,10 +272,8 @@ class Style(dict[str, Any]):
         else:
             converted_dict = style_dict
         if kwargs:
-            if converted_dict is None:
-                converted_dict = type(self)(kwargs)
-            else:
-                converted_dict.update(kwargs)
+            # Build a new Style: the caller may reuse the one it passed.
+            converted_dict = converted_dict | kwargs
         # Combine our VarData with that of any Vars in the style_dict that was passed.
         self._var_data = VarData.merge(self._var_data, converted_dict._var_data)
         super().update(converted_dict)

@@ -1,0 +1,1 @@
+Creating or updating an `rx.Style` from an existing style with extra keyword arguments, like `rx.Style(card, background="red")`, no longer adds those arguments to the existing style, so other components using it keep their look.
