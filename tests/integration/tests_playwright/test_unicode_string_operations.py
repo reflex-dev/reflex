@@ -16,6 +16,7 @@ def UnicodeStringApp():
         value: str = "a\U0001f600b"
         repeat_count: int = 2
         separator: str = ""
+        words: str = "  alpha  beta "
         plain: str = "hello"
         missing: str | None = None
 
@@ -44,12 +45,20 @@ def UnicodeStringApp():
                 id="foreach",
             ),
             rx.text(
-                UnicodeState.value.split().length(),  # pyright: ignore[reportAttributeAccessIssue]
+                UnicodeState.value.split("").length(),  # pyright: ignore[reportAttributeAccessIssue]
                 id="split-length",
             ),
             rx.box(
-                rx.foreach(UnicodeState.value.split(), lambda char: rx.text(char)),
+                rx.foreach(UnicodeState.value.split(""), lambda char: rx.text(char)),
                 id="split-foreach",
+            ),
+            rx.text(
+                UnicodeState.words.split().length(),  # pyright: ignore[reportAttributeAccessIssue]
+                id="words-split-length",
+            ),
+            rx.box(
+                rx.foreach(UnicodeState.words.split(), lambda word: rx.text(word)),
+                id="words-split-foreach",
             ),
             rx.box(
                 rx.foreach(
@@ -120,6 +129,10 @@ def test_unicode_string_operations_preserve_code_points(
     split_items = page.locator("#split-foreach > *")
     expect(split_items).to_have_count(3)
     assert split_items.all_text_contents() == ["a", "\U0001f600", "b"]
+    expect(page.locator("#words-split-length")).to_have_text("2")
+    words_split_items = page.locator("#words-split-foreach > *")
+    expect(words_split_items).to_have_count(2)
+    assert words_split_items.all_text_contents() == ["alpha", "beta"]
     runtime_split_items = page.locator("#split-runtime-separator > *")
     expect(runtime_split_items).to_have_count(3)
     assert runtime_split_items.all_text_contents() == ["a", "\U0001f600", "b"]

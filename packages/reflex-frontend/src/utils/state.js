@@ -3109,14 +3109,33 @@ export const pyStrChars = (s) => {
 };
 
 /***
- * JS s.split(sep), except that an empty separator splits by code point like
- * Python list(s).
- * @param {string?} s The string.
- * @param {string} sep The separator.
+ * Python-semantics str.split(sep): split on sep, or on runs of whitespace when
+ * sep is null, dropping empty leading and trailing parts. An empty separator
+ * still splits by code point like Python's list(s).
+ * @param {string?} s The string; null/undefined counts as "".
+ * @param {string?} sep The separator; null/undefined splits on whitespace.
  * @returns {string[]} The parts.
  */
-export const pyStrSplit = (s, sep) =>
-  sep === "" ? pyStrChars(s) : s.split(sep);
+export const pyStrSplit = (s, sep) => {
+  if (sep == null) {
+    s ??= "";
+    const parts = [];
+    let start = -1;
+    for (let i = 0; i < s.length; i++) {
+      if (PYTHON_WHITESPACE.has(s[i])) {
+        if (start !== -1) {
+          parts.push(s.slice(start, i));
+          start = -1;
+        }
+      } else if (start === -1) {
+        start = i;
+      }
+    }
+    if (start !== -1) parts.push(s.slice(start));
+    return parts;
+  }
+  return sep === "" ? pyStrChars(s) : s.split(sep);
+};
 
 /***
  * Python-semantics flat map: map each element through fn and concatenate the
