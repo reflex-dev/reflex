@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar, overload
 
 from reflex_base.constants.base import Dirs
-from reflex_base.utils import console, types
+from reflex_base.utils import console, serializers, types
 from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import GenericType, get_origin, unionize
 
@@ -745,21 +745,6 @@ def set_isdisjoint_operation(
     return _set_helper_operation("pySetIsDisjoint", lhs, rhs, var_type=bool)
 
 
-def _ordered(value: set | frozenset) -> list:
-    """Order the elements of a set literal, so it compiles the same way every run.
-
-    Args:
-        value: The set to order.
-
-    Returns:
-        The sorted elements, or the set's own order when they do not compare.
-    """
-    try:
-        return sorted(value)
-    except TypeError:
-        return list(value)
-
-
 @dataclasses.dataclass(
     eq=False,
     frozen=True,
@@ -782,7 +767,8 @@ class LiteralSetVar(CachedVarOperation, LiteralVar[SET_VAR_TYPE], SetVar[SET_VAR
         return (
             "["
             + ", ".join([
-                str(LiteralVar.create(element)) for element in _ordered(self._var_value)
+                str(LiteralVar.create(element))
+                for element in serializers.sorted_set(self._var_value)
             ])
             + "]"
         )
@@ -818,7 +804,7 @@ class LiteralSetVar(CachedVarOperation, LiteralVar[SET_VAR_TYPE], SetVar[SET_VAR
         Returns:
             The JSON representation of the var.
         """
-        return _literal_elements_json(_ordered(self._var_value))
+        return _literal_elements_json(serializers.sorted_set(self._var_value))
 
     @classmethod
     def create(

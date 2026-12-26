@@ -89,6 +89,7 @@ from reflex.state import (
     _get_client_storage_delta,
     _load_events_for_page,
     _override_base_method,
+    _serialize_var,
     _shared_storage_groups,
     all_base_state_classes,
     is_serializable,
@@ -6742,6 +6743,71 @@ async def test_storage_annotations_accept_browser_strings(
     assert declared.options() == options
 
 
+@pytest.mark.parametrize("stored", ["never_read", "browser_strings"])
+async def test_reset_client_storage_leaves_default_values_untouched(
+    stored: str, clean_registration_context: RegistrationContext
+):
+    """Resetting browser storage vars that hold their defaults touches no state.
+
+    Hydration resets them on every connect, and the state manager persists every
+    touched state, so each connect would otherwise write every substate with a
+    browser storage var, including those the client never used.
+
+    Args:
+        stored: Whether the vars were never read, or hold the plain strings the
+            browser sends, equal to their defaults.
+        clean_registration_context: An isolated state registry.
+    """
+
+    class DefaultStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: rx.Field[str] = rx.field(rx.LocalStorage(""))
+        session: str = rx.SessionStorage("light")
+
+    root = State()
+    state = await root.get_state(DefaultStorageState)
+    if stored == "browser_strings":
+        state.cookie = "light"
+        state.local = ""
+        state.session = "light"
+        root._clean()
+        state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert not state._was_touched
+    assert not state.dirty_vars
+    assert not root.dirty_substates
+
+
+async def test_reset_client_storage_resets_changed_values(
+    clean_registration_context: RegistrationContext,
+):
+    """A browser storage var that differs from its default is reset and sent.
+
+    Args:
+        clean_registration_context: An isolated state registry.
+    """
+
+    class ChangedStorageState(State):
+        cookie: str = rx.Cookie("light", name="cookie")
+        local: str = rx.LocalStorage("light")
+
+    root = State()
+    state = await root.get_state(ChangedStorageState)
+    state.cookie = "dark"
+    root._clean()
+    state._was_touched = False
+
+    root._reset_client_storage()
+
+    assert state.cookie == "light"
+    assert state._was_touched
+    assert await root._get_resolved_delta() == {
+        ChangedStorageState.get_full_name(): {"cookie" + FIELD_MARKER: "light"}
+    }
+
+
 @pytest.mark.parametrize(
     "breakage",
     [
@@ -7671,6 +7737,71 @@ def test_state_snapshot_hashes_keep_dict_key_order():
     })
     assert reordered_names_digest == names_digest
     assert reordered_hash != ordered_hash
+
+
+def test_serialize_var_orders_sets():
+    """A set serializes the same however it iterates; a list keeps its order."""
+    assert _serialize_var({"z", "x", "y"}) == '["x", "y", "z"]'
+    assert _serialize_var(frozenset({10, 2, 1})) == "[1, 2, 10]"
+    assert _serialize_var({"k": [{42, "x"}]}) == '{"k": [["x", 42]]}'
+    assert _serialize_var(["z", "é", "z"]) == '["z", "é", "z"]'
+
+
+_SET_DEFAULTS_SCRIPT = """
+import asyncio
+import json
+import sys
+
+from reflex.compiler.utils import compile_state
+from reflex.state import (
+    State,
+    _diff_against_initial_state,
+    _resolve_delta,
+    state_snapshot_hashes,
+)
+
+
+class Tags(State):
+    tags: set[str] = {"x", "y", "z", "w"}
+    frozen: frozenset[str] = frozenset({"a", "b", "c"})
+    mixed: set[int | str] = {42, "x", "y", "z"}
+
+
+async def hydrate(hashes):
+    delta = await _resolve_delta(State(_reflex_internal_init=True).dict(initial=True))
+    return await _diff_against_initial_state(State, delta, hashes)
+
+
+if len(sys.argv) == 1:
+    print(json.dumps(state_snapshot_hashes(compile_state(State))))
+else:
+    print(json.dumps(asyncio.run(hydrate(json.loads(sys.argv[1])))))
+"""
+
+
+def test_hydrate_skips_set_defaults_compiled_with_another_hash_seed(tmp_path: Path):
+    """A backend sends no set default the frontend was compiled with.
+
+    The compiler and the backend are separate processes, so their sets
+    iterate in different orders.
+
+    Args:
+        tmp_path: pytest fixture for a temporary directory.
+    """
+    script = tmp_path / "set_defaults.py"
+    script.write_text(_SET_DEFAULTS_SCRIPT)
+
+    def run(seed: str, *args: str) -> str:
+        return subprocess.run(
+            [sys.executable, str(script), *args],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        ).stdout.strip()
+
+    assert run("2", run("1")) == "{}"
 
 
 _ALIAS_ITEM = TypeVar("_ALIAS_ITEM")
@@ -9411,3 +9542,29 @@ def test_inferred_dependencies_do_not_become_rebindable():
     assert deps == {Reader.get_full_name(): {"item_id", "value"}}
     assert rebindable == frozenset({"item_id"})
     assert label._static_deps == {None: {"item_id"}}
+
+
+async def test_storage_reset_invalidates_cached_dependent(clean_registration_context):
+    """A new hydration refreshes cached results even with the same storage value.
+
+    Args:
+        clean_registration_context: Isolated state registry.
+    """
+    external = ["first"]
+
+    class CachedStorageState(State):
+        theme: str = rx.LocalStorage("light")
+
+        @rx.var(cache=True)
+        def display(self) -> str:
+            return self.theme + external[0]
+
+    root = State()
+    child = await root.get_state(CachedStorageState)
+    assert child.display == "lightfirst"
+    external[0] = "next"
+    root._reset_client_storage()
+    assert await root._get_resolved_delta() == {
+        CachedStorageState.get_full_name(): {"display" + FIELD_MARKER: "lightnext"}
+    }
+    assert child.display == "lightnext"
