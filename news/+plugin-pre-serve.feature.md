@@ -1,0 +1,1 @@
+`reflex run` calls the plugins' `pre_serve` hooks in the backend before it serves, and none in a frontend-only run. A production Granian server that forks its workers calls them after importing the app, so the workers share what the hooks load; Gunicorn and Uvicorn import the app in a subprocess started after the hooks.

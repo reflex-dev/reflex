@@ -484,6 +484,10 @@ class Plugin:
     def post_compile(self, **context) -> None:
         """Called on every backend start, after the app is compiled."""
         pass
+
+    def pre_serve(self, **context) -> None:
+        """Called once by `reflex run` before the backend accepts connections."""
+        pass
 ```
 
 `post_frontend_compile` and `post_compile` run at different times:
@@ -494,6 +498,8 @@ class Plugin:
 | `post_compile(app=...)` | On every backend start, at most once per app: calling the app again returns the ASGI app it already built, so the hook can add middleware or routes without checking for its own earlier call. A hook that raises runs again the next time the app is called, so it should validate before it changes the app. |
 
 A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
+
+`pre_serve` runs once when `reflex run` starts the backend, in the process that starts the server: not in the workers, not again when the development server reloads, and not in a frontend-only run. An exception stops the start. In production, Granian (the default server) forks its workers on Linux: it imports the app first, then runs the hooks, then forks the workers. A plugin can wait there for the services the app needs, such as a database, without delaying the import. The workers share what it loads, and it must not leave a thread running before they fork. Gunicorn and Uvicorn run in a subprocess, which imports the app after the hooks and shares nothing they load.
 
 ### Creating Custom Plugins
 
