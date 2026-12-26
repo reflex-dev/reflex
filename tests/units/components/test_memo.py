@@ -1944,7 +1944,6 @@ def test_component_memo_composes_different_event_handler_spec_after_trigger_spec
     ]
 
 
-
 def test_memo_placeholder_only_skips_transform_for_forwarded_args():
     """Only values passed through unchanged from a matching trigger are pre-parsed."""
     calls = []
