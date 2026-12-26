@@ -290,6 +290,227 @@ test("a mounted event loop reconnects its socket when the page becomes visible",
   await loop.unmount();
 });
 
+/**
+ * Mount an event loop whose socket is connected and disconnects the way the
+ * transport does: at once, reporting a deliberate close.
+ */
+const mountConnectedLoop = async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  socket.disconnect.mockImplementation(() => {
+    socket.connected = false;
+    socket.trigger("disconnect", "io client disconnect");
+  });
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+  socket.connect.mockClear();
+  return loop;
+};
+
+test.each([
+  ["a pointer press", () => window.dispatchEvent(new Event("pointerdown"))],
+  ["a key press", () => window.dispatchEvent(new Event("keydown"))],
+  [
+    "the page becoming visible",
+    () => document.dispatchEvent(new Event("visibilitychange")),
+  ],
+])("an event added after beforeunload waits until %s shows the page stayed", async (_name, stay) => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+
+  window.dispatchEvent(new Event("beforeunload"));
+  expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  // An interval or an effect of the page still adds events until the next
+  // page replaces it. A reconnect would hydrate the route being left.
+  await act(async () => {
+    loop.addEvents([stateful]);
+  });
+  expect(socket.connect).not.toHaveBeenCalled();
+
+  // A download, a 204 or a declined beforeunload prompt keeps the page.
+  stay();
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+  expect(sent(socket)).toEqual([stateful.name]);
+  await loop.unmount();
+});
+
+test("a page still there 10 s after beforeunload sends the events that waited", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => {
+      loop.addEvents([stateful]);
+    });
+    await act(async () => vi.advanceTimersByTime(9999));
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
+test("a page still there after beforeunload stays offline without an event to send", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.runAllTimers());
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    // The hold is over: an event reconnects at once, as before it.
+    await act(async () => {
+      loop.addEvents([stateful]);
+    });
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
+test("an unmounted event loop is not reconnected by input or the end of the hold after beforeunload", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => {
+      loop.addEvents([stateful]);
+    });
+    const removed = vi.spyOn(window, "removeEventListener");
+    await loop.unmount();
+
+    // Released with the socket, not at the next input or after 10 s.
+    expect(removed.mock.calls.map(([type]) => type)).toEqual(
+      expect.arrayContaining(["pointerdown", "keydown"]),
+    );
+    expect(vi.getTimerCount()).toBe(0);
+    window.dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(10000);
+    expect(socket.connect).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** Make the fake socket disconnect the way socket.io does: only a connected one reports it. */
+const disconnectLikeSocketIo = (socket) =>
+  socket.disconnect.mockImplementation(() => {
+    if (!socket.connected) return;
+    socket.connected = false;
+    socket.trigger("disconnect", "io client disconnect");
+  });
+
+test("a first connection still in progress at beforeunload is cancelled until the page shows it stayed", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+
+  window.dispatchEvent(new Event("beforeunload"));
+  // Connected, the attempt would hydrate the route being left.
+  expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    loop.addEvents([stateful]);
+  });
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+
+  window.dispatchEvent(new Event("pointerdown"));
+  expect(socket.connect).toHaveBeenCalledTimes(2);
+
+  // A socket that never connected reports no disconnect to remove them.
+  const removed = vi.spyOn(window, "removeEventListener");
+  await loop.unmount();
+  expect(removed.mock.calls.map(([type]) => type)).toEqual(
+    expect.arrayContaining(["beforeunload", "pagehide"]),
+  );
+});
+
+test("a retry waiting for its backoff at beforeunload waits for the hold, then connects without an event", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  vi.useFakeTimers();
+  try {
+    // The connection drops, and the attempt to reconnect fails.
+    socket.connected = false;
+    await act(async () => socket.trigger("disconnect", "transport close"));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    await act(async () => socket.trigger("connect_error", new Error("down")));
+
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.advanceTimersByTime(9999));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    // The page wanted a connection before the hold, so it connects at its end.
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
+test("a page left while its connection waits for the session lock does not connect when it gets the lock", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  localStorage.clear();
+  const grants = [];
+  const request = vi.fn(
+    (_name, callback) =>
+      new Promise((resolve) => {
+        // The lock is held until the promise the callback returns settles.
+        grants.push(() => {
+          const held = callback();
+          resolve(held);
+          return held;
+        });
+      }),
+  );
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    disconnectLikeSocketIo(socket);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("beforeunload"));
+    // Another tab lets go of the lock while the navigation is on its way.
+    let released = false;
+    await act(async () => {
+      grants[0]().then(() => {
+        released = true;
+      });
+    });
+    expect(socket.connect).not.toHaveBeenCalled();
+    // Kept, the lock would keep every other new tab from connecting.
+    expect(released).toBe(true);
+
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      grants[1]();
+    });
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    await loop?.unmount();
+    delete navigator.locks;
+  }
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(
