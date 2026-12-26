@@ -317,6 +317,10 @@ class Style(dict[str, Any]):
         return new_style
 
 
+# CSS only accepts these with two colons.
+_PSEUDO_ELEMENTS = frozenset({"placeholder", "selection"})
+
+
 def _format_emotion_style_pseudo_selector(key: str) -> str:
     """Format a pseudo selector for emotion CSS-in-JS.
 
@@ -328,8 +332,8 @@ def _format_emotion_style_pseudo_selector(key: str) -> str:
     """
     prefix = None
     if key.startswith("_"):
-        prefix = "&:"
         key = key[1:]
+        prefix = "&::" if key in _PSEUDO_ELEMENTS else "&:"
     if key.startswith(":"):
         # Handle pseudo selectors and elements in native format.
         prefix = "&"

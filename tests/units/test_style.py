@@ -127,6 +127,27 @@ def compare_dict_of_var(d1: dict[str, Any], d2: dict[str, Any]):
         ),
         (
             {},
+            {"_placeholder": {"color": "red"}, "_selection": {"color": "blue"}},
+            {
+                "css": LiteralVar.create(
+                    Style({
+                        "&::placeholder": {"color": "red"},
+                        "&::selection": {"color": "blue"},
+                    })
+                )
+            },
+        ),
+        (
+            {},
+            {"_placeholder_shown": {"color": "red"}},
+            {
+                "css": LiteralVar.create(
+                    Style({"&:placeholder-shown": {"color": "red"}})
+                )
+            },
+        ),
+        (
+            {},
             {"::-webkit-scrollbar": {"display": "none"}},
             {
                 "css": LiteralVar.create(
