@@ -338,6 +338,11 @@ class EventContext(BaseContext):
     call_frontend_impl: CallFrontendProtocol | None = dataclasses.field(
         default=None, repr=False
     )
+    # Whether a page load of the client runs that the event of the context is
+    # not part of. None when no event processor tracks page loads.
+    page_load_running_impl: Callable[[EventContext], bool] | None = dataclasses.field(
+        default=None, repr=False
+    )
     # The app middleware an event passes through before its handler runs,
     # whether it is queued or awaited inline.
     middleware: MiddlewareMixin | None = dataclasses.field(default=None, repr=False)
@@ -493,6 +498,7 @@ class EventContext(BaseContext):
             emit_result_impl=self.emit_result_impl,
             request_id=request_id,
             call_frontend_impl=self.call_frontend_impl,
+            page_load_running_impl=self.page_load_running_impl,
             middleware=self.middleware,
             router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),

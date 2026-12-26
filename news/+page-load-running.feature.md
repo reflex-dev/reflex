@@ -1,0 +1,1 @@
+Add `State.page_load_running()`, which tells an event handler whether the client's page load, its `on_load` handlers (background ones included) and the events they return or yield, is still running, so that a timer tick or an event sent when a component mounts can leave work to the load. See [Page Load Events](https://reflex.dev/docs/events/page-load-events/).

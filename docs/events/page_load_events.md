@@ -52,6 +52,52 @@ running after a disconnect.
 Use `try`/`finally` to release resources when an async handler is cancelled. Avoid
 suppressing `asyncio.CancelledError`, which prevents the handler from stopping.
 
+## Checking Whether the Page Load Is Still Running
+
+`is_hydrated` turns true once the page's regular `on_load` handlers ran, while
+background `on_load` handlers and the events `on_load` handlers return or yield
+can still be running. An event that arrives meanwhile, such as the first tick of
+a timer or an event a component sends when it mounts, would act on state the page
+load has yet to set up. `self.page_load_running()` tells it so:
+
+```python
+class ListState(rx.State):
+    rows: list[str] = []
+
+    @rx.event(background=True)
+    async def load_rows(self):
+        # Applies the filters in the URL, then queries the rows.
+        ...
+
+    @rx.event
+    def refresh(self):
+        if self.page_load_running():
+            # The page load queries the rows itself.
+            return None
+        return ListState.load_rows
+
+
+@rx.page(on_load=ListState.load_rows)
+def index():
+    # Calls on_change when it mounts and then every 10 seconds.
+    return rx.moment(interval=10_000, on_change=ListState.refresh)
+```
+
+The page load runs from a (re)connect's hydration, or from a navigation, until
+the last event of its `on_load` chain is done, and ends early when it is
+cancelled as described above. A background `on_load` handler that keeps running,
+for example one that polls until the user leaves the page, keeps the page load
+running as long as the handler does.
+
+An event of the page load itself, an `on_load` handler or an event one returns
+or yields, gets `False`, also inside an `app.modify_state` block it opens: a
+handler that the page load and a timer both run never skips its own work.
+
+Page loads are tracked by the backend instance that runs them. The events a
+client sends, and the events they chain, run on the instance the client is
+connected to; an event enqueued for the client on another instance, and code
+outside an event, get `False`.
+
 ## Handling Loading and Errors
 
 Avoid heavy synchronous work directly in an `on_load` handler — the page renders before the handler finishes, so a slow handler leaves the user staring at stale or empty data with no feedback. Instead:

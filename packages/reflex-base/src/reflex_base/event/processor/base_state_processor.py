@@ -1178,6 +1178,48 @@ class BaseStateEventProcessor(EventProcessor):
         for future in self._superseded.pop((on_load_name, token), {}).values():
             future.cancel()
 
+    def _set_root_context(self, root: EventContext) -> None:
+        """Set the root context, whose events ask this processor about page loads.
+
+        Args:
+            root: The root event context.
+        """
+        super()._set_root_context(
+            dataclasses.replace(root, page_load_running_impl=self._page_load_running)
+        )
+
+    def _page_load_running(self, ctx: EventContext) -> bool:
+        """Whether a page load of the client runs that the event is not part of.
+
+        The page load is a (re)connect's hydrate while it is pending and then
+        the ``on_load_internal`` chain, which stays registered for supersession
+        until its last event is done.
+
+        Args:
+            ctx: The context of the asking event.
+
+        Returns:
+            Whether the page load runs, and neither the event nor one of the
+            events that chained it belongs to it.
+        """
+        _, on_load_name = _connect_supersedes()
+        loads = (
+            *self._pending_hydrates.get(ctx.token, {}).values(),
+            *self._superseded.get((on_load_name, ctx.token), {}).values(),
+        )
+        if not loads:
+            return False
+        # A context forked from an event without being enqueued, such as the
+        # one app.modify_state enters, has no future and asks as that event.
+        future = self._futures.get(ctx.txid)
+        if future is None and ctx.parent_txid is not None:
+            future = self._futures.get(ctx.parent_txid)
+        while future is not None:
+            if future in loads:
+                return False
+            future = future.parent
+        return True
+
     async def _execute_event(
         self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
     ) -> Any:
