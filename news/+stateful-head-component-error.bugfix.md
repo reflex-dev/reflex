@@ -1,0 +1,1 @@
+A head component that uses state or hooks now stops `reflex run`, `reflex export` and `reflex compile` with a one-line error that names the component and, when a plugin's `get_head_components()` added it, the plugin, instead of a traceback. State in `html_lang` or `html_custom_attrs` is no longer blamed on the head components.

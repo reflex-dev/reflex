@@ -486,6 +486,8 @@ class Plugin:
         pass
 ```
 
+The components `get_head_components` returns render in the document root, outside any page, so they must be static: one that uses state or hooks stops the compile with a `StatefulDocumentRootError` naming the component and the plugin.
+
 `post_frontend_compile` and `post_compile` run at different times:
 
 | Hook | Runs |

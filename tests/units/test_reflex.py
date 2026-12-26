@@ -23,6 +23,7 @@ from reflex_base import constants
 from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.utils import log
+from reflex_base.utils.exceptions import StatefulDocumentRootError
 
 from reflex import reflex
 from reflex.testing import DEFAULT_TIMEOUT
@@ -426,6 +427,52 @@ def test_one_shot_commands_freeze_the_heap_before_exit(
 
     assert result.exit_code == (1 if fails else 0), result.output
     assert type(result.exception) is (RuntimeError if fails else type(None))
+    freeze.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [
+        ("compile", "reflex.utils.prerequisites.get_compiled_app"),
+        ("export", "reflex.utils.export.export"),
+    ],
+)
+def test_compile_commands_report_a_stateful_document_root_without_a_traceback(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    target: str,
+):
+    """A stateful head component stops the compile with a one-line error.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        command: The ``reflex`` subcommand that compiles the app.
+        target: The function that compiles for that command.
+    """
+    # export sets these; set and delete them so pytest restores their absence
+    for name in (
+        environment.REFLEX_COMPILE_CONTEXT.name,
+        environment.REFLEX_SSR.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    message = (
+        "The head component <title> from plugin MyPlugin uses state or hooks, "
+        "which can't run in the document root."
+    )
+    mocker.patch(target, side_effect=StatefulDocumentRootError(message))
+    freeze = mocker.patch("reflex.reflex.gc.freeze")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, [command])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    # The console wraps the line at the terminal's width, which varies by run.
+    assert " ".join(result.output.split()) == message
     freeze.assert_called_once_with()
 
 
