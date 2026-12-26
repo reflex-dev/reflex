@@ -1121,7 +1121,7 @@ def _event_handler_output_spec(args_spec: Any, infer_values: bool = True) -> Any
     if not output_types:
         return no_args_event_spec
     spec = passthrough_event_spec(*output_types)
-    setattr(spec, "_memo_output_of", args_spec)
+    spec._memo_output_of = args_spec  # pyright: ignore[reportAttributeAccessIssue]
     return spec
 
 
