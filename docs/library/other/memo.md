@@ -8,12 +8,13 @@ The `@rx.memo` decorator turns a function into a memoized React component. The c
 
 ## Requirements
 
-Every parameter must be annotated with `rx.Var[...]` or `rx.RestProp`. The compiler reads those annotations to generate prop names, prop forwarding, and the JS function signature.
+Parameters must be annotated with `rx.Var[...]` or `rx.RestProp`, except that component-returning memos may also declare `rx.EventHandler[spec]` parameters. The compiler uses these annotations to generate prop names, prop forwarding, and the JS function signature.
 
 1. **`rx.Var[T]` for props** — annotate each prop as `rx.Var[T]` where `T` is the prop's runtime type (`str`, `int`, a TypedDict, etc.). Inside the function body, the parameter is a `Var` you compose into the rendered tree.
 2. **`rx.RestProp` for spread props** — at most one parameter may be annotated as `rx.RestProp`, which forwards unrecognized kwargs through to the rendered root.
 3. **`rx.Var[rx.Component]` for slot children** — a parameter named `children` annotated as `rx.Var[rx.Component]` accepts children rendered by the caller.
-4. **Keyword arguments at the call site** — pass props by name, not by position.
+4. **`rx.EventHandler[spec]` for event-handler props** — component-returning memos may accept event handlers with an event argument spec; these parameters cannot have defaults.
+5. **Keyword arguments at the call site** — pass props by name, not by position.
 
 Defaults need to be `rx.Var` values. For the common empty cases use the module-level constants `rx.EMPTY_VAR_STR` (an empty string), `rx.EMPTY_VAR_INT` (zero), and `rx.EMPTY_VAR_COMPONENT` (an empty component): `class_name: rx.Var[str] = rx.EMPTY_VAR_STR` falls back to `""` when the caller omits the prop, and `children: rx.Var[rx.Component] = rx.EMPTY_VAR_COMPONENT` makes a slot optional.
 
@@ -345,9 +346,9 @@ rx.memo(component_fn)
 rx.memo(wrapper=...)(component_fn)
 ```
 
-Wraps a function whose parameters are all `rx.Var[...]` or `rx.RestProp`. Returns a callable that constructs the memoized component (or a `Var` if the function's return annotation is `rx.Var[T]`). Called with only keyword arguments, it returns a decorator applying them.
+Wraps a function whose parameters are `rx.Var[...]` or `rx.RestProp`; component-returning memos also support `rx.EventHandler[spec]` parameters. Returns a callable that constructs the memoized component (or a `Var` if the function's return annotation is `rx.Var[T]`). Called with only keyword arguments, it returns a decorator applying them.
 
 | Argument | Type | Description |
 | --- | --- | --- |
-| `component_fn` | `Callable[..., rx.Component \| rx.Var]` | The function to memoize. All parameters must be `rx.Var[...]` or `rx.RestProp`. |
+| `component_fn` | `Callable[..., rx.Component \| rx.Var]` | The function to memoize. Parameters must be `rx.Var[...]` or `rx.RestProp`, or `rx.EventHandler[spec]` for component-returning memos. |
 | `wrapper` | `rx.Var \| None` | The JS function the compiled function component is wrapped in. Defaults to React's `memo`; pass `None` to omit the wrapper. Only supported on component-returning memos. |
