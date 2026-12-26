@@ -691,7 +691,7 @@ class BaseInput(VoidBaseHTML):
         doc="Indicates whether the input is checked (for checkboxes and radio buttons)"
     )
 
-    default_checked: Var[bool] = field(
+    default_checked: Var[bool | None] = field(
         doc="The initial value (for checkboxes and radio buttons)"
     )
 
@@ -979,7 +979,7 @@ class Select(BaseHTML):
         doc="The controlled value of the select, read only unless used with on_change"
     )
 
-    default_value: Var[str] = field(
+    default_value: Var[str | None] = field(
         doc="The default value of the select when initially rendered"
     )
 
@@ -1036,7 +1036,7 @@ class Textarea(RawTextBaseHTML):
         doc="Visible width of the text control, in average character widths"
     )
 
-    default_value: Var[str] = field(
+    default_value: Var[str | None] = field(
         doc="The default value of the textarea when initially rendered"
     )
 
