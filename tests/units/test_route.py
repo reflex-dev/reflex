@@ -46,6 +46,8 @@ def test_route_args(route_name, expected):
         ("/files/a%20b/c", "files/[[...splat]]", {"splat": ["a b", "c"]}),
         ("/files/a%2Fb/c", "files/[[...splat]]", {"splat": ["a", "b", "c"]}),
         ("/files", "files/[[...splat]]", {}),
+        # A dynamic segment needs a value, as it does for get_route_regex.
+        ("/users//posts/99", "users/[id]/posts/[pid]", {}),
     ],
 )
 def test_extract_route_params_decodes_like_react_router(

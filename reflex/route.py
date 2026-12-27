@@ -117,7 +117,7 @@ def _get_route_params_regex(route: str) -> tuple[re.Pattern, dict[str, str]] | N
         elif arg := constants.RouteRegex.OPTIONAL_ARG.fullmatch(part):
             regex_parts.append(f"(?:/(?P<{arg.group(1)}>[^/]+))?")
         elif arg := constants.RouteRegex.ARG.fullmatch(part):
-            regex_parts.append(f"/(?P<{arg.group(1)}>[^/]*)")
+            regex_parts.append(f"/(?P<{arg.group(1)}>[^/]+)")
         else:
             regex_parts.append(re.escape("/" + part))
     # Match as case-insensitively as get_route_regex does.
