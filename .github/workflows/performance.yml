@@ -8,8 +8,17 @@ on:
       - "main" # or "master"
     paths-ignore:
       - "**/*.md"
+  # Pull requests run the jobs below only while labeled run-benchmarks. Adding
+  # the label starts a run, and every push after it runs again until the label
+  # is removed. Unlabeled, the jobs skip and the gate still reports a pass.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
+
+# A newer push or label on the same pull request supersedes the running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REFLEX_TELEMETRY_ENABLED: false
@@ -20,12 +29,143 @@ env:
   PYTHONHASHSEED: 0
 
 jobs:
-  benchmarks:
-    name: Run benchmarks
+  # Each shard measures its benchmarks at both the PR base and head on one
+  # runner, so every pair still compares like with like. The shards upload to
+  # one CodSpeed report on pushes. `other` selects what the shards before it
+  # leave, so a new benchmark file is never skipped.
+  # Every label event checks for run-benchmarks, not only the event that adds
+  # it: if another label's run skipped the jobs, its passing gate would replace
+  # a failing one on the same commit. The labels come from the API rather than
+  # github.event.pull_request.labels, because a re-run replays its original
+  # event, and re-running an unlabeled run would do the same.
+  wanted:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.labels.outputs.run }}
+    steps:
+      - name: Read the pull request's labels
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR_URL" ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            gh api "$PR_URL" --jq '"run=\([.labels[].name] | index("run-benchmarks") != null)"' >> "$GITHUB_OUTPUT"
+          fi
+
+  benchmarks:
+    name: Run benchmarks (${{ matrix.shard }})
+    needs: wanted
+    if: &wanted needs.wanted.outputs.run == 'true'
+    runs-on: ubuntu-24.04
     env:
       REFLEX_CLI_BENCHMARK_TIMEOUT_SECONDS: "120"
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Callgrind can segfault when profiling state benchmarks after the
+          # repeated-page workloads, so compilation keeps its own interpreter.
+          - shard: compilation
+            select: tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py
+          - shard: cli
+            select: tests/benchmarks/test_cli.py
+          - shard: state
+            select: >-
+              tests/benchmarks/test_event_processing.py
+              tests/benchmarks/test_state_delta.py
+              tests/benchmarks/test_state_manager.py
+              tests/benchmarks/test_var_operations.py
+          - shard: other
+            select: >-
+              tests/benchmarks
+              --ignore=tests/benchmarks/test_compilation.py
+              --ignore=tests/benchmarks/test_evaluate.py
+              --ignore=tests/benchmarks/test_cli.py
+              --ignore=tests/benchmarks/test_event_processing.py
+              --ignore=tests/benchmarks/test_state_delta.py
+              --ignore=tests/benchmarks/test_state_manager.py
+              --ignore=tests/benchmarks/test_var_operations.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The hosted report picks a historical baseline. Keep PR profiles local
+      # so only results from this job are compared. Pushes still upload.
+      - name: Install base dependencies
+        if: github.event_name == 'pull_request'
+        run: &sync uv sync --frozen --all-extras --dev
+
+      - name: Benchmark PR base
+        if: github.event_name == 'pull_request'
+        env:
+          CODSPEED_SKIP_UPLOAD: "true"
+          REVISION: base
+          SELECT: ${{ matrix.select }}
+        uses: &codspeed CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        with: &simulation
+          mode: simulation
+          simulation-track-subprocess: true
+          # SELECT holds paths and flags, so it is split on purpose.
+          run: |
+            set -e
+            uv run --no-sync pytest -v $SELECT --codspeed
+            if [ "$CODSPEED_SKIP_UPLOAD" = true ]; then
+              ln -s "$CODSPEED_PROFILE_FOLDER" "$RUNNER_TEMP/codspeed-$REVISION"
+            fi
+
+      # Clean the base checkout (including .venv) before installing the
+      # head lockfile at the same path with the same Python and uv.
+      - name: Check out PR head
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: *sync
+
+      - name: Run benchmarks
+        uses: *codspeed
+        env:
+          CODSPEED_SKIP_UPLOAD: ${{ github.event_name == 'pull_request' }}
+          REVISION: head
+          SELECT: ${{ matrix.select }}
+        with: *simulation
+
+      - name: Compare PR base and head
+        if: github.event_name == 'pull_request'
+        run: |
+          uv run --no-sync python scripts/compare_codspeed.py \
+            "$RUNNER_TEMP/codspeed-base" "$RUNNER_TEMP/codspeed-head" >> "$GITHUB_STEP_SUMMARY"
+
+  performance-smoke:
+    name: Run event-loop and wire-size smoke
+    needs: wanted
+    if: *wanted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,19 +182,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install dependencies
-        run: uv sync --all-extras --dev
-
-      - name: Run benchmarks
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        with:
-          mode: simulation
-          simulation-track-subprocess: true
-          # Callgrind can segfault when profiling state benchmarks after the
-          # repeated-page workloads. Give compilation its own interpreter.
-          run: |
-            set -e
-            uv run pytest -v tests/benchmarks/test_compilation.py tests/benchmarks/test_evaluate.py --codspeed
-            uv run pytest -v tests/benchmarks --ignore=tests/benchmarks/test_compilation.py --ignore=tests/benchmarks/test_evaluate.py --codspeed
+        run: *sync
 
       - name: Run event-loop and wire-size smoke
         run: >-
@@ -74,6 +202,8 @@ jobs:
 
   browser-performance:
     name: Run browser performance smoke
+    needs: wanted
+    if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -109,6 +239,8 @@ jobs:
 
   lighthouse:
     name: Run Lighthouse benchmark
+    needs: wanted
+    if: *wanted
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -148,7 +280,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   performance-tests-gate:
-    needs: [benchmarks, browser-performance, lighthouse]
+    needs: [wanted, benchmarks, performance-smoke, browser-performance, lighthouse]
     if: always()
     runs-on: ubuntu-latest
     steps:
