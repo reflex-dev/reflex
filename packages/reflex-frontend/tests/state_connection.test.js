@@ -638,6 +638,27 @@ test("a page left during its initial session exchange runs the frontend events i
   await loop.unmount();
 });
 
+test("a page offline for a hydrate over the server limit stays offline after a navigation that kept it", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  socket.io.engine = { _maxPayload: 0, transport: { name: "websocket" } };
+  // The CONNECT packet, which is reported instead of sent.
+  await act(async () => {
+    expect(socket.io.encoder.encode({ type: 0 })).toEqual([]);
+  });
+  expect(loop.connectErrors()).toHaveLength(1);
+  socket.connect.mockClear();
+
+  window.dispatchEvent(new Event("beforeunload"));
+  click();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(socket.connect).not.toHaveBeenCalled();
+  await loop.unmount();
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(

@@ -1817,8 +1817,8 @@ export const connect = async (
   // The server drops a transport whose frame exceeds the limit its handshake
   // announced, so a CONNECT packet (type 0) that carries an oversized hydrate
   // is reported instead of sent. The page stays offline until browser storage
-  // shrinks and it reloads: wait_connect stays set, so reconnect() does not
-  // rebuild the hydrate.
+  // shrinks and it reloads, so reconnect() does not rebuild the hydrate.
+  let hydrateTooLarge = false;
   const { encoder } = socket.current.io;
   const encode = encoder.encode.bind(encoder);
   encoder.encode = (packet) => {
@@ -1839,6 +1839,7 @@ export const connect = async (
       error.code = ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE;
       console.error(error.message);
       setConnectErrors((errors) => [...errors.slice(-9), error]);
+      hydrateTooLarge = true;
       // No connect or disconnect event follows, so free the cold-tab lock here.
       releaseBootstrap();
       socket.current.disconnect();
@@ -1859,7 +1860,8 @@ export const connect = async (
       socket.current &&
       !socket.current.connected &&
       !socket.current.wait_connect &&
-      !socket.current.leavingPage
+      !socket.current.leavingPage &&
+      !hydrateTooLarge
     ) {
       socket.current.wait_connect = true;
       // A navigation away holds the attempt as it holds a connected socket.
