@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import inspect
@@ -309,19 +310,38 @@ def _transform_set_arg(
         hinted_args: The type hint for the argument.
 
     Returns:
-        The set, or the array unchanged when its elements stay unhashable.
+        The set, with elements of the annotated type unless one of them cannot
+        be converted, or the array unchanged when its elements stay unhashable.
     """
+    (element_hint,) = get_args(hinted_args) or (Any,)
+    # Arrays and objects are also unhashable until the element hint turns them
+    # into tuples, frozensets or dataclasses.
+    with contextlib.suppress(TypeError, ValueError):
+        return origin([_transform_event_arg(x, element_hint) for x in value])
     try:
         return origin(value)
     except TypeError:
-        pass
-    # Arrays and objects are unhashable until the element hint turns them into
-    # tuples, frozensets or dataclasses.
-    (element_hint,) = get_args(hinted_args) or (Any,)
-    try:
-        return origin([_transform_event_arg(x, element_hint) for x in value])
-    except (TypeError, ValueError):
         return value
+
+
+def _transform_tuple_arg(value: list, hinted_args: Any) -> tuple:
+    """Build the tuple an argument is annotated with from its array.
+
+    Args:
+        value: The received array.
+        hinted_args: The type hint for the argument.
+
+    Returns:
+        The tuple, with items of the annotated types unless one of them cannot
+        be converted or the annotation names another number of items.
+    """
+    item_hints = get_args(hinted_args)
+    if len(item_hints) == 2 and item_hints[1] is Ellipsis:
+        item_hints = item_hints[:1] * len(value)
+    if len(item_hints) == len(value):
+        with contextlib.suppress(TypeError, ValueError):
+            return tuple(map(_transform_event_arg, value, item_hints))
+    return tuple(value)
 
 
 def _is_event_callback_hint(hint: Any) -> bool:
@@ -466,7 +486,7 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
     if isinstance(value, list):
         origin = types.get_origin(hinted_args) or hinted_args
         if origin is tuple:
-            return tuple(value)
+            return _transform_tuple_arg(value, hinted_args)
         if origin is set or origin is frozenset:
             return _transform_set_arg(value, origin, hinted_args)
     if isinstance(hinted_args, type) and issubclass(hinted_args, Enum):

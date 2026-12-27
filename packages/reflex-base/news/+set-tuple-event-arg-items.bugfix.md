@@ -1,0 +1,1 @@
+The items of an event handler argument annotated `set[...]`, `frozenset[...]` or `tuple[...]` are now converted to the annotated type, so `set[uuid.UUID]` receives UUIDs and `tuple[date, date]` receives dates instead of strings.

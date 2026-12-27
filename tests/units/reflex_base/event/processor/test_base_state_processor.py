@@ -5,6 +5,7 @@ import collections
 import contextlib
 import dataclasses
 import datetime
+import enum
 import functools
 import gc
 import importlib.abc
@@ -16,6 +17,7 @@ import sys
 import time
 import traceback
 import unittest.mock
+import uuid
 import warnings
 import weakref
 from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
@@ -46,7 +48,7 @@ from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
-from reflex_base.utils.format import format_event_handler
+from reflex_base.utils.format import format_event_handler, json_dumps
 from reflex_base.utils.types import Receive, Scope, Send
 from reflex_base.vars import LiteralVar
 
@@ -2372,6 +2374,68 @@ def test_transform_event_arg_collections(value: Any, hint: Any, expected: Any):
 
     Unhashable elements are converted by the element annotation; when that
     still leaves them unhashable, the array arrives unchanged.
+
+    Args:
+        value: The received argument.
+        hint: The handler's annotation for the argument.
+        expected: The transformed argument.
+    """
+    result = _transform_event_arg(value, hint)
+    assert result == expected
+    assert type(result) is type(expected)
+
+
+class _Size(enum.Enum):
+    SMALL = "s"
+    LARGE = "l"
+
+
+_DAY = datetime.date(2026, 1, 5)
+_NEXT_DAY = datetime.date(2026, 1, 6)
+_ROW_ID = uuid.UUID("12345678-1234-5678-1234-567812345678")
+
+
+@pytest.mark.parametrize(
+    ("sent", "hint"),
+    [
+        ({_ROW_ID}, set[uuid.UUID]),
+        (frozenset({_Size.SMALL, _Size.LARGE}), frozenset[_Size]),
+        ({_DAY, _NEXT_DAY}, set[datetime.date] | None),
+        ({(_DAY, 1)}, set[tuple[datetime.date, int]]),
+        ((_DAY, _NEXT_DAY), tuple[datetime.date, datetime.date]),
+        ((_DAY, _NEXT_DAY, _DAY), tuple[datetime.date, ...]),
+        ((_Size.LARGE, 2, None), tuple[_Size, int, _Point | None]),
+        ((_Point(1, 2),), tuple[_Point]),
+        ((), tuple[datetime.date, ...]),
+    ],
+)
+def test_transform_event_arg_collection_items_round_trip(sent: Any, hint: Any):
+    """A set or tuple sent to the browser and back holds its annotated types.
+
+    Args:
+        sent: The value held in the state.
+        hint: The handler's annotation for the argument.
+    """
+    received = json.loads(json_dumps(sent))
+    result = _transform_event_arg(received, hint)
+    assert result == sent
+    assert type(result) is type(sent)
+
+
+@pytest.mark.parametrize(
+    ("value", "hint", "expected"),
+    [
+        (["2026-01-05", "soon"], set[datetime.date], {"2026-01-05", "soon"}),
+        (["s", "xl"], frozenset[_Size], frozenset({"s", "xl"})),
+        (["2026-01-05", "soon"], tuple[datetime.date, ...], ("2026-01-05", "soon")),
+        (["2026-01-05"], tuple[datetime.date, datetime.date], ("2026-01-05",)),
+        (["2026-01-05"], tuple, ("2026-01-05",)),
+    ],
+)
+def test_transform_event_arg_collection_keeps_unconvertible_items(
+    value: Any, hint: Any, expected: Any
+):
+    """A set or tuple keeps its items as received when they do not fit the annotation.
 
     Args:
         value: The received argument.
