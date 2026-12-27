@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1313,7 +1313,10 @@ msgstr "Ueber"
 
 
 def _cached_app_builder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, routing: PathPrefixRouting | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    routing: PathPrefixRouting | None,
+    catalog_packages: Sequence[str] = (),
 ) -> Callable[[Path], list[str]]:
     """Build the app in tmp_path as a fresh process would, compile cache on.
 
@@ -1321,6 +1324,7 @@ def _cached_app_builder(
         tmp_path: The project directory, with the app module and catalogs.
         monkeypatch: Isolates the config, environment and app module.
         routing: The plugin's routing.
+        catalog_packages: The packages whose catalogs the app uses.
 
     Returns:
         A function building into a frontend directory and returning the pages
@@ -1353,7 +1357,10 @@ def _cached_app_builder(
                     app_name="cached",
                     plugins=[
                         I18nPlugin(
-                            locales=["en", "de"], default_locale="en", routing=routing
+                            locales=["en", "de"],
+                            default_locale="en",
+                            routing=routing,
+                            catalog_packages=catalog_packages,
                         )
                     ],
                 )
@@ -1508,5 +1515,50 @@ def test_compile_cache_rebuilds_the_app_when_a_memo_per_locale_catalog_changes(
     write_input(catalog, text.replace('"Tschuess"', '"Ciao"'))
     assert build(cached) == evaluated
     clean = tmp_path / "clean"
+    build(clean)
+    assert _outputs(cached) == _outputs(clean)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.parametrize("package", [False, True], ids=["app", "package"])
+@pytest.mark.parametrize("exists", [False, True], ids=["added", "changed"])
+@pytest.mark.parametrize(
+    ("source", "evaluated"),
+    [(_CACHED_APP, ["index", "about"]), (_FOOTER_APP, ["index", "about"] * 2)],
+    ids=["page", "memo"],
+)
+def test_compile_cache_tracks_every_catalog_a_page_is_built_with(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    evaluated: list[str],
+    exists: bool,
+    package: bool,
+):
+    """A new or changed catalog recompiles what is built with it, wherever it is.
+
+    A package installed in editable mode has its catalogs outside the app.
+    """
+    app = tmp_path / "app"
+    app.mkdir()
+    library = tmp_path / "lib" / "mylib"
+    library.mkdir(parents=True)
+    write_input(library / "__init__.py", "")
+    monkeypatch.syspath_prepend(library.parent)
+    write_input(app / "cached.py", source)
+    catalog = (library if package else app) / "locales" / "de.po"
+    if exists:
+        write_po(catalog.parent, "de", _CACHED_CATALOG)
+        os.utime(catalog, (1_600_000_000, 1_600_000_000))
+    build = _cached_app_builder(app, monkeypatch, _GERMAN, ["mylib"])
+    cached = app / ".web"
+    assert build(cached) == ["index", "about"] * 2
+    assert build(cached) == []
+
+    edited = _CACHED_CATALOG.replace('"Tschuess"', '"Ciao"').replace('"Welt"', '"Erde"')
+    write_po(catalog.parent, "de", edited)
+    os.utime(catalog, (1_600_000_001, 1_600_000_001))
+    assert build(cached) == evaluated
+    clean = app / "clean"
     build(clean)
     assert _outputs(cached) == _outputs(clean)

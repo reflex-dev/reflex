@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gettext
 import json
 import logging
@@ -193,20 +194,16 @@ def translated_messages(catalog: Catalog | None) -> list[MessageKey]:
     ]
 
 
-def catalog_files(locale: str) -> list[Path]:
-    """Find a locale's catalog files, in the order :func:`load_catalog` reads them.
+def _catalog_paths(locale: str) -> list[Path]:
+    """The paths a locale's catalogs have, in the order :func:`load_catalog` reads them.
 
     Args:
-        locale: The locale whose catalog files to find.
+        locale: The locale.
 
     Returns:
-        The app's catalog file, then each catalog package's, where they exist.
+        The app's catalog path, then each catalog package's.
     """
-    return [
-        path
-        for catalog_dir in get_active_catalog_dirs()
-        if (path := catalog_dir / f"{locale}.po").exists()
-    ]
+    return [catalog_dir / f"{locale}.po" for catalog_dir in get_active_catalog_dirs()]
 
 
 def open_catalog_files(locales: Iterable[str]) -> None:
@@ -222,9 +219,10 @@ def open_catalog_files(locales: Iterable[str]) -> None:
     if not environment.REFLEX_COMPILE_CACHE.get():
         return
     for path in dict.fromkeys(
-        path for locale in locales for path in catalog_files(locale)
+        path for locale in locales for path in _catalog_paths(locale)
     ):
-        with path.open("rb"):
+        # Opening a missing catalog records it too, so adding it is a change.
+        with contextlib.suppress(OSError), path.open("rb"):
             pass
 
 
@@ -242,7 +240,9 @@ def load_catalog(locale: str) -> Catalog | None:
         The merged catalog, or None if no catalog directory has the locale.
     """
     merged: Catalog | None = None
-    for path in catalog_files(locale):
+    for path in _catalog_paths(locale):
+        if not path.exists():
+            continue
         catalog = read_po_catalog(path, locale)
         if merged is None:
             merged = catalog
