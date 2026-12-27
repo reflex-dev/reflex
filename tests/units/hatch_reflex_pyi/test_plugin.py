@@ -27,7 +27,7 @@ def test_stubs_stay_in_place_while_another_build_regenerates_them(
     (other_build / "pkg" / "module.pyi").write_text("staged by another build")
 
     def generate(
-        args: list[str], cwd: str, check: bool
+        args: list[str], cwd: str, check: bool, env: dict[str, str]
     ) -> subprocess.CompletedProcess[str]:
         assert (package / "module.pyi").read_text() == "old"
         (pathlib.Path(cwd) / "pkg" / "module.pyi").write_text("new")

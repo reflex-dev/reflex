@@ -12,6 +12,7 @@ from reflex_base.plugins import Plugin
 
 from reflex.constants import Dirs
 from reflex_site_shared.docs import DocsPage, DocsSiteConfig, discover_docs
+from reflex_site_shared.docs.markdown import strip_doc_tests
 
 _SOURCE_DIR = Path(__file__).parent / "styles" / "assets"
 _OUTPUT_DIR = Path("styles") / "reflex-site-shared"
@@ -61,8 +62,8 @@ class DocsMarkdownPlugin(Plugin):
     """Publish discovered documentation pages as Markdown assets.
 
     The generated files mirror the official Reflex docs behavior: ``page.md``
-    and ``page/.md`` contain the same source Markdown. An index page is also
-    available as ``index.md``.
+    and ``page/.md`` contain the same source Markdown, without its
+    ``python test`` blocks. An index page is also available as ``index.md``.
 
     Args:
         docs: Content discovery configuration shared with ``register_docs``.
@@ -85,7 +86,7 @@ class DocsMarkdownPlugin(Plugin):
 
         assets: list[tuple[Path, str]] = []
         for page in discover_docs(self.docs):
-            content = page.source_path.read_text(encoding="utf-8")
+            content = strip_doc_tests(page.source_path.read_text(encoding="utf-8"))
             assets.extend((
                 (root / _markdown_asset_path(page), content),
                 (root / _trailing_slash_markdown_path(page), content),

@@ -35,6 +35,24 @@ def slider_intro():
     )
 ```
 
+```python test
+def test_slider_commits_value(demo, page, event_count):
+    heading = demo.get_by_role("heading")
+    thumb = demo.get_by_role("slider")
+    expect(heading).to_have_text("50")
+    thumb.hover()
+    box = thumb.bounding_box()
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 50, box["y"] + box["height"] / 2)
+    expect(thumb).not_to_have_attribute("aria-valuenow", "50")
+    value = thumb.get_attribute("aria-valuenow")
+    assert event_count("set_end") == 0
+    expect(heading).to_have_text("50")
+    page.mouse.up()
+    expect(heading).to_have_text(value)
+    assert event_count("set_end") == 1
+```
+
 ## Range Slider
 
 Range slider is created by passing a list of two values to the `default_value` prop. The list should contain two values that are in the range of the slider.
@@ -67,6 +85,18 @@ def range_slider_intro():
     )
 ```
 
+```python test
+def test_range_slider(demo):
+    headings = demo.get_by_role("heading")
+    expect(headings).to_have_text(["25", "75"])
+    thumbs = demo.get_by_role("slider")
+    expect(thumbs).to_have_count(2)
+    thumbs.first.press("ArrowRight")
+    expect(headings).to_have_text(["26", "75"])
+    thumbs.nth(1).press("End")
+    expect(headings).to_have_text(["26", "100"])
+```
+
 ## Live Updating Slider
 
 You can use the `on_change` prop to update the slider value as you interact with it. The `on_change` prop takes a function that will be called with the new value of the slider.
@@ -93,6 +123,14 @@ def live_slider_intro():
         ),
         width="100%",
     )
+```
+
+```python test
+def test_live_updating_slider(demo):
+    heading = demo.get_by_role("heading")
+    expect(heading).to_have_text("50")
+    demo.get_by_role("slider").press("Home")
+    expect(heading).to_have_text("0")
 ```
 
 ## Slider in forms
@@ -132,4 +170,15 @@ def slider_form_example():
         ),
         width="50%",
     )
+```
+
+```python test
+def test_slider_in_form(demo):
+    results = demo.locator(".rt-Badge")
+    expect(results).to_have_text("{}")
+    demo.get_by_role("button", name="Submit").click()
+    expect(results).to_have_text('{"slider":"40"}')
+    demo.get_by_role("slider").press("ArrowRight")
+    demo.get_by_role("button", name="Submit").click()
+    expect(results).to_have_text('{"slider":"41"}')
 ```

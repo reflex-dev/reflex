@@ -7,17 +7,15 @@ from typing import Literal, get_args
 import pytest
 import reflex as rx
 from reflex_components_core.core.clipboard import Clipboard
-from reflex_components_core.el.elements.tables import Td, Tr
+from reflex_components_core.el.elements.inline import Code as InlineCode
+from reflex_components_core.el.elements.tables import Td, Th, Tr
 from reflex_components_dataeditor.dataeditor import DataEditor
 from reflex_components_radix.themes.typography.code import Code
 from reflex_components_radix.themes.typography.heading import Heading
 from reflex_docgen import generate_documentation
 
-from reflex_docs.pages.docs.component import (
-    api_reference_toc,
-    component_docs,
-    split_props,
-)
+from reflex_docs.component_reference import split_props
+from reflex_docs.pages.docs.component import api_reference_toc, component_docs
 from reflex_docs.pages.docs_landing.views.ai_builder import card
 from reflex_docs.pages.docs_landing.views.link_item import link_item
 from reflex_docs.templates.docpage import h3_comp
@@ -131,7 +129,7 @@ def test_html_layout_page_lists_plain_elements_in_one_table():
     assert toc == [
         (2, "API Reference"),
         (3, "rx.el.blockquote"),
-        (3, "rx.el.del"),
+        (3, "rx.el.del_"),
         (3, "rx.el.details"),
         (3, "rx.el.dialog"),
         (3, "rx.el.html"),
@@ -200,19 +198,6 @@ def test_docs_registers_its_own_not_found_page():
     assert page404.meta == [{"name": "robots", "content": "noindex"}]
 
 
-def test_cloud_overview_exposes_markdown_and_toc():
-    """The Cloud guide provides the metadata consumed by docs page actions."""
-    from reflex_docs.pages.docs.cloud import (
-        CLOUD_OVERVIEW_MARKDOWN,
-        cloud_overview_content,
-    )
-
-    (toc, markdown), body = cloud_overview_content()
-    assert len(toc) >= 4
-    assert markdown == CLOUD_OVERVIEW_MARKDOWN
-    assert "Deploy your first app" in str(body)
-
-
 def test_generated_preview_keeps_wide_components_scrollable():
     """The preview retains its example width inside a local scroll container."""
     from reflex_docs.pages.docs.component import component_docs
@@ -239,9 +224,9 @@ def test_generated_preview_keeps_wide_components_scrollable():
 )
 def test_dict_prop_value_types_use_short_names(type_, label):
     """Dict value types name each member without module paths on every Python."""
-    from reflex_docs.pages.docs.component import _type_label
+    from reflex_docs.utils.component_types import type_label
 
-    assert _type_label(get_args(type_)[1]) == label
+    assert type_label(get_args(type_)[1]) == label
 
 
 BUTTON_OWN_PROPS = [
@@ -296,9 +281,15 @@ def _prop_names(table: rx.Component) -> list[str]:
     pending, names = [table], []
     while pending:
         node = pending.pop(0)
-        if isinstance(node, Tr) and isinstance(node.children[0], Td):
+        if isinstance(node, Tr) and (
+            isinstance(node.children[0], Td)
+            or (
+                isinstance(node.children[0], Th)
+                and str(node.children[0].scope) == '"row"'
+            )
+        ):
             cell = node.children[0]
-            while not isinstance(cell, Code):
+            while not isinstance(cell, (Code, InlineCode)):
                 cell = cell.children[0]
             names.append(str(cell.children[0].contents).strip('"'))
             continue
@@ -327,7 +318,6 @@ DATA_EDITOR_OWN_PROPS = [
     "rows",
     "columns",
     "data",
-    "get_cell_content",
     "get_cells_for_selection",
     "on_paste",
     "draw_focus_ring",
@@ -390,13 +380,15 @@ def test_component_reference_headings_nest_under_api_reference():
         node = pending.pop(0)
         if node.tag == h3_tag:
             headings.append(("h3", str(node.text)))
+        elif node.tag == "h4":
+            headings.append(("h4", str(node.children[0].contents)))
         elif isinstance(node, Heading):
             headings.append((str(node.as_), str(node.children[0].contents)))
         pending.extend(node.children)
     assert headings == [
         ("h3", '"rx.button"'),
         ('"h4"', '"Props"'),
-        ('"h4"', '"Event Triggers"'),
+        ("h4", '"Event Triggers"'),
     ]
     assert api_reference_toc(["rx.button"], has_shared=False) == [
         (2, "API Reference"),

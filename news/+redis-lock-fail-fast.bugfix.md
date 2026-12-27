@@ -1,0 +1,1 @@
+An event that cannot get its state lock because Redis is unreachable now fails after its own connection retries, instead of trying Redis again to release a lock it may not hold or to deregister as a waiter.

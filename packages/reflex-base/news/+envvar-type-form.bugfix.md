@@ -1,1 +1,0 @@
-`EnvVar.type_` is annotated as `TypeForm[T]`, the type its values are read as, instead of a value of that type. `EnvVar[str](..., type_=str)` and an `EnvVar` subclass passing `type_=str` now type-check, and `EnvVar("NAME", "", str)` infers `EnvVar[str]` instead of `EnvVar[type[str]]`.

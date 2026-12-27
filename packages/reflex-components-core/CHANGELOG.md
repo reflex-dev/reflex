@@ -1,3 +1,26 @@
+## v0.12.2 (2026-12-21)
+
+### Bug Fixes
+
+- Fix `TypeError: _user_safe_decode() takes 1 positional argument but 2 were given` on every streaming upload (`rx.upload_files_chunk`) with Starlette 1.11 or newer. ([#8443](https://github.com/reflex-dev/reflex/issues/8443))
+
+
+## v0.12.1 (2026-12-17)
+
+### Features
+
+- When an event handler, an upload handler included, returns `rx.download(url=rx.get_upload_url("report.pdf"))` or an `rx.redirect` to such a URL, the URL is now resolved on the backend against the client-reported `router.session.backend_url`, falling back to the configured upload endpoint when there is none, instead of parsed by the browser. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+
+### Bug Fixes
+
+- A buffered upload whose `files` part is a plain form field instead of a file is now answered with a 400, not a 500 with a traceback that logged the content of the field. ([#8217](https://github.com/reflex-dev/reflex/issues/8217))
+- Fixed `rx.cond` so type checkers, including mypy, see all of its overloads again. Calls such as `rx.cond(flag, "a", "b")` now infer `Var[str]` instead of failing with a no-overload error. ([#8259](https://github.com/reflex-dev/reflex/issues/8259))
+
+### Documentation
+
+- The `enter_key_hint` prop's description now says it sets the label or icon of the virtual keyboard's Enter key, instead of describing media playback. ([#7875](https://github.com/reflex-dev/reflex/issues/7875))
+
+
 ## v0.12.0 (2026-12-10)
 
 ### Breaking Changes

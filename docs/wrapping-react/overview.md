@@ -19,7 +19,7 @@ Below we show how to wrap the [Spline](https://github.com/splinetool/react-splin
 
 The 3D preview loads automatically as you scroll to it. The wrapper uses [`rx.NoSSRComponent`](/docs/wrapping-react/library-and-tags/) so Spline is imported only when it mounts in the browser.
 
-```python demo exec defer
+```python demo exec defer notest
 import reflex as rx
 
 
@@ -27,7 +27,7 @@ class Spline(rx.NoSSRComponent):
     """Spline component."""
 
     # The name of the npm package.
-    library = "@splinetool/react-spline@4.1.0"
+    library = "@splinetool/react-spline@4.2.0"
 
     # Any additional libraries needed to use the component.
     lib_dependencies: list[str] = ["@splinetool/runtime@1.5.5"]
@@ -64,7 +64,7 @@ from reflex.components.component import NoSSRComponent
 
 
 class ColorPicker(NoSSRComponent):
-    library = "react-colorful@5.7.0"
+    library = "react-colorful@5.9.0"
     tag = "HexColorPicker"
     color: rx.Var[str]
     on_change: rx.EventHandler[lambda color: [color]]
@@ -89,12 +89,21 @@ rx.box(
 )
 ```
 
+```python test
+def test_color_picker_updates_heading(demo):
+    heading = demo.get_by_role("heading", level=2)
+    expect(heading).to_have_text("#db114b")
+    demo.get_by_role("slider", name="Color").click(position={"x": 10, "y": 10})
+    expect(heading).not_to_have_text("#db114b")
+    expect(heading).to_have_text(re.compile("^#[0-9a-f]{6}$"))
+```
+
 ```python
 from reflex.components.component import NoSSRComponent
 
 
 class ColorPicker(NoSSRComponent):
-    library = "react-colorful@5.7.0"
+    library = "react-colorful@5.9.0"
     tag = "HexColorPicker"
     color: rx.Var[str]
     on_change: rx.EventHandler[lambda color: [color]]

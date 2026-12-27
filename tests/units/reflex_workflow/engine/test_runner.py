@@ -639,6 +639,7 @@ class Batch(Base, Workflow):
 # What each limited workflow is running right now, and the most it ever ran.
 LIVE: dict[str, int] = collections.defaultdict(int)
 PEAK: dict[str, int] = collections.defaultdict(int)
+TENANT_PAIRS: dict[str, asyncio.Event] = {}
 
 
 class Tenant(Base, Workflow):
@@ -658,6 +659,12 @@ class Tenant(Base, Workflow):
         LIVE[self.customer] += 1
         PEAK[self.customer] = max(PEAK[self.customer], LIVE[self.customer])
         try:
+            # The first step can otherwise finish before the next insert or
+            # claim. Only customers expected to fill both slots wait here.
+            if (pair := TENANT_PAIRS.get(self.customer)) is not None:
+                if LIVE[self.customer] >= 2:
+                    pair.set()
+                await asyncio.wait_for(pair.wait(), timeout=30)
             await asyncio.sleep(0.2)
             self.status = "done"
         finally:
@@ -1659,14 +1666,10 @@ async def test_a_worker_whose_lease_was_taken_over_cannot_commit(
     )
     await wait_until(lambda: f"gated-start:{key}" in EVENTS)
 
-    # The first worker stalls past its lease, and a second worker takes the row over.
-    async with session_factory() as session, session.begin():
-        await session.execute(
-            update(Gated)
-            .where(Gated.key == key)
-            .values(claimed_until=func.now() - datetime.timedelta(seconds=1))
-        )
-    [second] = await claim.claim(rt, Gated, 1)
+    # The first worker's step stalls, and a second worker takes the row over.
+    # Taken by its key: the stalled step still renews its lease every third of
+    # it, so a lease ended here could be renewed before a claim found the row.
+    second = await claim_row(Gated, pk)
     fresh = asyncio.create_task(
         execute.execute(rt, Gated, pk, second.version, execute.Lease(second.until))
     )
@@ -1843,6 +1846,7 @@ async def claim_row(
         | Order
         | Animal
         | Fumbled
+        | Gated
     ],
     pk: list[int],
 ) -> claim.Claimed:
@@ -2481,7 +2485,9 @@ async def test_a_fan_out_that_loses_its_row_starts_no_children(session_factory):
                 status="new",
                 next_step="split",
                 next_args={"args": [], "kwargs": {"pause_s": 0.5}},
-                wake_at=func.now(),
+                # Not due, or the module's worker can claim and run it before
+                # the claims below, which take it regardless.
+                wake_at=func.now() + datetime.timedelta(hours=1),
                 attempts=0,
                 wf_version=0,
             )
@@ -2525,10 +2531,13 @@ async def start_many(cls, prefix: str, count: int, **columns) -> list[str]:
     return keys
 
 
-async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
+async def test_one_customer_cannot_run_more_than_its_limit(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     busy, small = f"busy-{uuid.uuid4().hex}", f"small-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, busy, asyncio.Event())
     await start_many(Tenant, busy, 8, customer=busy)
     await start_many(Tenant, small, 2, customer=small)
 
@@ -2548,10 +2557,13 @@ async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
     assert PEAK[small] <= 2
 
 
-async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
+async def test_a_busy_customer_does_not_starve_a_quiet_one(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     flood, one = f"flood-{uuid.uuid4().hex}", f"one-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, flood, asyncio.Event())
     await start_many(Tenant, flood, 20, customer=flood)
     started = time.monotonic()
     await start_many(Tenant, one, 1, customer=one)
@@ -2568,10 +2580,13 @@ async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
     await wait_until(quiet_done, timeout=30)
     # The flood is still going; the single row did not wait behind all of it.
     assert time.monotonic() - started < 5
+    # The quiet row can finish before the second flood step starts.
+    # TENANT_PAIRS keeps the first flood step waiting until then.
+    await wait_until(lambda: PEAK[flood] >= 2)
     assert PEAK[flood] == 2
 
 
-async def test_a_limit_holds_across_workers(session_factory):
+async def test_a_limit_holds_across_workers(session_factory, monkeypatch):
     LIVE.clear()
     PEAK.clear()
     engines = [create_async_engine(ASYNC_URL) for _ in range(3)]
@@ -2590,6 +2605,7 @@ async def test_a_limit_holds_across_workers(session_factory):
     ]
     loops = [asyncio.create_task(worker.loop()) for worker in workers]
     customer = f"shared-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, customer, asyncio.Event())
     keys = await start_many(Tenant, customer, 12, customer=customer)
 
     async def all_done() -> bool:
@@ -2730,9 +2746,6 @@ async def test_a_rate_limit_holds_across_workers(session_factory):
 async def test_two_providers_do_not_spend_each_others_tokens(session_factory):
     STARTS.clear()
     one, two = f"one-{uuid.uuid4().hex}", f"two-{uuid.uuid4().hex}"
-    started = time.monotonic()
-    await start_many(Metered, one, 8, provider=one)
-    await start_many(Metered, two, 3, provider=two)
 
     async def second_done() -> bool:
         """Tell whether the second provider's runs have finished.
@@ -2743,7 +2756,19 @@ async def test_two_providers_do_not_spend_each_others_tokens(session_factory):
         rows = await Metered.by(Metered.provider == two).all()
         return len(rows) == 3 and all(row.status == "done" for row in rows)
 
-    await wait_until(second_done, timeout=30)
+    # Timed from the quiet provider's own inserts and run by a worker that looks
+    # at nothing but Metered: on a slow runner the busy provider's inserts and
+    # the module worker's pass over all of its tables used up the second alone.
+    worker, engine = lane_worker(["default"], workflows=(Metered,), concurrency=8)
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await start_many(Metered, one, 8, provider=one)
+        started = time.monotonic()
+        await start_many(Metered, two, 3, provider=two)
+        await wait_until(second_done, timeout=30)
+    finally:
+        await stop_workers([worker], [loop])
+        await engine.dispose()
     # The quiet provider's three came straight out of its own full bucket.
     assert max(t - started for t in STARTS[two]) < 1
 
@@ -3200,11 +3225,11 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
 ):
     key = uuid.uuid4().hex
     rt = runtime.current()
-    await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
+    await RaceReview(key=key).start(RaceReview.submit(hold=True))
     pk = await pk_of(RaceReview, key)
 
-    # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
+    HOLDING.clear()
     with (
         caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
         tracing() as (exporter, _),
@@ -3214,8 +3239,12 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
                 rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
             )
         )
-        await asyncio.sleep(0.2)
-        await claim_row(RaceReview, pk)
+        try:
+            await wait_until(lambda: f"holding:{key}" in EVENTS)
+            # The row is taken over while the step runs, so its commit is refused.
+            await claim_row(RaceReview, pk)
+        finally:
+            HOLDING.set()
         assert await running == "fenced"
     # Nothing of the attempt landed, so it writes no attempt record either.
     assert attempt_records(caplog, "wf_test_race_review") == []
@@ -4701,6 +4730,7 @@ async def test_a_worker_reports_the_instant_it_waits_for_when_it_changes(
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
         await Resting.by().cancel()
 
 
@@ -4722,11 +4752,15 @@ async def test_a_broken_on_idle_does_not_stop_the_worker(session_factory):
         raise RuntimeError(msg)
 
     await Resting.by().cancel()
+    # The module's worker waits on the same runtime's wake and clears it when
+    # it wakes, so a start that lands while this one is mid-pass can be missed:
+    # it then sleeps until it looks again, which this keeps short.
     worker = runner.Runner(
         runtime.current(),
         [Resting],
         4,
         datetime.timedelta(milliseconds=50),
+        max_idle_interval=datetime.timedelta(milliseconds=200),
         on_idle=broken,
     )
     loop = asyncio.create_task(worker.loop())
@@ -4752,6 +4786,7 @@ async def test_a_broken_on_idle_does_not_stop_the_worker(session_factory):
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
 
 
 @contextlib.asynccontextmanager
@@ -4784,6 +4819,7 @@ async def only_worker(
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
         runtime.replace_current(previous)
 
 
@@ -6499,13 +6535,15 @@ async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long
     async def count_runs(runtime_, cls, deadline=None) -> dict[str, int]:
         # Takes the pool's only connection, as the real count does, then never
         # answers: whatever the claims need is held until the budget runs out.
-        async with runtime_.store.reading() as tx:
-            await tx.execute(select(literal(1)))
-            began = time.monotonic()
-            try:
+        # Timed from the start, query included: it holds the connection too,
+        # and a stalled runner can keep it going past the budget by itself.
+        began = time.monotonic()
+        try:
+            async with runtime_.store.reading() as tx:
+                await tx.execute(select(literal(1)))
                 await asyncio.sleep(3600)
-            finally:
-                held.append(time.monotonic() - began)
+        finally:
+            held.append(time.monotonic() - began)
         return dict.fromkeys(otel.RUN_STATES, 0)
 
     monkeypatch.setattr(backlog, "count_runs", count_runs)

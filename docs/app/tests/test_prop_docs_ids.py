@@ -1,0 +1,106 @@
+"""Regression coverage for stable property-control identities."""
+
+
+def test_prop_ids_do_not_depend_on_evaluation_order():
+    """Partial page compiles must reuse the same state variable names."""
+    from reflex_docs.pages.docs.component import get_id
+
+    first = get_id("module.Button.size")
+    other = get_id("module.Text.size")
+    expanded = get_id("module.Button.size.expanded")
+    assert get_id("module.Button.size") == first
+    assert len({first, other, expanded}) == 3
+
+
+def test_repeated_prop_controls_reuse_their_state_variable():
+    """The same component documented twice can share its stable control ID."""
+    from typing import Literal
+
+    import reflex as rx
+    from reflex_components_radix.themes.components.button import Button
+    from reflex_docgen import PropDocumentation
+
+    from reflex_docs.pages.docs.component import render_select
+
+    prop = PropDocumentation(
+        name="size",
+        type=rx.Var[Literal["1", "2", "3"]],
+        description="Size of the button.",
+        default_value="1",
+    )
+    first = {}
+    second = {}
+    render_select(prop, Button, first)
+    render_select(prop, Button, second)
+    assert str(first["size"]) == str(second["size"])
+
+
+def test_preview_defaults_follow_declared_literal_order():
+    """Sharing a cached Var must not change a component's first option."""
+    from reflex_components_radix.primitives.accordion import AccordionRoot
+    from reflex_components_radix.themes.components.slider import Slider
+    from reflex_docgen import generate_documentation
+
+    from reflex_docs.pages.docs.component import PropDocsState, get_id, render_select
+
+    defaults = {}
+    for component in (AccordionRoot, Slider):
+        props = generate_documentation(component).props
+        orientation = next(p for p in props if p.name == "orientation")
+        render_select(orientation, component, {})
+        key = get_id(f"{component.__module__}.{component.__qualname__}.orientation")
+        defaults[component] = PropDocsState.__fields__[key].default
+    assert defaults == {AccordionRoot: "vertical", Slider: "horizontal"}
+
+
+def test_markdown_preserves_declared_literal_order():
+    """A warm import from another API page must not reorder the options."""
+    from pathlib import Path
+
+    from agent_files._plugin import _component_api_reference_markdown
+
+    library = Path(__file__).resolve().parents[2] / "library"
+    types = [
+        line.split("|")[2].strip()
+        for source in ("disclosure/accordion.md", "forms/slider.md")
+        for line in _component_api_reference_markdown(library / source).splitlines()
+        if line.startswith("| `orientation` |")
+    ]
+    assert types == [
+        '`Literal["vertical", "horizontal"]`',
+        '`Literal["horizontal", "vertical"]`',
+    ]
+
+
+def test_cached_prop_types_keep_declared_literal_and_union_order():
+    """An equivalent type can have the opposite argument order in Var's cache."""
+    from dataclasses import replace
+    from types import GenericAlias
+    from typing import Literal, get_args
+
+    from reflex_base.vars.base import Var
+    from reflex_components_moment.moment import Moment
+    from reflex_components_radix.themes.components.hover_card import HoverCardContent
+    from reflex_docgen import generate_documentation
+
+    from reflex_docs.component_reference import prop_entry
+    from reflex_docs.utils.library import prop_value_type
+
+    for component, name, cached, expected, label in (
+        (
+            HoverCardContent,
+            "align",
+            Literal["center", "start", "end"],
+            ("start", "center", "end"),
+            'Literal["start", "center", "end"]',
+        ),
+        (Moment, "trim", str | bool, (bool, str), "bool | str"),
+    ):
+        prop = next(
+            p for p in generate_documentation(component).props if p.name == name
+        )
+        # GenericAlias keeps the test independent of the interpreter's import order.
+        reordered = replace(prop, type=GenericAlias(Var, cached))
+        assert get_args(prop_value_type(component, reordered)) == expected
+        # The web and Markdown reference tables print the same declared order.
+        assert prop_entry(reordered, component).label == label

@@ -1,3 +1,6 @@
+import json
+from typing import Any
+
 import pytest
 from reflex_base.plugins.shared_tailwind import tailwind_config_js_template
 
@@ -19,3 +22,12 @@ def test_config_template_omits_important_when_unset():
     code = tailwind_config_js_template(default_content=[])
 
     assert "important" not in code
+
+
+@pytest.mark.parametrize("plugin", [42, ["import"], ["call"]])
+def test_config_template_non_mapping_plugin(plugin: Any):
+    """Non-mappings follow the plain import path even if they contain plugin keys."""
+    expected = tailwind_config_js_template(default_content=[], plugins=["placeholder"])
+    assert tailwind_config_js_template(
+        default_content=[], plugins=[plugin]
+    ) == expected.replace('"placeholder"', json.dumps(plugin))

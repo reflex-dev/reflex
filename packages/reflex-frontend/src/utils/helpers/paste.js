@@ -49,7 +49,9 @@ export default function usePasteHandler(target_ids, event_actions, on_paste) {
     const handle_paste = (_ev) => {
       eventActionsRef.current?.preventDefault && _ev.preventDefault();
       eventActionsRef.current?.stopPropagation && _ev.stopPropagation();
-      void handle_paste_data(_ev.clipboardData).then(onPasteRef.current);
+      void handle_paste_data(_ev.clipboardData).then((data) => {
+        onPasteRef.current(data);
+      });
     };
 
     let cleanupListeners = null;

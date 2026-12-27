@@ -5,8 +5,7 @@ import reflex_components_internal as ui
 from reflex_site_shared.components.marketing_button import button
 from reflex_site_shared.views.hosting_banner import HostingBannerState
 
-from reflex_docs.pages.docs import getting_started, hosting
-from reflex_docs.pages.docs.library import library
+from reflex_docs.pages.docs import ai_builder, api_reference, getting_started, platform
 from reflex_docs.pages.docs_landing.views.layout import CONTAINER, FOCUS
 
 
@@ -24,7 +23,7 @@ def _guide(title: str, description: str, href: str) -> rx.Component:
     return rx.el.a(
         rx.el.div(
             rx.el.span(title, class_name="text-base font-normal text-foreground"),
-            rx.el.span(
+            rx.el.p(
                 description,
                 class_name="mt-1 block text-sm leading-6 text-muted-foreground",
             ),
@@ -45,29 +44,32 @@ def hero() -> rx.Component:
                 class_name="max-w-2xl font-heading text-4xl font-normal leading-[1.04] tracking-[-0.045em] text-foreground text-balance sm:text-5xl lg:text-[64px]",
             ),
             rx.el.p(
-                "Get up and running with Reflex in minutes. A complete set of resources "
-                "to build, deploy, and scale your application.",
+                "Use the Reflex Platform to ask questions about your company’s data "
+                "and turn answers into apps and automations. With the Reflex Framework, "
+                "you can build full-stack web apps entirely in Python.",
                 class_name="docs-landing-copy max-w-xl text-base font-normal leading-7 text-muted-foreground sm:text-lg sm:leading-8",
             ),
             rx.el.div(
                 rx.el.a(
                     button(
-                        "Explore Framework",
+                        "Platform",
+                        ui.icon("ArrowUpRight01Icon", size=16, aria_hidden=True),
                         variant="primary",
                         size="md",
                         native_button=False,
                     ),
-                    href=getting_started.introduction.path,
+                    href=platform.index.path,
                     class_name=f"docs-action rounded-[8px] {FOCUS}",
                 ),
                 rx.el.a(
                     button(
-                        "Build with AI",
+                        "Python Framework",
+                        ui.icon("ArrowUpRight01Icon", size=16, aria_hidden=True),
                         variant="outline",
                         size="md",
                         native_button=False,
                     ),
-                    href="/ai/",
+                    href=getting_started.introduction.path,
                     class_name=f"docs-action-secondary docs-action rounded-[8px] {FOCUS}",
                 ),
                 class_name="mt-2 flex flex-wrap items-center gap-2",
@@ -75,26 +77,27 @@ def hero() -> rx.Component:
             class_name="flex min-w-0 flex-col items-start gap-6",
         ),
         rx.el.nav(
-            rx.el.p(
-                "Find your next step",
+            rx.el.h2(
+                "Quick links",
                 class_name="px-4 pb-2 text-sm text-muted-foreground",
             ),
             _guide(
-                "Getting started",
-                "Learn the framework and build your first app.",
-                getting_started.introduction.path,
+                "Integrations",
+                "Find a connector for your database or tools.",
+                ai_builder.integrations.overview.path,
             ),
             _guide(
-                "Component library",
-                "Find the UI components for your application.",
-                library.path,
+                "API reference",
+                "Look up Python classes, methods, and parameters.",
+                api_reference.app.path,
             ),
             _guide(
-                "Deploy your app",
-                "Take your application from local to live.",
-                hosting.deploy_quick_start.path,
+                "Changelog",
+                "Check release notes and breaking changes.",
+                "/changelog/",
             ),
-            aria_label="Documentation starting points",
+            aria_label="Quick links",
+            custom_attrs={"data-docs-export": "true"},
             class_name="min-w-0 border-t border-border-subtle pt-6 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0",
         ),
         style={

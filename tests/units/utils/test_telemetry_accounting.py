@@ -149,6 +149,7 @@ def _fake_app(**overrides):
     defaults = {
         "_state": None,
         "_pages": {},
+        "_cached_component_counts": None,
         "_unevaluated_pages": {},
     }
     lifespan_tasks = overrides.pop("_lifespan_tasks", {})
@@ -481,12 +482,13 @@ def test_collect_features_used_counts_user_lifespan_tasks():
     assert features["lifespan_tasks_count"] == 1
 
 
-def test_collect_features_used_counts_registered_db_models(mocker: MockerFixture):
+def test_collect_features_used_counts_registered_db_models(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A non-empty ``ModelRegistry`` reads into ``db_model_count``."""
     fake_registry = SimpleNamespace(get_models=lambda: {object(), object()})
-    mocker.patch.dict(
-        sys.modules,
-        {"reflex.model": SimpleNamespace(ModelRegistry=fake_registry)},
+    monkeypatch.setitem(
+        sys.modules, "reflex.model", SimpleNamespace(ModelRegistry=fake_registry)
     )
 
     features = telemetry_accounting._collect_features_used(

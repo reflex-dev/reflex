@@ -1,41 +1,40 @@
 ---
 tags: Authentication
-description: Add Keycloak sign-in to your Reflex Build apps with OpenID Connect.
+description: Add Keycloak sign-in to your Reflex apps with OpenID Connect.
 ---
 # Keycloak Integration
 
-The **Keycloak Integration** adds user sign-in with a Keycloak realm to your app over OpenID Connect (OIDC). Reflex Build wires the app with the Reflex Enterprise auth plugin, so pages, events, and state can require a signed-in user, and the login button reads "Continue with Keycloak".
+Use a Keycloak realm as the OpenID Connect (OIDC) provider for a Reflex app. Both Reflex and the app need to reach the realm over HTTPS.
 
-## Step 1: Copy Your Redirect URIs
+## Step 1: Find the redirect URI
 
-1. In Reflex Build, open the **Integrations** tab and select the **Keycloak** card.
-2. Click **Add connection**. The form lists the sign-in redirect URIs to register with Keycloak: the app's preview URL followed by `/callback`, plus one for each address the app is deployed to.
+In your project, open **Data & integrations → Explore** and choose **Keycloak**. Keep the form open while you register your app.
 
-Keep the form open; you will fill it in after the next step.
+Copy any sign-in redirect URIs shown for the app. If the project form shows none, you can add them after Step 3. If the provider requires a URI during registration, start with `https://<your-preview-host>/callback` using your app’s current preview hostname.
 
 ## Step 2: Create a Keycloak Client
 
 1. In the Keycloak admin console, select your realm, go to **Clients**, and click **Create client**.
 2. Keep **OpenID Connect** as the client type, enter a **Client ID**, and click **Next**.
 3. Turn on **Client authentication**, keep **Standard flow** enabled, and click **Next**.
-4. Under **Valid redirect URIs**, add each redirect URI from Step 1, then save.
+4. Under **Valid redirect URIs**, add any redirect URIs from Step 1, then save.
 5. Copy the **Client Secret** from the client's **Credentials** tab.
 
-Keycloak must be reachable over HTTPS from the internet for Reflex Build and your app to use it.
+## Step 3: Connect in Reflex
 
-## Step 3: Connect in Reflex Build
+Return to **Keycloak**. Enter credentials in the connection form only. Keep them out of the thread.
 
-Fill in the form you opened in Step 1:
+- **OIDC issuer URI** (`OIDC_ISSUER_URI`) — your Keycloak base URL including the realm path, for example `https://your-host/realms/your-realm`.
+- **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
+- **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. Request `offline_access` to keep users signed in after their access token expires, up to the seven-day session limit. To request `groups`, first add a client scope with that name in Keycloak.
 
-- **OIDC_ISSUER_URI**: your Keycloak base URL including the realm path, for example `https://your-host/realms/your-realm`.
-- **OIDC_CLIENT_ID**: the client ID from Step 2.
-- **OIDC_CLIENT_SECRET**: the client secret from Step 2.
-- **OIDC_EXTRA_SCOPES** (optional): extra scopes to request, separated by spaces. `offline_access` keeps users signed in after their access token expires, up to the 7-day session limit; `groups` works only after you add a `groups` client scope to the client.
+Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
-Click **Connect**. Reflex Build fetches the issuer's discovery document (`/.well-known/openid-configuration`) and refuses an issuer URL that does not serve one.
+## Test sign-in
 
-## Notes
+1. Open your app's thread and ask the agent to use the saved **Keycloak** connection, require sign-in on a page and show the exact redirect URI for the preview.
+2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Users must sign in again after seven days even if Keycloak issues longer-lived tokens.
 
-* **Register every redirect URI exactly:** a missing or mistyped URI fails at login with `redirect_uri_mismatch`. The preview URL changes when the sandbox is recreated, so register the new one if sign-in stops working. After you deploy, also register `https://<your-app-domain>/callback`.
-* **Scopes:** the application must be allowed to request the `openid`, `profile`, and `email` scopes.
-* **Session length:** signed-in sessions last up to 7 days, then users sign in again, whatever your provider's token settings.
+If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.

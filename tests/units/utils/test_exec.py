@@ -5,6 +5,7 @@ import gc
 import logging
 import multiprocessing
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from http.client import HTTPConnection
 from multiprocessing.queues import Queue
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -23,7 +24,7 @@ from reflex_base.utils import serializers
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import exec as exec_utils
-from reflex.utils import prerequisites, telemetry
+from reflex.utils import prerequisites, processes, telemetry
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
 
 DEV_BACKEND_RELOAD_ENV_NAME = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
@@ -509,6 +510,19 @@ def test_frontend_env_defaults_mimalloc_and_no_color():
     )
 
 
+def test_frontend_env_omits_backend_secret_keys():
+    """Session signing keys stay in the backend, out of the toolchain's reach."""
+    assert exec_utils.frontend_env({
+        "PATH": "/bin",
+        "REFLEX_SECRET_KEY": "a" * 64,
+        "__REFLEX_GENERATED_SECRET_KEY": "b" * 64,
+    }) == {
+        "PATH": "/bin",
+        "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        "NO_COLOR": "1",
+    }
+
+
 def test_with_development_condition_sets_node_options():
     """NODE_OPTIONS gains the development condition flag."""
     env = exec_utils._with_development_condition({})
@@ -618,6 +632,25 @@ def test_arbitrate_ssr_env_var_wins(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(environment.REFLEX_SSR.name, "False")
 
     assert exec_utils.arbitrate_ssr(True) is False
+
+
+@pytest.mark.parametrize("cache_enabled", [False, True])
+def test_uvicorn_markdown_reload_requires_compile_cache(
+    cache_enabled, tmp_path, monkeypatch, mocker
+):
+    """The default backend reloader keeps its Python-only behavior."""
+    uvicorn = pytest.importorskip("uvicorn")
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", str(cache_enabled))
+    mocker.patch.object(
+        exec_utils, "get_dev_backend_reload_marker", return_value=tmp_path / "marker"
+    )
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "get_reload_paths", return_value=[])
+    run = mocker.patch.object(uvicorn, "run")
+    exec_utils.run_uvicorn_backend("localhost", 8000, exec_utils.LogLevel.INFO)
+    assert run.call_args.kwargs["reload_includes"] == (
+        ["*.py", "*.md", "*.mdx"] if cache_enabled else ["*.py"]
+    )
 
 
 def _fake_granian_prod(
@@ -1054,6 +1087,7 @@ def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
                 _args: The positional options, unused.
                 _kwargs: The keyword options, unused.
             """
+            self.wrks = []
 
         def serve(self):
             """Shut down right away, with a distinct exit code."""
@@ -1077,6 +1111,93 @@ def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
     )
 
     assert calls == [("on_shutdown", 0), ("stop workers", 3)]
+
+
+def test_run_granian_backend_prod_worker_exit_during_on_shutdown_is_expected(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A worker that stops on its own while ``on_shutdown`` runs is no crash.
+
+    A signal sent to the process group, as a terminal Ctrl-C is, reaches the
+    workers as well as the supervisor. A worker can then finish before granian
+    has marked it as stopped by its parent, which granian reports as an
+    unexpected exit and turns into exit code 1.
+    """
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    mocker.patch.object(exec_utils, "_backend_start_method", return_value=None)
+    granian_server = pytest.importorskip("granian.server")
+    from granian.server.common import AbstractServer, AbstractWorker
+
+    signalled = threading.Event()
+    servers: list[Any] = []
+
+    class SignalledWorker(AbstractWorker):
+        """Worker that runs until it is signalled, under granian's own watcher."""
+
+        def _spawn(self, target: Any, args: Any):
+            """Run the worker as a thread that waits for the signal.
+
+            Args:
+                target: The worker entrypoint, unused.
+                args: The entrypoint arguments, unused.
+            """
+            self.inner = threading.Thread(target=signalled.wait)
+
+        def _id(self) -> int | None:
+            """Identify the worker.
+
+            Returns:
+                The id of the worker thread.
+            """
+            return self.inner.native_id
+
+        def _watch(self):
+            """Start granian's watcher, keeping the thread so it can be joined."""
+            self.watcher = threading.Thread(target=self._watcher)
+            self.watcher.start()
+
+        def terminate(self):
+            """Stop the worker the way granian's own workers do."""
+            self.interrupt_by_parent = True
+            signalled.set()
+
+    class OneWorkerGranian(AbstractServer):
+        """Granian's supervisor logic, shutting down as soon as its worker runs."""
+
+        def serve(self):
+            """Start one worker, then shut down as after a stop signal."""
+            servers.append(self)
+            wrk = SignalledWorker(self, 0, None, None)
+            wrk.start()
+            self.wrks.append(wrk)
+            self.shutdown()
+
+    mocker.patch.object(granian_server, "Server", OneWorkerGranian)
+
+    def worker_exits_first():
+        """Let the worker act on the group signal before granian stops it."""
+        (wrk,) = servers[0].wrks
+        signalled.set()
+        wrk.watcher.join()
+
+    with caplog.at_level(logging.INFO, logger="_granian"):
+        exec_utils.run_granian_backend_prod(
+            host="127.0.0.1",
+            port=8000,
+            loglevel=exec_utils.LogLevel.DEBUG,
+            on_shutdown=worker_exits_first,
+        )
+
+    assert signalled.is_set()
+    assert servers[0].interrupt_children == []
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "_granian" and record.levelno >= logging.WARNING
+    ] == []
 
 
 @pytest.mark.parametrize("use_granian", [True, False])
@@ -1606,3 +1727,144 @@ def test_get_package_json_and_hash_reads_utf8(tmp_path: Path):
     )
     content, _ = exec_utils.get_package_json_and_hash(package_json_path)
     assert content == {"description": "\u0101", "dependencies": {}}
+
+
+@pytest.mark.parametrize(
+    "initial_content",
+    [
+        None,
+        "null",
+        "[]",
+        '{"dependencies": null}',
+        '{"devDependencies": []}',
+        '{"dependencies": {"react": "19"}}',
+    ],
+)
+def test_run_process_and_launch_url_survives_package_json_rewrite(
+    initial_content: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The frontend keeps running while ``reflex init`` rebuilds ``.web``.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so the
+    running frontend can find it missing or partly written between two lines
+    of output. Only the finished file is compared against the last one.
+
+    Args:
+        initial_content: Initial package.json contents, or None for a missing file.
+        tmp_path: Temporary directory standing in for ``.web``.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+    """
+    package_json_path = tmp_path / "package.json"
+    if initial_content is not None:
+        package_json_path.write_text(initial_content)
+
+    def stream_logs(*args, **kwargs):
+        package_json_path.write_text('{"dependencies": {"react": "19"}}')
+        yield "first readable version"
+        package_json_path.unlink()
+        yield "missing"
+        package_json_path.write_text('{"dependencies": {"rea')
+        yield "partly written"
+        package_json_path.write_text('{"dependencies": {"react": "19", "vite": "7"}}')
+        yield "rewritten"
+
+    monkeypatch.setattr(exec_utils, "get_web_dir", lambda: tmp_path)
+    monkeypatch.setattr(exec_utils, "frontend_process", None)
+    monkeypatch.setattr(
+        processes, "new_process", lambda *args, **kwargs: Mock(stdout=True)
+    )
+    monkeypatch.setattr(processes, "stream_logs", stream_logs)
+    caplog.set_level(logging.INFO, logger=exec_utils.logger.name)
+
+    exec_utils.run_process_and_launch_url(["vite"], backend_present=False)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Detected changes in package.json.\nDependencies:\n  Added: vite"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "expected_exit"),
+    [
+        (1, 1),
+        (3, 3),
+        (-9, 137),
+    ],
+)
+def test_run_uvicorn_backend_prod_exits_nonzero_on_failure(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    expected_exit: int,
+):
+    """Non-zero server failures raise SystemExit instead of returning 0."""
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.wait.return_value = returncode
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    with pytest.raises(SystemExit) as exc_info:
+        exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+    assert exc_info.value.code == expected_exit
+
+
+@pytest.mark.parametrize(
+    "returncode",
+    [0, -int(signal.SIGINT), -int(signal.SIGTERM), 130, 143],
+)
+def test_run_uvicorn_backend_prod_accepts_clean_and_signal_exit_codes(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+):
+    """Clean and POSIX interrupt exit codes do not raise SystemExit."""
+    if exec_utils.constants.IS_WINDOWS and returncode in (-int(signal.SIGTERM), 143):
+        pytest.skip("POSIX signal exit codes differ on Windows")
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.wait.return_value = returncode
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
+def test_run_uvicorn_backend_prod_terminates_and_waits_on_interrupt(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: type[BaseException],
+):
+    """Interrupting the parent terminates a running POSIX server and waits for exit."""
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.poll.return_value = None
+    fake_process.wait.side_effect = [exc(), 0]
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+    if exec_utils.constants.IS_WINDOWS:
+        fake_process.terminate.assert_not_called()
+    else:
+        fake_process.terminate.assert_called_once_with()
+    assert fake_process.wait.call_count == 2

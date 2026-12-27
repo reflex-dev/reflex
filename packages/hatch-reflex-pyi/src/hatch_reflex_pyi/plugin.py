@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -39,7 +40,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
         """
         return (
             pathlib.Path(self.directory)
-            / f".{self.metadata.name}-{self.metadata.version}.pyi_generated"
+            / f".{self.metadata.name}-{self.metadata.version}.strict.pyi_generated"
         )
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
@@ -49,19 +50,27 @@ class ReflexPyiBuildHook(BuildHookInterface):
             version: The version being built.
             build_data: Additional build data.
         """
-        if self._marker().exists():
-            return
-
         src_dir = self._src_dir()
         if src_dir is None:
             return
 
         try:
+            from reflex_base.environment import interpret_boolean_env
             from reflex_base.utils.pyi_generator import PyiGenerator  # noqa: F401
         except ImportError:
             # reflex-base is not installed — skip pyi generation.
             # Pre-generated .pyi files in the sdist will be used.
             return
+
+        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
+        setting = os.getenv(key) or "1"
+        strict = interpret_boolean_env(setting, key)
+        marker = self._marker()
+        if strict and marker.exists():
+            return
+
+        # Only a successful strict build can certify the current stubs.
+        marker.unlink(missing_ok=True)
 
         # uv can build a wheel and an editable install from one checkout at once,
         # so the stubs are generated in a copy and moved into place one by one:
@@ -83,6 +92,8 @@ class ReflexPyiBuildHook(BuildHookInterface):
                 [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
                 cwd=staging_dir,
                 check=True,
+                # Fail the build rather than ship it without a module's stub.
+                env={**os.environ, key: setting},
             )
             stubs = {stub.relative_to(staged_dir) for stub in staged_dir.rglob("*.pyi")}
             for stub in stubs:
@@ -92,4 +103,5 @@ class ReflexPyiBuildHook(BuildHookInterface):
             relative = stub.relative_to(src_dir)
             if relative not in stubs and "__pycache__" not in relative.parts:
                 stub.unlink(missing_ok=True)
-        self._marker().touch()
+        if strict:
+            marker.touch()

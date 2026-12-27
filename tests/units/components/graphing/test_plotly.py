@@ -189,8 +189,8 @@ def test_plotly_map_imports_and_locale(plotly_fig: go.Figure):
     component = rx.plotly.map(data=plotly_fig, locale="de", id="map")
     imports = component._get_all_imports()
 
-    assert "plotly.js-map-dist-min@4.3.0" in imports
-    assert "plotly.js-locales@4.3.0" in imports
+    assert "plotly.js-map-dist-min@4.3.1" in imports
+    assert "plotly.js-locales@4.3.1" in imports
     assert "mergician" in imports
     assert component._get_dynamic_imports() == MAP_DYNAMIC_IMPORT
     assert any(
@@ -221,9 +221,9 @@ def test_plotly_mapbox_deprecation_uses_map_bundle(
     assert deprecate.call_args.kwargs["removal_version"] == "1.0"
     assert deprecate.call_args.kwargs["deprecation_version"] == "0.12.0"
     imports = component._get_all_imports()
-    assert "plotly.js-map-dist-min@4.3.0" in imports
+    assert "plotly.js-map-dist-min@4.3.1" in imports
     assert not any("mapbox-dist-min" in lib for lib in imports)
-    assert "plotly.js-locales@4.3.0" in imports
+    assert "plotly.js-locales@4.3.1" in imports
     assert component._get_dynamic_imports() == MAP_DYNAMIC_IMPORT
 
 
