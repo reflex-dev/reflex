@@ -39,6 +39,8 @@ def test_route_args(route_name, expected):
         ("/about", "about", {}),
         ("/", "/", {}),
         ("/blog", "blog/[slug]", {}),
+        # A dynamic segment needs a value, as it does for get_route_regex.
+        ("/users//posts/99", "users/[id]/posts/[pid]", {}),
         ("/docs/intro", "docs/[[section]]", {"section": "intro"}),
         ("/docs", "docs/[[section]]", {}),
         ("/docs/intro", "docs/[[lang]]/[page]", {"page": "intro"}),
