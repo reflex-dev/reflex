@@ -168,6 +168,16 @@ def test_serialize_dataframe_of_dates_or_durations_alone(kind, value, unit):
     assert str(value) in str(rx.data_table(data=frame))
 
 
+@pytest.mark.parametrize("kind", ["datetime64", "timedelta64"])
+def test_serialize_dataframe_of_seconds_beyond_microsecond_range(kind):
+    """Values too large for microseconds do not stop the rest from being sent."""
+    frame = pd.DataFrame({"a": pd.Series([10**15, 0]).astype(f"{kind}[s]")})
+
+    data = serialize_dataframe(frame)["data"]
+    assert data[0] == [10**15]
+    assert not isinstance(data[1][0], int)
+
+
 def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     """gridjs-react treats every prop as Grid.js config, so the class name that
     carries the component's style has to go on a wrapping div instead.
