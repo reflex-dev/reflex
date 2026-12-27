@@ -28,6 +28,9 @@ dependencies = [
 [project.entry-points.opentelemetry_instrumentor]
 reflex = "reflex_otel.instrumentor:ReflexInstrumentor"
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
