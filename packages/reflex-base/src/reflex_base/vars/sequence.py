@@ -47,6 +47,7 @@ from .base import (
 )
 from .number import (
     _IS_TRUE_IMPORT,
+    _PY_ROUND_IMPORT,
     BooleanVar,
     LiteralNumberVar,
     NumberVar,
@@ -1587,8 +1588,18 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
     Returns:
         The decimal string separator.
     """
+    # maximumSignificantDigits: 21 (the JS maximum) keeps every digit of the
+    # Number value, as Python's grouping format does; the toLocaleString
+    # default of 3 fraction digits would round 0.000123 to 0, and a
+    # maximumFractionDigits cap would still round values below 1e-20 to 0.
+    # The value is parenthesized so a negated var (`-(x)`) or a bare int
+    # literal (`1234`) is not parsed as negating / extending the
+    # toLocaleString result, which would render NaN or invalid JS. The
+    # optional chain keeps a nullish value (e.g. `rows[0].balance` on an
+    # empty list) rendering as undefined instead of throwing, as the
+    # unparenthesized `?.` chain did before.
     return var_operation_return(
-        js_expression=f"({value!s}.toLocaleString('en-US').replaceAll(',', {separator!s}))",
+        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 
@@ -1607,9 +1618,14 @@ def get_decimal_string_operation(
     Returns:
         The decimal string of the number.
     """
+    # toLocaleString rounds half away from zero on the shortest decimal form, so
+    # 0.125 and 1.005 would show as 0.13 and 1.01. pyRound rounds them as Python's
+    # format does, leaving toLocaleString to pad and group. The call is optional
+    # because pyRound returns undefined for a missing value.
     return var_operation_return(
-        js_expression=f"({value!s}.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
         var_type=str,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 
