@@ -1,5 +1,6 @@
 """Tests for the I18nPlugin: config activation and catalog emission."""
 
+import gc
 import json
 import logging
 import os
@@ -1323,6 +1324,19 @@ def log_rebuilds(caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.INFO, logger="reflex.compiler.rebuild")
 
 
+@pytest.fixture
+def freeze_garbage():
+    """Keep the garbage collector away from what earlier tests left behind.
+
+    Yields:
+        None.
+    """
+    # Collecting a TemporaryDirectory deletes it, which a build records as a read.
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
 def _cached_app_builder(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1412,7 +1426,7 @@ _GERMAN = PathPrefixRouting()
 _MORE_MESSAGES = {"cached.py": {'rx.el.p(t("Bye"))': 'rx.el.p(t("Bye"), t("Hello"))'}}
 
 
-@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds", "freeze_garbage")
 @pytest.mark.parametrize(
     ("routing", "edits", "evaluated"),
     [
@@ -1498,7 +1512,7 @@ app.add_page(about, route="/about")
 """
 
 
-@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds", "freeze_garbage")
 @pytest.mark.parametrize(
     ("routing", "evaluated"),
     [(_GERMAN, ["index", "about"] * 2), (None, ["index", "about"])],
@@ -1530,7 +1544,7 @@ def test_compile_cache_rebuilds_the_app_when_a_memo_per_locale_catalog_changes(
     assert _outputs(cached) == _outputs(clean)
 
 
-@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds", "freeze_garbage")
 @pytest.mark.parametrize("package", [False, True], ids=["app", "package"])
 @pytest.mark.parametrize("exists", [False, True], ids=["added", "changed"])
 @pytest.mark.parametrize(
