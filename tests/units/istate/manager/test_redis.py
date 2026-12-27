@@ -1464,7 +1464,7 @@ async def test_reset_client_storage_writes_only_the_states_it_changes(
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
     redis = state_manager_redis.redis
     keys = [
-        token._state_key(state_cls)
+        state_manager_redis._state_key(token, state_cls)
         for state_cls in (
             StorageRoot,
             CookieStorageState,
@@ -1472,7 +1472,7 @@ async def test_reset_client_storage_writes_only_the_states_it_changes(
             SessionStorageState,
         )
     ]
-    local_key = token._state_key(LocalStorageState)
+    local_key = state_manager_redis._state_key(token, LocalStorageState)
 
     # A value the browser cleared since, which the next hydrate has to reset.
     async with state_manager_redis.modify_state(token) as root:
@@ -3418,7 +3418,7 @@ async def test_hydrate_renews_existing_cart_without_creating_unused_cart(
     manager = state_manager_redis
     manager._oplock_enabled = False
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=StorageRoot)
-    key = token._state_key(CartStorageState)
+    key = manager._state_key(token, CartStorageState)
     async with manager.modify_state(token) as root:
         root._reset_client_storage()
     assert await manager.redis.get(key) is None
@@ -3569,4 +3569,4 @@ async def test_repeated_hydration_does_not_persist_unused_cart(
         reused.dict()
 
     await lease
-    assert await manager.redis.get(token._state_key(CartStorageState)) is None
+    assert await manager.redis.get(manager._state_key(token, CartStorageState)) is None
