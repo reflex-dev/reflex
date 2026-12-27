@@ -34,6 +34,7 @@ ENV_VAR_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "NPM_",
             "REFLEX_DEV_PROD_REACT",
+            "REFLEX_FRONTEND_BUILD_CACHE",
             "REFLEX_NO_AUTOPREFIXER",
             "REFLEX_PERSIST_LOCKFILES",
             "REFLEX_PERSIST_WEB_DIR",
