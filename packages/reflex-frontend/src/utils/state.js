@@ -1368,7 +1368,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
 
   // Send the event to the server.
   if (socket) {
-    const route = isPageLoad(event) ? startPageLoad(socket, params) : undefined;
+    const route = isPageLoad(event)
+      ? takePageLoadRoute(socket, params)
+      : undefined;
     if (!route) {
       socket.backendRoute = routeKey(locationRef.current ?? window.location);
     }
@@ -1470,7 +1472,7 @@ const isPageLoad = (event) =>
  * @param params The committed params and optional data router.
  * @returns The live route.
  */
-const startPageLoad = (socket, params) => {
+const takePageLoadRoute = (socket, params) => {
   const route = liveRoute(params);
   const committed = locationRef.current;
   socket.backendRoute = routeKey(route.location);
@@ -1798,7 +1800,7 @@ export const connect = async (
   // endpoint, which only the browser knows once getBackendURL has swapped in
   // the page's host.
   const bootAuth = (first) => (callback) => {
-    const route = startPageLoad(currentSocket, params);
+    const route = takePageLoadRoute(currentSocket, params);
     const boot_event = withRouterData(
       app.initialEvents(first)[0],
       params,
