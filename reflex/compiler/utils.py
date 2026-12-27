@@ -1326,7 +1326,10 @@ def _prune_stale_files(
 
 @contextlib.contextmanager
 def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
-    """Prune obsolete sitemap files before writing and record successful writes.
+    """Prune obsolete sitemap files before writing and record the written ones.
+
+    The files are recorded even when writing fails, so a later compile that
+    moves the sitemap still prunes what this one wrote.
 
     Args:
         plugins: Plugins contributing to this frontend build.
@@ -1348,16 +1351,18 @@ def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
     }
     previous = _read_file_manifest(manifest)
     _prune_stale_files(public, previous.keys() - current, fingerprints=previous)
-    yield
-    if current or previous:
-        _write_file_manifest(
-            manifest,
-            {
-                name: _asset_file_fingerprint(public / name)
-                for name in current
-                if (public / name).is_file()
-            },
-        )
+    try:
+        yield
+    finally:
+        if current or previous:
+            _write_file_manifest(
+                manifest,
+                {
+                    name: _asset_file_fingerprint(public / name)
+                    for name in current
+                    if (public / name).is_file()
+                },
+            )
 
 
 def _sync_app_assets(root: Path | None = None) -> None:

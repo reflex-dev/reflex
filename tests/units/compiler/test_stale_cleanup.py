@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from reflex_base.plugins.sitemap import SitemapPlugin
 
 from reflex.compiler import utils as compiler_utils
 
@@ -207,8 +208,6 @@ def test_reconcile_keeps_untouched_files_and_drops_the_unused(fake_web_dir: Path
 @pytest.mark.parametrize("edited", [False, True])
 def test_reconfigure_sitemap(fake_web_dir: Path, edited: bool):
     """Moving a sitemap and disabling its index prunes only unmodified outputs."""
-    from reflex_base.plugins.sitemap import SitemapPlugin
-
     public = fake_web_dir / "public"
 
     def compile_sitemap(plugin: SitemapPlugin):
@@ -230,3 +229,22 @@ def test_reconfigure_sitemap(fake_web_dir: Path, edited: bool):
         assert old.read_text() == "user content"
     else:
         assert not old.exists()
+
+
+def test_sitemap_written_before_a_failed_write_is_pruned_after_a_move(
+    fake_web_dir: Path,
+):
+    """A compile that fails after writing its sitemap still records the file."""
+    public = fake_web_dir / "public"
+    public.mkdir()
+    error = OSError("a later output failed to write")
+    with (
+        pytest.raises(OSError) as raised,
+        compiler_utils.sitemap_outputs([SitemapPlugin(path="old.xml")]),
+    ):
+        (public / "old.xml").write_text("generated")
+        raise error
+    assert raised.value is error
+    with compiler_utils.sitemap_outputs([SitemapPlugin(path="new.xml")]):
+        (public / "new.xml").write_text("generated")
+    assert sorted(path.name for path in public.iterdir()) == ["new.xml"]
