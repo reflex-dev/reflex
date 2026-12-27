@@ -208,9 +208,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
                     )
                     raise VarAttributeError(msg)
                 return hybrid_var
-            if isinstance(descriptor, property) and types.is_unserialized_property(
-                fixed_type, name, descriptor
-            ):
+            if types.is_unserialized_property(fixed_type, name, descriptor):
                 if shadow_method:
                     return None
                 raise _unserialized_property_error(fixed_type, name)
@@ -223,6 +221,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         if attribute_type is None:
             return None
         return ObjectItemOperation.create(self, name, attribute_type).guess_type()
+
     def _or_empty(self) -> ObjectVar:
         """View an optional object as an empty object while it holds None.
 
@@ -487,31 +486,6 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
             or is_typeddict(fixed_type)
             or fixed_type in types.UnionTypes
         ):
-            raise _unserialized_property_error(var_type, name)
-        if isinstance(fixed_type, type) and not safe_issubclass(fixed_type, Mapping):
-            # Resolve the raw descriptor once and reuse it. A HybridProperty resolves to a
-            # frontend Var with this object var substituted as `self` (e.g. `State.info.a_b`);
-            # any other descriptor is passed to `get_attribute_access_type` so the class
-            # lookup is not repeated.
-            descriptor = types.get_attribute_descriptor(fixed_type, name)
-            if isinstance(descriptor, HybridProperty):
-                hybrid_var = descriptor._get_var(self)
-                if hybrid_var is None:
-                    msg = (
-                        f"The hybrid property '{name}' of {fixed_type.__name__} has no "
-                        f"frontend value, so it cannot be accessed on `{self!s}`."
-                    )
-                    raise VarAttributeError(msg)
-                return hybrid_var
-            if types.is_unserialized_property(fixed_type, name, descriptor):
-                raise _unserialized_property_error(fixed_type, name)
-            attribute_type = get_attribute_access_type(var_type, name, descriptor)
-        elif is_typeddict(fixed_type) or fixed_type in types.UnionTypes:
-            attribute_type = get_attribute_access_type(var_type, name)
-        else:
-            return ObjectItemOperation.create(self, name).guess_type()
-
-        if attribute_type is None:
             msg = (
                 f"The State var `{self!s}` of type {self._var_type} has no attribute '{name}' or may have been annotated "
                 f"wrongly."
