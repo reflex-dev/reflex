@@ -198,6 +198,106 @@ async def test_lifespan_shutdown_closes_shared_redis_when_earlier_cleanup_fails(
     close.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(mocker):
+    """A state manager that fails to close still releases the health-check client."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_reports_state_manager_error_over_redis_error(
+    mocker, caplog
+):
+    """A failed redis release is logged, and the state manager's error is raised."""
+    redis_error = ConnectionError("redis gone")
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=redis_error,
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [(logging.ERROR, "Error closing the health-check redis client", redis_error)]
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_raises_health_redis_error(mocker):
+    """A failed redis release is raised when the state manager closed cleanly."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=ConnectionError("redis gone"),
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock())  # pyright: ignore[reportAttributeAccessIssue]
+
+    with pytest.raises(ConnectionError, match=r"^redis gone$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_logs_both_redis_release_errors_after_state_manager_error(
+    mocker, caplog
+):
+    """After a failed flush, both redis clients are released, in order, and their failures are only logged."""
+    health_error = ConnectionError("health redis gone")
+    shared_error = ConnectionError("shared redis gone")
+    close_health = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=health_error,
+    )
+    close_shared = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=shared_error,
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close_health.assert_awaited_once()
+    close_shared.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [
+        (logging.ERROR, "Error closing the health-check redis client", health_error),
+        (logging.ERROR, "Error closing the shared redis client", shared_error),
+    ]
+
+
 async def _run_coroutine_lifespan_task(task) -> list[dict]:
     """Run a coroutine lifespan task through startup and shutdown.
 
