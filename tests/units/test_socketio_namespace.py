@@ -40,10 +40,11 @@ from reflex.socketio_namespace import (
     _sio_loads,
 )
 from reflex.state import State, StateUpdate
-from reflex.utils.token_manager import LocalTokenManager, SocketRecord, TokenManager
+from reflex.utils.token_manager import LocalTokenManager, SocketRecord
 
 from .conftest import logged_records, metric_points
 from .reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
+from .token_manager_helpers import managed_tokens
 
 
 @pytest.fixture
@@ -1239,22 +1240,6 @@ async def test_on_event_builds_router_data_without_connect(
         )
 
 
-@contextlib.asynccontextmanager
-async def _managed_tokens(manager: TokenManager) -> AsyncGenerator[None, None]:
-    """Remove shared tokens and stop Redis subscriptions on the test's loop.
-
-    Args:
-        manager: The original manager, even if the test replaces it.
-
-    Yields:
-        Control to the namespace test.
-    """
-    async with contextlib.AsyncExitStack() as stack:
-        stack.push_async_callback(manager.close)
-        stack.push_async_callback(manager.disconnect_all)
-        yield
-
-
 @pytest_asyncio.fixture
 async def app_namespace() -> AsyncGenerator[EventNamespace, None]:
     """A namespace serving a real app whose event processor is mocked.
@@ -1265,7 +1250,7 @@ async def app_namespace() -> AsyncGenerator[EventNamespace, None]:
     app = App()
     app._event_processor = Mock(enqueue=AsyncMock())
     namespace = EventNamespace("/event", app)
-    async with _managed_tokens(namespace._token_manager):
+    async with managed_tokens(namespace._token_manager):
         yield namespace
 
 
@@ -1382,7 +1367,7 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
     future = Mock()
     app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
     namespace = EventNamespace("/event", app)
-    async with _managed_tokens(namespace._token_manager):
+    async with managed_tokens(namespace._token_manager):
         await namespace._token_manager.link_token_to_sid(token, "sid1")
         namespace.app.sio = Mock(get_environ=Mock(return_value=_connect_environ()))
         await namespace.on_event("sid1", _client_event())
@@ -1840,7 +1825,7 @@ async def event_namespace_with_processor_mock(
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
-    async with _managed_tokens(event_namespace._token_manager):
+    async with managed_tokens(event_namespace._token_manager):
         yield event_namespace
 
 

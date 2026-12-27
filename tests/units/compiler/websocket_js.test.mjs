@@ -94,9 +94,13 @@ async function setup({
       listeners.get(name) === fn && listeners.delete(name),
   });
   const module = new vm.SourceTextModule(source, { context });
+  // Node before 22.21 and 24.6 lets go of a linked module once linking is done
+  // and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+  // keep it alive.
+  const json = new vm.SourceTextModule(jsonSource, { context });
   await module.link((specifier) => {
     assert.equal(specifier, "$/utils/helpers/json");
-    return new vm.SourceTextModule(jsonSource, { context });
+    return json;
   });
   await module.evaluate();
   const transport = new module.namespace.ReflexWebSocket(url, {

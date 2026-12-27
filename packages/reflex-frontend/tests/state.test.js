@@ -37,6 +37,7 @@ import {
   pyLstrip,
   pyMod,
   pyOr,
+  pyRound,
   pyRstrip,
   pyStrAt,
   pyStrChars,
@@ -166,6 +167,39 @@ describe("python number operations", () => {
     expect(pyMod(-48, -16)).toBe(0);
     expect(pyMod(6, -3, true)).toBe(-0);
     expect(pyMod(-6, 3, true)).toBe(0);
+  });
+
+  test.each([
+    [2.5, 0, 2],
+    [3.5, 0, 4],
+    [-2.5, 0, -2],
+    [-3.5, 0, -4],
+    [0.5, 0, 0],
+    [0.125, 2, 0.12],
+    [2.675, 2, 2.67],
+    [125, -1, 120],
+    [135, -1, 140],
+    [-125, -1, -120],
+    [1234, -2, 1200],
+    [1234.5, -1, 1230],
+    [1.45, 1, 1.4],
+    [-0.04, 1, -0],
+    [-0, -1, -0],
+    [-0.5, 0, -0],
+    [Number.MIN_VALUE, 323, 0],
+    [Number.MIN_VALUE, 324, Number.MIN_VALUE],
+    [1e308, -308, 1e308],
+    [1.49e308, -308, 1e308],
+    [1e308, -309, 0],
+    [125, -1000000, 0],
+    [-125, -1000000, -0],
+  ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
+    expect(pyRound(x, ndigits)).toBe(expected);
+  });
+
+  test("pyRound reports overflow when the rounded value is out of range", () => {
+    expect(() => pyRound(1.5e308, -308)).toThrow(RangeError);
+    expect(() => pyRound(-1.5e308, -308)).toThrow(RangeError);
   });
 });
 
@@ -900,8 +934,8 @@ describe("events", () => {
 });
 
 describe("events too large for the backend", () => {
-  const MESSAGE_TOO_LARGE = (size, max) =>
-    `The event state.handler is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`;
+  const MESSAGE_TOO_LARGE = (size, max, unit) =>
+    `The event state.handler is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`;
   // An event with router data already set, so its message is the same on
   // every run.
   const event = (value) => ({
@@ -955,9 +989,9 @@ describe("events too large for the backend", () => {
   };
 
   test.each([
-    ["websocket"],
-    ["polling"],
-  ])("over %s, sends an event of text at the limit and rejects one a byte over it", async (transport) => {
+    ["websocket", "characters"],
+    ["polling", "bytes"],
+  ])("over %s, sends an event of text at the limit and rejects one a unit over it (%s)", async (transport, unit) => {
     const frame = textFrame(connectedSocket(), "x".repeat(100));
     const max = frame.length;
     expect(await send(transport, max, "x".repeat(100))).toEqual({
@@ -965,7 +999,7 @@ describe("events too large for the backend", () => {
     });
     const { error } = await send(transport, max, "x".repeat(101));
     expect(error).toBeInstanceOf(RangeError);
-    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max));
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, unit));
   });
 
   test("over websocket, measures each binary attachment as its own frame", async () => {
@@ -978,7 +1012,7 @@ describe("events too large for the backend", () => {
       max,
     ]);
     const { error } = await send("websocket", max, new Uint8Array(max + 1));
-    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max));
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, "bytes"));
   });
 
   test("over polling, measures the request body carrying the message and its base64 attachments", async () => {
@@ -989,7 +1023,7 @@ describe("events too large for the backend", () => {
     expect(received.join("\x1e").length).toBe(max);
     const { error } = await send("polling", max, new Uint8Array(31));
     expect(error.message).toBe(
-      MESSAGE_TOO_LARGE(text + 2 + base64Length(31), max),
+      MESSAGE_TOO_LARGE(text + 2 + base64Length(31), max, "bytes"),
     );
   });
 
@@ -1032,7 +1066,11 @@ describe("events too large for the backend", () => {
     }
     expect(error).toBeInstanceOf(RangeError);
     expect(error.message).toBe(
-      MESSAGE_TOO_LARGE(textFrame(connectedSocket(), "too long").length, 10),
+      MESSAGE_TOO_LARGE(
+        textFrame(connectedSocket(), "too long").length,
+        10,
+        "characters",
+      ),
     );
     expect(console.error.mock.calls).toEqual([[error.message]]);
     expect(refs.__toast.error.mock.calls).toEqual([

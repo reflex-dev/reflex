@@ -1,0 +1,1 @@
+`AppHarness.stop()` now finishes its teardown when a browser fails to quit, for example after it crashed: the other browsers, the backend and the frontend (including the production frontend server of `AppHarnessProd`) are still stopped, and the quit errors are raised together afterwards as an `ExceptionGroup`.
