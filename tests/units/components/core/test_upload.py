@@ -246,6 +246,39 @@ def test_get_upload_url():
     )
 
 
+# What get_upload_url gives for a var that is `name` on the page.
+URL_OF_NAME_VAR = (
+    '(getBackendURL(env.UPLOAD)+("/"+name)'
+    '.replaceAll("%", ((value) => () => value)("%25"))'
+    '.replaceAll("#", ((value) => () => value)("%23"))'
+    '.replaceAll("?", ((value) => () => value)("%3F")))'
+)
+
+
+@pytest.mark.parametrize(
+    ("file_path", "url_path"),
+    [
+        ("report #4.pdf", "report %234.pdf"),
+        ("what?.png", "what%3F.png"),
+        ("a%20b.png", "a%2520b.png"),
+        ("dir/100% #1?.txt", "dir/100%25 %231%3F.txt"),
+    ],
+)
+def test_get_upload_url_escapes_characters_that_end_the_path(
+    file_path: str, url_path: str
+):
+    """A file name holding "#", "?" or "%" stays whole in the path of its url."""
+    assert str(get_upload_url(file_path)) == (
+        f'(getBackendURL(env.UPLOAD)+"/{url_path}")'
+    )
+
+
+def test_get_upload_url_escapes_a_var_on_the_page():
+    """The name in a var is escaped when the page renders the url."""
+    name = Var(_js_expr="name", _var_type=str).guess_type()
+    assert str(get_upload_url(name)) == URL_OF_NAME_VAR
+
+
 def _backend_handler_downloads() -> list[Event]:
     """The events of a backend handler that downloads uploaded files.
 
@@ -366,7 +399,7 @@ def test_upload_url_of_a_frontend_var_stays_frontend_source():
     events = Event.from_event_type(
         rx.download(url=get_upload_url(Var(_js_expr="name").to(str)))
     )
-    assert events[0].payload["url"] == '(getBackendURL(env.UPLOAD)+"/"+name)'
+    assert events[0].payload["url"] == URL_OF_NAME_VAR
 
 
 class BackendUploadUrlState(BaseState):
