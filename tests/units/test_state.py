@@ -7208,8 +7208,12 @@ async def test_get_var_value_reads_into_fields(
     keyed = rx.Var.create({"a": 0, TestState.map_key: 1, "b": 2})
     assert await state.get_var_value(keyed["a"]) == 1
     assert await state.get_var_value(keyed["b"]) == 2
-    # A literal renders a set sorted, so its indexes read in that order.
+    # A literal renders a set sorted, so its indexes read in that order: a set
+    # mixing types sorts by its elements' JSON, where '"b"' comes before '1'.
     assert await state.get_var_value(rx.Var.create({8, 1}).to_array()[0]) == 1
+    mixed = rx.Var.create({1, "b"}).to_array()
+    assert str(mixed) == '["b", 1]'
+    assert await state.get_var_value(mixed[0]) == "b"
     # A missing key reads as None, and so does everything read past it.
     assert await state.get_var_value(TestState.array[3]) is None  # pyright: ignore[reportArgumentType]
     assert await state.get_var_value(TestState.mapping["c"][0]) is None
