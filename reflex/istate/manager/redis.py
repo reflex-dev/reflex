@@ -7,11 +7,14 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import timedelta
 from typing import Any, cast
 
 from redis.asyncio import Redis, RedisCluster
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ReadOnlyError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -41,15 +44,6 @@ from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
 
-# A retry after a lost reply can find its own ID. Check it without
-# another round trip or extending the lease.
-_ACQUIRE_LOCK_SCRIPT = """
-if redis.call("set", KEYS[1], ARGV[1], "NX", "PX", ARGV[2]) or redis.call("get", KEYS[1]) == ARGV[1] then
-    return 1
-end
-return 0
-"""
-
 # Deletes a lock only while it holds the releasing ID, so a release that comes
 # after the lock expired leaves the next holder's lock alone. Replies with the
 # ID that held the lock before.
@@ -69,6 +63,17 @@ if redis.call("get", KEYS[1]) == ARGV[1] then
     return redis.call("pexpire", KEYS[1], ARGV[2])
 end
 return 0
+"""
+
+# A retry after a lost reply already owns the lock. Refresh its full TTL
+# without a second round trip or changing another owner's expiration.
+_ACQUIRE_LOCK_SCRIPT = """
+local owner = redis.call("get", KEYS[1])
+if owner and owner ~= ARGV[1] then
+    return 0
+end
+redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+return 1
 """
 
 # Counts the instances in a lock's contender set (KEYS[1]) other than ARGV[1].
@@ -278,6 +283,12 @@ class StateManagerRedis(StateManager):
     # Wakes a flushing lease's lock renewal when its cached state changes hands.
     _cached_state_handoffs: dict[str, asyncio.Event] = dataclasses.field(
         default_factory=dict, init=False
+    )
+    # Lock IDs whose acquisition failed because redis could not be reached or
+    # written. Their release and deregistration are skipped: they would most
+    # likely fail the same way, often after another round of retries.
+    _unreachable_lock_ids: set[bytes] = dataclasses.field(
+        default_factory=set, init=False
     )
     # This instance's member in the lock waiter sets. It registers the
     # instance as a contender for a lock while it has waiters.
@@ -1069,12 +1080,32 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-        return bool(
-            await acquire(
-                _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+        with self._note_unreachable(lock_id):
+            acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+            return bool(
+                await acquire(
+                    _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+                )
             )
-        )
+
+    @contextlib.contextmanager
+    def _note_unreachable(self, lock_id: bytes) -> Iterator[None]:
+        """Note a lock ID whose acquisition could not reach or write to redis.
+
+        Only wraps calls made while the lock is not held, so skipping its
+        release cannot leave a lock this caller knows it holds.
+
+        Args:
+            lock_id: The ID of the lock being acquired.
+
+        Yields:
+            Nothing.
+        """
+        try:
+            yield
+        except (RedisConnectionError, RedisTimeoutError, ReadOnlyError):
+            self._unreachable_lock_ids.add(lock_id)
+            raise
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.
@@ -1093,21 +1124,31 @@ class StateManagerRedis(StateManager):
         Args:
             message: The redis message.
         """
-        # Opportunistic lock contention notification.
-        waiters_key = message["channel"].split(b":", 1)[1]
-        token = self._lock_ident(waiters_key[: -len(b"_waiters")])
-        if (
-            message["data"] == b"sadd"
-            and (state_lock := self._cached_states_locks.get(token)) is not None
-        ):
-            # Cancel the lease break task to force a lock reacquisition.
+        if message["data"] != b"sadd":
+            return
+        lock_key = message["channel"].split(b":", 1)[1].removesuffix(b"_waiters")
+        token = self._lock_ident(lock_key)
+        lease_task = await self._get_local_lease(token)
+        if lease_task is None:
+            # A creator holds this lock between counting contenders and
+            # publishing its lease. A repeated SADD won't notify us again.
+            if (state_lock := self._cached_states_locks.get(token)) is None:
+                return
             async with state_lock:
-                if (lease_task := await self._get_local_lease(token)) is not None:
-                    lease_task.cancel()
-                    if self._debug_enabled:
-                        logger.debug(
-                            f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
-                        )
+                lease_task = await self._get_local_lease(token)
+        # Keep cached edits running while Redis checks for other instances.
+        if lease_task is None or not await self._n_lock_contenders(lock_key):
+            return
+        if (state_lock := self._cached_states_locks.get(token)) is None:
+            return
+        async with state_lock:
+            # The contention notice may predate the current lease.
+            if await self._get_local_lease(token) is lease_task:
+                lease_task.cancel()
+                if self._debug_enabled:
+                    logger.debug(
+                        f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
+                    )
 
     def _lock_updates_lapsed(self) -> None:
         """Stop relying on lock notifications, which may be missed from now on.
@@ -1269,13 +1310,18 @@ class StateManagerRedis(StateManager):
 
         try:
             # A waiter cancelled while registering still counted for the others.
-            await self._register_lock_contender(lock_key)
+            with self._note_unreachable(lock_id):
+                await self._register_lock_contender(lock_key)
             yield  # Waiting for redis/oplock to be acquired.
         finally:
             # Waiters that leave while this one awaits count it as staying, so
             # deregister again once they are gone. A cancellation of this
-            # cleanup leaves the registration to expire with its pexpire.
-            while self._n_lock_waiters(lock_key) <= 1:
+            # cleanup, or redis being unreachable, leaves the registration to
+            # expire with its pexpire.
+            while (
+                self._n_lock_waiters(lock_key) <= 1
+                and lock_id not in self._unreachable_lock_ids
+            ):
                 await cast(
                     "Awaitable[int]",
                     self.redis.srem(lock_key + b"_waiters", self._instance_id),
@@ -1288,8 +1334,8 @@ class StateManagerRedis(StateManager):
     async def _register_lock_contender(self, lock_key: bytes) -> None:
         """Register this instance as a contender for a lock for one lock expiration.
 
-        Adding it to the contenders breaks the lock holder's lease; registering
-        it again while it is still a contender does not.
+        Adding it to the contenders breaks a lease another instance holds on the
+        lock; registering it again while it is still a contender does not.
 
         Args:
             lock_key: The redis key for the lock.
@@ -1393,7 +1439,8 @@ class StateManagerRedis(StateManager):
                     if self._oplock_enabled:
                         # A lease can keep the lock past one expiration, which
                         # would outlast the registration as a contender.
-                        await self._register_lock_contender(lock_key)
+                        with self._note_unreachable(lock_id):
+                            await self._register_lock_contender(lock_key)
                     lock_released_event.set()  # to re-check the lock
             if self._debug_enabled:
                 logger.debug(
@@ -1426,9 +1473,17 @@ class StateManagerRedis(StateManager):
         except OplockFound:
             raise
         except BaseException:
-            # A cancelled acquisition can have set the lock without receiving
-            # the reply; release it rather than leave it until it expires.
-            await self._release_lock(lock_key, lock_id)
+            if lock_id in self._unreachable_lock_ids:
+                # The acquisition could not reach or write to redis, so a
+                # release would most likely fail the same way, often after
+                # another round of retries. A lock taken by an acquire whose
+                # reply was lost expires on its own.
+                self._unreachable_lock_ids.discard(lock_id)
+            else:
+                # A cancelled acquisition can have set the lock without
+                # receiving the reply; release it rather than leave it until
+                # it expires.
+                await self._release_lock(lock_key, lock_id)
             # It may also have taken the wakeup meant for the next waiter.
             self._notify_next_waiter(lock_key)
             raise

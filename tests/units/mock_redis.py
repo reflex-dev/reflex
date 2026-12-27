@@ -223,9 +223,11 @@ def mock_redis() -> Redis:
         """
         if script == _ACQUIRE_LOCK_SCRIPT:
             lock_key, lock_id, px = keys_and_args
-            if await mock_set(lock_key, lock_id, px=int(px), nx=True):
-                return 1
-            return int(await redis_mock.get(lock_key) == lock_id)
+            owner = await redis_mock.get(lock_key)
+            if owner is not None and owner != lock_id:
+                return 0
+            await redis_mock.set(lock_key, lock_id, px=int(px))
+            return 1
         if script == _RELEASE_LOCK_SCRIPT:
             lock_key, lock_id = keys_and_args
             owner = await redis_mock.get(lock_key)
