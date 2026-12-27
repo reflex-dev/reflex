@@ -300,25 +300,51 @@ def interpret_plugin_env(value: str, field_name: str) -> Plugin:
         )
 
 
-def interpret_enum_env(value: str, field_type: GenericType, field_name: str) -> Any:
+_EnumT = TypeVar("_EnumT", bound=enum.Enum)
+
+
+def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) -> _EnumT:
     """Interpret an enum environment variable value.
+
+    A member's value matches first, then a value that is not a string in the
+    form ``EnvVar.set`` writes it, such as ``1`` for an ``IntEnum`` member.
+    Failing those, a member's name matches, exactly or else ignoring case if
+    that names only one member.
 
     Args:
         value: The environment variable value.
-        field_type: The field type.
+        field_type: The enum type.
         field_name: The field name.
 
     Returns:
-        The interpreted value.
+        The matching member.
 
     Raises:
-        EnvironmentVarValueError: If the value is invalid.
+        EnvironmentVarValueError: If the value is invalid or matches the names
+            of several members ignoring case.
     """
     try:
         return field_type(value)
     except ValueError as ve:
+        value_error = ve
+    members = field_type.__members__
+    for member in members.values():
+        if _serialize_env_value(member.value) == value:
+            return member
+    if (member := members.get(value)) is not None:
+        return member
+    folded = value.casefold()
+    names = [name for name in members if name.casefold() == folded]
+    matches = [members[name] for name in names]
+    # Aliases of one member are no ambiguity. Compared by identity, since the
+    # members of an enum with an unhashable mixin type cannot go in a set.
+    if matches and all(match is matches[0] for match in matches):
+        return matches[0]
+    if matches:
+        msg = f"Ambiguous enum value: {value!r} for {field_name} matches {', '.join(names)} ignoring case"
+    else:
         msg = f"Invalid enum value: {value!r} for {field_name}"
-        raise EnvironmentVarValueError(msg) from ve
+    raise EnvironmentVarValueError(msg) from value_error
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
@@ -531,10 +557,9 @@ def _on_env_var_set(name: str, callback: Callable[[], object]) -> None:
 def _serialize_env_value(value: Any) -> str:
     """Render a value in the form :func:`interpret_env_var_value` reads back.
 
-    An enum member is read back from its value. Durations need help too:
-    ``str(timedelta)`` is ``0:01:30``, and past a day or below zero it is
-    ``1 day, 0:00:30`` / ``-1 day, 23:58:30``, none of which the interpreter
-    accepts.
+    Serialize enum members by value. For durations, ``str(timedelta)`` is ``0:01:30``, and past a day or
+    below zero it is ``1 day, 0:00:30`` / ``-1 day, 23:58:30``, none of which the
+    interpreter accepts.
 
     Args:
         value: The value to render.
@@ -554,27 +579,64 @@ def _serialize_env_value(value: Any) -> str:
     return str(value)
 
 
-def _serialize_env_var_value(value: Any, field_type: GenericType) -> str:
+def _serialize_env_item(
+    value: Any, field_name: str, options: SequenceOptions | None = None
+) -> str:
+    """Prefer the serialized value and fall back to an unambiguous enum name.
+
+    Args:
+        value: A scalar setting or one item of a sequence.
+        field_name: The environment variable being written.
+        options: Delimiter and whitespace rules for a sequence item.
+
+    Returns:
+        Text that the enum parser resolves to the original member.
+
+    Raises:
+        EnvironmentVarValueError: If neither representation preserves the member.
+    """
+    raw = _serialize_env_value(value)
+    if not isinstance(value, enum.Enum):
+        return raw
+    for candidate in (raw, value.name):
+        if not candidate or not candidate.strip():
+            continue
+        if options and (
+            options.delimiter in candidate
+            or (options.strip and candidate != candidate.strip())
+        ):
+            continue
+        if interpret_enum_env(candidate, type(value), field_name) is value:
+            return candidate
+    msg = f"Cannot serialize {type(value).__name__}.{value.name} for {field_name} without changing its value"
+    raise EnvironmentVarValueError(msg)
+
+
+def _serialize_env_var_value(
+    value: Any, field_type: GenericType, field_name: str
+) -> str:
     """Render a value of the given type in the form :func:`interpret_env_var_value` reads back.
 
     Args:
         value: The value to render.
         field_type: The type the value is read back as.
+        field_name: The environment variable being written.
 
     Returns:
         The rendered value.
     """
     if not isinstance(value, list):
-        return _serialize_env_value(value)
+        return _serialize_env_item(value, field_name)
     field_type = value_inside_optional(field_type)
     annotated_metadata: tuple[Any, ...] = ()
     if get_origin(field_type) is Annotated:
         annotated_args = get_args(field_type)
         annotated_metadata = annotated_args[1:]
         field_type = annotated_args[0]
-    return _get_sequence_delimiter(
-        field_type, _get_sequence_options(annotated_metadata)
-    ).join(_serialize_env_value(v) for v in value)
+    options = _get_sequence_options(annotated_metadata)
+    return _get_sequence_delimiter(field_type, options).join(
+        _serialize_env_item(v, field_name, options) for v in value
+    )
 
 
 def _get_env_var_group_type(
@@ -728,7 +790,9 @@ def _serialize_env_var_groups(
             env_name = f"{name}__{env_key}__{env_field}"
             value = getattr(group, field.name)
             if value is not None:
-                rendered[env_name] = _serialize_env_var_value(value, field_type)
+                rendered[env_name] = _serialize_env_var_value(
+                    value, field_type, env_name
+                )
             elif _is_required_field(field):
                 msg = f"Invalid value for {env_name}: the required field {field.name!r} of {group_type.__name__} is None, which no environment variable can hold."
                 raise ValueError(msg)
@@ -828,7 +892,7 @@ class EnvVar(Generic[T]):
             self._set_raw(
                 {}
                 if value is None
-                else {self.name: _serialize_env_var_value(value, self.type_)}
+                else {self.name: _serialize_env_var_value(value, self.type_, self.name)}
             )
             return
         if value is not None and not isinstance(value, Mapping):
@@ -1000,6 +1064,14 @@ class EnvironmentVariables:
 
     # Whether to use npm over bun to install and run the frontend.
     REFLEX_USE_NPM: EnvVar[bool] = env_var(False)
+
+    # Opt in to local reuse of deterministic production frontend builds.
+    # External/time-dependent build inputs require a forced fresh build.
+    REFLEX_FRONTEND_BUILD_CACHE: EnvVar[bool] = env_var(False)
+
+    # Comma-separated environment variables the frontend build cache does not
+    # count as build inputs, on top of its built-in list of session variables.
+    REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV: EnvVar[str | None] = env_var(None)
 
     # The npm registry to use.
     NPM_CONFIG_REGISTRY: EnvVar[str | None] = env_var(None)
