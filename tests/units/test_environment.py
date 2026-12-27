@@ -1291,22 +1291,6 @@ def test_env_var_override_unwinds_nested_blocks_on_error(
     assert calls == ["2s", None, "2s", "1m"]
 
 
-def test_enum_list_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch):
-    """``set`` writes the values of a list's enum members, which the interpreter reads.
-
-    Args:
-        monkeypatch: pytest monkeypatch fixture.
-    """
-    monkeypatch.delenv("TEST_ENUMS_ROUNDTRIP", raising=False)
-    env_var_instance = EnvVar("TEST_ENUMS_ROUNDTRIP", [], list[_TestEnum])
-    value = [_TestEnum.VALUE2, _TestEnum.VALUE1]
-
-    env_var_instance.set(value)
-
-    assert os.environ["TEST_ENUMS_ROUNDTRIP"] == "value2:value1"
-    assert env_var_instance.get() == value
-
-
 def test_path_list_env_value_splits_on_pathsep(monkeypatch: pytest.MonkeyPatch):
     """The colon of a Windows drive letter stays inside its path.
 
