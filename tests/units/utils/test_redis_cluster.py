@@ -1047,6 +1047,36 @@ async def test_cluster_client_close_stops_the_watch(
     assert watch.cancelled()
 
 
+@pytest.mark.parametrize("discovered", [False, True], ids=["no-topology", "topology"])
+async def test_cluster_client_close_disconnects_every_node_once(
+    monkeypatch: pytest.MonkeyPatch, discovered: bool
+):
+    """Closing the client disconnects its nodes, whether or not it has a topology.
+
+    A subscription asks the startup nodes for the topology before the client's
+    first command, which is what makes redis-py discover one.
+    """
+    client = create_cluster_client("redis+cluster://10.0.0.1:1,10.0.0.2:2", {})
+    if discovered:
+        primary = ClusterNode("10.0.0.3", 3)
+        client.nodes_manager.nodes_cache = {primary.name: primary}
+        client.nodes_manager.default_node = primary
+    disconnected: list[str] = []
+
+    async def disconnect(node: ClusterNode) -> None:  # noqa: RUF029
+        disconnected.append(node.name)
+
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
+
+    await client.aclose()
+
+    assert sorted(disconnected) == [
+        "10.0.0.1:1",
+        "10.0.0.2:2",
+        *(["10.0.0.3:3"] if discovered else []),
+    ]
+
+
 async def test_answers(monkeypatch: pytest.MonkeyPatch):
     """A node answers if it replies to a PING in time, over a client it then closes."""
     monkeypatch.setattr(redis_cluster, "TOPOLOGY_QUERY_TIMEOUT", 0.05)

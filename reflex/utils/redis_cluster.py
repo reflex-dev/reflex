@@ -11,7 +11,7 @@ import itertools
 import logging
 import random
 import weakref
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urlsplit
 
 from redis._parsers import AsyncCommandsParser
@@ -527,6 +527,14 @@ class _RedisCluster(RedisCluster):
         ) is not None and watch is not asyncio.current_task():
             watch.cancel()
             self._primary_watch = None
+        manager = self.nodes_manager
+        # redis-py annotates default_node without None, its value until the
+        # client has a topology. It closes only a client that has one, but a
+        # topology query (discover_topology) connects to the nodes before, and
+        # a node collected with open connections reports to the event loop.
+        if cast("ClusterNode | None", manager.default_node) is None:
+            await manager.aclose()
+            await manager.aclose("startup_nodes")
         await super().aclose()
 
 
