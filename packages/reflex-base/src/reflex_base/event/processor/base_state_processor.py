@@ -335,9 +335,15 @@ def _transform_tuple_arg(value: list, hinted_args: Any) -> tuple:
         The tuple, with items of the annotated types unless one of them cannot
         be converted or the annotation names another number of items.
     """
-    item_hints = get_args(hinted_args)
-    if len(item_hints) == 2 and item_hints[1] is Ellipsis:
-        item_hints = item_hints[:1] * len(value)
+    item_hints: list[Any] = []
+    for hint in get_args(hinted_args):
+        # An unpacked tuple, as in tuple[int, *tuple[date, ...]], lists its own hints.
+        unpacked = getattr(hint, "__unpacked__", False)
+        item_hints.extend(get_args(hint) if unpacked else [hint])
+    if Ellipsis in item_hints:
+        end = item_hints.index(Ellipsis)
+        repeats = len(value) - len(item_hints) + 2
+        item_hints[end - 1 : end + 1] = [item_hints[end - 1]] * repeats
     if len(item_hints) == len(value):
         with contextlib.suppress(TypeError, ValueError):
             return tuple(map(_transform_event_arg, value, item_hints))

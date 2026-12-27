@@ -2407,6 +2407,11 @@ _ROW_ID = uuid.UUID("12345678-1234-5678-1234-567812345678")
         ((_Size.LARGE, 2, None), tuple[_Size, int, _Point | None]),
         ((_Point(1, 2),), tuple[_Point]),
         ((), tuple[datetime.date, ...]),
+        ((1, _DAY, _NEXT_DAY), tuple[int, *tuple[datetime.date, ...]]),
+        ((1,), tuple[int, *tuple[datetime.date, ...]]),
+        ((_DAY, _NEXT_DAY, 1), tuple[*tuple[datetime.date, ...], int]),
+        ((1, _DAY, _Size.SMALL), tuple[int, *tuple[datetime.date, _Size]]),
+        ((1, [2, 3]), tuple[int, *tuple[list[int], ...]]),
     ],
 )
 def test_transform_event_arg_collection_items_round_trip(sent: Any, hint: Any):
