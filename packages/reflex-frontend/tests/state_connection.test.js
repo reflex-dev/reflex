@@ -308,9 +308,16 @@ const mountConnectedLoop = async () => {
   return loop;
 };
 
+/** Click, as the count-th of several clicks in quick succession. */
+const click = (count = 1) => {
+  window.dispatchEvent(new Event("pointerdown"));
+  window.dispatchEvent(new MouseEvent("click", { detail: count }));
+};
+
 test.each([
-  ["a pointer press", () => window.dispatchEvent(new Event("pointerdown"))],
-  ["a key press", () => window.dispatchEvent(new Event("keydown"))],
+  ["a click", () => click()],
+  ["a key press", () => window.dispatchEvent(new KeyboardEvent("keydown"))],
+  ["a dropped file", () => window.dispatchEvent(new Event("drop"))],
   [
     "the page becoming visible",
     () => document.dispatchEvent(new Event("visibilitychange")),
@@ -334,6 +341,32 @@ test.each([
   socket.connected = true;
   await act(async () => socket.trigger("connect"));
   expect(sent(socket)).toEqual([stateful.name]);
+  await loop.unmount();
+});
+
+test.each([
+  [
+    "the repeat of a held key",
+    () => window.dispatchEvent(new KeyboardEvent("keydown", { repeat: true })),
+  ],
+  ["the second click of a double-click", () => click(2)],
+  [
+    "the click of a press that navigated",
+    () => window.dispatchEvent(new MouseEvent("click", { detail: 1 })),
+  ],
+])("%s does not end the hold it started", async (_name, rest) => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+
+  window.dispatchEvent(new Event("beforeunload"));
+  rest();
+  await act(async () => {
+    loop.addEvents([stateful]);
+  });
+  expect(socket.connect).not.toHaveBeenCalled();
+
+  click();
+  expect(socket.connect).toHaveBeenCalledTimes(1);
   await loop.unmount();
 });
 
@@ -391,10 +424,10 @@ test("an unmounted event loop is not reconnected by input or the end of the hold
 
     // Released with the socket, not at the next input or after 10 s.
     expect(removed.mock.calls.map(([type]) => type)).toEqual(
-      expect.arrayContaining(["pointerdown", "keydown"]),
+      expect.arrayContaining(["click", "keydown"]),
     );
     expect(vi.getTimerCount()).toBe(0);
-    window.dispatchEvent(new Event("pointerdown"));
+    click();
     vi.advanceTimersByTime(10000);
     expect(socket.connect).not.toHaveBeenCalled();
   } finally {
@@ -425,7 +458,7 @@ test("a first connection still in progress at beforeunload is cancelled until th
   });
   expect(socket.connect).toHaveBeenCalledTimes(1);
 
-  window.dispatchEvent(new Event("pointerdown"));
+  click();
   expect(socket.connect).toHaveBeenCalledTimes(2);
 
   // A socket that never connected reports no disconnect to remove them.
@@ -499,7 +532,7 @@ test("a page left while its connection waits for the session lock does not conne
     // Kept, the lock would keep every other new tab from connecting.
     expect(released).toBe(true);
 
-    window.dispatchEvent(new Event("pointerdown"));
+    click();
     expect(request).toHaveBeenCalledTimes(2);
     await act(async () => {
       grants[1]();

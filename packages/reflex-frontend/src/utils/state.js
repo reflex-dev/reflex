@@ -1923,7 +1923,6 @@ export const connect = async (
       // leave the page (a download, a 204), or the page is back from the
       // bfcache.
       endUnloadHold();
-      socket.current.leavingPage = false;
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -1934,24 +1933,51 @@ export const connect = async (
     }
   }
 
-  // Input after beforeunload: the navigation kept the page (a download, a 204,
-  // a beforeunload prompt the user declined).
-  function pageKept() {
-    endUnloadHold();
-    socket.current.leavingPage = false;
-    if (!socket.current.connected) {
-      socket.current.reconnect();
-    }
-  }
-
   let unloadHoldTimer;
   // Whether the page was connecting when the hold began.
   let connectAfterHold = false;
+  // Whether a press began during the hold.
+  let pressed = false;
+  const HOLD_INPUT = ["pointerdown", "click", "keydown", "drop"];
+
   function endUnloadHold() {
     window.clearTimeout(unloadHoldTimer);
     connectAfterHold = false;
-    window.removeEventListener("pointerdown", pageKept, true);
-    window.removeEventListener("keydown", pageKept, true);
+    socket.current.leavingPage = false;
+    for (const type of HOLD_INPUT) {
+      window.removeEventListener(type, onHoldInput, true);
+    }
+  }
+
+  // New input after beforeunload: the navigation kept the page (a download, a
+  // 204, a beforeunload prompt the user declined). The rest of the input that
+  // navigated is not new: the repeats of a held key, the later clicks of a
+  // double-click, or the click of a press that navigated by itself. The click
+  // ends the hold rather than its press, because only the click has a count,
+  // and because one that navigates again does so before a connection opens.
+  function onHoldInput(event) {
+    if (event.type === "pointerdown") {
+      pressed = true;
+      return;
+    }
+    if (
+      event.repeat ||
+      (event.type === "click" && (!pressed || event.detail > 1))
+    ) {
+      return;
+    }
+    endUnloadHold();
+    void socket.current.reconnect();
+  }
+
+  function onHoldTimeout() {
+    // As after any deliberate disconnect, only an event reconnects a page
+    // that was connected.
+    const reconnect = connectAfterHold || isStateful();
+    endUnloadHold();
+    if (reconnect) {
+      void socket.current.reconnect();
+    }
   }
 
   // Registered while the socket is connected or attempting to connect.
@@ -1965,19 +1991,12 @@ export const connect = async (
     // attempt in progress, waiting for the session lock or for its retry,
     // so they wait until the page shows that the navigation kept it.
     socket.current.leavingPage = true;
-    window.addEventListener("pointerdown", pageKept, true);
-    window.addEventListener("keydown", pageKept, true);
+    pressed = false;
+    for (const type of HOLD_INPUT) {
+      window.addEventListener(type, onHoldInput, true);
+    }
     window.clearTimeout(unloadHoldTimer);
-    unloadHoldTimer = window.setTimeout(() => {
-      // As after any deliberate disconnect, only an event reconnects a page
-      // that was connected.
-      const reconnect = connectAfterHold || isStateful();
-      endUnloadHold();
-      socket.current.leavingPage = false;
-      if (reconnect && !socket.current.connected) {
-        socket.current.reconnect();
-      }
-    }, UNLOAD_HOLD_MS);
+    unloadHoldTimer = window.setTimeout(onHoldTimeout, UNLOAD_HOLD_MS);
     if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
       socket.current.disconnect();
