@@ -3095,6 +3095,79 @@ def test_compile_resets_postcss_config_when_tailwind_is_removed(
     assert postcss_config.read_text(encoding="utf-8") == template
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+def test_compile_keeps_the_sitemap_current(
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """Every compile rewrites the sitemap and removes the files it no longer writes.
+
+    With the compile cache, the deploy_url change reuses every page, so the
+    sitemap is rewritten by the cached path. The full compile that moves it
+    must still remove the rewritten files.
+
+    Args:
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    from reflex.compiler import rebuild
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(
+        app_name="testing",
+        deploy_url="https://a.example",
+        show_built_with_reflex=False,
+        plugins=[rx.plugins.SitemapPlugin(path="old/app.xml", index_path="index.xml")],
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    incremental = mocker.spy(rebuild, "try_incremental_rebuild")
+    app, web_dir = compilable_app
+    public = web_dir / constants.Dirs.PUBLIC
+
+    def urlset(*locs: str) -> str:
+        urls = "".join(f"  <url>\n    <loc>{loc}</loc>\n  </url>\n" for loc in locs)
+        return (
+            "<?xml version='1.0' encoding='utf-8'?>\n"
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{urls}</urlset>"
+        )
+
+    app.add_page(lambda: rx.el.div("index"), route="index")
+    app._compile()
+    conf.deploy_url = "https://b.example"
+    app._compile()
+    assert incremental.spy_return is (True if compile_cache == "1" else None)
+    assert (public / "old/app.xml").read_text() == urlset("https://b.example/")
+    assert (public / "index.xml").read_text() == (
+        "<?xml version='1.0' encoding='utf-8'?>\n"
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <sitemap>\n"
+        "    <loc>https://b.example/old/app.xml</loc>\n"
+        "  </sitemap>\n"
+        "</sitemapindex>"
+    )
+
+    app.add_page(lambda: rx.el.div("about"), route="about")
+    conf.plugins = [rx.plugins.SitemapPlugin(path="new/app.xml")]
+    app._compile()
+    assert sorted(
+        path.relative_to(public).as_posix() for path in public.rglob("*")
+    ) == [
+        "new",
+        "new/app.xml",
+    ]
+    assert (public / "new/app.xml").read_text() == urlset(
+        "https://b.example/", "https://b.example/about"
+    )
+
+
 @pytest.mark.parametrize("provider", ["save", "asset", "both"])
 def test_postcss_plugin_replacements(
     provider, compilable_app, mocker, clean_registration_context

@@ -35,8 +35,10 @@ _GENERATED_ROOT_ENTRIES = {
     constants.Dirs.BUILD_DIR,
     ".react-router",
     "reflex.install_frontend_packages.cached",
-    # Reflex's own compile bookkeeping: asset mtimes and the compile manifest.
+    # Reflex's own compile bookkeeping: asset and sitemap mtimes and the
+    # compile manifest.
     ".asset-manifest.json",
+    ".sitemap-manifest.json",
     "reflex_compile_cache.json",
 }
 _DEPENDENCY_CACHE_ENTRIES = {".vite", ".vite-temp", ".cache"}

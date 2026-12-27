@@ -15,7 +15,7 @@ from reflex_base import constants
 
 from reflex.compiler import disk_cache
 from reflex.compiler import utils as compiler_utils
-from reflex.plugins import Plugin
+from reflex.plugins import Plugin, SitemapPlugin
 from reflex.utils import build, build_cache
 from reflex.utils import export as export_utils
 
@@ -353,7 +353,11 @@ def test_hit_is_printed_at_every_log_level(cached_build, mocker: MockerFixture):
 
 @pytest.mark.parametrize(
     "name",
-    [compiler_utils._ASSET_MANIFEST_FILENAME, disk_cache._MANIFEST_FILE],
+    [
+        compiler_utils._ASSET_MANIFEST_FILENAME,
+        compiler_utils._SITEMAP_MANIFEST_FILENAME,
+        disk_cache._MANIFEST_FILE,
+    ],
 )
 def test_compile_bookkeeping_does_not_invalidate_build(cached_build, name: str):
     """Files the compiler rewrites for its own bookkeeping are not build inputs."""
@@ -363,6 +367,33 @@ def test_compile_bookkeeping_does_not_invalidate_build(cached_build, name: str):
     (web / name).write_text('{"logo.svg": "2:117"}')
     build.build()
     assert process.call_count == 1
+
+
+def test_moved_sitemap_rebuilds(cached_build, mocker: MockerFixture):
+    """A rewritten sitemap reuses the build, and one written elsewhere rebuilds it."""
+    web, _, process = cached_build
+    mocker.patch.object(compiler_utils, "get_web_dir", return_value=web)
+    stamps = iter(range(1, 4))
+
+    def compile_sitemap(path: str) -> None:
+        with compiler_utils.sitemap_outputs([SitemapPlugin(path=path)]):
+            sitemap = web / "public" / path
+            sitemap.write_text("<urlset/>")
+            stamp = next(stamps) * 10**9
+            os.utime(sitemap, ns=(stamp, stamp))
+
+    compile_sitemap("sitemap.xml")
+    build.build()
+    compile_sitemap("sitemap.xml")
+    build.build()
+    assert process.call_count == 1
+    compile_sitemap("sitemap-app.xml")
+    build.build()
+    assert process.call_count == 2
+    assert sorted(path.name for path in (web / "public").iterdir()) == [
+        "sitemap-app.xml",
+        "style.css",
+    ]
 
 
 def test_web_template_hides_cache_from_source_scanners():

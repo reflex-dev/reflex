@@ -1668,7 +1668,8 @@ def _compile_from_cache(
             modify_tasks,
             pending.plugin_sources,
         )
-        pending.publish(lambda: _run_post_frontend_compile(app))
+        with utils.sitemap_outputs(config.plugins):
+            pending.publish(lambda: _run_post_frontend_compile(app))
     return rebuilt
 
 
