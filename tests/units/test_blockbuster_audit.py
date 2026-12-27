@@ -207,7 +207,7 @@ def _fake_blockbuster(monkeypatch: pytest.MonkeyPatch, **attrs: object) -> Modul
     module = ModuleType("blockbuster.blockbuster")
     for name, value in attrs.items():
         setattr(module, name, value)
-    package.blockbuster = module  # pyright: ignore[reportAttributeAccessIssue]
+    package.blockbuster = module  # ty:ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "blockbuster", package)
     monkeypatch.setitem(sys.modules, "blockbuster.blockbuster", module)
     return module

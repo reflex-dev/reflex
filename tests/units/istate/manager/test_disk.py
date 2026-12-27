@@ -878,7 +878,7 @@ async def test_populate_substates_loads_stored_substates(
         return await run_read(read)
 
     monkeypatch.setattr(reader, "_run_read", counting_run_read)
-    root = PopulateRoot(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    root = PopulateRoot(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
     await reader.populate_substates(bs_token, root, root)
 
     assert len(worker_calls) == 1

@@ -557,13 +557,13 @@ async def wide_tree_modify(
         try:
             async with manager.modify_state(token) as state:
                 for substate in state.substates.values():
-                    substate.count += 1  # pyright: ignore[reportAttributeAccessIssue]
+                    substate.count += 1  # ty:ignore[missing-attribute]
             # The root holds no vars of its own, so only the substates are saved.
             assert len(list(states_directory.iterdir())) == request.param
 
             async def modify() -> None:
                 async with manager.modify_state(token) as state:
-                    state.substates[written_name].count += 1  # pyright: ignore[reportAttributeAccessIssue]
+                    state.substates[written_name].count += 1  # ty:ignore[missing-attribute]
 
             yield modify
         finally:

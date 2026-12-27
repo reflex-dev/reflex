@@ -134,7 +134,7 @@ def test_radix_primitive_pins_match_the_radix_ui_override():
     for module in pkgutil.iter_modules(primitives.__path__):
         importlib.import_module(f"{primitives.__name__}.{module.name}")
     pins = set()
-    components = [RadixPrimitiveComponent]
+    components: list[type[RadixPrimitiveComponent]] = [RadixPrimitiveComponent]
     while components:
         component = components.pop()
         components.extend(component.__subclasses__())

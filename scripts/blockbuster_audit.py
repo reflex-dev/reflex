@@ -100,7 +100,7 @@ def _wrap_blocking_recording(
         try:
             if can_block_predicate(*args, **kwargs):
                 return func(*args, **kwargs)
-            frame = inspect.currentframe().f_back  # pyright: ignore[reportOptionalMemberAccess]
+            frame = sys._getframe(1)
             f = frame
             while f:
                 fname = f.f_code.co_filename.replace("\\", "/")
@@ -125,7 +125,7 @@ def activate():
     Raises:
         RuntimeError: If blockbuster no longer has the wrapper this replaces.
     """
-    import blockbuster.blockbuster as bbmod  # pyright: ignore[reportMissingImports]
+    import blockbuster.blockbuster as bbmod  # ty:ignore[import-not-found]
 
     original = getattr(bbmod, "_wrap_blocking", None)
     expected = list(inspect.signature(_wrap_blocking_recording).parameters)
@@ -136,7 +136,7 @@ def activate():
             "this blockbuster release."
         )
         raise RuntimeError(msg)
-    bbmod._wrap_blocking = _wrap_blocking_recording  # pyright: ignore[reportPrivateUsage]
+    bbmod._wrap_blocking = _wrap_blocking_recording
     bb = bbmod.BlockBuster()
     bb.activate()
     return bb
@@ -323,9 +323,7 @@ def BbApp():
             rx.button(
                 "upload",
                 id="upload",
-                on_click=State.handle_upload(
-                    rx.upload_files(upload_id="upload_root")  # pyright: ignore [reportArgumentType]
-                ),
+                on_click=State.handle_upload(rx.upload_files(upload_id="upload_root")),
             ),
             rx.text(State.upload_done.to_string(), id="updone"),
             rx.button("storage", id="storage", on_click=State.set_storage),
@@ -376,7 +374,7 @@ def _drive_dev(harness, page, expect, hello: Path) -> None:
     expect(page.locator("#jsres")).to_have_text("2")
     page.click("#boom")
     time.sleep(1)
-    host, port = harness._poll_for_servers().getsockname()[:2]  # pyright: ignore[reportPrivateUsage]
+    host, port = harness._poll_for_servers().getsockname()[:2]
     base = f"http://{host}:{port}"
     print(
         "GET /_upload/hello.txt ->",

@@ -779,7 +779,7 @@ def test_non_str_enum_env_var_round_trips_through_set(
     monkeypatch.setenv("TEST_ENUM_ROUNDTRIP", "")
     env_var_instance = EnvVar("TEST_ENUM_ROUNDTRIP", None, type(member))
 
-    env_var_instance.set(member)  # type: ignore[arg-type]
+    env_var_instance.set(member)
 
     assert os.environ["TEST_ENUM_ROUNDTRIP"] == expected_raw
     assert env_var_instance.get() is member

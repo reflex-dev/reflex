@@ -9,7 +9,7 @@ import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
@@ -490,7 +490,7 @@ class _FrontendBuildCache:
 @contextmanager
 def frontend_build_cache(
     web_dir: Path, command: Sequence[str | Path]
-) -> Iterator[_FrontendBuildCache | None]:
+) -> Generator[_FrontendBuildCache | None, None, None]:
     """Manage the explicitly enabled local frontend build cache.
 
     Args:

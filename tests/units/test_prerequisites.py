@@ -3558,7 +3558,7 @@ def test_redis_clients_pin_driver_version(
     connection = client.connection_pool.make_connection()
     driver_info = getattr(connection, "driver_info", None)
     lib_version = (
-        driver_info.lib_version if driver_info is not None else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+        driver_info.lib_version if driver_info is not None else connection.lib_version
     )
     assert lib_version == redis.__version__
 
