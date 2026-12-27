@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -37,7 +38,7 @@ class ReflexPyiBuildHook(BuildHookInterface):
         """
         return (
             pathlib.Path(self.directory)
-            / f".{self.metadata.name}-{self.metadata.version}.pyi_generated"
+            / f".{self.metadata.name}-{self.metadata.version}.strict.pyi_generated"
         )
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
@@ -47,20 +48,27 @@ class ReflexPyiBuildHook(BuildHookInterface):
             version: The version being built.
             build_data: Additional build data.
         """
-        if self._marker().exists():
-            return
-
         src_dir = self._src_dir()
         if src_dir is None:
             return
 
         try:
+            from reflex_base.environment import interpret_boolean_env
             from reflex_base.utils.pyi_generator import PyiGenerator  # noqa: F401
         except ImportError:
             # reflex-base is not installed — skip pyi generation.
             # Pre-generated .pyi files in the sdist will be used.
             return
 
+        key = "PYI_GENERATOR_RAISE_FAILED_IMPORTS"
+        setting = os.getenv(key) or "1"
+        strict = interpret_boolean_env(setting, key)
+        marker = self._marker()
+        if strict and marker.exists():
+            return
+
+        # Only a successful strict build can certify the current stubs.
+        marker.unlink(missing_ok=True)
         for file in src_dir.rglob("*.pyi"):
             file.unlink(missing_ok=True)
 
@@ -71,5 +79,8 @@ class ReflexPyiBuildHook(BuildHookInterface):
             [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
             cwd=src_dir.parent,
             check=True,
+            # Fail the build rather than ship it without a module's stub.
+            env={**os.environ, key: setting},
         )
-        self._marker().touch()
+        if strict:
+            marker.touch()
