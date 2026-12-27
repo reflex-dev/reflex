@@ -192,6 +192,26 @@ def test_string_replace_matches_python(new_value: str, as_var: bool):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("search", ["", _string(str, "search")])
+def test_string_replace_empty_search(search: str | StringVar):
+    """An empty search inserts text between code points, not UTF-16 code units.
+
+    Args:
+        search: An empty literal or a Var that evaluates to an empty string.
+    """
+    text = "a😀b"
+    replaced = _string(str, "text").replace(search, "-")
+    script = (
+        f'const text = {json.dumps(text)}, search = "";\n'
+        f"process.stdout.write({replaced!s});\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    assert result.stdout == text.replace("", "-")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 def test_string_replace_evaluates_new_value_once():
     """The new value is evaluated once, however many matches there are."""
     replaced = _string(str, "text").replace("{p}", _string(str, '(calls++, "y")'))

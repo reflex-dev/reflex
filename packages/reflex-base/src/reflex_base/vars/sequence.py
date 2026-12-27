@@ -1568,11 +1568,18 @@ def string_replace_operation(
     Returns:
         The string replace operation.
     """
+    # An empty string matches between UTF-16 code units. A Unicode regex
+    # advances by code point, keeping surrogate pairs together.
+    if isinstance(search_value, LiteralStringVar):
+        search = str(search_value) if search_value._var_value else "/(?:)/gu"
+    else:
+        search = f'((s) => s === "" ? /(?:)/gu : s)({search_value!s})'
+
     # Given a string, replaceAll expands patterns such as `$&` and `$$` in it. The
     # result of a replacer function is inserted as is; the new value is evaluated
     # once and the replacer returns it for every match.
     return var_operation_return(
-        js_expression=f"{string!s}.replaceAll({search_value!s}, ((value) => () => value)({new_value!s}))",
+        js_expression=f"{string!s}.replaceAll({search}, ((value) => () => value)({new_value!s}))",
         var_type=str,
     )
 
