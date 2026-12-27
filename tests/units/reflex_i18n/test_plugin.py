@@ -1,6 +1,7 @@
 """Tests for the I18nPlugin: config activation and catalog emission."""
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -1312,6 +1313,16 @@ msgstr "Ueber"
 """
 
 
+@pytest.fixture
+def log_rebuilds(caplog: pytest.LogCaptureFixture):
+    """Show in a failure's log why a build did not reuse the cached pages.
+
+    Args:
+        caplog: The log capture.
+    """
+    caplog.set_level(logging.INFO, logger="reflex.compiler.rebuild")
+
+
 def _cached_app_builder(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1401,7 +1412,7 @@ _GERMAN = PathPrefixRouting()
 _MORE_MESSAGES = {"cached.py": {'rx.el.p(t("Bye"))': 'rx.el.p(t("Bye"), t("Hello"))'}}
 
 
-@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
 @pytest.mark.parametrize(
     ("routing", "edits", "evaluated"),
     [
@@ -1487,7 +1498,7 @@ app.add_page(about, route="/about")
 """
 
 
-@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
 @pytest.mark.parametrize(
     ("routing", "evaluated"),
     [(_GERMAN, ["index", "about"] * 2), (None, ["index", "about"])],
@@ -1519,7 +1530,7 @@ def test_compile_cache_rebuilds_the_app_when_a_memo_per_locale_catalog_changes(
     assert _outputs(cached) == _outputs(clean)
 
 
-@pytest.mark.usefixtures("preserve_memo_registries")
+@pytest.mark.usefixtures("preserve_memo_registries", "log_rebuilds")
 @pytest.mark.parametrize("package", [False, True], ids=["app", "package"])
 @pytest.mark.parametrize("exists", [False, True], ids=["added", "changed"])
 @pytest.mark.parametrize(
