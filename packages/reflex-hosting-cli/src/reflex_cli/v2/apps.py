@@ -812,6 +812,11 @@ def app_logs(
 @apps_cli.command(name="list")
 @click.option("--project", "project_id", help="The project ID to filter deployments.")
 @click.option("--project-name", help="The name of the project.")
+@click.option(
+    "--all-projects",
+    is_flag=True,
+    help="List apps across all accessible projects, ignoring the saved selection.",
+)
 @click.option("--token", help="The authentication token.")
 @click.option(
     "--loglevel",
@@ -824,13 +829,19 @@ def app_logs(
 def list_apps(
     project_id: str | None,
     project_name: str | None,
+    all_projects: bool,
     token: str | None,
     loglevel: str,
     as_json: bool,
     interactive: bool,
 ):
-    """List all the hosted deployments of the authenticated user. Will exit if unable to list deployments."""
+    """List hosted apps, using the selected project by default."""
     from reflex_cli.utils import hosting
+
+    if all_projects and (project_id is not None or project_name is not None):
+        raise click.UsageError(
+            "--all-projects cannot be combined with --project or --project-name."
+        )
 
     console.set_log_level(loglevel)
 
@@ -839,13 +850,21 @@ def list_apps(
             token=token, interactive=interactive
         )
 
-        if project_name and not project_id:
-            result = hosting.search_project(
-                project_name, client=authenticated_client, interactive=interactive
+        if project_name is not None and not project_id:
+            result = (
+                hosting.search_project(
+                    project_name, client=authenticated_client, interactive=interactive
+                )
+                if project_name
+                else None
             )
-            project_id = str(result.id) if result else None
+            if result is None:
+                raise click.ClickException(
+                    f"No project found with the name {project_name!r}."
+                )
+            project_id = str(result.id)
 
-        if project_id is None:
+        if project_id is None and not all_projects:
             project_id = hosting.get_selected_project()
 
         if project_id is not None and not as_json:
