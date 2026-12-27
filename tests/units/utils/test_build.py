@@ -303,6 +303,7 @@ def _patch_build(
     config.plugins = plugins or []
     config.frontend_compression_formats = ["gzip"]
     config.frontend_path = frontend_path
+    config.runtime_ssr = False
 
     mocker.patch("reflex.utils.build.prerequisites.get_web_dir", return_value=web_dir)
     mocker.patch("reflex.utils.build.get_config", return_value=config)
