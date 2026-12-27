@@ -655,6 +655,8 @@ async def get_redis_status() -> dict[str, bool | None]:
         The status of the Redis connection.
     """
     global _health_redis_successes
+    # Read before the ping: another check can succeed before this one fails.
+    previous_successes = _health_redis_successes
     try:
         status = True
         redis_client = _get_health_redis()
@@ -674,7 +676,7 @@ async def get_redis_status() -> dict[str, bool | None]:
             extra={
                 "dedupe_key": (
                     "redis_health",
-                    _health_redis_successes,
+                    previous_successes,
                     type(exc),
                     str(exc),
                 )
