@@ -8,7 +8,7 @@ import json
 import math
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, overload
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar, cast, overload
 
 from typing_extensions import TypeVar as TypeVarExt
 
@@ -23,6 +23,7 @@ from reflex_base.utils.types import safe_issubclass, unionize
 
 from .base import (
     CustomVarOperationReturn,
+    LiteralNoneVar,
     LiteralVar,
     Var,
     VarData,
@@ -321,19 +322,21 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
         """
         return self
 
-    def __round__(self, ndigits: int | NumberVar = 0) -> NumberVar:
+    def __round__(self, ndigits: int | NumberVar | None = None) -> NumberVar:
         """Round the number.
 
         Args:
-            ndigits: The number of digits to round.
+            ndigits: Decimal places to retain. Omit to round to an integer.
 
         Returns:
             The number round operation.
         """
+        if ndigits is None:
+            return number_round_operation(+self)
         if not isinstance(ndigits, NUMBER_TYPES):
             raise_unsupported_operand_types("round", (type(self), type(ndigits)))
 
-        return number_round_operation(self, +ndigits)
+        return number_round_operation(+self, +ndigits)
 
     def __ceil__(self):
         """Ceil the number.
@@ -707,25 +710,28 @@ def number_exponent_operation(lhs: NumberVar, rhs: NumberVar):
     return f"({base} ** {rhs!s})"
 
 
+_PY_ROUND_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRound")],
+}
+
+
 @var_operation
-def number_round_operation(value: NumberVar, ndigits: NumberVar | int):
+def number_round_operation(value: NumberVar, ndigits: NumberVar | int | None = None):
     """Round the number.
 
     Args:
         value: The number.
-        ndigits: The number of digits.
+        ndigits: Decimal places to retain. None rounds to an integer.
 
     Returns:
         The number round operation.
     """
-    if (isinstance(ndigits, LiteralNumberVar) and ndigits._var_value == 0) or (
-        isinstance(ndigits, int) and ndigits == 0
-    ):
-        return var_operation_return(
-            js_expression=f"Math.round({value!s})", var_type=int
-        )
+    omitted = ndigits is None or isinstance(ndigits, LiteralNoneVar)
+    ndigits_js = 0 if omitted else ndigits
     return var_operation_return(
-        js_expression=f"(+{value!s}.toFixed({ndigits!s}))", var_type=float
+        js_expression=f"pyRound({value!s}, {ndigits_js!s})",
+        var_type=int if omitted else value._var_type,
+        var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
 
 
@@ -1049,6 +1055,13 @@ class LiteralNumberVar(LiteralVar[NUMBER_T], NumberVar[NUMBER_T]):
             js_expr = "Infinity" if value > 0 else "-Infinity"
         elif math.isnan(value):
             js_expr = "NaN"
+        # Use the native type because proxies can also pass isinstance checks.
+        elif issubclass(type(value), int):
+            js_expr = int.__repr__(cast(int, value))
+        elif issubclass(type(value), float):
+            js_expr = float.__repr__(cast(float, value))
+        elif issubclass(type(value), decimal.Decimal):
+            js_expr = str(decimal.Decimal(value))
         else:
             js_expr = str(value)
 

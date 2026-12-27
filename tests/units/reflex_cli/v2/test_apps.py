@@ -10,7 +10,13 @@ import pytest
 from click.testing import CliRunner
 from pytest_mock import MockerFixture, MockFixture
 from reflex_base.utils.log import SUCCESS
-from reflex_build_sdk.types import App, AppSummary, DeploymentRecord, LogRecord
+from reflex_build_sdk.types import (
+    App,
+    AppSummary,
+    DeploymentRecord,
+    LogRecord,
+    ProjectRef,
+)
 from reflex_cli.core.config import Config
 from reflex_cli.utils import console, hosting
 from reflex_cli.v2.apps import _resolve_app_id, apps_cli
@@ -969,6 +975,105 @@ def test_list_apps_with_project(mocker: MockFixture):
         overflow="fold",
         no_wrap=("id", "name"),
     )
+
+
+def test_list_apps_with_project_name(mocker: MockFixture):
+    """List apps for the matching project even when another project is selected."""
+    client = _authed(mocker)
+    client.api.projects.search.return_value = [ProjectRef(id=_PROJECT_ID, name="demo")]
+    client.api.apps.list.return_value = []
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project",
+        return_value=str(uuid.UUID(int=24)),
+    )
+
+    result = runner.invoke(
+        hosting_cli, ["apps", "list", "--project-name", "demo", "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == []
+    client.api.projects.search.assert_called_once_with("demo")
+    selected_project.assert_not_called()
+    client.api.apps.list.assert_called_once_with(project_id=str(_PROJECT_ID))
+
+
+@pytest.mark.parametrize("project_name", ["missing-project", ""])
+def test_list_apps_rejects_unknown_project_name(mocker: MockFixture, project_name: str):
+    """An explicit name must resolve before any apps are listed."""
+    client = _authed(mocker)
+    client.api.projects.search.return_value = []
+    client.api.apps.list.return_value = []
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project", return_value=str(_PROJECT_ID)
+    )
+
+    result = runner.invoke(
+        hosting_cli, ["apps", "list", "--project-name", project_name, "--json"]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert result.stderr == f"Error: No project found with the name {project_name!r}.\n"
+    if project_name:
+        client.api.projects.search.assert_called_once_with(project_name)
+    else:
+        client.api.projects.search.assert_not_called()
+    selected_project.assert_not_called()
+    client.api.apps.list.assert_not_called()
+
+
+def test_list_apps_all_projects_bypasses_saved_project(mocker: MockFixture):
+    """List accessible apps across projects even when a project is selected."""
+    client = _authed(mocker)
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project", return_value=str(_PROJECT_ID)
+    )
+    apps = [
+        app_summary("App1"),
+        app_summary("App2", id=uuid.UUID(int=23), project_id=uuid.UUID(int=24)),
+    ]
+    client.api.apps.list.return_value = apps
+
+    result = runner.invoke(hosting_cli, ["apps", "list", "--all-projects", "--json"])
+
+    assert result.exit_code == 0, result.output
+    selected_project.assert_not_called()
+    client.api.projects.get.assert_not_called()
+    client.api.apps.list.assert_called_once_with(project_id=None)
+    assert json.loads(result.stdout) == [
+        {
+            "id": str(app.id),
+            "name": app.name,
+            "description": "",
+            "project_id": str(app.project_id),
+            "provider": "fly",
+            "disable_secrets": False,
+        }
+        for app in apps
+    ]
+
+
+@pytest.mark.parametrize("project_option", ["--project", "--project-name"])
+def test_list_apps_all_projects_rejects_project_filter(
+    mocker: MockFixture, project_option: str
+):
+    """Reject project filters with --all-projects before authenticating."""
+    authenticate = mocker.patch("reflex_cli.utils.hosting.get_authenticated_client")
+
+    result = runner.invoke(
+        hosting_cli,
+        ["apps", "list", "--all-projects", project_option, "project"],
+        prog_name="cloud",
+    )
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == (
+        "Usage: cloud apps list [OPTIONS]\n"
+        "Try 'cloud apps list --help' for help.\n\n"
+        "Error: --all-projects cannot be combined with --project or --project-name.\n"
+    )
+    authenticate.assert_not_called()
 
 
 def test_list_apps_json_output(mocker: MockFixture):

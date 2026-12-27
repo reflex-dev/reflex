@@ -378,13 +378,21 @@ class LifespanMixin(AppMixin):
                     await event_namespace._token_manager.close()
             except Exception as e:
                 logger.error(f"Error during lifespan cleanup: {e}")
-        # Flush any pending writes from the state manager.
         try:
-            state_manager = getattr(self, "state_manager", None)
-        except ValueError:
-            state_manager = None
-        if state_manager is not None:
-            await state_manager.close()
+            # Flush any pending writes from the state manager.
+            try:
+                state_manager = getattr(self, "state_manager", None)
+            except ValueError:
+                state_manager = None
+            if state_manager is not None:
+                await state_manager.close()
+        except BaseException:
+            # The flush error is the one to raise, so a failed release is only logged.
+            try:
+                await prerequisites.close_health_redis()
+            except Exception:
+                logger.exception("Error closing the health-check redis client")
+            raise
         await prerequisites.close_health_redis()
 
     @contextlib.asynccontextmanager

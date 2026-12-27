@@ -1,12 +1,19 @@
 """Tests for the disk state manager."""
 
 import asyncio
+import builtins
 import contextlib
+import contextvars
 import io
+import logging
 import math
 import os
+import shutil
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -14,18 +21,42 @@ import pytest
 from reflex_base.constants import Env
 from reflex_base.environment import environment
 from reflex_base.state.token import BaseStateToken, StateToken
+from reflex_base.utils.exceptions import StateSchemaMismatchError
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager import disk
 from reflex.istate.manager.disk import StateManagerDisk
+from reflex.istate.storage import LocalStorage
 from reflex.state import BaseState
 from reflex.utils import prerequisites
+
+_reader = contextvars.ContextVar("_reader", default="nobody")
 
 
 class DiskPersistState(BaseState):
     """A state for testing disk persistence."""
 
     num: float = 3.15
+
+
+class RestoreNeedsMissingFile:
+    """A stored value whose restore fails on a file that is gone."""
+
+    def __init__(self):
+        """Hold some state, so that unpickling restores it."""
+        self.value = 1
+
+    def __setstate__(self, state: dict):
+        """Fail as a restore that opens a removed file does.
+
+        Args:
+            state: The pickled attributes.
+
+        Raises:
+            FileNotFoundError: Always.
+        """
+        msg = "gone"
+        raise FileNotFoundError(msg)
 
 
 class DiskFailureRoot(BaseState):
@@ -42,6 +73,12 @@ class DiskFailureChild(DiskFailureRoot):
     """A substate written alongside its failed handler's root state."""
 
     child_value: str = ""
+
+
+class DiskFailureSibling(DiskFailureRoot):
+    """A second substate with an independent disk file."""
+
+    sibling_value: str = ""
 
 
 def test_states_directory_survives_chdir(tmp_path: Path, monkeypatch):
@@ -236,6 +273,358 @@ async def test_debounced_set_state_flushes_latest_value(tmp_path, monkeypatch):
     await fresh_state_manager.close()
 
 
+def _pause_disk_write(
+    monkeypatch: pytest.MonkeyPatch, target: Path
+) -> tuple[asyncio.Event, Event]:
+    """Hold a real disk write until the test releases the worker thread.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        target: The state file to pause before writing.
+
+    Returns:
+        Events that signal the start of the write and release the worker.
+    """
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    atomic_write = disk._atomic_write_bytes
+
+    def write(path: Path, data: bytes) -> None:
+        """Pause the target write and pass all writes through to disk.
+
+        Args:
+            path: Destination path.
+            data: Serialized state.
+        """
+        if path == target:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=15)
+        atomic_write(path, data)
+
+    monkeypatch.setattr(disk, "_atomic_write_bytes", write)
+    return started, release
+
+
+@pytest.mark.parametrize("enqueue_update", [False, True])
+async def test_close_waits_for_an_in_flight_disk_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enqueue_update: bool,
+):
+    """Reload all writes after shutdown starts during a real disk write.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        enqueue_update: Whether to queue another update during the write.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=0.001)
+    token = BaseStateToken(ident="client", cls=DiskFailureRoot)
+    pending_token = StateToken(ident="queued", cls=int)
+    started, release_write = _pause_disk_write(monkeypatch, manager.token_path(token))
+    async with manager.modify_state(token) as state:
+        assert isinstance(state, DiskFailureRoot)
+        state.num = 42.0
+        child = state.substates[DiskFailureChild.get_name()]
+        assert isinstance(child, DiskFailureChild)
+        child.child_value = "persisted with the root"
+
+    await asyncio.wait_for(started.wait(), timeout=5)
+    if enqueue_update:
+        await manager.set_state(pending_token, 7)
+    close = asyncio.create_task(manager.close())
+    try:
+        await asyncio.sleep(0)
+        assert not close.done()
+    finally:
+        release_write.set()
+        await asyncio.wait_for(close, timeout=5)
+
+    reader = StateManagerDisk()
+    restored = await reader.get_state(token)
+    assert isinstance(restored, DiskFailureRoot)
+    assert math.isclose(restored.num, 42.0, rel_tol=0.0)
+    child = restored.substates[DiskFailureChild.get_name()]
+    assert isinstance(child, DiskFailureChild)
+    assert child.child_value == "persisted with the root"
+    if enqueue_update:
+        assert await reader.get_state(pending_token) == 7
+    await reader.close()
+
+
+def test_close_drains_slow_writes_before_loop_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Even a flush longer than five seconds must survive loop teardown.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    tokens = [StateToken(ident=f"client{i}", cls=int) for i in range(8)]
+
+    async def save_and_close():
+        """Keep the first write blocked past the former shutdown deadline."""
+        started, release = _pause_disk_write(monkeypatch, manager.token_path(tokens[0]))
+        for i, token in enumerate(tokens):
+            await manager.set_state(token, i)
+        close = asyncio.create_task(manager.close())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            # Jump the loop clock an hour ahead, so any deadline in close() is due.
+            loop = asyncio.get_running_loop()
+            now = loop.time
+            monkeypatch.setattr(loop, "time", lambda: now() + 3600)
+            for _ in range(10):
+                await asyncio.sleep(0)
+            assert not close.done()
+        finally:
+            release.set()
+            await asyncio.wait_for(close, timeout=5)
+
+    asyncio.run(save_and_close())
+    for i, token in enumerate(tokens):
+        assert manager.token_path(token).read_bytes() == token.serialize(i)
+
+
+async def test_cancelled_close_keeps_disk_writes_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Cancelling shutdown must not let a newer write overtake an older one.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    atomic_write = disk._atomic_write_bytes
+    token = StateToken(ident="client", cls=int)
+
+    def pause_first_write(path: Path, data: bytes) -> None:
+        """Pause the first save while allowing any later save to reach disk.
+
+        Args:
+            path: Destination path.
+            data: Serialized state.
+        """
+        if data == token.serialize(1):
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=10)
+        atomic_write(path, data)
+
+    monkeypatch.setattr(disk, "_atomic_write_bytes", pause_first_write)
+    manager = StateManagerDisk(_write_debounce_seconds=0.001)
+    await manager.set_state(token, 1)
+    writer = manager._write_queue_task
+    assert writer is not None
+    await asyncio.wait_for(started.wait(), timeout=5)
+    close = asyncio.create_task(manager.close())
+    try:
+        await asyncio.wait_for(manager._write_queue_stop.wait(), timeout=1)
+        assert not manager._state_manager_lock.locked()
+        close.cancel()
+        done, _ = await asyncio.wait({close}, timeout=1)
+        assert done == {close}
+        assert close.cancelled()
+        await manager.set_state(token, 2)
+        assert manager._write_queue_task is writer
+    finally:
+        release.set()
+        await asyncio.gather(close, writer, return_exceptions=True)
+        await manager.close()
+    assert await StateManagerDisk().get_state(token) == 2
+
+
+async def test_close_flushes_other_tokens_after_a_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed write must not discard another client's pending state.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    tokens = [StateToken(ident=f"client{i}", cls=int) for i in range(6)]
+    paths = [manager.token_path(token) for token in tokens]
+    errors = {
+        paths[0]: TimeoutError("first write timed out"),
+        paths[3]: OSError("disk full"),
+    }
+    attempts = []
+    atomic_write = disk._atomic_write_bytes
+
+    def write(path: Path, data: bytes) -> None:
+        """Fail two writes and persist the rest.
+
+        Args:
+            path: Destination path.
+            data: Serialized state.
+
+        Raises:
+            OSError: For either of the two failing tokens.
+        """
+        attempts.append(path)
+        if path in errors:
+            raise errors[path]
+        atomic_write(path, data)
+
+    monkeypatch.setattr(disk, "_atomic_write_bytes", write)
+    for i, token in enumerate(tokens):
+        await manager.set_state(token, i)
+
+    with pytest.raises(TimeoutError, match=r"^first write timed out$"):
+        await manager.close()
+    assert attempts == paths
+    for i, path in enumerate(paths):
+        if path not in errors:
+            assert path.read_bytes() == tokens[i].serialize(i)
+
+
+@pytest.mark.parametrize("fail_root", [True, False], ids=["root", "sibling"])
+async def test_close_flushes_substates_after_a_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_root: bool
+):
+    """A failed root or sibling write must not discard a healthy substate.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        fail_root: Whether to block the root file or the first child's file.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = BaseStateToken(ident="client", cls=DiskFailureRoot)
+    async with manager.modify_state(token) as state:
+        assert isinstance(state, DiskFailureRoot)
+        state.num = 42.0
+        child = state.substates[DiskFailureChild.get_name()]
+        sibling = state.substates[DiskFailureSibling.get_name()]
+        assert isinstance(child, DiskFailureChild)
+        assert isinstance(sibling, DiskFailureSibling)
+        child.child_value = "first"
+        sibling.sibling_value = "second"
+        # Substate discovery order is unspecified. Write the healthy file last.
+        state.substates[sibling.get_name()] = state.substates.pop(sibling.get_name())
+
+    broken = token if fail_root else token.with_cls(DiskFailureChild)
+    manager.token_path(broken).mkdir(parents=True)
+    write = Mock(wraps=disk._atomic_write_bytes)
+    monkeypatch.setattr(disk, "_atomic_write_bytes", write)
+    with pytest.raises(OSError):
+        await manager.close()
+    assert [call.args[0] for call in write.call_args_list] == [
+        manager.token_path(token.with_cls(cls))
+        for cls in (DiskFailureRoot, DiskFailureChild, DiskFailureSibling)
+    ]
+    saved = await StateManagerDisk().load_state(token.with_cls(DiskFailureSibling))
+    assert isinstance(saved, DiskFailureSibling)
+    assert saved.sibling_value == "second"
+
+
+async def test_close_flushes_updates_queued_during_final_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A second save during the shutdown flush is persisted before close returns.
+
+    Args:
+        tmp_path: The state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = StateToken(ident="client", cls=int)
+    write = manager.set_state_for_substate
+
+    async def write_and_update(self, current, state):
+        """Queue a newer state while close flushes the first write.
+
+        Args:
+            self: Disk manager receiving the queued update.
+            current: Token identifying the state being written.
+            state: Value to persist.
+        """
+        await write(current, state)
+        if state == 1:
+            await self.set_state(current, 2)
+
+    monkeypatch.setattr(StateManagerDisk, "set_state_for_substate", write_and_update)
+    await manager.set_state(token, 1)
+    await manager.close()
+    assert manager._write_queue == {}
+    assert await StateManagerDisk().get_state(token) == 2
+
+
+@pytest.mark.parametrize("cancel_close", [False, True])
+async def test_close_and_writer_cancelled_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel_close: bool
+):
+    """Only cancellation of the caller propagates through shutdown.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        cancel_close: Whether shutdown is cancelled along with the writer.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = StateToken(ident="client", cls=int)
+    await manager.set_state(token, 42)
+    writer = manager._write_queue_task
+    assert writer is not None
+    close = asyncio.create_task(manager.close())
+    # Cancel the real writer while it is still waiting on the debounce timer.
+    await asyncio.sleep(0)
+    assert manager._write_queue_stop.is_set()
+    writer.cancel()
+    if cancel_close:
+        close.cancel()
+    _, pending = await asyncio.wait({close, writer}, timeout=5)
+    assert not pending
+    assert writer.cancelled()
+    assert close.cancelled() is cancel_close
+    if not cancel_close:
+        close.result()
+    await manager.close()
+    assert manager._write_queue_task is None
+    assert await StateManagerDisk().get_state(token) == 42
+
+
+def test_disk_manager_can_restart_its_writer_in_another_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A reopened manager can flush writes from a new event loop.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = StateToken(ident="client", cls=int)
+
+    async def save_and_close(value: int):
+        """Queue a value and flush it when the manager closes.
+
+        Args:
+            value: The value to persist.
+        """
+        await manager.set_state(token, value)
+        await manager.close()
+
+    asyncio.run(save_and_close(1))
+    asyncio.run(save_and_close(2))
+    assert asyncio.run(StateManagerDisk().get_state(token)) == 2
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("write_debounce_seconds", [0, 60])
 async def test_set_state_updates_cache_for_arbitrary_instance(
@@ -294,6 +683,445 @@ async def test_set_state_persists_untouched_base_state(
     assert isinstance(persisted_state, DiskPersistState)
     assert math.isclose(persisted_state.num, 9.5)
     await fresh_state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_state_files_are_not_touched_on_the_event_loop(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """Reading and writing state files must happen in a worker thread.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.chdir(tmp_path)
+    loop_thread = threading.get_ident()
+    on_loop: list[tuple[str, str]] = []
+
+    def _watch(module, name: str):
+        original = getattr(module, name)
+
+        def wrapper(path, *args, **kwargs):
+            if threading.get_ident() == loop_thread and str(path).startswith(
+                str(tmp_path)
+            ):
+                on_loop.append((name, str(path)))
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(module, name, wrapper)
+
+    class Root(BaseState):
+        pass
+
+    class Child(Root):
+        num: int = 0
+
+    # Construction creates the directory synchronously; that is startup work.
+    writer, reader = StateManagerDisk(), StateManagerDisk()
+    for module, name in ((io, "open"), (builtins, "open"), (os, "stat"), (os, "mkdir")):
+        _watch(module, name)
+
+    bs_token = BaseStateToken(ident=token, cls=Root)
+    async with writer.modify_state(bs_token) as root:
+        (await root.get_state(Child)).num = 1
+    await writer.close()
+
+    root = await reader.get_state(bs_token)
+    assert (await root.get_state(Child)).num == 1
+    await reader.close()
+
+    assert on_loop == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "state_token",
+    [
+        BaseStateToken(ident="client", cls=DiskPersistState),
+        StateToken(ident="client", cls=dict),
+    ],
+    ids=["base_state", "plain"],
+)
+async def test_get_state_keeps_state_cached_during_its_disk_read(
+    tmp_path: Path, monkeypatch, state_token: StateToken
+):
+    """A get_state that missed the cache must not replace a state cached meanwhile.
+
+    The disk read yields to the event loop, so an unlocked reader can finish
+    after a locked modify_state has cached and changed the same state.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        state_token: The token under test.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    state_manager = StateManagerDisk(_write_debounce_seconds=60)
+    reader_parked = asyncio.Event()
+    release_reader = asyncio.Event()
+
+    def gate(load):
+        async def gated_load(*args):
+            loaded = await load(*args)
+            if asyncio.current_task() is reader:
+                # Hold the reader inside its disk read while the locked modify runs.
+                reader_parked.set()
+                await release_reader.wait()
+            return loaded
+
+        return gated_load
+
+    for name in ("load_state", "_load_states"):
+        monkeypatch.setattr(state_manager, name, gate(getattr(state_manager, name)))
+    reader = asyncio.create_task(state_manager.get_state(state_token))
+    # Only bounds a hang if get_state stops reading through these methods.
+    await asyncio.wait_for(reader_parked.wait(), timeout=30)
+
+    async with state_manager.modify_state(state_token) as state:
+        pass
+    release_reader.set()
+
+    # The reader drops its stale copy, so the modified instance stays cached.
+    assert await reader is state
+    assert state_manager.states[state_token.cache_key] is state
+    await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_reads_a_state_tree_in_one_worker_call(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """An uncached get_state hands every file of the state tree to one worker call.
+
+    A thread pool hop costs more than reading a small state, so a hop per state
+    would multiply the cost of a cache miss by the size of the tree.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class TreeRoot(BaseState):
+        pass
+
+    class TreeChild(TreeRoot):
+        num: int = 0
+
+    class TreeGrandChild(TreeChild):
+        pass
+
+    bs_token = BaseStateToken(ident=token, cls=TreeRoot)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as root:
+        (await root.get_state(TreeChild)).num = 1
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    run_read = reader._run_read
+    worker_calls = []
+
+    async def counting_run_read(read):
+        worker_calls.append(read)
+        return await run_read(read)
+
+    monkeypatch.setattr(reader, "_run_read", counting_run_read)
+    root = await reader.get_state(bs_token)
+
+    assert len(worker_calls) == 1
+    child = await root.get_state(TreeChild)
+    grandchild = await root.get_state(TreeGrandChild)
+    assert child.num == 1
+    assert child.parent_state is root
+    assert grandchild.parent_state is child
+    await reader.close()
+
+
+@pytest.mark.asyncio
+async def test_populate_substates_loads_stored_substates(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """populate_substates fills a fresh tree's substates from disk in one worker call.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class PopulateRoot(BaseState):
+        pass
+
+    class PopulateChild(PopulateRoot):
+        num: int = 0
+
+    class PopulateGrandChild(PopulateChild):
+        label: str = ""
+
+    bs_token = BaseStateToken(ident=token, cls=PopulateRoot)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as root:
+        (await root.get_state(PopulateChild)).num = 1
+        (await root.get_state(PopulateGrandChild)).label = "stored"
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    run_read = reader._run_read
+    worker_calls = []
+
+    async def counting_run_read(read):
+        worker_calls.append(read)
+        return await run_read(read)
+
+    monkeypatch.setattr(reader, "_run_read", counting_run_read)
+    root = PopulateRoot(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    await reader.populate_substates(bs_token, root, root)
+
+    assert len(worker_calls) == 1
+    child = await root.get_state(PopulateChild)
+    grandchild = await root.get_state(PopulateGrandChild)
+    assert child.num == 1
+    assert grandchild.label == "stored"
+    assert child.parent_state is root
+    assert grandchild.parent_state is child
+    await reader.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_reads_while_the_default_executor_is_busy(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """A cache miss is read while app code keeps the default executor busy.
+
+    rx.run_in_thread and asyncio.to_thread share the loop's default executor,
+    so reading state there would hold the first event of a client behind the
+    app's own blocking calls.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+
+    class BusyRoot(BaseState):
+        pass
+
+    class BusyChild(BusyRoot):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=BusyRoot)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as root:
+        (await root.get_state(BusyChild)).num = 1
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    release = threading.Event()
+    app_call = loop.run_in_executor(None, release.wait)
+    try:
+        root = await asyncio.wait_for(reader.get_state(bs_token), timeout=5)
+    finally:
+        release.set()
+        await app_call
+        await reader.close()
+
+    assert (await root.get_state(BusyChild)).num == 1
+
+
+@pytest.mark.asyncio
+async def test_reads_run_in_the_callers_context(tmp_path: Path, monkeypatch):
+    """A read runs off the loop thread with the context variables of its caller.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    loop_thread = threading.get_ident()
+    _reader.set("caller")
+
+    seen = await state_manager._run_read(
+        lambda: (_reader.get(), threading.get_ident() == loop_thread)
+    )
+    await state_manager.close()
+
+    assert seen == ("caller", False)
+
+
+@pytest.mark.asyncio
+async def test_close_stops_the_reader_threads(tmp_path: Path, monkeypatch, token: str):
+    """close() ends the threads that read state files, and a later read still works.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class ClosedReaderState(BaseState):
+        num: int = 0
+
+    def reader_threads() -> set[threading.Thread]:
+        return {
+            thread
+            for thread in threading.enumerate()
+            if thread.name.startswith("reflex-disk-state")
+        }
+
+    bs_token = BaseStateToken(ident=token, cls=ClosedReaderState)
+    before = reader_threads()
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 1
+    started = reader_threads() - before
+    assert len(started) == 1
+
+    await state_manager.close()
+    for thread in started:
+        await asyncio.to_thread(thread.join, 5)
+    assert [thread.is_alive() for thread in started] == [False]
+
+    state_manager.states.clear()
+    stored = await state_manager.get_state(bs_token)
+    assert isinstance(stored, ClosedReaderState)
+    assert stored.num == 1
+    await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_set_state_recreates_a_removed_states_directory(
+    tmp_path: Path, monkeypatch, token: str
+):
+    """A write after the states directory was removed recreates it.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        token: A token.
+    """
+    states_dir = tmp_path / "states"
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: states_dir)
+
+    class RemovedDirState(BaseState):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=RemovedDirState)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 1
+    shutil.rmtree(states_dir)
+
+    async with state_manager.modify_state(bs_token) as state:
+        state.num = 2
+    await state_manager.close()
+
+    assert [path.name for path in states_dir.iterdir()] == [
+        state_manager.token_path(bs_token).name
+    ]
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    stored = await reader.get_state(bs_token)
+    assert isinstance(stored, RemovedDirState)
+    assert stored.num == 2
+    await reader.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_logs_a_stored_state_it_cannot_read(
+    tmp_path: Path, monkeypatch, caplog: pytest.LogCaptureFixture, token: str
+):
+    """A state file that fails to load is logged and replaced by a fresh state.
+
+    A token with nothing stored is the normal case for a new client and logs
+    nothing.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class UnreadableState(BaseState):
+        num: int = 0
+
+    bs_token = BaseStateToken(ident=token, cls=UnreadableState)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(bs_token) as state:
+        state.num = 1
+    await writer.close()
+    state_file = writer.token_path(bs_token)
+    state_file.write_bytes(b"not a pickle")
+    with pytest.raises(StateSchemaMismatchError) as unreadable:
+        bs_token.deserialize(data=b"not a pickle")
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    with caplog.at_level(logging.DEBUG, logger=disk.__name__):
+        stored = await reader.get_state(bs_token)
+        new_client = await reader.get_state(
+            BaseStateToken(ident=f"{token}-new", cls=UnreadableState)
+        )
+    await reader.close()
+
+    assert isinstance(stored, UnreadableState)
+    assert stored.num == 0
+    assert isinstance(new_client, UnreadableState)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == disk.__name__
+    ] == [
+        (
+            logging.DEBUG,
+            f"Could not load the state stored in {state_file}: {unreadable.value!r}",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_state_logs_a_restore_that_misses_a_file(
+    tmp_path: Path, monkeypatch, caplog: pytest.LogCaptureFixture, token: str
+):
+    """A FileNotFoundError from unpickling is logged, unlike a missing state file.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+        token: A token.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    plain_token = StateToken(ident=token, cls=RestoreNeedsMissingFile)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    await writer.set_state(plain_token, RestoreNeedsMissingFile())
+    await writer.close()
+
+    reader = StateManagerDisk(_write_debounce_seconds=0)
+    with caplog.at_level(logging.DEBUG, logger=disk.__name__):
+        restored = await reader.get_state(plain_token)
+    await reader.close()
+
+    state_file = reader.token_path(plain_token)
+    assert isinstance(restored, RestoreNeedsMissingFile)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == disk.__name__
+    ] == [
+        (
+            logging.DEBUG,
+            f"Could not load the state stored in {state_file}: {FileNotFoundError('gone')!r}",
+        )
+    ]
 
 
 @pytest.mark.asyncio
@@ -696,3 +1524,43 @@ async def test_purge_expired_states_cleans_abandoned_tmp_files(
 
     assert not await asyncio.to_thread(stale_tmp.exists)
     assert await asyncio.to_thread(fresh_tmp.exists)
+
+
+class DiskCartState(BaseState):
+    """A cart with a client-side preference and server-side data."""
+
+    sort: str = LocalStorage("")
+    items: int = 0
+
+
+@pytest.mark.asyncio
+async def test_hydration_only_renews_a_saved_cart(tmp_path, monkeypatch):
+    """Snapshot reads leave an unused cart absent, but writes enable renewal.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: Redirect disk writes to the test directory.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=0)
+    token = BaseStateToken(ident="cart", cls=DiskCartState)
+    path = manager.token_path(token)
+    try:
+        for _ in range(2):
+            async with manager.modify_state(token) as cart:
+                cart._reset_client_storage()
+                cart._clean()
+                cart.dict()
+        assert not path.exists()
+
+        async with manager.modify_state(token) as cart:
+            assert isinstance(cart, DiskCartState)
+            cart.items = 3
+        os.utime(path, (1, 1))
+        async with manager.modify_state(token) as cart:
+            cart._reset_client_storage()
+            assert isinstance(cart, DiskCartState)
+            assert cart.items == 3
+        assert path.stat().st_mtime > 1
+    finally:
+        await manager.close()

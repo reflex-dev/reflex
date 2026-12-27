@@ -5,6 +5,7 @@ import gc
 import logging
 import multiprocessing
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -507,6 +508,19 @@ def test_frontend_env_defaults_mimalloc_and_no_color():
         ]
         == "1"
     )
+
+
+def test_frontend_env_omits_backend_secret_keys():
+    """Session signing keys stay in the backend, out of the toolchain's reach."""
+    assert exec_utils.frontend_env({
+        "PATH": "/bin",
+        "REFLEX_SECRET_KEY": "a" * 64,
+        "__REFLEX_GENERATED_SECRET_KEY": "b" * 64,
+    }) == {
+        "PATH": "/bin",
+        "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        "NO_COLOR": "1",
+    }
 
 
 def test_with_development_condition_sets_node_options():
@@ -1771,3 +1785,86 @@ def test_run_process_and_launch_url_survives_package_json_rewrite(
     assert [record.getMessage() for record in caplog.records] == [
         "Detected changes in package.json.\nDependencies:\n  Added: vite"
     ]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "expected_exit"),
+    [
+        (1, 1),
+        (3, 3),
+        (-9, 137),
+    ],
+)
+def test_run_uvicorn_backend_prod_exits_nonzero_on_failure(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    expected_exit: int,
+):
+    """Non-zero server failures raise SystemExit instead of returning 0."""
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.wait.return_value = returncode
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    with pytest.raises(SystemExit) as exc_info:
+        exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+    assert exc_info.value.code == expected_exit
+
+
+@pytest.mark.parametrize(
+    "returncode",
+    [0, -int(signal.SIGINT), -int(signal.SIGTERM), 130, 143],
+)
+def test_run_uvicorn_backend_prod_accepts_clean_and_signal_exit_codes(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+):
+    """Clean and POSIX interrupt exit codes do not raise SystemExit."""
+    if exec_utils.constants.IS_WINDOWS and returncode in (-int(signal.SIGTERM), 143):
+        pytest.skip("POSIX signal exit codes differ on Windows")
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.wait.return_value = returncode
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
+def test_run_uvicorn_backend_prod_terminates_and_waits_on_interrupt(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: type[BaseException],
+):
+    """Interrupting the parent terminates a running POSIX server and waits for exit."""
+    mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+
+    fake_process = Mock()
+    fake_process.__enter__ = Mock(return_value=fake_process)
+    fake_process.__exit__ = Mock(return_value=False)
+    fake_process.poll.return_value = None
+    fake_process.wait.side_effect = [exc(), 0]
+    mocker.patch.object(processes, "new_process", return_value=fake_process)
+
+    exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+
+    if exec_utils.constants.IS_WINDOWS:
+        fake_process.terminate.assert_not_called()
+    else:
+        fake_process.terminate.assert_called_once_with()
+    assert fake_process.wait.call_count == 2

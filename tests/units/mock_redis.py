@@ -12,6 +12,7 @@ from redis.asyncio import Redis
 from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
+    _ACQUIRE_LOCK_SCRIPT,
     _COUNT_OTHER_CONTENDERS_SCRIPT,
     _EXTEND_LOCK_SCRIPT,
     _FENCED_SAVE_SCRIPT,
@@ -220,6 +221,13 @@ def mock_redis() -> Redis:
         Raises:
             NotImplementedError: If the script is not one of the state manager's.
         """
+        if script == _ACQUIRE_LOCK_SCRIPT:
+            lock_key, lock_id, px = keys_and_args
+            owner = await redis_mock.get(lock_key)
+            if owner is not None and owner != lock_id:
+                return 0
+            await redis_mock.set(lock_key, lock_id, px=int(px))
+            return 1
         if script == _RELEASE_LOCK_SCRIPT:
             lock_key, lock_id = keys_and_args
             owner = await redis_mock.get(lock_key)
