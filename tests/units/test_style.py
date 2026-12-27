@@ -517,6 +517,18 @@ def test_style_create_with_kwargs_keeps_source_style():
     )
 
 
+def test_style_create_from_breakpoints_with_kwargs():
+    """Named breakpoints are still replaced by their values when adding kwargs."""
+    shared = rx.breakpoints(sm="1px")
+
+    responsive = Style(shared, lg="2px")
+
+    assert shared == {"sm": "1px"}
+    assert str(LiteralVar.create(responsive)) == str(
+        LiteralVar.create({"48em": "1px", "80em": "2px"})
+    )
+
+
 def test_style_update_with_kwargs_keeps_source_style():
     """Updating from another Style and kwargs leaves its values and VarData unchanged."""
     blue_var = LiteralVar.create("blue")._replace(

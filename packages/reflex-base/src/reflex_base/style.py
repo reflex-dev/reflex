@@ -252,7 +252,11 @@ class Style(dict[str, Any]):
         """
         if kwargs:
             # Merge into a new dict: the caller may reuse the one it passed.
-            style_dict = {**(style_dict or {}), **kwargs}
+            merged = {**(style_dict or {}), **kwargs}
+            # `convert` replaces breakpoint names only in a `Breakpoints`.
+            style_dict = (
+                Breakpoints(merged) if isinstance(style_dict, Breakpoints) else merged
+            )
         if style_dict:
             style_dict, self._var_data = convert(style_dict)
         else:
