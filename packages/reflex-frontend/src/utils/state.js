@@ -2003,8 +2003,12 @@ export const connect = async (
     unloadHoldTimer = window.setTimeout(() => {
       unloadHoldTimer = window.setTimeout(onHoldTimeout, UNLOAD_HOLD_MS);
     });
+    // Disconnecting ends an initial session exchange, and the events it holds,
+    // frontend-only ones included, wait for the exchange of the next connection.
     connectAfterHold ||=
-      socket.current.wait_connect || retry_timer !== undefined;
+      socket.current.wait_connect ||
+      retry_timer !== undefined ||
+      Boolean(socket.current.waitingForInitialSession);
     if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
       socket.current.disconnect();

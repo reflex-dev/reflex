@@ -593,6 +593,51 @@ test("a page left while its connection waits for the session lock does not conne
   }
 });
 
+test("a page left during its initial session exchange runs the frontend events it held once the hold ends", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  localStorage.clear();
+  const answers = [];
+  vi.spyOn(window, "fetch").mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  sessionStorage.setItem("token", "tab");
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  const connectWithCredential = async () => {
+    socket.connected = true;
+    // Socket.IO delivers the buffered credential before "connect".
+    void socket.trigger("session_token", "credential");
+    await act(async () => socket.trigger("connect"));
+  };
+  await connectWithCredential();
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    const ran = vi.fn();
+    await act(async () => {
+      loop.addEvents([
+        { name: "_call_function", payload: { function: ran, callback: null } },
+      ]);
+    });
+    expect(ran).not.toHaveBeenCalled();
+
+    socket.connect.mockClear();
+    await act(async () => vi.advanceTimersByTime(10000));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    await connectWithCredential();
+    await act(async () => {
+      answers.at(-1)(
+        Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" }),
+      );
+    });
+    expect(ran).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(
