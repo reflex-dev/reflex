@@ -119,6 +119,7 @@ def test_zip_app_ssr_excludes_only_top_level_source_dirs(
         "components/reflex/chakra.js",
         "backend/bundled_libraries.json",
         "public/favicon.ico",
+        "reflex.build-cache/current/build/server/index.js",
     ]
     for name in kept + excluded:
         (web_dir / name).parent.mkdir(parents=True, exist_ok=True)

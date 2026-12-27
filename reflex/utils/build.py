@@ -221,6 +221,7 @@ def zip_app(
                         "components",
                         constants.Dirs.BACKEND,
                         constants.Dirs.PUBLIC,
+                        build_cache._CACHE_DIR,
                     )
                 },
                 exclude_venv_directories=False,
