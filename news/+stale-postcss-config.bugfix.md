@@ -1,0 +1,1 @@
+Removing `TailwindV3Plugin` or `TailwindV4Plugin` from `rxconfig.py` no longer leaves a `.web/postcss.config.js` that loads the uninstalled Tailwind package and breaks `reflex run` and `reflex export`.
