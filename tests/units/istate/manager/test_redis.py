@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import enum
 import gc
+import logging
 import os
 import time
 import uuid
@@ -24,9 +25,11 @@ from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
+from reflex.istate.manager import redis as redis_manager
 from reflex.istate.manager.redis import (
     _ACQUIRE_LOCK_SCRIPT,
     _RELEASE_LOCK_SCRIPT,
+    LEASE_BREAK_FAILED_MESSAGE,
     RedisPubSubMessage,
     StateManagerRedis,
     _CachedStateLock,
@@ -3489,6 +3492,64 @@ async def test_contention_notice_during_the_count_is_counted_again(
         assert lease.cancelling()
         assert manager._lease_breaks == {}
         assert manager._lease_break_rechecks == set()
+    finally:
+        lease.cancel()
+        await asyncio.gather(lease, return_exceptions=True)
+        await manager.close()
+
+
+async def test_lease_break_that_cannot_count_the_contenders_is_logged_and_forgotten(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A contender count that cannot reach Redis fails only its own lease break.
+
+    The listener goes on, the failure is logged with the token in its extra,
+    and the next contention notice starts a new break.
+
+    Args:
+        monkeypatch: Makes the first count fail.
+        caplog: Captures the failure log.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    lease = asyncio.create_task(asyncio.Event().wait())
+    manager._local_leases["token"] = lease
+    manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+    await manager.redis.sadd(b"token_lock_waiters", "other-instance")
+    n_lock_contenders = manager._n_lock_contenders
+    error = RedisConnectionError("unreachable")
+    counts = []
+
+    async def unreachable_once(lock_key: bytes) -> int:
+        counts.append(lock_key)
+        if len(counts) == 1:
+            raise error
+        return await n_lock_contenders(lock_key)
+
+    monkeypatch.setattr(manager, "_n_lock_contenders", unreachable_once)
+    try:
+        with caplog.at_level(logging.ERROR, logger=redis_manager.__name__):
+            await manager._handle_lock_contention(_CONTENTION_NOTICE)
+            await asyncio.gather(
+                *manager._lease_breaks.values(), return_exceptions=True
+            )
+        assert [
+            (
+                r.levelno,
+                r.getMessage(),
+                r.exc_info and r.exc_info[1],
+                r.__dict__["token"],
+            )
+            for r in caplog.records
+            if r.name == redis_manager.__name__
+        ] == [(logging.ERROR, LEASE_BREAK_FAILED_MESSAGE, error, "token")]
+        assert not lease.cancelling()
+        assert manager._lease_breaks == {}
+
+        await _notify_contention(manager)
+
+        assert counts == [b"token_lock", b"token_lock"]
+        assert lease.cancelling()
     finally:
         lease.cancel()
         await asyncio.gather(lease, return_exceptions=True)
