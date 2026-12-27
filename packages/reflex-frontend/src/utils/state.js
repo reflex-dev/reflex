@@ -1885,6 +1885,9 @@ export const connect = async (
           return;
         }
         current.auth = bootAuth(firstConnect);
+        // A cancelled attempt leaves what it received before "connect", which
+        // would be delivered as if it came from this one.
+        current.receiveBuffer = [];
         current.connect();
       };
       const key = sessionStorageKey();

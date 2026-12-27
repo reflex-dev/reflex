@@ -663,6 +663,22 @@ test("a page left during its initial session exchange runs the frontend events i
   await loop.unmount();
 });
 
+test("a connection cancelled by beforeunload leaves no session credential to the next one", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  disconnectLikeSocketIo(socket);
+  // Socket.IO keeps what arrives before "connect" here, also over a disconnect,
+  // and delivers it on the next one.
+  socket.receiveBuffer = [["session_token", "cancelled"]];
+
+  window.dispatchEvent(new Event("beforeunload"));
+  click();
+  expect(socket.connect).toHaveBeenCalledTimes(2);
+  expect(socket.receiveBuffer).toEqual([]);
+  await loop.unmount();
+});
+
 test("a page offline for a hydrate over the server limit stays offline after a navigation that kept it", async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
