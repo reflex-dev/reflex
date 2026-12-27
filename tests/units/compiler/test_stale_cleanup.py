@@ -248,3 +248,22 @@ def test_sitemap_written_before_a_failed_write_is_pruned_after_a_move(
     with compiler_utils.sitemap_outputs([SitemapPlugin(path="new.xml")]):
         (public / "new.xml").write_text("generated")
     assert sorted(path.name for path in public.iterdir()) == ["new.xml"]
+
+
+def test_failed_compile_keeps_its_error_when_the_sitemap_manifest_fails(
+    fake_web_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A manifest that cannot be written does not replace the compile's error."""
+
+    def write_file_manifest(*_: object) -> None:
+        msg = "no space left for the manifest"
+        raise OSError(msg)
+
+    monkeypatch.setattr(compiler_utils, "_write_file_manifest", write_file_manifest)
+    error = RuntimeError("a post-compile hook failed")
+    with (
+        pytest.raises(RuntimeError) as raised,
+        compiler_utils.sitemap_outputs([SitemapPlugin(path="sitemap.xml")]),
+    ):
+        raise error
+    assert raised.value is error
