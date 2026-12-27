@@ -1368,12 +1368,16 @@ export const applyEvent = async (event, socket, navigate, params) => {
 
   // Send the event to the server.
   if (socket) {
+    const route = isPageLoad(event) ? startPageLoad(socket, params) : undefined;
+    if (!route) {
+      socket.backendRoute = routeKey(locationRef.current ?? window.location);
+    }
     const routed_event = withRouterData(
       event.name === SYNC_LOCAL_STORAGE
         ? syncLocalStorageEvent(event.payload)
         : event,
       params,
-      event.name === app.on_load_internal_event ? liveRoute(params) : undefined,
+      route,
     );
     const stream = event[RESULT_STREAM];
     if (stream !== undefined) {
@@ -1447,6 +1451,35 @@ const liveRoute = (params) => {
 };
 
 const routeKey = (location) => location.pathname + (location.search ?? "");
+
+/** Whether two router locations are the same history entry at the same URL. */
+const isSameLocation = (a, b) =>
+  a.key === b.key && a.hash === b.hash && routeKey(a) === routeKey(b);
+
+/** Whether an event runs the on_load handlers of the route it carries. */
+const isPageLoad = (event) =>
+  event.name === app.on_load_internal_event ||
+  event.name === `${app.state_name}.hydrate_and_load`;
+
+/**
+ * Take the live route for a page load about to be sent.
+ *
+ * A route React has yet to commit is kept as the socket's pending load, so the
+ * commit does not load it again.
+ * @param socket The socket that sends the load.
+ * @param params The committed params and optional data router.
+ * @returns The live route.
+ */
+const startPageLoad = (socket, params) => {
+  const route = liveRoute(params);
+  const committed = locationRef.current;
+  socket.backendRoute = routeKey(route.location);
+  socket.pendingLoad =
+    committed && !isSameLocation(route.location, committed)
+      ? socket.backendRoute
+      : undefined;
+  return route;
+};
 
 /**
  * Fill in the event's router data from the current location, if missing.
@@ -1765,19 +1798,13 @@ export const connect = async (
   // endpoint, which only the browser knows once getBackendURL has swapped in
   // the page's host.
   const bootAuth = (first) => (callback) => {
-    const route = liveRoute(params);
+    const route = startPageLoad(currentSocket, params);
     const boot_event = withRouterData(
       app.initialEvents(first)[0],
       params,
       route,
     );
     bootRoute = currentRouteKey(route.location);
-    // Only a navigation still awaiting commit can queue a duplicate load.
-    const target = routeKey(route.location);
-    currentSocket.pendingHydrate =
-      locationRef.current && target !== routeKey(locationRef.current)
-        ? target
-        : undefined;
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -2785,21 +2812,28 @@ export const useEventLoop = (
   });
 
   // The initial location is already in prevLocationRef. Back can restore
-  // that same object before React commits an intermediate navigation, so
-  // also observe the new route match and reconcile any in-flight hydrate.
+  // that same entry before React commits an intermediate navigation, so
+  // also observe the new route match and reconcile any load already sent.
   useEffect(() => {
-    const pending = socket.current?.pendingHydrate;
-    if (
-      pending &&
-      routeKey(liveRoute(params).location) !== routeKey(location)
-    ) {
+    const previous = prevLocationRef.current;
+    const pending = socket.current?.pendingLoad;
+    if (pending && !isSameLocation(liveRoute(params).location, location)) {
       return;
     }
-    if (!pending && location === prevLocationRef.current) return;
-    if (socket.current) socket.current.pendingHydrate = undefined;
+    if (!pending && isSameLocation(location, previous)) return;
+    prevLocationRef.current = location;
+    if (socket.current) socket.current.pendingLoad = undefined;
     if (pending === routeKey(location)) {
-      // CONNECT already ran on_load, even if the hash or history key changed.
-      prevLocationRef.current = location;
+      // Its on_load already ran, even if the hash or history key changed.
+      if (socket.current.backendRoute !== pending) {
+        // An event sent after the load, such as the old page's on_unmount, took
+        // the backend back to the old route: any event sent now corrects it.
+        addEvents([
+          ReflexEvent(`${app.state_name}.${UPDATE_VARS_INTERNAL}`, {
+            vars: {},
+          }),
+        ]);
+      }
       return;
     }
     if (location.state?.fromNotFound) {
@@ -2810,7 +2844,7 @@ export const useEventLoop = (
     if (
       !pending &&
       location.hash &&
-      routeKey(location) === routeKey(prevLocationRef.current)
+      routeKey(location) === routeKey(previous)
     ) {
       return;
     }
@@ -2823,9 +2857,6 @@ export const useEventLoop = (
 
     // Equivalent to routeChangeComplete - runs after navigation completes
     addEvents(app.onLoadInternalEvent());
-
-    // Update the ref
-    prevLocationRef.current = location;
   }, [location, paramsR, params, dispatch, addEvents]);
 
   return [addEvents, connectErrors];

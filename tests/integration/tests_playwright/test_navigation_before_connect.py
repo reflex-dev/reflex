@@ -9,6 +9,8 @@ from reflex.testing import AppHarness
 
 # Keeps the event socket CONNECTING, as the page sees it, until released. Its
 # first message is the Engine.IO handshake, which comes after the open event.
+# With window.__passHandshake set, both get through and the page sends its
+# CONNECT packet: what is held then starts with the acknowledgement.
 # page.route_web_socket can only connect a held socket from the test, too late
 # to land between a navigation and its render.
 HOLD_EVENT_SOCKETS = """
@@ -30,9 +32,12 @@ HOLD_EVENT_SOCKETS = """
         return;
       }
       let holding = true;
+      let passing = window.__passHandshake === true;
       const queued = [];
       const hold = (event) => {
-        if (holding) {
+        if (passing) {
+          passing = event.type !== "message";
+        } else if (holding) {
           event.stopImmediatePropagation();
           queued.push(event);
           if (event.type === "message") {
@@ -44,7 +49,7 @@ HOLD_EVENT_SOCKETS = """
       this.addEventListener("message", hold);
       Object.defineProperty(this, "readyState", {
         get: () =>
-          holding
+          holding && !window.__passHandshake
             ? NativeWebSocket.CONNECTING
             : Reflect.get(NativeWebSocket.prototype, "readyState", this),
       });
@@ -70,6 +75,7 @@ def NavigationBeforeConnectApp():
 
     class NavigationState(rx.State):
         loads: list[str] = []
+        left_slow: bool = False
 
         @rx.event
         def slow_load(self):
@@ -85,42 +91,91 @@ def NavigationBeforeConnectApp():
             self.loads.append(f"post {self.pid}")  # pyright: ignore[reportAttributeAccessIssue]
 
         @rx.event
+        def leave_slow(self):
+            self.left_slow = True
+
+        @rx.event
         def done(self):
             self.loads.append("done")
 
     app = rx.App()
 
-    def page_content():
+    def page_content(**props):
         return rx.vstack(
             rx.vstack(
                 rx.foreach(NavigationState.loads, lambda item: rx.text(item)),
                 id="loads",
             ),
+            rx.text(rx.State.router.url.path, id="backend-path"),
+            rx.text(rx.cond(NavigationState.left_slow, "yes", "no"), id="left-slow"),
             rx.link("Other", href="/other", id="other-link"),
+            rx.link("Post 1", href="/post/1"),
             rx.link("Post 2", href="/post/2"),
+            rx.button("Clear storage", on_click=rx.clear_local_storage(), id="clear"),
             rx.button("Done", on_click=NavigationState.done),
+            **props,
         )
 
-    app.add_page(page_content, route="/slow", on_load=NavigationState.slow_load)
-    app.add_page(page_content, route="/other", on_load=NavigationState.other_load)
+    app.add_page(
+        page_content(on_unmount=NavigationState.leave_slow),
+        route="/slow",
+        on_load=NavigationState.slow_load,
+    )
+    app.add_page(
+        page_content(id="other-page"),
+        route="/other",
+        on_load=NavigationState.other_load,
+    )
     app.add_page(page_content, route="/post/[pid]", on_load=NavigationState.post_load)
     app.add_page(page_content, route="/hijack")
 
 
-# React Router pushes the URL and takes the new location in one synchronous
-# block; React renders the route in a transition after that. A socket event is
-# a task, so the earliest it can land is a microtask queued by the push.
-RELEASE_AFTER_PUSH = """
+# React Router pushes the URL (replaces it for a link to the current page) and
+# takes the new location in one synchronous block; React renders the route in a
+# transition after that. A socket event is a task, so the earliest it can land
+# is a microtask queued by the push.
+RUN_AFTER_PUSH = """
 (() => {
-  const push = history.pushState.bind(history);
-  history.pushState = (...args) => {
-    push(...args);
-    if (window.__releaseOnPush) {
-      window.__releaseOnPush = false;
-      queueMicrotask(() => {
-        window.__released = window.__releaseEventSockets();
-      });
+  for (const method of ["pushState", "replaceState"]) {
+    const update = history[method].bind(history);
+    history[method] = (...args) => {
+      update(...args);
+      const run = window.__afterPush;
+      if (run) {
+        window.__afterPush = undefined;
+        queueMicrotask(run);
+      }
+    };
+  }
+})();
+"""
+
+# A function, as evaluate would call one that the script merely returns.
+RELEASE_AFTER_NEXT_PUSH = """
+(holdRender) => {
+  window.__afterPush = () => {
+    if (holdRender) {
+      window.__holdRender();
     }
+    window.__released = window.__releaseEventSockets();
+  };
+}
+"""
+
+# React's scheduler runs a transition from a MessageChannel, and state updates
+# without it: holding its messages lets the backend answer before the commit.
+HOLD_RENDER = """
+(() => {
+  const post = MessagePort.prototype.postMessage;
+  const held = [];
+  window.__holdRender = () => {
+    MessagePort.prototype.postMessage = function (...args) {
+      held.push(() => post.apply(this, args));
+    };
+  };
+  window.__resumeRender = () => {
+    MessagePort.prototype.postMessage = post;
+    held.splice(0).forEach((resume) => resume());
   };
 })();
 """
@@ -180,11 +235,13 @@ def test_navigation_before_socket_connect_uses_current_route(
     expect(page.locator("body")).not_to_contain_text("slow")
 
 
+@pytest.mark.parametrize("answered_first", [False, True])
 @pytest.mark.parametrize(
     ("start", "link", "target", "loaded"),
     [
         ("/slow", "Other", "/other", "other"),
         ("/post/1", "Post 2", "/post/2", "post 2"),
+        ("/post/1", "Post 1", "/post/1", "post 1"),
     ],
 )
 def test_socket_opening_before_navigation_renders_loads_new_route(
@@ -194,26 +251,84 @@ def test_socket_opening_before_navigation_renders_loads_new_route(
     link: str,
     target: str,
     loaded: str,
+    answered_first: bool,
 ):
     """A socket that opens before React renders a navigation loads its route once."""
     assert navigation_before_connect_app.frontend_url is not None
     frontend_url = navigation_before_connect_app.frontend_url.rstrip("/")
     page.add_init_script(HOLD_EVENT_SOCKETS)
-    page.add_init_script(RELEASE_AFTER_PUSH)
+    page.add_init_script(RUN_AFTER_PUSH)
+    page.add_init_script(HOLD_RENDER)
 
     page.goto(f"{frontend_url}{start}")
     expect(page.get_by_role("link", name=link)).to_be_visible()
     # A tab without a session cookie opens its socket after the page mounts.
     # Once the handshake is held, the release sends the CONNECT packet at once.
     page.wait_for_function("window.__heldEventMessages() > 0", timeout=60000)
-    page.evaluate("window.__releaseOnPush = true")
+    page.evaluate(RELEASE_AFTER_NEXT_PUSH, answered_first)
     page.get_by_role("link", name=link).click()
     page.wait_for_function("window.__released !== undefined")
     assert page.evaluate("window.__released") == 1
 
     loads = page.locator("#loads > p")
     expect(loads).to_have_text([loaded])
+    if answered_first:
+        # Shown by the old page: the new one has yet to render.
+        page.evaluate("window.__resumeRender()")
+    if start == "/slow":
+        # The unmount event carries /slow, and runs after the new page's hydrate.
+        expect(page.locator("#left-slow")).to_have_text("yes")
+    expect(page.locator("#backend-path")).to_have_text(target)
     # A client's events run in order, so a second on_load would come first.
     page.get_by_role("button", name="Done").click()
     expect(loads).to_have_text([loaded, "done"])
     expect(page).to_have_url(f"{frontend_url}{target}")
+
+
+def test_on_load_queued_before_connect_runs_once_during_next_navigation(
+    navigation_before_connect_app: AppHarness, page: Page
+):
+    """A queued on_load sent while the next page renders is not repeated for it."""
+    assert navigation_before_connect_app.frontend_url is not None
+    frontend_url = navigation_before_connect_app.frontend_url.rstrip("/")
+    page.add_init_script("window.__passHandshake = true")
+    page.add_init_script(HOLD_EVENT_SOCKETS)
+    page.add_init_script(RUN_AFTER_PUSH)
+
+    page.goto(f"{frontend_url}/post/1")
+    # The CONNECT packet hydrated /post/1, and its acknowledgement is held.
+    page.wait_for_function("window.__heldEventMessages() > 0", timeout=60000)
+    page.get_by_role("link", name="Other").click()
+    expect(page.locator("#other-page")).to_be_visible()
+    page.evaluate(RELEASE_AFTER_NEXT_PUSH, False)
+    page.get_by_role("link", name="Post 2").click()
+    page.wait_for_function("window.__released !== undefined")
+    assert page.evaluate("window.__released") == 1
+
+    loads = page.locator("#loads > p")
+    expect(loads).to_have_text(["post 1", "post 2"])
+    page.get_by_role("button", name="Done").click()
+    expect(loads).to_have_text(["post 1", "post 2", "done"])
+    expect(page.locator("#backend-path")).to_have_text("/post/2")
+
+
+def test_clearing_storage_before_navigation_renders_loads_new_route(
+    navigation_before_connect_app: AppHarness, page: Page
+):
+    """A storage clear during a navigation rehydrates the new page, once."""
+    assert navigation_before_connect_app.frontend_url is not None
+    frontend_url = navigation_before_connect_app.frontend_url.rstrip("/")
+    page.add_init_script(RUN_AFTER_PUSH)
+
+    page.goto(f"{frontend_url}/post/1")
+    loads = page.locator("#loads > p")
+    expect(loads).to_have_text(["post 1"])
+    page.evaluate(
+        "() => { window.__afterPush = () => document.getElementById('clear').click(); }"
+    )
+    page.get_by_role("link", name="Other").click()
+
+    expect(page.locator("#backend-path")).to_have_text("/other")
+    expect(loads).to_have_text(["post 1", "other"])
+    page.get_by_role("button", name="Done").click()
+    expect(loads).to_have_text(["post 1", "other", "done"])
