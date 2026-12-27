@@ -1785,3 +1785,39 @@ def test_only_a_mapping_of_dataclasses_reads_grouped_variables(
 
     assert env_var_instance.is_set() is (expected is not None)
     assert env_var_instance.get() == expected
+
+
+@dataclasses.dataclass
+class _Ranked:
+    """A group dataclass whose fields are enums."""
+
+    mixed: _Mixed
+    levels: list[_Level] = dataclasses.field(default_factory=list)
+
+
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_fields_read_and_write_enum_members_like_plain_variables():
+    """A field reads an enum member by name and writes a member its value cannot name by name."""
+    env_var_instance = EnvVar("TEST_CLIENTS", {}, dict[str, _Ranked])
+    os.environ.update({
+        "TEST_CLIENTS__POS__MIXED": "int",
+        "TEST_CLIENTS__POS__LEVELS": "high:LOW:2",
+    })
+
+    assert env_var_instance.get() == {
+        "pos": _Ranked(mixed=_Mixed.INT, levels=[_Level.HIGH, _Level.LOW, _Level.HIGH])
+    }
+
+    value = {
+        "pos": _Ranked(mixed=_Mixed.INT, levels=[_Level.LOW]),
+        "my_app": _Ranked(mixed=_Mixed.TEXT),
+    }
+    env_var_instance.set(value)
+
+    assert _test_clients_environ() == {
+        "TEST_CLIENTS__POS__MIXED": "INT",
+        "TEST_CLIENTS__POS__LEVELS": "1",
+        "TEST_CLIENTS__MY_APP__MIXED": "1",
+        "TEST_CLIENTS__MY_APP__LEVELS": "",
+    }
+    assert env_var_instance.get() == value
