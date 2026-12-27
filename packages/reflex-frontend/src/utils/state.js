@@ -1470,8 +1470,11 @@ const withRouterData = (event, params, route = undefined) => {
     // mirrored location there.
     // During a transition an unmount belongs entirely to the old page.
     const next = params.router?.state.location;
-    const transitioning = !route && next &&
-      (next.search !== loc.search || next.hash !== loc.hash ||
+    const transitioning =
+      !route &&
+      next &&
+      (next.search !== loc.search ||
+        next.hash !== loc.hash ||
         stripBasename(next.pathname, params.router.basename) !== loc.pathname);
     const liveLoc = env.MOUNT_TARGET || transitioning ? loc : window.location;
     const search = liveLoc.search ?? "";
@@ -1763,7 +1766,11 @@ export const connect = async (
   // the page's host.
   const bootAuth = (first) => (callback) => {
     const route = liveRoute(params);
-    const boot_event = withRouterData(app.initialEvents(first)[0], params, route);
+    const boot_event = withRouterData(
+      app.initialEvents(first)[0],
+      params,
+      route,
+    );
     bootRoute = currentRouteKey(route.location);
     // Only a navigation still awaiting commit can queue a duplicate load.
     const target = routeKey(route.location);
@@ -2782,7 +2789,10 @@ export const useEventLoop = (
   // also observe the new route match and reconcile any in-flight hydrate.
   useEffect(() => {
     const pending = socket.current?.pendingHydrate;
-    if (pending && routeKey(liveRoute(params).location) !== routeKey(location)) {
+    if (
+      pending &&
+      routeKey(liveRoute(params).location) !== routeKey(location)
+    ) {
       return;
     }
     if (!pending && location === prevLocationRef.current) return;
