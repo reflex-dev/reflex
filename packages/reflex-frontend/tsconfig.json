@@ -28,7 +28,7 @@
     "src/utils",
     "src/components",
     "types",
-    "../reflex-feedback/src/reflex_feedback/feedback.js"
+    "../reflex-feedback/src/reflex_feedback/*.js"
   ],
   // Left unchecked, each because it imports something this package cannot
   // install or does not contain:

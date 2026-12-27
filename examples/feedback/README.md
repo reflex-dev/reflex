@@ -3,11 +3,21 @@
 An app that uses `FeedbackPlugin`, from the `reflex-feedback` add-on, to
 collect feedback. The plugin adds a **Feedback** button to the corner of every
 page. The button records the current tab, with the user's microphone if they
-allow it. While recording, a toolbar at the bottom of the page offers **Add
-comment**, which draws a box over part of the page with a note attached, and
-**Stop**, which sends the recording. The toolbar counts down to a time limit
-(10 minutes by default), when the recording stops and is sent on its own. The
-recording keeps going as the user moves between pages.
+allow it.
+
+Drag **Feedback** to move it. Choose **Add comment** and drag over an area to
+write a note. After **Save** or **Cancel**, drag again to mark another area.
+Press **Esc** or choose **Add comment** again to interact with the page.
+Outside drawing mode, press **Esc** to minimize the toolbar. Choose **×**
+and confirm **Discard** to delete the recording and notes without sending
+them. **Keep** returns to
+the previous recording or paused state.
+
+**Pause recording** keeps tab sharing connected until you resume.
+**Stop & send** submits the recording.
+The recording continues across pages and sends automatically at the time
+limit (10 minutes by default). The toolbar shows a countdown for the final
+30 seconds.
 
 Reloading the page ends the browser's recording of the tab, so the browser asks
 before the page reloads. If the user reloads anyway, the recording is kept: the
@@ -16,11 +26,11 @@ submission, to send it as it is, or to discard it. The recording belongs to its
 tab: a copy of the tab does not offer it while the original is open.
 
 The toolbar's microphone button shows whether the user can be heard. When the
-microphone is blocked or unavailable, the button reads **Muted**, explains why
-on hover, and asks for the microphone again when clicked. Once the microphone
-is on, the button mutes and unmutes it. If the browser cannot record the tab's
-sound, the toolbar offers to record without it. If the browser cannot record
-at all, the toolbar says why.
+microphone is blocked or unavailable, the button shows a muted microphone,
+explains why on hover, and requests access again when clicked. Once the
+microphone is on, the button mutes and unmutes it. If the browser cannot
+record the tab's sound, the toolbar offers to record without it. If the
+browser cannot record at all, the toolbar says why.
 
 When the user finishes adding or editing a comment, the plugin captures a frame
 of the recording that shows the box and the note. The frame is sent with the

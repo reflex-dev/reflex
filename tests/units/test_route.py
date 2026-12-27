@@ -81,9 +81,9 @@ def app():
 def test_check_routes_conflict_invalid(
     mocker: MockerFixture, app: App, route1: str, route2: str
 ):
-    mocker.patch.object(app, "_pages", {route1: []})
+    mocker.patch.object(app, "_unevaluated_pages", {route1: [], route2: []})
     with pytest.raises(ValueError):
-        app._check_routes_conflict(route2)
+        app._check_routes_conflict()
 
 
 @pytest.mark.parametrize(
@@ -105,6 +105,12 @@ def test_check_routes_conflict_invalid(
         ("/posts/[slug]/info/[[...splat]]", "/posts/[slug]/info1/[[...splat]]"),
         ("/posts/[slug]/info/[...slug1]", "/posts/[slug]/info1/[...slug1]"),
         ("/posts/[slug]/info/[...slug1]", "/posts/[slug]/info1/[...slug2]"),
+        ("Foo", "foo/bar"),
+        ("posts/__SINGLE_SEGMENT__", "posts/__single_segment__"),
+        ("foo/[id]", "foo"),
+        ("Index", "index"),
+        ("index", "Index"),
+        ("posts/__single_segment__", "posts/[id]"),
         # static siblings of dynamic segments are legal (static wins in React Router)
         ("/posts/[slug]", "/posts/all/[x]"),
         ("/posts/all/[x]", "/posts/[slug]"),
@@ -113,9 +119,9 @@ def test_check_routes_conflict_invalid(
     ],
 )
 def test_check_routes_conflict_valid(mocker: MockerFixture, app, route1, route2):
-    mocker.patch.object(app, "_pages", {route1: []})
+    mocker.patch.object(app, "_unevaluated_pages", {route1: [], route2: []})
     # test that running this does not throw an error.
-    app._check_routes_conflict(route2)
+    app._check_routes_conflict()
 
 
 @pytest.mark.parametrize(
@@ -133,6 +139,24 @@ def test_get_router_splat_catchall(path: str, expected: str | None):
     # the route and its descendants but not paths that merely share the prefix.
     router = get_router(["posts/[[...splat]]"])
     assert router(path) == expected
+
+
+@pytest.mark.parametrize(
+    ("route", "path", "expected"),
+    [
+        ("[id]", "/", None),
+        ("posts/[id]", "/posts/42", "posts/[id]"),
+        ("posts/[id]", "/posts/42/", "posts/[id]"),
+        ("posts/[id]", "/posts", None),
+        ("posts/[id]", "/posts/", None),
+        ("posts/[id]/edit", "/posts//edit", None),
+        ("posts/[[id]]", "/posts", "posts/[[id]]"),
+    ],
+)
+def test_get_router_single_segment_requires_a_value(
+    route: str, path: str, expected: str | None
+):
+    assert get_router([route])(path) == expected
 
 
 @pytest.mark.parametrize(

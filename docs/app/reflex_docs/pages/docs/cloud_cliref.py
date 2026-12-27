@@ -350,7 +350,7 @@ categories = {
     ),
     "providers": prefix(
         REFLEX_CLOUD_PREFIX + " providers",
-        ["status", "list"],
+        ["status", "list", "connections"],
     ),
     "projects": prefix(
         REFLEX_CLOUD_PREFIX + " project",
@@ -506,5 +506,5 @@ for module_name, module_value in modules.items():
     # Keep the short sidebar/nav label (e.g. "Deploy"), but emit a descriptive
     # HTML <title> for SEO.
     page_data.title = title
-    page_data.seo_title = f"{title} · Reflex Cloud CLI Reference · Reflex Docs"
+    page_data.seo_title = f"{title} · Reflex CLI Reference · Reflex Docs"
     pages.append(page_data)

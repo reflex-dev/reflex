@@ -18,6 +18,7 @@ from unittest.mock import Mock
 import pytest
 
 from reflex import constants
+from reflex.testing import AppHarness
 from reflex.utils import frontend_skeleton, path_ops
 from reflex.utils.path_ops import update_directory_tree, write_file
 
@@ -698,11 +699,11 @@ def test_file_lock_releases_after_body_error(tmp_path: Path):
     target = tmp_path / "reflex.json"
     with pytest.raises(OSError, match="body error"), path_ops.file_lock(target):
         _assert_json_lock_held(target)
-        assert target.resolve() in path_ops._held_locks.paths
+        assert path_ops._held_locks.paths == {target.resolve(): True}
         msg = "body error"
         raise OSError(msg)
 
-    assert path_ops._held_locks.paths == set()
+    assert path_ops._held_locks.paths == {}
     path_ops.update_json_file(target, {"after_error": True})
     assert json.loads(target.read_text(encoding="utf-8")) == {"after_error": True}
 
@@ -737,6 +738,31 @@ def test_file_lock_serializes_processes_and_reenters_in_thread(tmp_path: Path):
         if child.pid is not None:
             _join_process(child)
     assert child.exitcode == 0
+
+
+def test_holds_lock_reports_whether_the_lock_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """holds_lock is true only inside a block that took the lock, nested or not."""
+    assert not path_ops.holds_lock(tmp_path)
+    with path_ops.file_lock(tmp_path) as outer, path_ops.file_lock(tmp_path) as inner:
+        assert outer == inner == tmp_path.resolve()
+        assert path_ops.holds_lock(tmp_path)
+        assert not path_ops.holds_lock(tmp_path / "other")
+    assert not path_ops.holds_lock(tmp_path)
+
+    def lock_file(*args):
+        """Simulate an unavailable OS lock."""
+        raise OSError(errno.EACCES, "lock is unavailable")
+
+    if sys.platform == "win32":
+        monkeypatch.setattr(msvcrt, "locking", lock_file)
+    else:
+        monkeypatch.setattr(fcntl, "flock", lock_file)
+    with path_ops.file_lock(tmp_path) as outer, path_ops.file_lock(tmp_path):
+        assert outer == tmp_path.resolve()
+        assert not path_ops.holds_lock(tmp_path)
+    assert path_ops._held_locks.paths == {}
 
 
 def test_file_lock_other_thread_waits(tmp_path: Path):
@@ -934,6 +960,63 @@ def test_write_file_updates_changed_file(tmp_path: Path) -> None:
     write_file(path, "before")
     write_file(path, "after")
     assert path.read_text(encoding="utf-8") == "after"
+
+
+def test_try_lock_marks_a_holder_until_it_closes(tmp_path: Path):
+    """A lock taken without waiting is visible to others until released."""
+    lock = tmp_path / "owner.lock"
+    assert path_ops.is_locked(lock) is False
+    descriptor = path_ops.try_lock(lock)
+    assert descriptor is not None
+    try:
+        assert path_ops.is_locked(lock) is True
+        assert path_ops.try_lock(lock) is None
+    finally:
+        os.close(descriptor)
+    assert path_ops.is_locked(lock) is False
+
+
+def test_lock_is_released_when_its_holder_is_killed(tmp_path: Path):
+    """A killed holder cannot leave a lock behind, unlike a pid file."""
+    lock = tmp_path / "owner.lock"
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import time\n"
+                "from pathlib import Path\n"
+                "from reflex.utils import path_ops\n"
+                f"assert path_ops.try_lock(Path({str(lock)!r})) is not None\n"
+                "print('held', flush=True)\n"
+                "time.sleep(60)\n"
+            ),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "held"
+        assert path_ops.is_locked(lock) is True
+    finally:
+        holder.kill()
+        holder.wait()
+    # Windows can release byte-range locks asynchronously after process exit.
+    assert AppHarness._poll_for(lambda: not path_ops.is_locked(lock), timeout=5)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX flock")
+def test_unsupported_file_locks_have_no_holder(tmp_path: Path, monkeypatch):
+    """A file system that cannot lock files reports no holder, not a held lock."""
+    path = tmp_path / "owner.lock"
+    path.touch()
+    monkeypatch.setattr(
+        fcntl, "flock", Mock(side_effect=OSError(errno.ENOLCK, "No locks available"))
+    )
+    assert path_ops.is_locked(path) is False
+    with pytest.raises(OSError, match="No locks available"):
+        path_ops.try_lock(path)
 
 
 def test_update_directory_tree_reports_only_copied_files(tmp_path: Path) -> None:

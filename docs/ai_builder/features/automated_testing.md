@@ -1,53 +1,47 @@
 # Testing
 
-Reflex Build can generate and run tests from plain-language descriptions. Use tests to verify important app behavior after generation and before sharing or deploying.
-
-```python exec
-import reflex as rx
-```
+Reflex can generate and run tests from plain-language descriptions. Use tests to verify important app behavior after generation and before sharing or deploying.
 
 ## Create a Test
 
-1. Select **Testing** in the app workspace navigation.
-2. Select **Add Test**.
-3. Choose a test type:
-   - **Unit test** for isolated state, calculations, validation, and other logic.
-   - **Browser test** for user workflows that interact with the rendered app.
-4. Describe the behavior and expected result in plain language.
-5. Select **Generate**, review the generated test, and run it.
+1. In the thread workspace, select **+** and open **Tests** for the thread's own app.
+2. Under **No tests yet**, choose **Unit test** to test Python logic or **Browser test** to exercise the running app. If the app already has tests, select **Add test** first.
+3. Describe the starting state, the action to take, and the expected result.
+4. Select **Generate**, review the generated test, and run it.
 
-For example:
+````md guide-frame 890
+![When there are no tests yet, choose Unit test or Browser test to get started.](/docs/platform-guides/editor-tests.png)
 
-```text
-Open the sign-in page, submit an invalid email, and verify that the form shows
-an error without navigating. Then enter valid credentials and verify that the
-dashboard opens.
+Choose Browser test to check a user action or Unit test to check a function.
+````
+
+For example, test the filters from the [employee dashboard tutorial](/docs/ai/overview/tutorial/).
+
+```text prompt copy-only
+Open the employee dashboard and count the rows. Select a department and verify that every visible row belongs to it. Clear the filters and verify that the original row count returns.
 ```
 
 ## Run and Review Tests
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/testing_browser.webp",
-    alt="Passing tests in the Reflex Build Testing panel",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+To include your own unit tests, place files named `test_*.py` in the app's `tests/` folder. They appear alongside generated tests.
 
-The Testing panel lets you search existing tests, run an individual test, or use **Run All**. Review the status and output of a failed test before asking the agent to change the app.
+In **Tests**, search existing tests, run an individual test, or select **Run all**. Open **Details** for the result. Browser tests can include **Playback** and a **Report**. For a failing unit test, inspect **Errors** and its source file. Choose **Fix** when you want the agent to address a failure. Test generation and test runs may have to wait for an active build to finish.
 
-A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Check the tested workflow in **Preview** before deciding which one to change.
+A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Repeat the same steps in **Preview** before deciding what to change.
+
+## Test another app
+
+For an additional app, open **+** and select that app's **Tests** view. Choose **Run unit tests** and use **Fix failed** to ask the agent to address failures. If the app has no tests, ask the agent to add some. Browser tests are listed here, but you must open a thread for that app to run them.
 
 ## What to Test
 
-Prioritize behavior that would block a user:
+Start with tasks that would block a user if they broke.
 
 - Navigation and authentication.
 - Forms, validation, and submission.
-- Create, edit, and delete workflows.
+- Creating, editing, and deleting records.
 - Filters and search.
 - Data loading, empty states, and error states.
 - Integrations and other external-service boundaries.
 
-Keep each test focused on one workflow. Small tests are easier to understand and maintain than one test that tries to cover the whole app.
+Keep each test focused on one task. Small tests are easier to understand and maintain than one test that tries to cover the whole app.

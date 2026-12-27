@@ -8,19 +8,20 @@ from reflex_docs.pages.docs_landing.views.link_item import link_item
 def self_hosting_section() -> rx.Component:
     return rx.el.section(
         section_heading(
-            "Self-Hosting", "Learn how to self-host your applications with Reflex."
+            "Self-Hosting",
+            "Run your app on your own infrastructure with Docker or Databricks Apps.",
         ),
         rx.el.div(
             link_item(
                 "ServerStack01Icon",
-                "Run Reflex App in Dockerized Environment",
+                "Run a Reflex App in Docker",
                 "Build and deploy Reflex apps in Docker containers.",
                 hosting_page.self_hosting.path,
             ),
             link_item(
                 "BrowserIcon",
-                "Deploy to Databricks and Snowflake",
-                "Integrate and deploy Reflex apps to Databricks or Snowflake.",
+                "Deploy to Databricks Apps",
+                "Serve the frontend and backend on the port Databricks assigns.",
                 hosting_page.databricks.path,
                 has_padding_left=True,
             ),

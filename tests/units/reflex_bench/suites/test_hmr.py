@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psutil
@@ -348,16 +349,20 @@ def test_every_wait_of_a_hook_shares_one_deadline(
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(hmr, "WAIT_S", 1.0)
+    elapsed = 0.0
+    monkeypatch.setattr(hmr, "time", SimpleNamespace(monotonic=lambda: elapsed))
     timeouts: list[tuple[str, float]] = []
 
     class SlowTab(FakeTab):
         def wait_quiet(self, seconds: float, timeout: float) -> None:
+            nonlocal elapsed
             timeouts.append(("wait_quiet", timeout))
-            time.sleep(0.3)
+            elapsed += 0.375
 
         def poll_mark(self, id: str, timeout: float) -> dict[str, Any] | None:
+            nonlocal elapsed
             timeouts.append(("poll_mark", timeout))
-            time.sleep(0.3)
+            elapsed += 0.125
             return super().poll_mark(id, timeout)
 
     monkeypatch.setattr(FakeBrowser, "tab_class", SlowTab)
@@ -367,12 +372,11 @@ def test_every_wait_of_a_hook_shares_one_deadline(
     bench.sample(ctx)
     timeouts.clear()
     bench.conclude(ctx)
-    assert [name for name, _ in timeouts] == ["wait_quiet", "poll_mark", "wait_quiet"]
-    first, second, third = (timeout for _, timeout in timeouts)
-    assert first <= 1.0
-    # The mark is polled in POLL_S chunks, each within what is left.
-    assert second <= min(hmr.POLL_S, first - 0.3)
-    assert third <= first - 0.6
+    assert timeouts == [
+        ("wait_quiet", 1.0),
+        ("poll_mark", min(hmr.POLL_S, 0.625)),
+        ("wait_quiet", 0.5),
+    ]
     bench.cleanup(ctx)
 
 

@@ -1,37 +1,27 @@
 ---
 tags: AI
-description: Connect your apps to Anthropic's Claude models for advanced AI capabilities.
+description: Use Claude to turn a support ticket into a summary and a suggested next step.
 ---
-# Anthropic Integration
 
-The **Anthropic Integration** allows your app to use [Anthropic’s Claude models](https://claude.com/product/overview) for tasks such as text generation, summarization, reasoning, and other advanced AI capabilities. Once connected, you can call Claude directly from your workflows, UI actions, or automated triggers.
+# Anthropic
 
+Use Claude to turn a support ticket into a summary and a suggested next step.
 
-## Step 1: Obtain an Anthropic API Key
+## Connect Anthropic
 
-1. Go to the [Claude Console](https://platform.claude.com/) and log in or create an account.
-2. Open the [API keys](https://platform.claude.com/settings/keys) page.
-3. Click **Create key**, give it a descriptive name (e.g., “AI Builder”), and select an expiration.
-4. Copy the generated key.
+1. Create a key in the [Claude Console](https://platform.claude.com/settings/keys) for the workspace that should pay for requests.
+2. In your project, open **Data & integrations → Explore → Anthropic**.
+3. Enter the credential in **API key**. Leave **Base URL** unchanged unless your organization routes requests through a gateway. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-   * **Example:** `sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+## Check the connection
 
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-## Step 2: Configure the Integration in Your App
+```text prompt copy-only
+Add a ticket summary button that calls Claude on the server. Return a one-sentence summary and one follow-up question.
+```
 
-1. In Reflex Build, open the **Integrations** tab and select the **Anthropic** card.
-2. Click **Add connection** and paste your API key into **ANTHROPIC_API_KEY**.
-3. Click **Connect** to save the connection.
+In **Preview**, enter “The export hangs at 90% on my laptop.” Check that the summary keeps the percentage and asks for a missing detail.
 
-Leave **ANTHROPIC_BASE_URL** at its default (`https://api.anthropic.com`) unless you send requests through a proxy or gateway.
-
-Once connected, your app can use Claude for AI-powered features across workflows and components.
-
-
-## Step 3: Notes
-
-* **Keep your key secure:** Do not hardcode your Anthropic API key in public code repositories.
-* **Use environment-specific keys:** Separate dev, staging, and production keys help manage access and security.
-* **Secure API access:** The key allows your app to interact with Anthropic endpoints securely and efficiently.
-
-
+If the error mentions model access, choose a model available to the workspace that owns the key. If Claude declines the request, rephrase it to clarify the task.

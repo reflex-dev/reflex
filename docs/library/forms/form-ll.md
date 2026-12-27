@@ -138,11 +138,27 @@ rx.form.root(
 )
 ```
 
+```python test
+def test_low_level_form_validates_email(demo, page):
+    email = demo.get_by_placeholder("Email Address")
+    message = demo.get_by_text("Please enter a valid email")
+    expect(message).to_have_count(0)
+    email.fill("not-an-email")
+    demo.get_by_role("button", name="Submit").click()
+    expect(message).to_be_visible()
+    email.fill("ada@example.com")
+    page.on("dialog", lambda dialog: dialog.accept())
+    with page.expect_event("dialog") as dialog:
+        demo.get_by_role("button", name="Submit").click()
+    assert dialog.value.message == '{"email":"ada@example.com"}'
+    expect(email).to_have_value("")
+```
+
 In this example, `type="email"` on `rx.input` enables the browser's email format validation, and `match="typeMismatch"` on `form.message` displays the message when that validation fails. The prop `as_child=True` is required when using other components to construct a Form component. This example has used `rx.input` to construct the Form Control and `button` the Form Submit.
 
 ## Form Anatomy
 
-```python eval
+```python eval notest
 rx.code_block(
     """form.root(
     form.field(
@@ -156,7 +172,11 @@ rx.code_block(
 )
 ```
 
-A Form Root (`form.root`) contains all the parts of a form. The Form Field (`form.field`), Form Submit (`form.submit`), etc should all be inside a Form Root. A Form Field can contain a Form Label (`form.label`), a Form Control (`form.control`), and a Form Message (`form.message`). A Form Label is a label element. A Form Control is where the user enters the input or makes selections. By default, the Form Control is an input. It can instead render the control passed as its child: `rx.input`, `rx.text_area`, `rx.debounce_input`, `rx.el.input`, `rx.el.textarea` or `rx.el.select`. That control takes the `name` of its Form Field, and its validation messages, when neither the control nor the Form Control sets a `name`.
+Place fields and submit buttons inside `rx.form.root`. Give each `rx.form.field` a `name` such as `"email"`. Its label, control, message and validity state inherit that name unless you supply one on the part itself. Reflex raises an error if a part needs a name and the field has none.
+
+Omit `name` to inherit the field name. An empty string on `rx.form.label`, `rx.form.message` or `rx.form.validity_state` blocks inheritance and raises an error. An empty string on `rx.form.control` falls back to the field name.
+
+By default, `rx.form.control` renders an input. You can pass it an `rx.input`, `rx.text_area`, `rx.debounce_input`, `rx.el.input`, `rx.el.textarea` or `rx.el.select` instead. The child receives the control's name and validation messages. A name on the child alone does not supply a name to `rx.form.control`.
 
 ```md alert info
 The current version of Radix Forms does not support composing **Form Control** with other Radix form primitives such as **Checkbox**, **Select**, etc. Give those controls a `name` and include them directly under the Form Root or Form Field; they are submitted with the form but not validated.
@@ -297,6 +317,24 @@ def radix_form_submission_example():
         direction="column",
         spacing="4",
     )
+```
+
+```python test
+def test_low_level_form_submission(demo):
+    demo.get_by_placeholder("box3 textfield input").fill("hello")
+    demo.get_by_role("combobox").click()
+    demo.page.get_by_role("option", name="Apple").click()
+    demo.get_by_placeholder("Enter for box7 textarea").fill("notes")
+    demo.get_by_role("button", name="Submit").click()
+    expect(demo.get_by_text(re.compile(r"^box\d : "))).to_have_text([
+        "box1 : on",
+        "box2 : 1",
+        "box3 : hello",
+        "box4 : apple",
+        "box5 : on",
+        "box6 : 40",
+        "box7 : notes",
+    ])
 ```
 
 ## Validation
@@ -469,4 +507,26 @@ def radix_form_example():
         direction="column",
         spacing="4",
     )
+```
+
+```python test
+def test_low_level_form_server_validation(demo):
+    username = demo.get_by_placeholder("Username")
+    submit = demo.get_by_role("button", name="Submit")
+    expect(demo.get_by_text("Username cannot be empty")).to_be_visible()
+    expect(submit).to_be_disabled()
+    username.fill("admin")
+    expect(demo.get_by_text("Username already taken")).to_be_visible()
+    username.fill("ada")
+    expect(demo.get_by_text("Username already taken")).to_have_count(0)
+    demo.get_by_placeholder("Email Address").fill("ada@example.com")
+    expect(submit).to_be_enabled()
+    submit.click()
+    expect(demo.get_by_text("Username submitted:")).to_have_text(
+        "Username submitted: ada"
+    )
+    expect(demo.get_by_text("Email submitted:")).to_have_text(
+        "Email submitted: ada@example.com"
+    )
+    expect(username).to_have_value("")
 ```

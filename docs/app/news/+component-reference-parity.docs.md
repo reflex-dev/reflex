@@ -1,0 +1,1 @@
+Component API tables and their Markdown exports now share prop types, defaults, descriptions, examples, event arguments and inherited HTML attributes. Long types expand inline, and mobile tables keep descriptions visible.

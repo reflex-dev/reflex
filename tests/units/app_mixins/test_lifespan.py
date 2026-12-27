@@ -12,7 +12,7 @@ from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import Receive, Scope, Send
 from starlette.applications import Starlette
 
-from reflex.app_mixins.lifespan import LifespanMixin
+from reflex.app_mixins.lifespan import LifespanMixin, _transformer_lifespans
 
 
 def test_register_lifespan_task_can_be_used_as_decorator():
@@ -137,6 +137,69 @@ async def test_lifespan_shutdown_closes_health_redis(mocker):
 
     async with mixin._run_lifespan_tasks(Starlette()):
         close.assert_not_awaited()
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(mocker):
+    """A state manager that fails to close still releases the health-check client."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_reports_state_manager_error_over_redis_error(
+    mocker, caplog
+):
+    """A failed redis release is logged, and the state manager's error is raised."""
+    redis_error = ConnectionError("redis gone")
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=redis_error,
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [(logging.ERROR, "Error closing the health-check redis client", redis_error)]
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_raises_health_redis_error(mocker):
+    """A failed redis release is raised when the state manager closed cleanly."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=ConnectionError("redis gone"),
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock())  # pyright: ignore[reportAttributeAccessIssue]
+
+    with pytest.raises(ConnectionError, match=r"^redis gone$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
 
     close.assert_awaited_once()
 
@@ -530,6 +593,37 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
         "failing shutdown",
         "first shutdown",
     ]
+
+
+def test_transformer_lifespans_look_through_fastapi_merges():
+    """List the lifespans FastAPI merged into an app's, outermost first."""
+    fastapi = pytest.importorskip("fastapi")
+
+    @contextlib.asynccontextmanager
+    async def app_lifespan(app):
+        """Stand in for the app's own lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def first_lifespan(app):
+        """Stand in for the first included router's lifespan."""
+        yield
+
+    @contextlib.asynccontextmanager
+    async def second_lifespan(app):
+        """Stand in for the second included router's lifespan."""
+        yield
+
+    app = fastapi.FastAPI(lifespan=app_lifespan)
+    app.include_router(fastapi.APIRouter(lifespan=first_lifespan))
+    app.include_router(fastapi.APIRouter(lifespan=second_lifespan))
+
+    assert _transformer_lifespans(app) == [
+        app_lifespan,
+        first_lifespan,
+        second_lifespan,
+    ]
+    assert _transformer_lifespans(Starlette(lifespan=app_lifespan)) == [app_lifespan]
 
 
 @pytest.mark.parametrize(

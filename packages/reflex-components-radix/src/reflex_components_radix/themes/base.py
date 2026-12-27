@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import functools
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.constants import Dirs
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import Var
+from reflex_base.vars.function import FunctionStringVar
 from reflex_components_core.core.breakpoints import Responsive
 
 LiteralAlign = Literal["start", "center", "end", "baseline", "stretch"]
@@ -130,7 +133,7 @@ class RadixThemesComponent(Component):
     @staticmethod
     def _get_app_wrap_components() -> dict[tuple[int, str], Component]:
         return {
-            (45, "RadixThemesColorModeProvider"): RadixThemesColorModeProvider.create(),
+            (45, "RadixThemesColorModeProvider"): _color_mode_provider(),
         }
 
 
@@ -161,6 +164,101 @@ class RadixThemesTriggerComponent(RadixThemesComponent):
                 children = (Flex.create(*children),)
                 break
         return super().create(*children, **props)
+
+
+SUBMIT_BEFORE_CLOSE_JS = """
+const submitFormBeforeClose = (onClick) => (event) => {
+    onClick?.(event);
+    // A child may call its onClick without the click event, e.g. a memo
+    // calling its event handler prop: nothing to submit, let Radix close.
+    if (!event?.nativeEvent) {
+        return;
+    }
+    const submitter = event.target.closest("button, input");
+    if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
+        return;
+    }
+    let submitted = false;
+    const onSubmit = () => {
+        submitted = true;
+    };
+    // A named form control can shadow any of these methods.
+    const form = submitter.form;
+    EventTarget.prototype.addEventListener.call(form, "submit", onSubmit);
+    try {
+        HTMLFormElement.prototype.requestSubmit.call(form, submitter);
+    } finally {
+        EventTarget.prototype.removeEventListener.call(form, "submit", onSubmit);
+    }
+    if (submitted) {
+        // Warn only for a submission that went through, once per page.
+        if (isDevMode && !globalThis.__reflexWarnedUntypedSubmit && submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+            globalThis.__reflexWarnedUntypedSubmit = true;
+            console.warn('DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type="submit" to submit its form. Set type="button" on a button that should only close the dialog.');
+        }
+        // Cancel only the browser's own submission, which would find the form
+        // already unmounted. React's event keeps defaultPrevented false, so
+        // Radix still closes the overlay.
+        event.nativeEvent.preventDefault();
+    } else if (submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+        // An untyped button may be a Cancel: close without submitting, as in 0.12.0.
+        event.nativeEvent.preventDefault();
+    } else {
+        // Keep an invalid form open with its validation message.
+        event.preventDefault();
+    }
+}
+"""
+
+_SUBMIT_FORM_BEFORE_CLOSE = FunctionStringVar.create("submitFormBeforeClose")
+
+
+class RadixThemesCloseComponent(RadixThemesTriggerComponent):
+    """Base class for controls that close an overlay, such as Dialog.Close.
+
+    The control closes its overlay from its click handler, which unmounts the
+    overlay content before the browser submits a form in it, unless an exit
+    animation delays the unmount. A submit button inside the control therefore
+    submits its form from the click handler, before the close. A button with
+    ``type="submit"`` keeps the overlay open when the form fails validation.
+
+    A button with no type attribute is a submit button too. Submitting from one
+    is deprecated: in development mode the handler warns about it once. When its
+    form fails validation, it closes the overlay without submitting, as in 0.12.0.
+    """
+
+    def add_imports(self) -> ImportDict:
+        """Import the flag that limits the deprecation warning to development mode.
+
+        Returns:
+            The import dict.
+        """
+        return {f"$/{Dirs.CONTEXTS_PATH}": ImportVar(tag="isDevMode")}
+
+    def add_custom_code(self) -> list[str]:
+        """Define the click handler that submits the form before closing.
+
+        Returns:
+            The module-level JS for the handler.
+        """
+        return [SUBMIT_BEFORE_CLOSE_JS]
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the control with its click handler wrapped to submit the form first.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag to render.
+        """
+        tag = super()._render(props)
+        on_click = tag.props.get("onClick")
+        return tag.add_props(
+            on_click=_SUBMIT_FORM_BEFORE_CLOSE.call(
+                *(() if on_click is None else (on_click,))
+            )
+        )
 
 
 class Theme(RadixThemesComponent):
@@ -272,6 +370,19 @@ class RadixThemesColorModeProvider(Component):
     library = "$/components/reflex/radix_themes_color_mode_provider"
     tag = "RadixThemesColorModeProvider"
     is_default = True
+
+
+@functools.cache
+def _color_mode_provider() -> Component:
+    """Get the color mode provider shared by all radix-themes components.
+
+    The instance must not be mutated: ``App._app_root`` deep-copies app wraps
+    before nesting or styling them.
+
+    Returns:
+        The shared provider.
+    """
+    return RadixThemesColorModeProvider.create()
 
 
 theme = Theme.create
