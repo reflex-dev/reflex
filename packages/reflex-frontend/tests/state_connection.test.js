@@ -439,6 +439,31 @@ test("another navigation during the hold starts its 10 s again", async () => {
   await loop.unmount();
 });
 
+test("an event still debounced when the hold ends has a connection to be sent on", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.advanceTimersByTime(9900));
+    await act(async () => {
+      loop.addEvents([stateful], [], { debounce: 500 });
+    });
+    expect(socket.connect).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    expect(sent(socket)).toEqual([]);
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(sent(socket)).toEqual([stateful.name]);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
 test("a page still there after beforeunload stays offline without an event to send", async () => {
   const loop = await mountConnectedLoop();
   const { socket } = loop;

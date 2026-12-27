@@ -1856,11 +1856,16 @@ export const connect = async (
   };
   // Set up a reconnect helper function
   socket.current.reconnect = async () => {
+    if (socket.current?.leavingPage) {
+      // An event asked for it that may only be queued after the hold, if it
+      // is debounced.
+      connectAfterHold = true;
+      return;
+    }
     if (
       socket.current &&
       !socket.current.connected &&
       !socket.current.wait_connect &&
-      !socket.current.leavingPage &&
       !hydrateTooLarge
     ) {
       socket.current.wait_connect = true;
@@ -1936,7 +1941,7 @@ export const connect = async (
   }
 
   let unloadHoldTimer;
-  // Whether the page was connecting when the hold began.
+  // Whether the page was connecting when the hold began, or asked to since.
   let connectAfterHold = false;
   // Whether a press began during the hold.
   let pressed = false;
