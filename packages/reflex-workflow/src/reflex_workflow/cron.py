@@ -187,7 +187,9 @@ class Cron:
             msg = "Cron needs a timezone-aware moment to search from."
             raise ValueError(msg)
         local = after.astimezone(self.tz)
-        cursor = local.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
+        # Start an hour back on the clock: a time it skipped in spring fires up to
+        # an hour later than written, so one still due can read as already past.
+        cursor = local.replace(second=0, microsecond=0) - datetime.timedelta(minutes=59)
         hours, minutes = sorted(self.hours), sorted(self.minutes)
         for _ in range(SEARCH_DAYS):
             if self.matches_day(cursor.date()):
@@ -200,8 +202,9 @@ class Cron:
                         fires = cursor.replace(hour=hour, minute=minute).astimezone(
                             datetime.UTC
                         )
-                        # A repeated hour can put a later clock time at an earlier
-                        # moment; those have already fired.
+                        # Times in the hour searched back over have already fired,
+                        # as has a later clock time that a repeated hour puts at an
+                        # earlier moment.
                         if fires > after:
                             return fires
             cursor = (cursor + datetime.timedelta(days=1)).replace(hour=0, minute=0)

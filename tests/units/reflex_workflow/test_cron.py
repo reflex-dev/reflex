@@ -130,6 +130,39 @@ def test_a_daily_time_the_clock_skips_over_still_fires_once():
     assert daily(skipped).astimezone(PACIFIC).date() == datetime.date(2026, 3, 9)
 
 
+@pytest.mark.parametrize(
+    ("expression", "zone", "start", "expected"),
+    [
+        # The clock already reads 03:10, but 02:30 is due at 03:30.
+        ("30 2 * * *", PACIFIC, (3, 8, 10, 10), [(3, 8, 10, 30), (3, 9, 9, 30)]),
+        # Firing the skipped 02:00 at 03:00 leaves the skipped 02:30 due.
+        (
+            "0,30 2 * * *",
+            PACIFIC,
+            (3, 8, 9, 59),
+            [(3, 8, 10, 0), (3, 8, 10, 30), (3, 9, 9, 0)],
+        ),
+        # Havana skips from midnight to 01:00, so the search starts the day before.
+        (
+            "20 0 * * *",
+            zoneinfo.ZoneInfo("America/Havana"),
+            (3, 8, 5, 10),
+            [(3, 8, 5, 20), (3, 9, 4, 20)],
+        ),
+    ],
+)
+def test_a_skipped_time_still_due_after_the_jump_fires(
+    expression: str,
+    zone: datetime.tzinfo,
+    start: tuple[int, int, int, int],
+    expected: list[tuple[int, int, int, int]],
+):
+    schedule = Cron(expression, zone)
+    assert following(
+        schedule, datetime.datetime(2026, *start, tzinfo=UTC), len(expected)
+    ) == [datetime.datetime(2026, *moment, tzinfo=UTC) for moment in expected]
+
+
 def test_a_daily_time_the_clock_repeats_fires_once():
     # On 1 November 2026, 01:30 Pacific happens twice; only the first counts.
     daily = Cron("30 1 * * *", PACIFIC)
