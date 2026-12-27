@@ -1,3 +1,10 @@
+## v0.12.2 (2026-12-21)
+
+### Bug Fixes
+
+- Fix `TypeError: _user_safe_decode() takes 1 positional argument but 2 were given` on every streaming upload (`rx.upload_files_chunk`) with Starlette 1.11 or newer. ([#8443](https://github.com/reflex-dev/reflex/issues/8443))
+
+
 ## v0.12.1 (2026-12-17)
 
 ### Features
