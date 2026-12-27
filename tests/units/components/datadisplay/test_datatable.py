@@ -1,3 +1,5 @@
+import datetime
+
 import pandas as pd
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
@@ -142,6 +144,28 @@ def test_serialize_dataframe_turns_pandas_na_into_null(dtype, first):
 
     assert serialize_dataframe(frame)["data"] == [[first], [None]]
     assert "null" in str(rx.data_table(data=frame))
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [
+        ("datetime64", datetime.datetime(2026, 1, 5, 9, 30)),
+        ("timedelta64", datetime.timedelta(days=1, seconds=90)),
+    ],
+)
+def test_serialize_dataframe_of_dates_or_durations_alone(kind, value, unit):
+    """Dates and durations keep their type without a column of another type.
+
+    pandas then holds them in a single array, whose nanosecond values convert
+    to integers instead of Python's own types.
+    """
+    column = pd.Series([value, None]).astype(f"{kind}[{unit}]")
+    frame = pd.DataFrame({"first": column, "second": column})
+
+    data = serialize_dataframe(frame)["data"]
+    assert data == [[value, value], [None, None]]
+    assert str(value) in str(rx.data_table(data=frame))
 
 
 def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
