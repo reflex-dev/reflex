@@ -18,6 +18,19 @@ export function locateCell(row, column) {
   }
 }
 
+/**
+ * The text Glide draws in a cell. Glide only takes a string here: any other
+ * value, such as the null of a None, makes it throw while it draws the grid.
+ * @param {*} value The value of the cell.
+ * @returns {string} The text, empty for a missing value.
+ */
+const displayText = (value) =>
+  value == null
+    ? ""
+    : typeof value === "object"
+      ? JSON.stringify(value)
+      : String(value);
+
 export function formatCell(value, column) {
   const editable = column.editable ?? true;
   switch (column.type) {
@@ -26,7 +39,7 @@ export function formatCell(value, column) {
       return {
         kind: GridCellKind.Number,
         data: value,
-        displayData: value + "",
+        displayData: displayText(value),
         readonly: !editable,
         allowOverlay: editable,
       };
@@ -36,7 +49,7 @@ export function formatCell(value, column) {
       return {
         kind: GridCellKind.Text,
         data: value,
-        displayData: value,
+        displayData: displayText(value),
         readonly: !editable,
         allowOverlay: editable,
       };
@@ -78,12 +91,7 @@ export function formatCell(value, column) {
       return {
         kind: GridCellKind.Text,
         data: value,
-        displayData:
-          value == null
-            ? ""
-            : typeof value === "object"
-              ? JSON.stringify(value)
-              : String(value),
+        displayData: displayText(value),
       };
   }
 }
