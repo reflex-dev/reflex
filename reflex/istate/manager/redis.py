@@ -12,8 +12,8 @@ from datetime import timedelta
 from typing import Any, cast
 
 from redis.asyncio import Redis, RedisCluster
+from redis.exceptions import ClusterDownError, ReadOnlyError, SlotNotCoveredError
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ReadOnlyError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
@@ -1103,7 +1103,15 @@ class StateManagerRedis(StateManager):
         """
         try:
             yield
-        except (RedisConnectionError, RedisTimeoutError, ReadOnlyError):
+        except (
+            RedisConnectionError,
+            RedisTimeoutError,
+            ReadOnlyError,
+            # A cluster client retries these like connection errors, and
+            # raises one once its retries are spent.
+            ClusterDownError,
+            SlotNotCoveredError,
+        ):
             self._unreachable_lock_ids.add(lock_id)
             raise
 

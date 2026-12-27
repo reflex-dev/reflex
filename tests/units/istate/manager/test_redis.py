@@ -15,8 +15,8 @@ from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 import pytest_asyncio
+from redis.exceptions import ClusterDownError, ReadOnlyError, SlotNotCoveredError
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ReadOnlyError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.constants import Env
 from reflex_base.environment import environment
@@ -1607,7 +1607,13 @@ async def test_cancel_while_acquiring_lock_releases_it(
     )
 
 
-_UNREACHABLE_ERRORS = [RedisConnectionError, RedisTimeoutError, ReadOnlyError]
+_UNREACHABLE_ERRORS = [
+    RedisConnectionError,
+    RedisTimeoutError,
+    ReadOnlyError,
+    ClusterDownError,
+    SlotNotCoveredError,
+]
 
 
 def _count_srem(
