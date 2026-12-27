@@ -390,6 +390,55 @@ test("a page still there 10 s after beforeunload sends the events that waited", 
   await loop.unmount();
 });
 
+test("the hold lasts 10 s from the answer to a leave prompt, not from beforeunload", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    // An open prompt stops the timers of the page. Left open for longer than
+    // they take, it closes on all of them being due.
+    const due = [];
+    const { setTimeout } = window;
+    window.setTimeout = (callback) => due.push(callback);
+    window.dispatchEvent(new Event("beforeunload"));
+    window.setTimeout = setTimeout;
+    await act(async () => {
+      loop.addEvents([stateful]);
+      for (const callback of due) callback();
+    });
+    await act(async () => vi.advanceTimersByTime(9999));
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
+test("another navigation during the hold starts its 10 s again", async () => {
+  const loop = await mountConnectedLoop();
+  const { socket } = loop;
+  vi.useFakeTimers();
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => vi.advanceTimersByTime(8000));
+    window.dispatchEvent(new Event("beforeunload"));
+    await act(async () => {
+      loop.addEvents([stateful]);
+    });
+    await act(async () => vi.advanceTimersByTime(9999));
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  await loop.unmount();
+});
+
 test("a page still there after beforeunload stays offline without an event to send", async () => {
   const loop = await mountConnectedLoop();
   const { socket } = loop;

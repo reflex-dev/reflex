@@ -1980,7 +1980,8 @@ export const connect = async (
     }
   }
 
-  // Registered while the socket is connected or attempting to connect.
+  // Registered while the socket is connected or attempting to connect, and kept
+  // by the disconnect here, so that another navigation starts the hold again.
   const disconnectTrigger = (event) => {
     if (!socket.current) {
       return;
@@ -1996,13 +1997,19 @@ export const connect = async (
       window.addEventListener(type, onHoldInput, true);
     }
     window.clearTimeout(unloadHoldTimer);
-    unloadHoldTimer = window.setTimeout(onHoldTimeout, UNLOAD_HOLD_MS);
+    // The prompt a beforeunload listener can ask for stops the page's timers
+    // until it is answered, and then runs those that are due. The hold is
+    // timed from a task of its own, which runs after the answer.
+    unloadHoldTimer = window.setTimeout(() => {
+      unloadHoldTimer = window.setTimeout(onHoldTimeout, UNLOAD_HOLD_MS);
+    });
+    connectAfterHold ||=
+      socket.current.wait_connect || retry_timer !== undefined;
     if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
       socket.current.disconnect();
       return;
     }
-    connectAfterHold = true;
     if (socket.current.wait_connect) {
       // Disconnecting cancels the attempt, which then reports no disconnect,
       // so release the session lock it holds here.
@@ -2119,8 +2126,10 @@ export const connect = async (
     window.__reflex_otel?.onSocketDisconnect?.(reason);
     const try_reconnect =
       reason !== "io server disconnect" && reason !== "io client disconnect";
-    window.removeEventListener("beforeunload", disconnectTrigger);
-    window.removeEventListener("pagehide", pagehideHandler);
+    if (!socket.current.leavingPage) {
+      window.removeEventListener("beforeunload", disconnectTrigger);
+      window.removeEventListener("pagehide", pagehideHandler);
+    }
     if (try_reconnect) {
       // Attempt to reconnect transient non-intentional disconnects.
       socket.current.reconnect();
