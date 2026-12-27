@@ -3888,6 +3888,47 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize(
+    "get_client",
+    [prerequisites.get_redis, prerequisites.get_redis_sync],
+    ids=["async", "sync"],
+)
+def test_sentinel_clients_pin_driver_version(
+    monkeypatch: pytest.MonkeyPatch, get_client: Callable
+):
+    """Connections to the Sentinels and to their master don't look the library version up."""
+    import redis
+    from redis.asyncio.sentinel import SentinelConnectionPool
+    from redis.sentinel import SentinelConnectionPool as SyncSentinelConnectionPool
+
+    def _lookup():
+        pytest.fail("redis-py resolved its version while creating a connection")
+
+    monkeypatch.setattr("redis.utils.get_lib_version", _lookup)
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1,s2/mymaster"
+    )
+
+    client = get_client()
+    assert client is not None
+    pool = client.connection_pool
+    assert isinstance(pool, (SentinelConnectionPool, SyncSentinelConnectionPool))
+    connections = [
+        pool.make_connection(),
+        *(
+            sentinel.connection_pool.make_connection()
+            for sentinel in pool.sentinel_manager.sentinels
+        ),
+    ]
+    versions = [
+        driver_info.lib_version
+        if (driver_info := getattr(connection, "driver_info", None)) is not None
+        else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+        for connection in connections
+    ]
+    assert versions == [redis.__version__] * 3
+
+
+@pytest.mark.parametrize(
     "url",
     [
         "redis://localhost",

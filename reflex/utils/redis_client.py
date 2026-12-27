@@ -480,6 +480,21 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
         )
 
 
+def _driver_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Take the pinned redis-py version from the master's connection options.
+
+    The Sentinels' clients and connections get it too, so that creating them
+    does not look the version up either.
+
+    Args:
+        kwargs: The master's connection options.
+
+    Returns:
+        The ``driver_info`` option, if there is one.
+    """
+    return {"driver_info": kwargs["driver_info"]} if "driver_info" in kwargs else {}
+
+
 def create_sentinel_client(
     url: str, kwargs: dict[str, Any], pool_limits: tuple[int, float]
 ) -> Redis:
@@ -502,7 +517,11 @@ def create_sentinel_client(
     sentinel = _Sentinel(
         parsed.sentinels,
         min_other_sentinels=parsed.min_other_sentinels,
-        sentinel_kwargs={**parsed.sentinel_kwargs, "retry": Retry(NoBackoff(), 0)},
+        sentinel_kwargs={
+            **parsed.sentinel_kwargs,
+            **_driver_kwargs(kwargs),
+            "retry": Retry(NoBackoff(), 0),
+        },
     )
     connection_kwargs = {**kwargs, **parsed.connection_kwargs}
     connection_kwargs["connection_class"] = (
@@ -534,7 +553,11 @@ def create_sentinel_client_sync(url: str, kwargs: dict[str, Any]) -> RedisSync:
     sentinel = SyncSentinel(
         parsed.sentinels,
         min_other_sentinels=parsed.min_other_sentinels,
-        sentinel_kwargs={**parsed.sentinel_kwargs, "retry": SyncRetry(NoBackoff(), 0)},
+        sentinel_kwargs={
+            **parsed.sentinel_kwargs,
+            **_driver_kwargs(kwargs),
+            "retry": SyncRetry(NoBackoff(), 0),
+        },
     )
     return sentinel.master_for(
         parsed.service_name, **{**kwargs, **parsed.connection_kwargs}
