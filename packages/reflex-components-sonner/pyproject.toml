@@ -20,6 +20,9 @@ dependencies = [
     "reflex-components-lucide >= 1.1.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
@@ -33,7 +36,8 @@ bump = true
 artifacts = ["/src/**/*.pyi"]
 
 [tool.hatch.build.hooks.reflex-pyi]
-dependencies = ["ruff", "reflex-base", "reflex-components-lucide"]
+dependencies = ["ruff"]
+require-runtime-dependencies = true
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning", "hatch-reflex-pyi"]
