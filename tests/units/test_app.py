@@ -3118,8 +3118,13 @@ def test_compile_keeps_the_sitemap_current(
             `_get_config` mock below is not masked by a cached config.
     """
     from reflex.compiler import rebuild
+    from reflex.utils import compile_daemon
 
     monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    # The cached compile runs in this process, where the spy sees its result.
+    mocker.patch.object(
+        compile_daemon, "compiled_in_predicting_child", return_value=False
+    )
     conf = rx.Config(
         app_name="testing",
         deploy_url="https://a.example",
