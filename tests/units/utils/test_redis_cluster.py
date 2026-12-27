@@ -16,6 +16,7 @@ from redis.backoff import ConstantBackoff, ExponentialBackoff
 from redis.crc import key_slot
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisClusterException
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.state.token import BaseStateToken, StateToken
 
 from reflex.istate.manager.redis import StateManagerRedis
@@ -1075,6 +1076,37 @@ async def test_cluster_client_close_disconnects_every_node_once(
         "10.0.0.2:2",
         *(["10.0.0.3:3"] if discovered else []),
     ]
+
+
+async def test_cluster_client_close_without_topology_closes_startup_nodes_after_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A node that fails to disconnect leaves no startup node open, and its error is raised.
+
+    A closed client keeps the nodes it knew but no topology. The first failure
+    is raised, not a later one of a startup node.
+    """
+    client = create_cluster_client("redis+cluster://10.0.0.1:1,10.0.0.2:2", {})
+    known = ClusterNode("10.0.0.3", 3)
+    client.nodes_manager.nodes_cache = {known.name: known}
+    errors = {
+        name: RedisTimeoutError("Timed out closing connection after 5")
+        for name in ("10.0.0.3:3", "10.0.0.1:1")
+    }
+    disconnected: list[str] = []
+
+    async def disconnect(node: ClusterNode) -> None:  # noqa: RUF029
+        disconnected.append(node.name)
+        if (error := errors.get(node.name)) is not None:
+            raise error
+
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
+
+    with pytest.raises(RedisTimeoutError) as raised:
+        await client.aclose()
+
+    assert raised.value is errors["10.0.0.3:3"]
+    assert sorted(disconnected) == ["10.0.0.1:1", "10.0.0.2:2", "10.0.0.3:3"]
 
 
 async def test_answers(monkeypatch: pytest.MonkeyPatch):

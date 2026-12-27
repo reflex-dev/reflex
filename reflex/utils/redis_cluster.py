@@ -533,7 +533,15 @@ class _RedisCluster(RedisCluster):
         # topology query (discover_topology) connects to the nodes before, and
         # a node collected with open connections reports to the event loop.
         if cast("ClusterNode | None", manager.default_node) is None:
-            await manager.aclose()
+            # The startup nodes close even when a node fails to. The first
+            # error is raised: a later one must not replace it, or turn a
+            # cancellation into an error.
+            try:
+                await manager.aclose()
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    await manager.aclose("startup_nodes")
+                raise
             await manager.aclose("startup_nodes")
         await super().aclose()
 
