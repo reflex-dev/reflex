@@ -265,7 +265,9 @@ To disable individual items rather than the whole select, use the [low-level API
 
 ## Using Select in a Form
 
-Select components integrate cleanly with Reflex forms. The `name` prop sets the key used when the form is submitted, and `required=True` prevents submission until the user makes a choice.
+Set `name` on `rx.select` to include its value in form data, even inside a named `rx.form.field`. For example, `rx.select(["US", "UK"], id="country", name="shipping")` submits the selected value under `shipping`. The `id` identifies the trigger for a label. With the low-level API, set `name` on `rx.select.root` and `id` on `rx.select.trigger`.
+
+Set `required=True` to prevent submission until the user makes a choice.
 
 ```python demo exec
 class SelectFormState(rx.State):
