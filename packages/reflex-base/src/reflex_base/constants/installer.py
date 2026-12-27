@@ -183,4 +183,9 @@ class PackageJson(SimpleNamespace):
         # socket.io-client 4.8.4 pulls in ws ~8.21.0 (via engine.io-client),
         # which is affected by GHSA-37g9-w4hg-h9qr; 8.23.0 is the patched release.
         "ws": "8.23.0",
+        # @radix-ui/themes takes any radix-ui ^1.1.3, and bun keeps the release
+        # an app's lockfile first resolved for it, even beside a newer top-level
+        # pin. Force the release that bundles the primitive versions
+        # reflex-components-radix pins, so an app loads one copy of each.
+        "radix-ui": "1.9.1",
     }

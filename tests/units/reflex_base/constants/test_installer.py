@@ -1,17 +1,36 @@
 """Tests for the frontend toolchain version constants."""
 
+import importlib
 import json
+import pkgutil
 from pathlib import Path
 
 import pytest
 from packaging import version
 from reflex_base.constants.installer import Node, PackageJson
+from reflex_components_radix import primitives
+from reflex_components_radix.primitives.base import RadixPrimitiveComponent
 
 # The manifest of the javascript package reflex-base embeds as its web template.
 FRONTEND_PACKAGE_JSON = (
     Path(__file__).parents[4] / "packages/reflex-frontend/package.json"
 )
 FRONTEND_PACKAGE_LOCK = FRONTEND_PACKAGE_JSON.with_name("package-lock.json")
+
+# Overridden packages only component libraries install, so the frontend
+# package neither declares nor locks them.
+COMPONENT_LIBRARY_OVERRIDES = frozenset({"radix-ui"})
+
+# The Radix primitives the overridden radix-ui release bundles (its
+# package.json `dependencies`), mirrored here to catch a bump of one side only.
+RADIX_UI_VERSION = "1.9.1"
+RADIX_UI_PRIMITIVES = {
+    "@radix-ui/react-accordion@1.3.6",
+    "@radix-ui/react-dialog@1.3.6",
+    "@radix-ui/react-form@0.3.5",
+    "@radix-ui/react-progress@1.2.5",
+    "@radix-ui/react-slider@1.7.1",
+}
 
 # Baselines declared by the pinned react-router release (its package.json
 # `engines.node` and `peerDependencies.react`, plus the Vite floor from its
@@ -80,11 +99,16 @@ def test_frontend_package_resolves_the_overrides_an_app_gets():
     """The frontend package's lockfile resolves the transitive versions an app gets.
 
     An app applies `PackageJson.OVERRIDES`, so the frontend package declares
-    the same overrides and every locked copy of an overridden package
-    resolves to the overriding version.
+    the overrides of the packages it installs and every locked copy of an
+    overridden package resolves to the overriding version.
     """
+    overrides = {
+        name: version
+        for name, version in PackageJson.OVERRIDES.items()
+        if name not in COMPONENT_LIBRARY_OVERRIDES
+    }
     manifest = json.loads(FRONTEND_PACKAGE_JSON.read_text())
-    assert manifest.get("overrides", {}) == PackageJson.OVERRIDES
+    assert manifest.get("overrides", {}) == overrides
     locked = json.loads(FRONTEND_PACKAGE_LOCK.read_text())["packages"]
     resolved = {
         name: sorted({
@@ -95,5 +119,33 @@ def test_frontend_package_resolves_the_overrides_an_app_gets():
         for name in PackageJson.OVERRIDES
     }
     assert resolved == {
-        name: [version] for name, version in PackageJson.OVERRIDES.items()
+        name: [] if name in COMPONENT_LIBRARY_OVERRIDES else [version]
+        for name, version in PackageJson.OVERRIDES.items()
     }
+
+
+def test_radix_primitive_pins_match_the_radix_ui_override():
+    """The Radix primitives are pinned at the versions the overridden radix-ui bundles.
+
+    @radix-ui/themes imports the primitives through radix-ui, so a primitive
+    pinned at any other version bundles a second copy of Radix internals such
+    as the focus scope, which breaks the focus trap of nested overlays.
+    """
+    for module in pkgutil.iter_modules(primitives.__path__):
+        importlib.import_module(f"{primitives.__name__}.{module.name}")
+    pins = set()
+    components = [RadixPrimitiveComponent]
+    while components:
+        component = components.pop()
+        components.extend(component.__subclasses__())
+        fields = component.get_fields()
+        pins.update(
+            spec
+            for spec in (
+                fields["library"].default_value(),
+                *fields["lib_dependencies"].default_value(),
+            )
+            if spec is not None and spec.startswith("@radix-ui/")
+        )
+    assert PackageJson.OVERRIDES["radix-ui"] == RADIX_UI_VERSION
+    assert pins == RADIX_UI_PRIMITIVES

@@ -263,6 +263,9 @@ async function setup({
   // state.js re-exports runtime.js and transport.js, so its namespace has
   // every name an app imports.
   const module = new vm.SourceTextModule(stateSource, { context });
+  // Node before 22.21 and 24.6 lets go of a linked module once linking is done
+  // and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+  // this keeps every one alive.
   const linked = new Map([
     ["$/utils/state", module],
     ["$/utils/runtime", new vm.SourceTextModule(runtimeSource, { context })],
