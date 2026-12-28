@@ -385,14 +385,15 @@ def test_build_fails_when_a_module_cannot_be_imported(
         (package.parent / "__init__.py").touch()
     # Two modules, since a single one is never handed to the worker pool.
     (package / "working.py").write_text("VALUE = 1\n")
+    # An absolute path, since the component packages' hook imports a copy.
+    attempted = tmp_path / "broken.attempted"
     (package / "broken.py").write_text(
         "from pathlib import Path\n"
-        "Path(__file__).with_suffix('.attempted').touch()\n"
+        f"Path({str(attempted)!r}).touch()\n"
         "import missing_build_dependency\n"
     )
     monkeypatch.chdir(tmp_path)
 
-    attempted = package / "broken.attempted"
     if setting == "after_opt_out":
         monkeypatch.setenv("PYI_GENERATOR_RAISE_FAILED_IMPORTS", "0")
         hook.initialize("standard", {})
