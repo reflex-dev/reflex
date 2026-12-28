@@ -445,6 +445,12 @@ async def _roll_under_load(cluster: Cluster, caplog: pytest.LogCaptureFixture) -
             writing = asyncio.create_task(
                 _write_now_and_then(writer, writes, stop_writing)
             )
+
+            async def stop_writer() -> None:
+                stop_writing.set()
+                await writing
+
+            stack.push_async_callback(stop_writer)
             async with load.running():
                 await asyncio.sleep(2)
                 started = time.monotonic()
@@ -459,8 +465,6 @@ async def _roll_under_load(cluster: Cluster, caplog: pytest.LogCaptureFixture) -
                     except (RedisError, RedisClusterException) as err:
                         idle_error = repr(err)
                     idle_took = time.monotonic() - idle_started
-            stop_writing.set()
-            await writing
         for _ in range(3):
             gc.collect()
             await asyncio.sleep(0.1)
