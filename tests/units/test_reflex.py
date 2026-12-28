@@ -1644,6 +1644,12 @@ def granian(host, port, loglevel, on_shutdown):
     on_shutdown()
 
 
+def notify_frontend(url, backend_present):
+    print(url, backend_present, exec.frontend_process.pid, flush=True)
+    # The signal of a test that waited for this line arrives before the return.
+    time.sleep(0.2)
+
+
 original_new_process = processes.new_process
 
 
@@ -1675,13 +1681,7 @@ with (
     mock.patch.object(exec, "run_granian_backend_prod", granian),
     mock.patch.object(exec, "notify_app_running"),
     mock.patch.object(exec, "notify_backend"),
-    mock.patch.object(
-        exec,
-        "notify_frontend",
-        lambda url, backend_present: print(
-            url, backend_present, exec.frontend_process.pid, flush=True
-        ),
-    ),
+    mock.patch.object(exec, "notify_frontend", notify_frontend),
 ):
     running_mode = constants.RunningMode(sys.argv[1])
     backend_port = 8000 if running_mode.has_backend() else None
@@ -1754,20 +1754,20 @@ def _read_ssr_server_pid(proc: subprocess.Popen, backend_present: bool = True) -
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 @pytest.mark.parametrize("use_granian", ["true", "false"], ids=["granian", "gunicorn"])
 @pytest.mark.parametrize(
-    ("send", "sig"),
+    ("whole_group", "sig"),
     [
         # A terminal's Ctrl-C and systemd reach the SSR server as well.
-        pytest.param(os.killpg, signal.SIGINT, id="group-sigint"),
-        pytest.param(os.killpg, signal.SIGTERM, id="group-sigterm"),
-        pytest.param(os.kill, signal.SIGINT, id="pid-sigint"),
-        pytest.param(os.kill, signal.SIGTERM, id="pid-sigterm"),
+        pytest.param(True, signal.SIGINT, id="group-sigint"),
+        pytest.param(True, signal.SIGTERM, id="group-sigterm"),
+        pytest.param(False, signal.SIGINT, id="pid-sigint"),
+        pytest.param(False, signal.SIGTERM, id="pid-sigterm"),
     ],
 )
-def test_run_prod_ssr_stops_the_ssr_server(tmp_path, use_granian, send, sig):
+def test_run_prod_ssr_stops_the_ssr_server(tmp_path, use_granian, whole_group, sig):
     """Every stop route ends the SSR server with the run, without an error."""
     with _ssr_prod_run(tmp_path, REFLEX_USE_GRANIAN=use_granian) as proc:
         server = _read_ssr_server_pid(proc)
-        send(proc.pid, sig)
+        (os.killpg if whole_group else os.kill)(proc.pid, sig)
 
         assert proc.wait(timeout=DEFAULT_TIMEOUT) == 0
         assert proc.stderr is not None
@@ -1805,12 +1805,12 @@ _SSR_SERVER_FAILED = (
     ("sig", "message"),
     [
         (
-            signal.SIGKILL,
+            "SIGKILL",
             _SSR_SERVER_FAILED.format(
                 code=-9, logs="[ssr-serve] http://localhost:3000\n\n"
             ),
         ),
-        (signal.SIGTERM, "The SSR server stopped unexpectedly.\n"),
+        ("SIGTERM", "The SSR server stopped unexpectedly.\n"),
     ],
 )
 def test_run_prod_ssr_ends_when_the_ssr_server_dies(
@@ -1818,7 +1818,7 @@ def test_run_prod_ssr_ends_when_the_ssr_server_dies(
 ):
     """The backend does not keep running without the server in front of it."""
     with _ssr_prod_run(tmp_path, REFLEX_USE_GRANIAN=use_granian) as proc:
-        os.kill(_read_ssr_server_pid(proc), sig)
+        os.kill(_read_ssr_server_pid(proc), signal.Signals[sig])
 
         assert proc.wait(timeout=DEFAULT_TIMEOUT) == 1
         assert proc.stderr is not None

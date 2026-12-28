@@ -373,6 +373,7 @@ def test_generate_ssr_shell_reports_why_it_failed(
 ):
     """A page error in the shell is shown instead of only its consequence."""
     (tmp_path / "generate-shell.mjs").touch()
+    mocker.patch("reflex.utils.js_runtimes.get_js_runtime", return_value="node")
     mocker.patch(
         "reflex.utils.build.processes.new_process",
         return_value=subprocess.CompletedProcess([], 1, stdout="Error: no shell\n"),

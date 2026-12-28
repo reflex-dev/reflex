@@ -784,9 +784,7 @@ def _run_prod_ssr(
                     backend_present=backend_port is not None,
                 )
                 if backend_port is None:
-                    # Ctrl-C is the normal end here, as it is for the backend.
-                    with suppress(KeyboardInterrupt):
-                        tasks[0].result()
+                    tasks[0].result()
                 else:
                     exec.notify_backend(host)
                     exec.run_backend_prod(
@@ -795,6 +793,11 @@ def _run_prod_ssr(
                         config.loglevel.subprocess_level(),
                         on_shutdown=shut_down,
                     )
+            except KeyboardInterrupt:
+                # Ctrl-C is the normal end without a backend, which would take it
+                # for one as well. With a backend, a failed task raises it too.
+                if backend_port is not None:
+                    raise
             finally:
                 shut_down()
     finally:
