@@ -1,0 +1,1 @@
+Formatting an int Var that comes out as zero, such as `f"{-State.balance:,}"` or `f"{State.count * -1:.2f}"`, no longer shows a minus sign: the browser showed `-0` and `-0.00`, where Python gives `0` and `0.00`.

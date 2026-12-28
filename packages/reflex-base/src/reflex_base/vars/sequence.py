@@ -1577,6 +1577,24 @@ def string_replace_operation(
     )
 
 
+def _sign_display_option(value: NumberVar) -> str:
+    """Get the toLocaleString option that hides the sign of an int zero.
+
+    JavaScript computes `-0` for int operations such as `-x` or `x * -1` when x
+    is 0, and toLocaleString shows it as "-0". A Python int has no negative zero;
+    a float does and shows it, so other types keep the default.
+
+    Args:
+        value: The number to format.
+
+    Returns:
+        The option, ready to append to the others, or an empty string.
+    """
+    if types.safe_issubclass(types.value_inside_optional(value._var_type), int):
+        return ", signDisplay: 'negative'"
+    return ""
+
+
 @var_operation
 def get_decimal_string_separator_operation(value: NumberVar, separator: StringVar):
     """Get the decimal string separator.
@@ -1599,7 +1617,7 @@ def get_decimal_string_separator_operation(value: NumberVar, separator: StringVa
     # empty list) rendering as undefined instead of throwing, as the
     # unparenthesized `?.` chain did before.
     return var_operation_return(
-        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21}}).replaceAll(',', {separator!s}))",
+        js_expression=f"(({value!s})?.toLocaleString('en-US', {{maximumSignificantDigits: 21{_sign_display_option(value)}}}).replaceAll(',', {separator!s}))",
         var_type=str,
     )
 
@@ -1623,7 +1641,7 @@ def get_decimal_string_operation(
     # format does, leaving toLocaleString to pad and group. The call is optional
     # because pyRound returns undefined for a missing value.
     return var_operation_return(
-        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals}}))({decimals!s})).replaceAll(',', {separator!s}))",
+        js_expression=f"(pyRound({value!s}, {decimals!s})?.toLocaleString('en-US', ((decimals) => ({{minimumFractionDigits: decimals, maximumFractionDigits: decimals{_sign_display_option(value)}}}))({decimals!s})).replaceAll(',', {separator!s}))",
         var_type=str,
         var_data=VarData(imports=_PY_ROUND_IMPORT),
     )
