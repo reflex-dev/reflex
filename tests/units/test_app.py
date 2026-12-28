@@ -3173,6 +3173,74 @@ def test_compile_keeps_the_sitemap_current(
     )
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    "hook_error", [None, RuntimeError("the hook failed")], ids=["succeeds", "fails"]
+)
+def test_compile_moves_a_sitemap_that_a_hook_rewrites(
+    hook_error: RuntimeError | None,
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A sitemap that a plugin rewrites after the compile is not a user's edit.
+
+    Args:
+        hook_error: What the first compile's hook raises after rewriting.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    app, web_dir = compilable_app
+    public = web_dir / constants.Dirs.PUBLIC
+
+    class RewriteSitemapPlugin(rx.plugins.Plugin):
+        """Rewrite the generated sitemap once the frontend is written."""
+
+        def __init__(self, path: str, error: RuntimeError | None = None):
+            self.path = path
+            self.error = error
+
+        def post_frontend_compile(self, **context):
+            (public / self.path).write_text(f"rewritten {self.path}")
+            if self.error is not None:
+                raise self.error
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(
+        app_name="testing",
+        plugins=[
+            rx.plugins.SitemapPlugin(path="old.xml"),
+            RewriteSitemapPlugin("old.xml", hook_error),
+        ],
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+
+    if hook_error is None:
+        app._compile()
+    else:
+        with pytest.raises(RuntimeError) as raised:
+            app._compile()
+        assert raised.value is hook_error
+    assert {path.name: path.read_text() for path in public.iterdir()} == {
+        "old.xml": "rewritten old.xml"
+    }
+
+    conf.plugins = [
+        rx.plugins.SitemapPlugin(path="new.xml"),
+        RewriteSitemapPlugin("new.xml"),
+    ]
+    app._compile()
+    assert {path.name: path.read_text() for path in public.iterdir()} == {
+        "new.xml": "rewritten new.xml"
+    }
+
+
 @pytest.mark.parametrize("provider", ["save", "asset", "both"])
 def test_postcss_plugin_replacements(
     provider, compilable_app, mocker, clean_registration_context

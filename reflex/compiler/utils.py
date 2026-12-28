@@ -1328,6 +1328,9 @@ def _prune_stale_files(
 def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
     """Prune obsolete sitemap files before writing and record the written ones.
 
+    Run the plugins' ``post_frontend_compile`` hooks inside, so a sitemap they
+    rewrite is recorded as rewritten and not taken for a user's edit later.
+
     The files are recorded even when writing fails, so a later compile that
     moves the sitemap still prunes what this one wrote. Recording them is then
     best effort, so the compile's own error is the one raised.
@@ -1336,7 +1339,7 @@ def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
         plugins: Plugins contributing to this frontend build.
 
     Yields:
-        Control to the compiler while it writes the output files.
+        Control to the compiler while it writes the output files and runs the hooks.
     """
     from reflex_base.plugins.sitemap import SitemapPlugin
 
