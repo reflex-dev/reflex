@@ -1,0 +1,1 @@
+Comparing two string vars with `<`, `<=`, `>` or `>=` now works inside a larger expression. Before, a label such as `f"In order: {State.a < State.b}"` rendered nothing, because the text was joined to the first string before the comparison.

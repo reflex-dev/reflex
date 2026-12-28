@@ -211,6 +211,34 @@ def test_string_replace_evaluates_new_value_once():
     assert json.loads(result.stdout) == ["a y b y c y", 1]
 
 
+@pytest.mark.parametrize(
+    ("operation", "operator"),
+    [
+        (operator.lt, "<"),
+        (operator.le, "<="),
+        (operator.gt, ">"),
+        (operator.ge, ">="),
+    ],
+)
+def test_string_ordering_is_parenthesized(
+    operation: Callable[[Any, Any], Any], operator: str
+):
+    """A string comparison stays one operand inside a larger expression.
+
+    Args:
+        operation: The Python comparison operator function.
+        operator: The JS operator the comparison compiles to.
+    """
+    comparison = operation(_string(str, "state.a"), _string(str, "state.b"))
+
+    assert str(comparison) == f"(state.a {operator} state.b)"
+    assert (
+        str(LiteralStringVar.create(f"In order: {comparison}"))
+        == f'("In order: "+(state.a {operator} state.b))'
+    )
+    assert str(comparison * 10) == f"((state.a {operator} state.b) * 10)"
+
+
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)
 _COMPARE_DATETIME = ImportVar(tag="compareDatetime", is_default=True, install=False)
 
