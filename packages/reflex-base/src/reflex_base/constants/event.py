@@ -11,6 +11,7 @@ class Endpoint(Enum):
     EVENT = "_event"
     UPLOAD = "_upload"
     HEALTH = "_health"
+    SSR_DATA = "_ssr_data"
 
     def __str__(self) -> str:
         """Get the string representation of the endpoint.

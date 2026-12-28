@@ -8,6 +8,7 @@ import dataclasses
 import functools
 import inspect
 import logging
+import sys
 import time
 from collections.abc import Callable, Coroutine, Sequence
 from types import FunctionType
@@ -252,6 +253,12 @@ async def _run_asgi_lifespan(
         app_task.cancel()
 
 
+async def _close_isr_redis() -> None:
+    """Close the ISR revalidation redis client, which only an app that imported reflex.isr holds."""
+    if (isr := sys.modules.get("reflex.isr")) is not None:
+        await isr.close_redis()
+
+
 @dataclasses.dataclass
 class LifespanMixin(AppMixin):
     """A Mixin that allow tasks to run during the whole app lifespan.
@@ -395,8 +402,15 @@ class LifespanMixin(AppMixin):
                 await prerequisites.close_health_redis()
             except Exception:
                 logger.exception("Error closing the health-check redis client")
+            try:
+                await _close_isr_redis()
+            except Exception:
+                logger.exception("Error closing the ISR revalidation redis client")
             raise
-        await prerequisites.close_health_redis()
+        try:
+            await prerequisites.close_health_redis()
+        finally:
+            await _close_isr_redis()
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(

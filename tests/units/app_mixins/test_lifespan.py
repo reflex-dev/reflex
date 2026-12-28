@@ -204,6 +204,52 @@ async def test_lifespan_shutdown_raises_health_redis_error(mocker):
     close.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_isr_redis(mocker):
+    """Lifespan shutdown releases the ISR revalidation redis client."""
+    close = mocker.patch("reflex.isr.close_redis", new_callable=mocker.AsyncMock)
+    mixin = LifespanMixin()
+
+    async with mixin._run_lifespan_tasks(Starlette()):
+        close.assert_not_awaited()
+
+    close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state_manager_error", "health_error", "raised"),
+    [
+        (OSError("disk full"), None, r"^disk full$"),
+        (OSError("disk full"), ConnectionError("redis gone"), r"^disk full$"),
+        (None, ConnectionError("redis gone"), r"^redis gone$"),
+    ],
+)
+async def test_lifespan_shutdown_closes_isr_redis_when_another_close_fails(
+    mocker,
+    state_manager_error: Exception | None,
+    health_error: Exception | None,
+    raised: str,
+):
+    """The ISR client is released however the state manager and health-check client close."""
+    mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=health_error,
+    )
+    close = mocker.patch("reflex.isr.close_redis", new_callable=mocker.AsyncMock)
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=state_manager_error)
+    )
+
+    with pytest.raises((OSError, ConnectionError), match=raised):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once_with()
+
+
 async def _run_coroutine_lifespan_task(task) -> list[dict]:
     """Run a coroutine lifespan task through startup and shutdown.
 

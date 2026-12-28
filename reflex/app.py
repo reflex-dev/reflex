@@ -104,6 +104,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from typing_extensions import Unpack, evaluate_forward_ref
 
+from reflex import ssr
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.app_mixins.lifespan import _transformer_lifespans
@@ -1448,6 +1449,12 @@ class App(MiddlewareMixin, LifespanMixin):
             health,
             methods=["GET"],
         )
+        if ssr.is_enabled():
+            self._api.add_route(
+                config.prepend_backend_path(str(constants.Endpoint.SSR_DATA)),
+                ssr.ssr_data(self),
+                methods=["POST"],
+            )
 
     async def _issue_session(self, request: Request) -> Response:
         """Issue a browser session using the current public URLs.
@@ -2463,10 +2470,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     None if session_token is dataclasses.MISSING else session_token,
                     token.ident,
                 )
-                modify_state = self.state_manager.modify_state_with_links
+                state_manager = self.state_manager
+                modify_state = state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                state_manager = forked_context.state_manager
                 modify_state = forked_context.modify_state
             # Get exclusive access to the state.
             async with modify_state(
@@ -2476,7 +2485,9 @@ class App(MiddlewareMixin, LifespanMixin):
                 yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
-                if delta:
+                # A server-side render modifies states of its own manager, which
+                # are not the ones the clients of those tokens show.
+                if delta and state_manager is self._state_manager:
                     # When the frontend vars are modified emit the delta to the frontend.
                     await self.event_namespace.emit_update(
                         update=StateUpdate(delta=delta),
