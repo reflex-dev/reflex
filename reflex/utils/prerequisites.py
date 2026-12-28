@@ -30,6 +30,7 @@ from reflex_base.utils.decorator import once
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import net, path_ops
+from reflex.utils.garbage_collection import defer_full_collections
 from reflex.utils.misc import get_module_path
 
 logger = logging.getLogger(__name__)
@@ -275,7 +276,7 @@ def get_app(reload: bool = False) -> ModuleType:
             recorder = page_cache.record_app_import()
         else:
             recorder = contextlib.nullcontext()
-        with recorder:
+        with recorder, defer_full_collections():
             app = (
                 __import__(module, fromlist=(constants.CompileVars.APP,))
                 if not config.app_module
