@@ -1,0 +1,1 @@
+Label the compiler, backend, frontend, and Granian worker processes started by `reflex run` so `ps` shows each role, for example `reflex:compiler` and `reflex:backend worker-1`. Defaults `SPT_NOENV=1` to preserve `/proc/PID/environ` on Linux and skips labeling when `setproctitle` is unavailable.

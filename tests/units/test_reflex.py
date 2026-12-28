@@ -162,6 +162,7 @@ def test_compile_app_worker_flushes_telemetry(mocker):
     """Flush the completed compile span before an isolated worker exits."""
     app_task = mocker.Mock(return_value=True)
     flush = mocker.patch("reflex_base.otel.flush")
+    mocker.patch("reflex.utils.processes.set_process_title")
 
     assert reflex._compile_app_worker(app_task, (True,), {"trigger": "initial"})
 
@@ -173,11 +174,34 @@ def test_compile_app_worker_flushes_telemetry_on_failure(mocker):
     """Flush telemetry even when the worker's compile task raises."""
     app_task = mocker.Mock(side_effect=RuntimeError("compile failed"))
     flush = mocker.patch("reflex_base.otel.flush")
+    mocker.patch("reflex.utils.processes.set_process_title")
 
     with pytest.raises(RuntimeError, match="compile failed"):
         reflex._compile_app_worker(app_task, (), {})
 
     flush.assert_called_once_with()
+
+
+def test_compile_app_worker_labels_process(mocker):
+    """The compiler worker labels its process before running the app task."""
+    calls: list[str] = []
+
+    def app_task(*_args, **_kwargs):
+        calls.append("compile")
+        return True
+
+    mocker.patch(
+        "reflex.utils.processes.set_process_title",
+        side_effect=lambda label: calls.append(f"title:{label}"),
+    )
+    mocker.patch(
+        "reflex_base.otel.flush",
+        side_effect=lambda: calls.append("flush"),
+    )
+
+    assert reflex._compile_app_worker(app_task, (), {})
+
+    assert calls == ["title:compiler", "compile", "flush"]
 
 
 def test_compile_app_sets_start_method_before_compile_pool(mocker: MockerFixture):
