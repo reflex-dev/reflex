@@ -533,6 +533,8 @@ def test_dev_server_does_not_receive_backend_secret_keys(
     monkeypatch.setenv("APP_RELEASE", "1.2.3")
     monkeypatch.setattr(exec_utils, "get_web_dir", lambda: tmp_path)
     monkeypatch.setattr(exec_utils, "frontend_process", None)
+    # A finished `_run_dev` leaves it set, which would stop the process at once.
+    monkeypatch.setattr(exec_utils, "_frontend_shutting_down", False)
 
     exec_utils.run_process_and_launch_url(dump_env_command, backend_present=False)
 
