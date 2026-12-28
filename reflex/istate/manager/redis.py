@@ -70,12 +70,43 @@ end
 return 0
 """
 
+# Sets the lock (KEYS[1]) to the acquiring ID (ARGV[1]) for ARGV[2] milliseconds
+# if it is free and no instance queues for it. A waiter also passes its instance
+# (ARGV[3]), which joins the end of the queue (KEYS[2], a sorted set) and only
+# takes a free lock, leaving the queue, when it is first in line. Replies with 1
+# when the lock was set, 0 when it is held or, without an instance, queued for,
+# and otherwise with the instance whose turn it is. A waiter that saw that
+# instance leave the free lock unused passes it as ARGV[4] to drop it.
+#
 # A retry after a lost reply already owns the lock. Refresh its full TTL
 # without a second round trip or changing another owner's expiration.
 _ACQUIRE_LOCK_SCRIPT = """
 local owner = redis.call("get", KEYS[1])
-if owner and owner ~= ARGV[1] then
-    return 0
+if owner ~= ARGV[1] then
+    local instance = ARGV[3]
+    if not instance then
+        if owner or redis.call("exists", KEYS[2]) == 1 then
+            return 0
+        end
+    else
+        if not redis.call("zscore", KEYS[2], instance) then
+            local last = redis.call("zrange", KEYS[2], -1, -1, "withscores")[2]
+            redis.call("zadd", KEYS[2], (last or 0) + 1, instance)
+        end
+        redis.call("pexpire", KEYS[2], ARGV[2])
+        if owner then
+            return 0
+        end
+        local first = redis.call("zrange", KEYS[2], 0, 0)[1]
+        if first ~= instance and first == ARGV[4] then
+            redis.call("zrem", KEYS[2], first)
+            first = redis.call("zrange", KEYS[2], 0, 0)[1]
+        end
+        if first ~= instance then
+            return first
+        end
+        redis.call("zrem", KEYS[2], instance)
+    end
 end
 redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
 return 1
@@ -1021,7 +1052,7 @@ class StateManagerRedis(StateManager):
         return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
 
     async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
-        """Try to get a redis lock for a token.
+        """Try to get a redis lock for a token that no instance queues for.
 
         Args:
             lock_key: The redis key for the lock.
@@ -1034,9 +1065,68 @@ class StateManagerRedis(StateManager):
             acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
             return bool(
                 await acquire(
-                    _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+                    _ACQUIRE_LOCK_SCRIPT,
+                    2,
+                    lock_key,
+                    lock_key + b"_queue",
+                    lock_id,
+                    self.lock_expiration,
                 )
             )
+
+    async def _try_get_queued_lock(
+        self, lock_key: bytes, lock_id: bytes, absent: bytes
+    ) -> int | bytes:
+        """Queue this instance for a redis lock and try to get it in turn.
+
+        An instance that gets the lock leaves the queue, so its other waiters
+        queue behind the instances already waiting.
+
+        Args:
+            lock_key: The redis key for the lock.
+            lock_id: The ID of the lock.
+            absent: The instance to drop if it is still first in line, or empty.
+
+        Returns:
+            1 if the lock was obtained, 0 if it is held, or the instance whose
+            turn it is to take the free lock.
+        """
+        with self._note_unreachable(lock_id):
+            # redis-py types EVAL arguments and replies as str.
+            acquire = cast("Callable[..., Awaitable[int | bytes]]", self.redis.eval)
+            return await acquire(
+                _ACQUIRE_LOCK_SCRIPT,
+                2,
+                lock_key,
+                lock_key + b"_queue",
+                lock_id,
+                self.lock_expiration,
+                self._instance_id,
+                absent,
+            )
+
+    @contextlib.asynccontextmanager
+    async def _leave_lock_queue_on_failure(
+        self, lock_key: bytes, lock_id: bytes
+    ) -> AsyncIterator[None]:
+        """Leave a lock's queue when its last local waiter gives up on the lock.
+
+        Runs inside the waiter's `_lock_waiter`, which counts it. An instance
+        that cannot leave is dropped once it lets its turn pass.
+
+        Args:
+            lock_key: The redis key for the lock.
+            lock_id: The ID of the lock.
+        """
+        try:
+            yield
+        except BaseException:
+            if (
+                self._n_lock_waiters(lock_key) <= 1
+                and lock_id not in self._unreachable_lock_ids
+            ):
+                await self.redis.zrem(lock_key + b"_queue", self._instance_id)
+            raise
 
     @contextlib.contextmanager
     def _note_unreachable(self, lock_id: bytes) -> Iterator[None]:
@@ -1345,14 +1435,19 @@ class StateManagerRedis(StateManager):
         async with (
             self._lock_waiter(lock_key) as lock_released_event,
             self._request_lock_release(lock_key, lock_id),
+            self._leave_lock_queue_on_failure(lock_key, lock_id),
         ):
+            turn: int | bytes = 0
+            absent = b""
             while (
                 self._n_lock_waiters(lock_key) > 1 and not lock_released_event.is_set()
             ) or (
                 # We didn't get the lock so wait for the next release event.
                 lock_released_event.clear() is None
-                and not await self._try_get_lock(lock_key, lock_id)
+                and (turn := await self._try_get_queued_lock(lock_key, lock_id, absent))
+                != 1
             ):
+                absent = b""
                 # Check if this process got a lease, then we can abandon waiting on the redis lock.
                 await self._get_local_lease(token, raise_when_found=True)
                 if self._debug_enabled:
@@ -1377,6 +1472,9 @@ class StateManagerRedis(StateManager):
                         # would outlast the registration as a contender.
                         with self._note_unreachable(lock_id):
                             await self._register_lock_contender(lock_key)
+                    # An instance that left the free lock unused for the whole
+                    # wait is gone, so it must not hold up the line.
+                    absent = turn if isinstance(turn, bytes) else b""
                     lock_released_event.set()  # to re-check the lock
             if self._debug_enabled:
                 logger.debug(
