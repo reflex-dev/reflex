@@ -310,7 +310,8 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         if isinstance(item, ToOperation):
             item = item._original
         if isinstance(item, ObjectItemOperation):
-            value = _own_item(item)
+            # The lookup may have been cast, e.g. by a hybrid property.
+            value = _own_item(item)._replace(_var_type=value._var_type).guess_type()
 
         if isinstance(default, BaseComponent):
             from reflex_components_core.core.cond import cond
@@ -725,6 +726,8 @@ class ObjectItemOperation(CachedVarOperation, Var):
 def _own_item(item: ObjectItemOperation):
     """Read a dictionary entry without following the JavaScript prototype.
 
+    Like ``?.[]``, the key is only evaluated when the object is not nullish.
+
     Args:
         item: The typed lookup, including its object and key expressions.
 
@@ -733,8 +736,10 @@ def _own_item(item: ObjectItemOperation):
     """
     return var_operation_return(
         js_expression=(
-            "((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
-            f"(({item._object!s}), ({item._key!s}))"
+            "((obj, getKey) => { if (obj == null) return undefined; "
+            "const key = getKey(); "
+            "return Object.hasOwn(obj, key) ? obj[key] : undefined; })"
+            f"(({item._object!s}), () => ({item._key!s}))"
         ),
         var_type=item._var_type,
     )

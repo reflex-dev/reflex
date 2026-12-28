@@ -8,7 +8,7 @@ import subprocess
 import typing
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from pandas import DataFrame
@@ -51,10 +51,12 @@ from reflex_base.vars.sequence import (
     ConcatVarOperation,
     LiteralArrayVar,
     LiteralStringVar,
+    StringVar,
 )
 
 import reflex as rx
 from reflex.environment import PerformanceMode
+from reflex.experimental import hybrid_property
 from reflex.state import BaseState, code_uses_state_contexts
 
 pytest.importorskip("pydantic")
@@ -1546,8 +1548,10 @@ def test_object_get_returns_falsy_values():
     """ObjectVar.get returns a present falsy value and defaults a None or missing one."""
     counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
     assert str(counts.get("a", 5)) == (
-        "((((obj, key) => Object.hasOwn(obj ?? {}, key) ? obj[key] : undefined)"
-        '((counts), ("a"))) ?? (5))'
+        "((((obj, getKey) => { if (obj == null) return undefined; "
+        "const key = getKey(); "
+        "return Object.hasOwn(obj, key) ? obj[key] : undefined; })"
+        '((counts), () => ("a"))) ?? (5))'
     )
 
     items = {"zero": 0, "empty": "", "off": False, "list": [], "dict": {}, "none": None}
@@ -1596,6 +1600,40 @@ def test_object_get_ignores_inherited_properties():
             f"console.log(JSON.stringify([{counts.get(key, 5)!s}, calls])); }}"
         ),
     ]) == [[5, 6], [0, 1]]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_object_get_skips_key_of_missing_object():
+    """A dynamic key is not evaluated while the object itself is missing."""
+    counts = Var(_js_expr="counts", _var_type=dict[str, int]).to(ObjectVar)
+    key = Var(_js_expr="selection.id", _var_type=str).to(str)
+    value = counts.get(key, 5)
+    assert _eval_js_lines([
+        f"{{ const counts = null, selection = null; console.log({value!s}); }}",
+        f"{{ const counts = undefined, selection = null; console.log({value!s}); }}",
+        f'{{ const counts = {{a: 0}}, selection = {{id: "a"}}; console.log({value!s}); }}',
+    ]) == [5, 5, 0]
+
+
+def test_object_get_keeps_hybrid_property_cast():
+    """A cast made by a hybrid property still types the item read with get."""
+
+    class Info:
+        data: Any
+
+        @hybrid_property
+        def name(self) -> str:
+            return str(self.data)
+
+        @name.var
+        def name(cls) -> Var[str]:
+            return cls.data.to(str)
+
+    info = Var(_js_expr="info", _var_type=Info).to(ObjectVar, Info)
+    name = info.get("name", "abc")
+    assert name._var_type is str
+    assert isinstance(name, StringVar)
+    assert "toUpperCase" in str(name.upper())
 
 
 def test_object_get_optional_value():
