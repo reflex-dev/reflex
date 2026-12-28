@@ -241,6 +241,27 @@ def get_js_package_executor(raise_on_none: bool = False) -> Sequence[Sequence[st
     return package_managers
 
 
+def get_js_runtime() -> str:
+    """Get the runtime for the scripts of the runtime_ssr frontend.
+
+    Returns:
+        The path of node, or of bun when no supported node is installed.
+
+    Raises:
+        SystemExit: If neither is installed.
+    """
+    if check_node_version():
+        return str(path_ops.get_node_path())
+    if bun_path := path_ops.get_bun_path():
+        return str(bun_path)
+    logger.error(
+        f"runtime_ssr=True needs Node.js {constants.Node.MIN_VERSION} or higher, or "
+        "Bun, to render pages, and neither was found. Install Node.js, or run "
+        "`reflex init` to install Bun."
+    )
+    raise SystemExit(1)
+
+
 def download_and_run(url: str, *args, show_status: bool = False, **env):
     """Download and run a script.
 

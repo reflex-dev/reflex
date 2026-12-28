@@ -83,8 +83,23 @@ app.all("*", (req, res, next) => {
   return ssrHandler(req, res, next);
 });
 
+// `reflex run` stops this server when it ends. When it is killed it cannot, so
+// watch it, and the wrapper between the two if node is a shim.
+const parentPid = parseInt(process.env.REFLEX_PARENT_PID ?? "", 10);
+if (parentPid) {
+  const { ppid } = process;
+  const isParentAlive = () => {
+    try {
+      return process.kill(parentPid, 0) && process.ppid === ppid;
+    } catch {
+      return false;
+    }
+  };
+  setInterval(() => isParentAlive() || process.exit(1), 1000).unref();
+}
+
 const requestedPort = parseInt(process.env.PORT || "3000", 10);
-const server = app.listen(requestedPort, () => {
+const server = app.listen(requestedPort, process.env.HOST, () => {
   // Emit the actual port (important when PORT=0 for auto-assignment).
   // Message format matches Reflex's PROD_FRONTEND_LISTENING_REGEX.
   const actualPort = server.address().port;

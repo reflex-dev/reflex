@@ -133,6 +133,7 @@ from reflex.session_middleware import (
     _trusted_forwarded_value,
     session_authorization_error,
     session_endpoint,
+    ssr_server_origins,
     trusted_session_origins,
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
@@ -551,9 +552,10 @@ def _cors_allowed_origins() -> list[str] | None:
 
     An explicitly configured ``cors_allowed_origins`` is used as is. The
     ``["*"]`` default stays open in dev mode, but in prod mode it narrows to
-    the origin of ``deploy_url`` so only the configured frontend can reach
-    the backend. Without a ``deploy_url`` the backend serves the frontend
-    itself, so CORS is left unconfigured and only same-origin requests pass.
+    the origin of ``deploy_url``, and to those of an SSR server running next to
+    the backend, so only the configured frontend can reach the backend. Without
+    either the backend serves the frontend itself, so CORS is left unconfigured
+    and only same-origin requests pass.
 
     Returns:
         The allowed origins, where ``["*"]`` means any origin, or None to
@@ -562,8 +564,9 @@ def _cors_allowed_origins() -> list[str] | None:
     config = get_config()
     if _cors_origins_explicit(config) or not is_prod_mode():
         return list(config.cors_allowed_origins)
+    ssr_origins = ssr_server_origins(config)
     if not config.deploy_url:
-        return None
+        return ssr_origins or None
     # Match the browser's Origin serialization: lowercase host, no default port.
     parts = urllib.parse.urlsplit(config.deploy_url)
     host = parts.hostname or ""
@@ -571,8 +574,8 @@ def _cors_allowed_origins() -> list[str] | None:
         host = f"[{host}]"
     port = parts.port
     if port is None or port == _DEFAULT_PORTS.get(parts.scheme):
-        return [f"{parts.scheme}://{host}"]
-    return [f"{parts.scheme}://{host}:{port}"]
+        return [f"{parts.scheme}://{host}", *ssr_origins]
+    return [f"{parts.scheme}://{host}:{port}", *ssr_origins]
 
 
 def _get_typed_signature(call: Callable) -> inspect.Signature:

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base.config import Config
+from reflex_base.environment import environment
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import SessionAuthorizationError
@@ -692,6 +693,46 @@ def test_trusted_session_origins(monkeypatch: pytest.MonkeyPatch, mode: str):
         if mode == "dev"
         else ()
     )
+
+
+@pytest.mark.parametrize(
+    ("port", "backend_host", "expected"),
+    [
+        (
+            3456,
+            "192.168.1.5",
+            (
+                "http://localhost:3456",
+                "http://127.0.0.1:3456",
+                "http://[::1]:3456",
+                "http://192.168.1.5:3456",
+            ),
+        ),
+        # A browser leaves the default port out of the Origin header.
+        (80, "::1", ("http://localhost", "http://127.0.0.1", "http://[::1]")),
+    ],
+)
+def test_trusted_session_origins_include_the_ssr_server_in_prod(
+    monkeypatch: pytest.MonkeyPatch,
+    port: int,
+    backend_host: str,
+    expected: tuple[str, ...],
+):
+    """Exchange trusts the pages of the SSR server that runs next to the backend.
+
+    Args:
+        monkeypatch: Environment fixture.
+        port: The port of the SSR server.
+        backend_host: The address both servers listen on.
+        expected: The origins trusted next to the API's.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    monkeypatch.setenv(environment.REFLEX_SSR_SERVER_PORT.name, str(port))
+    config = Config(
+        app_name="test", api_url="https://api.test", backend_host=backend_host
+    )
+
+    assert trusted_session_origins(config) == ("https://api.test", *expected)
 
 
 @pytest.mark.parametrize(

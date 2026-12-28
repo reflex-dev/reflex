@@ -345,11 +345,9 @@ def _generate_ssr_shell(wdir: Path):
         return
 
     logger.info("Generating SPA shell for non-bot users...")
-    node_path = str(path_ops.get_node_path() or "node")
     result = processes.new_process(
-        [node_path, "generate-shell.mjs"],
+        [js_runtimes.get_js_runtime(), "generate-shell.mjs"],
         cwd=wdir,
-        shell=constants.IS_WINDOWS,
         run=True,
     )
     if result.returncode != 0:

@@ -281,7 +281,8 @@ export async function loader({ request }) {
     return { state: null };
   }
   // Fetch the page's state from the Python backend for a server render.
-  const backendUrl = getBackendURL(env.SSR_DATA);
+  const backendUrl =
+    process.env.REFLEX_SSR_DATA_URL ?? getBackendURL(env.SSR_DATA);
   const { pathname, search } = new URL(request.url);
   try {
     const res = await fetch(backendUrl, {

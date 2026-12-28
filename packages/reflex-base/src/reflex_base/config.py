@@ -209,7 +209,7 @@ class BaseConfig:
         event_loop_blocking_threshold: Minimum event-loop blocking duration in seconds to report in development. Set to 0 to disable detection.
         browser_call_timeout: Seconds an awaited browser call, such as `await rx.call_script(...)` in a background event handler, waits for the browser's result before raising TimeoutError, or None to wait without a limit. A call's own `timeout=` overrides it.
         browser_call_grace_period: Seconds an awaited browser call survives its tab disconnecting: a reconnect to the same backend worker within it delivers the result, otherwise the call raises BrowserDisconnectedError.
-        runtime_ssr: Enable runtime server-side rendering for search engine crawlers on dynamic routes. The `on_load` handlers of a server render run for an anonymous request: its headers are only Host, Origin, Referer, User-Agent and Accept-Language, and its client IP is 0.0.0.0.
+        runtime_ssr: Enable runtime server-side rendering for search engine crawlers on dynamic routes. `reflex run --env prod` then serves the pages from a Node.js (or Bun) server on `frontend_port`, next to the backend on `backend_port`, so `--single-port` is not available; set `deploy_url` if browsers open the app under another host name. The `on_load` handlers of a server render run for an anonymous request: its headers are only Host, Origin, Referer, User-Agent and Accept-Language, and its client IP is 0.0.0.0.
     """
 
     app_name: str

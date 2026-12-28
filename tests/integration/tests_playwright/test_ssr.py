@@ -7,12 +7,22 @@ verifies:
   - Both hold below a frontend_path prefix.
   - A real browser hydrates every kind of URL without an error and can navigate.
   - The ``/_ssr_data`` backend endpoint returns serialized state.
+  - ``reflex run --env prod`` serves all of this, and stops the server it starts.
 """
 
 from __future__ import annotations
 
+import inspect
+import os
 import re
+import signal
+import socket
+import subprocess
+import sys
+import textwrap
+import time
 from collections.abc import Callable, Generator
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -22,6 +32,15 @@ from playwright.sync_api import Browser, Page, expect
 
 import reflex as rx
 from reflex.testing import AppHarnessSSR
+from reflex.utils.js_runtimes import get_js_runtime
+from reflex.utils.prerequisites import get_web_dir
+
+# The harness sets variables in this process that are not for a separate run.
+CLEAN_ENV = {
+    name: value
+    for name, value in os.environ.items()
+    if name != rx.constants.APP_HARNESS_FLAG
+}
 
 
 def SSRBlogApp():
@@ -415,3 +434,151 @@ def test_not_found_post(pages_url: str, page: Page):
     not_found = page.get_by_test_id("not-found")
     expect(not_found).to_be_visible(timeout=15000)
     expect(not_found).to_have_text("Post Not Found")
+
+
+def _free_ports() -> tuple[int, int]:
+    """Pick two free TCP ports.
+
+    Returns:
+        Two different ports that were free when checked.
+    """
+    with socket.socket() as first, socket.socket() as second:
+        first.bind(("127.0.0.1", 0))
+        second.bind(("127.0.0.1", 0))
+        return first.getsockname()[1], second.getsockname()[1]
+
+
+def _is_listening(port: int) -> bool:
+    """Check whether a server accepts connections on a local port.
+
+    Args:
+        port: The port to connect to.
+
+    Returns:
+        Whether the connection succeeded.
+    """
+    with socket.socket() as sock:
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _wait_until(condition: Callable[[], bool], timeout: float) -> bool:
+    """Wait for a condition.
+
+    Args:
+        condition: The condition to check.
+        timeout: The seconds to wait at most.
+
+    Returns:
+        Whether the condition became true in time.
+    """
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_prod_run_serves_ssr(
+    tmp_path: Path, page: Page, server_html: Callable[[str, str], Page]
+):
+    """``reflex run --env prod`` renders for bots, connects browsers and stops cleanly.
+
+    Args:
+        tmp_path: The directory the app is created in.
+        page: A Playwright page.
+        server_html: Opens a page showing the HTML the server sent.
+    """
+    (tmp_path / "rxconfig.py").write_text(
+        "import reflex as rx\n\n"
+        "config = rx.Config(\n"
+        '    app_name="ssr_prod", runtime_ssr=True, frontend_path="/docs"\n'
+        ")\n"
+    )
+    package = tmp_path / "ssr_prod"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "ssr_prod.py").write_text(
+        textwrap.dedent(inspect.getsource(SSRBlogApp).partition(":\n")[2])
+    )
+    frontend_port, backend_port = _free_ports()
+    log = tmp_path / "run.log"
+    with log.open("wb") as output:
+        run = subprocess.Popen(
+            [
+                *(sys.executable, "-m", "reflex", "run", "--env", "prod"),
+                *("--frontend-port", str(frontend_port)),
+                *("--backend-port", str(backend_port)),
+                *("--backend-host", "127.0.0.1"),
+            ],
+            cwd=tmp_path,
+            env={**CLEAN_ENV, "REFLEX_TELEMETRY_ENABLED": "false"},
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    try:
+        _wait_until(
+            lambda: run.poll() is not None or _is_listening(backend_port), timeout=600
+        )
+        assert run.poll() is None, log.read_text()
+        assert _is_listening(backend_port), log.read_text()
+
+        for host in ("127.0.0.1", "localhost"):
+            url = f"http://{host}:{frontend_port}/docs/blog/hello-world"
+            crawled = server_html(url, GOOGLEBOT_UA)
+            expect(crawled.get_by_test_id("post-title")).to_have_text("Hello World")
+
+            shell = server_html(url, CHROME_UA)
+            expect(shell.get_by_test_id("post-title")).to_have_count(0)
+            page.goto(url)
+            expect(page.get_by_test_id("post-title")).to_have_text(
+                "Hello World", timeout=15000
+            )
+
+        os.killpg(run.pid, signal.SIGINT)
+        assert run.wait(timeout=30) == 0, log.read_text()
+        assert not _is_listening(frontend_port)
+        assert not _is_listening(backend_port)
+    finally:
+        if run.poll() is None:
+            os.killpg(run.pid, signal.SIGKILL)
+            run.wait()
+
+
+_KILLED_RUN = """
+import os, subprocess, sys, time
+
+env = {**os.environ, "PORT": "0", "REFLEX_PARENT_PID": str(os.getpid())}
+server = subprocess.Popen(
+    [sys.argv[1], "ssr-serve.js"], env=env, stdout=subprocess.PIPE, text=True
+)
+print(server.stdout.readline().rpartition(":")[2], end="", flush=True)
+time.sleep(600)
+"""
+
+
+def test_ssr_server_ends_with_a_killed_run(ssr_blog_app: AppHarnessSSR):
+    """The server does not outlive a run that had no chance to stop it.
+
+    Args:
+        ssr_blog_app: The running SSR blog app harness.
+    """
+    run = subprocess.Popen(
+        [sys.executable, "-c", _KILLED_RUN, get_js_runtime()],
+        cwd=ssr_blog_app.app_path / get_web_dir(),
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert run.stdout is not None
+        port = int(run.stdout.readline())
+        # Longer than the server takes to check on the run.
+        time.sleep(2)
+        assert _is_listening(port)
+    finally:
+        run.kill()
+        run.wait()
+
+    assert _wait_until(lambda: not _is_listening(port), timeout=10)

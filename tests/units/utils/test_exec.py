@@ -19,12 +19,13 @@ from unittest.mock import Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
+from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.utils import serializers
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import exec as exec_utils
-from reflex.utils import prerequisites, processes, telemetry
+from reflex.utils import js_runtimes, prerequisites, processes, telemetry
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
 
 DEV_BACKEND_RELOAD_ENV_NAME = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
@@ -1201,10 +1202,10 @@ def test_run_granian_backend_prod_worker_exit_during_on_shutdown_is_expected(
 
 
 @pytest.mark.parametrize("use_granian", [True, False])
-def test_run_backend_prod_passes_on_shutdown_to_granian_only(
+def test_run_backend_prod_passes_on_shutdown_to_the_server(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, use_granian: bool
 ):
-    """Only granian shuts down in this process, so only it gets ``on_shutdown``."""
+    """Whichever server runs reports the start of its shutdown."""
     monkeypatch.delenv(
         environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.name, raising=False
     )
@@ -1219,18 +1220,13 @@ def test_run_backend_prod_passes_on_shutdown_to_granian_only(
         "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown
     )
 
-    if use_granian:
-        assert granian.mock_calls == [
-            mocker.call(
-                "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown
-            )
-        ]
-        assert uvicorn.mock_calls == []
-    else:
-        assert granian.mock_calls == []
-        assert uvicorn.mock_calls == [
-            mocker.call("127.0.0.1", 8000, exec_utils.LogLevel.DEBUG)
-        ]
+    running, idle = (granian, uvicorn) if use_granian else (uvicorn, granian)
+    assert running.mock_calls == [
+        mocker.call(
+            "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown
+        )
+    ]
+    assert idle.mock_calls == []
 
 
 def test_run_granian_backend_prod_rejects_invalid_respawn_setting(
@@ -1730,6 +1726,72 @@ def test_get_package_json_and_hash_reads_utf8(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
+    ("host", "backend_port", "backend_path", "data_url"),
+    [
+        ("127.0.0.1", 8000, "", "http://127.0.0.1:8000/_ssr_data"),
+        ("0.0.0.0", 8001, "/api", "http://127.0.0.1:8001/api/_ssr_data"),
+        ("::", 8000, "", "http://[::1]:8000/_ssr_data"),
+        ("192.168.1.5", 8000, "", "http://192.168.1.5:8000/_ssr_data"),
+        # The backend runs elsewhere, so the compiled api_url leads to it.
+        ("0.0.0.0", None, "", None),
+    ],
+)
+def test_run_ssr_server_environment(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    host: str,
+    backend_port: int | None,
+    backend_path: str,
+    data_url: str | None,
+):
+    """The SSR server listens like the backend and loads state from it directly."""
+    config = Config(
+        app_name="app", api_url="https://example.com", backend_path=backend_path
+    )
+    mocker.patch.object(exec_utils, "get_config", return_value=config)
+    mocker.patch.object(exec_utils, "get_web_dir", return_value=tmp_path)
+    mocker.patch.object(js_runtimes, "get_js_runtime", return_value="/usr/bin/node")
+    mocker.patch.object(
+        processes,
+        "stream_logs",
+        return_value=["warming up\n", "[ssr-serve] http://localhost:3000\n"],
+    )
+    mocker.patch.object(exec_utils, "frontend_process", None)
+    mocker.patch.object(exec_utils, "_frontend_shutting_down", True)
+    mocker.patch.object(exec_utils, "stop_process_tree")
+    popen = mocker.patch.object(processes.subprocess, "Popen")
+    for name in ("NODE_ENV", "HOST", "PORT", "NO_COLOR", "MIMALLOC_ARENA_EAGER_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("REFLEX_SECRET_KEY", "for the backend")
+    monkeypatch.setenv(environment.REFLEX_GENERATED_SECRET_KEY.name, "for the backend")
+    on_listening = Mock()
+
+    exec_utils.run_ssr_server(host, 3000, backend_port, on_listening)
+
+    on_listening.assert_called_once_with()
+    popen.assert_called_once()
+    assert popen.call_args.args == (["/usr/bin/node", "ssr-serve.js"],)
+    options = popen.call_args.kwargs
+    assert (options["cwd"], options["stderr"]) == (tmp_path, None)
+    assert {
+        name: value
+        for name, value in options["env"].items()
+        if name != "PATH" and os.environ.get(name) != value
+    } == {
+        "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        "NO_COLOR": "1",
+        "NODE_ENV": "production",
+        "HOST": host,
+        "PORT": "3000",
+        "REFLEX_PARENT_PID": str(os.getpid()),
+        "REFLEX_SECRET_KEY": "",
+        environment.REFLEX_GENERATED_SECRET_KEY.name: "",
+        **({"REFLEX_SSR_DATA_URL": data_url} if data_url else {}),
+    }
+
+
+@pytest.mark.parametrize(
     "initial_content",
     [
         None,
@@ -1860,9 +1922,13 @@ def test_run_uvicorn_backend_prod_terminates_and_waits_on_interrupt(
     fake_process.poll.return_value = None
     fake_process.wait.side_effect = [exc(), 0]
     mocker.patch.object(processes, "new_process", return_value=fake_process)
+    on_shutdown = Mock(side_effect=lambda: fake_process.wait.assert_called_once_with())
 
-    exec_utils.run_uvicorn_backend_prod("127.0.0.1", 8000, exec_utils.LogLevel.INFO)
+    exec_utils.run_uvicorn_backend_prod(
+        "127.0.0.1", 8000, exec_utils.LogLevel.INFO, on_shutdown=on_shutdown
+    )
 
+    on_shutdown.assert_called_once_with()
     if exec_utils.constants.IS_WINDOWS:
         fake_process.terminate.assert_not_called()
     else:

@@ -8,9 +8,11 @@ import os
 import select
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from functools import partial
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
@@ -502,6 +504,28 @@ def _shutdown_signals() -> Generator[Callable[[], None], None, None]:
             signal.signal(sig, handler)
 
 
+def _expect_frontend() -> None:
+    """Forget the frontend process of an earlier run in this process."""
+    from reflex.utils import exec
+
+    with exec._frontend_process_lock:
+        exec._frontend_shutting_down = False
+        exec.frontend_process = None
+
+
+def _stop_frontend() -> None:
+    """Stop the frontend process, and any that starts from now on."""
+    from reflex.utils import exec
+
+    with exec._frontend_process_lock:
+        exec._frontend_shutting_down = True
+        process, exec.frontend_process = exec.frontend_process, None
+    if process is not None:
+        # The package manager in front of the dev server does not always
+        # pass a signal on, so the whole tree below it is stopped.
+        stop_process_tree(process, timeout=exec._FRONTEND_STOP_TIMEOUT)
+
+
 def _run_dev(
     running_mode: constants.RunningMode,
     frontend_port: int | None,
@@ -554,20 +578,9 @@ def _run_dev(
             exec.should_prerender_routes(), initial_compiled=True
         )
 
-    with exec._frontend_process_lock:
-        exec._frontend_shutting_down = False
-        exec.frontend_process = None
+    _expect_frontend()
 
     frontend_only = running_mode.has_frontend() and not running_mode.has_backend()
-
-    def stop_frontend() -> None:
-        with exec._frontend_process_lock:
-            exec._frontend_shutting_down = True
-            process, exec.frontend_process = exec.frontend_process, None
-        if process is not None:
-            # The package manager in front of the dev server does not always
-            # pass a signal on, so the whole tree below it is stopped.
-            stop_process_tree(process, timeout=exec._FRONTEND_STOP_TIMEOUT)
 
     try:
         with (
@@ -589,9 +602,9 @@ def _run_dev(
                     )
             finally:
                 begin_cleanup()
-                stop_frontend()
+                _stop_frontend()
     finally:
-        stop_frontend()
+        _stop_frontend()
 
 
 def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
@@ -647,10 +660,16 @@ def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
             exec.run_frontend_prod(host, port, on_shutdown=begin_cleanup)
 
 
-def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
+def _prepare_prod(running_mode: constants.RunningMode, **ports: int):
+    """Build the frontend and get this process ready to serve in production.
+
+    Args:
+        running_mode: The parts of the app to run.
+        ports: The ports to set in the config before the build.
+    """
     import atexit
 
-    from reflex.utils import build, exec, path_ops, prerequisites, processes, telemetry
+    from reflex.utils import build, path_ops, prerequisites, processes, telemetry
 
     config = get_config()
 
@@ -659,7 +678,7 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
         if running_mode.has_frontend()
         else nullcontext()
     ):
-        config._set_persistent(frontend_port=port, backend_port=port)
+        config._set_persistent(**ports)
 
         if running_mode.has_frontend():
             # Get the app module.
@@ -675,6 +694,14 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
     # Display custom message when there is a keyboard interrupt.
     atexit.register(processes.atexit_handler)
 
+
+def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
+    from reflex.utils import exec
+
+    config = get_config()
+
+    _prepare_prod(running_mode, frontend_port=port, backend_port=port)
+
     exec.notify_app_running()
     path = config.prepend_frontend_path("/") if running_mode.has_frontend() else "/"
     exec.notify_frontend(
@@ -682,8 +709,7 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
         backend_present=running_mode.has_backend(),
     )
     # Granian runs in this process and overwrites the signal handlers, so it
-    # restores them via on_shutdown; gunicorn/uvicorn runs as a subprocess
-    # under _shutdown_signals() directly.
+    # restores them via on_shutdown.
     with _shutdown_signals() as begin_cleanup:
         if running_mode.has_backend():
             exec.run_backend_prod(
@@ -695,6 +721,102 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
             )
         else:
             exec.run_frontend_prod(host, port, on_shutdown=begin_cleanup)
+
+
+def _run_prod_ssr(
+    running_mode: constants.RunningMode,
+    frontend_port: int,
+    backend_port: int | None,
+    host: str,
+):
+    """Run the app in production mode with the SSR server on the frontend port.
+
+    The backend, if it runs here as well, starts once the SSR server listens,
+    and neither keeps running without the other.
+
+    Args:
+        running_mode: The parts of the app to run, the frontend among them.
+        frontend_port: The port of the SSR server.
+        backend_port: The port of the backend, or None when it does not run.
+        host: The address both listen on.
+    """
+    from reflex.utils import exec, processes
+
+    config = get_config()
+
+    if backend_port is None:
+        _prepare_prod(running_mode, frontend_port=frontend_port)
+    else:
+        environment.REFLEX_SSR_SERVER_PORT.set(frontend_port)
+        _prepare_prod(
+            running_mode, frontend_port=frontend_port, backend_port=backend_port
+        )
+
+    listening = threading.Event()
+    _expect_frontend()
+    try:
+        with (
+            _shutdown_signals() as begin_cleanup,
+            processes.run_concurrently_context(
+                partial(
+                    exec.run_ssr_server,
+                    host,
+                    frontend_port,
+                    backend_port,
+                    listening.set,
+                ),
+                interrupt_on_failure=backend_port is not None,
+            ) as tasks,
+        ):
+
+            def shut_down() -> None:
+                begin_cleanup()
+                _stop_frontend()
+
+            try:
+                while not listening.wait(0.1):
+                    if tasks[0].done():
+                        tasks[0].result()
+
+                exec.notify_app_running()
+                exec.notify_frontend(
+                    f"http://{host}:{frontend_port}{config.prepend_frontend_path('/')}",
+                    backend_present=backend_port is not None,
+                )
+                if backend_port is None:
+                    # Ctrl-C is the normal end here, as it is for the backend.
+                    with suppress(KeyboardInterrupt):
+                        tasks[0].result()
+                else:
+                    exec.notify_backend(host)
+                    exec.run_backend_prod(
+                        host,
+                        backend_port,
+                        config.loglevel.subprocess_level(),
+                        on_shutdown=shut_down,
+                    )
+            finally:
+                shut_down()
+    finally:
+        _stop_frontend()
+
+
+def _find_port(service_name: str, requested: int | None, default: int) -> int:
+    """Find the port of a frontend or backend that runs as a server of its own.
+
+    Args:
+        service_name: The name of the service.
+        requested: The port set in the config or on the command line, if any.
+        default: The port to try first when none is requested.
+
+    Returns:
+        The requested port, otherwise the next available one.
+    """
+    from reflex.utils import processes
+
+    return processes.handle_port(
+        service_name, requested or default, auto_increment=not requested
+    )
 
 
 def _run(
@@ -715,8 +837,17 @@ def _run(
     if backend_port and not running_mode.has_backend():
         logger.error("Cannot specify --backend-port when not running backend.")
         raise SystemExit(1)
+
+    config = get_config()
+
+    # Runtime SSR takes a server of its own in production, on the frontend port.
+    ssr_server = (
+        env == constants.Env.PROD and running_mode.has_frontend() and config.runtime_ssr
+    )
+
     if (
         env in (constants.Env.PROD, constants.Env.PREVIEW)
+        and not ssr_server
         and frontend_port
         and backend_port
         and frontend_port != backend_port
@@ -725,8 +856,6 @@ def _run(
             f"In {env.value} mode, frontend and backend must run on the same port."
         )
         raise SystemExit(1)
-
-    config = get_config()
 
     backend_host = backend_host or config.backend_host
 
@@ -760,6 +889,14 @@ def _run(
             environment.VITE_MINIFY.set(False)
         if not environment.REFLEX_NO_AUTOPREFIXER.is_set():
             environment.REFLEX_NO_AUTOPREFIXER.set(True)
+        # The backend serves the bundle as static files, and the client of an SSR
+        # build would ask it for routes that only the SSR server knows.
+        if config.runtime_ssr:
+            logger.warning(
+                "Preview mode serves static pages: runtime_ssr=True takes effect "
+                "with --env prod."
+            )
+            config._set_persistent(runtime_ssr=False)
 
     # Show system info
     exec.output_system_info()
@@ -779,7 +916,8 @@ def _run(
     # Apply the new ports and host to the config.
     if frontend_port != config.frontend_port:
         config._set_persistent(frontend_port=frontend_port)
-    if backend_port != config.backend_port:
+    # Without a backend here, the SSR server loads the state from the configured one.
+    if backend_port != config.backend_port and (backend_port or not ssr_server):
         config._set_persistent(backend_port=backend_port)
     if backend_host != config.backend_host:
         config._set_persistent(backend_host=backend_host)
@@ -789,33 +927,39 @@ def _run(
     prerequisites.check_latest_package_version(constants.Reflex.MODULE_NAME)
 
     if env == constants.Env.DEV:
-        # Find the next available open port if applicable.
         if running_mode.has_frontend():
-            auto_increment_frontend = not bool(frontend_port or config.frontend_port)
-            frontend_port = processes.handle_port(
+            frontend_port = _find_port(
                 "frontend",
-                (
-                    frontend_port
-                    or config.frontend_port
-                    or constants.DefaultPorts.FRONTEND_PORT
-                ),
-                auto_increment=auto_increment_frontend,
+                frontend_port or config.frontend_port,
+                constants.DefaultPorts.FRONTEND_PORT,
             )
-
         if running_mode.has_backend():
-            auto_increment_backend = not bool(backend_port or config.backend_port)
-
-            backend_port = processes.handle_port(
+            backend_port = _find_port(
                 "backend",
-                (
-                    backend_port
-                    or config.backend_port
-                    or constants.DefaultPorts.BACKEND_PORT
-                ),
-                auto_increment=auto_increment_backend,
+                backend_port or config.backend_port,
+                constants.DefaultPorts.BACKEND_PORT,
             )
-
         _run_dev(running_mode, frontend_port, backend_port, backend_host)
+    elif ssr_server:
+        frontend_port = _find_port(
+            "frontend",
+            frontend_port or config.frontend_port,
+            constants.DefaultPorts.FRONTEND_PORT,
+        )
+        if running_mode.has_backend():
+            backend_port = _find_port(
+                "backend",
+                backend_port or config.backend_port,
+                constants.DefaultPorts.BACKEND_PORT,
+            )
+        if frontend_port == backend_port:
+            logger.error(
+                "With runtime_ssr=True, the frontend and the backend need different "
+                f"ports, but both are set to {frontend_port}. Change one of them with "
+                "--frontend-port or --backend-port."
+            )
+            raise SystemExit(1)
+        _run_prod_ssr(running_mode, frontend_port, backend_port, backend_host)
     else:
         if running_mode == constants.RunningMode.BACKEND_ONLY:
             requested_port = backend_port or config.backend_port
@@ -931,6 +1075,14 @@ def run(
             raise SystemExit(1)
 
     config = get_config()
+
+    if single_port and config.runtime_ssr:
+        logger.error(
+            "Cannot use --single-port with runtime_ssr=True: the server that renders "
+            "the pages needs a port of its own. Remove --single-port, or set "
+            "runtime_ssr=False to let the backend serve the static pages."
+        )
+        raise SystemExit(1)
 
     backend_host = backend_host or config.backend_host
 

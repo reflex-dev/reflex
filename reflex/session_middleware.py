@@ -59,6 +59,24 @@ def _origin(url: str) -> str:
     return f"{parsed.scheme}://{host}"
 
 
+def ssr_server_origins(config: Config) -> list[str]:
+    """Get the origins of the SSR server that runs next to this backend.
+
+    Args:
+        config: The application configuration.
+
+    Returns:
+        The origins its pages have on this machine and on the configured host,
+        or an empty list when no SSR server runs next to this backend.
+    """
+    port = environment.REFLEX_SSR_SERVER_PORT.get()
+    if port is None:
+        return []
+    host = config.backend_host
+    hosts = ("localhost", "127.0.0.1", "[::1]", f"[{host}]" if ":" in host else host)
+    return list(dict.fromkeys(_origin(f"http://{host}:{port}") for host in hosts))
+
+
 def trusted_session_origins(config: Config) -> tuple[str, ...]:
     """Get the explicit browser origins allowed to install session credentials.
 
@@ -71,7 +89,12 @@ def trusted_session_origins(config: Config) -> tuple[str, ...]:
     Returns:
         The trusted frontend, API, and explicitly configured CORS origins.
     """
-    urls = [config.api_url, config.deploy_url or "", *config.cors_allowed_origins]
+    urls = [
+        config.api_url,
+        config.deploy_url or "",
+        *config.cors_allowed_origins,
+        *ssr_server_origins(config),
+    ]
     if environment.REFLEX_ENV_MODE.get() == constants.Env.DEV:
         port = config.frontend_port or constants.DefaultPorts.FRONTEND_PORT
         urls.extend(

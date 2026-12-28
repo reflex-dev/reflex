@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from reflex_base import constants
 
 from reflex.utils import js_runtimes
 
@@ -88,6 +89,55 @@ def _patch_unsupported_node(monkeypatch) -> None:
     """
     monkeypatch.setattr(js_runtimes, "check_node_version", lambda: False)
     monkeypatch.setattr(js_runtimes, "get_node_version", lambda: None)
+
+
+@pytest.mark.parametrize(
+    ("node_supported", "bun", "expected"),
+    [
+        (True, True, "/usr/bin/node"),
+        (True, False, "/usr/bin/node"),
+        (False, True, str(BUN_PATH)),
+    ],
+)
+def test_get_js_runtime_prefers_a_supported_node(
+    monkeypatch, node_supported: bool, bun: bool, expected: str
+):
+    """Bun stands in when node is missing or too old.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        node_supported: Whether a supported node is installed.
+        bun: Whether bun is discoverable.
+        expected: The runtime that must be chosen.
+    """
+    _patch_manager_paths(monkeypatch, bun=bun, npm=False)
+    monkeypatch.setattr(js_runtimes, "check_node_version", lambda: node_supported)
+    monkeypatch.setattr(js_runtimes.path_ops, "get_node_path", lambda: "/usr/bin/node")
+
+    assert js_runtimes.get_js_runtime() == expected
+
+
+def test_get_js_runtime_reports_a_missing_runtime(monkeypatch, caplog):
+    """Without node and bun the user is told what to install.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    _patch_manager_paths(monkeypatch, bun=False, npm=False)
+    _patch_unsupported_node(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc_info:
+        js_runtimes.get_js_runtime()
+
+    assert exc_info.value.code == 1
+    assert [record.getMessage() for record in caplog.records] == [
+        (
+            f"runtime_ssr=True needs Node.js {constants.Node.MIN_VERSION} or higher, or "
+            "Bun, to render pages, and neither was found. Install Node.js, or run "
+            "`reflex init` to install Bun."
+        )
+    ]
 
 
 def test_install_never_starts_with_unsupported_node(monkeypatch, install_mocks, caplog):
