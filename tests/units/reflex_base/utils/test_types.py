@@ -432,9 +432,21 @@ def test_a_union_holding_a_typeddict_answers_instead_of_raising() -> None:
     class Data(TypedDict):
         title: str
 
+    class SubDict(dict):
+        pass
+
+    class Other(TypedDict):
+        body: str
+
     assert typehint_issubclass(str, str | Data)
     assert typehint_issubclass(dict, str | Data)
+    # A parameterised dict and a dict subclass stand for the same value.
+    assert typehint_issubclass(dict[str, Any], str | Data)
+    assert typehint_issubclass(SubDict, str | Data)
     assert not typehint_issubclass(int, str | Data)
+    assert not typehint_issubclass(list[str], str | Data)
+    # Two different TypedDicts are not interchangeable.
+    assert not typehint_issubclass(Other, str | Data)
     assert not typehint_issubclass(str | None, str | Data)
 
     # The Var that used to raise against a prop annotated this way.
