@@ -347,7 +347,7 @@ class UnevaluatedPage:
     route: str
     title: Var | str | None = None
     description: Var | str | None = None
-    image: str = ""
+    image: Var | str = ""
     on_load: EventType[()] | None = None
     meta: Sequence[Mapping[str, Any] | Component] = ()
     context: Mapping[str, Any] = dataclasses.field(default_factory=dict)
@@ -1351,8 +1351,28 @@ class App(MiddlewareMixin, LifespanMixin):
 
         if environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.get():
             from reflex.utils.exec import get_frontend_mount
+            from reflex.utils.page_meta import (
+                page_has_dynamic_meta,
+                resolve_page_html_meta,
+            )
 
-            asgi_app.routes.append(get_frontend_mount(router=self.router))
+            app_name = get_config().app_name
+            dynamic_meta_routes = frozenset(
+                route
+                for route, page in self._unevaluated_pages.items()
+                if page_has_dynamic_meta(page)
+            )
+            asgi_app.routes.append(
+                get_frontend_mount(
+                    router=self.router,
+                    html_transformer=functools.partial(
+                        resolve_page_html_meta, self, app_name
+                    ),
+                    should_transform_html=lambda route, is_fallback: (
+                        is_fallback or route in dynamic_meta_routes
+                    ),
+                )
+            )
 
         # Lifespan events go to the outermost app, which may forward them, and to
         # each app a Starlette transformer mounts, as Starlette does not forward them.
@@ -1552,7 +1572,7 @@ class App(MiddlewareMixin, LifespanMixin):
         route: str | None = None,
         title: str | Var | None = None,
         description: str | Var | None = None,
-        image: str = constants.DefaultPage.IMAGE,
+        image: str | Var = constants.DefaultPage.IMAGE,
         on_load: EventType[()] | None = None,
         meta: Sequence[Mapping[str, Any] | Component] = constants.DefaultPage.META_LIST,
         context: dict[str, Any] | None = None,
@@ -1597,7 +1617,7 @@ class App(MiddlewareMixin, LifespanMixin):
         route: str | None = None,
         title: str | Var | None = None,
         description: str | Var | None = None,
-        image: str = constants.DefaultPage.IMAGE,
+        image: str | Var = constants.DefaultPage.IMAGE,
         on_load: EventType[()] | None = None,
         meta: Sequence[Mapping[str, Any] | Component] = constants.DefaultPage.META_LIST,
         context: dict[str, Any] | None = None,

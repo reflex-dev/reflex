@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -13,8 +13,9 @@ from os import PathLike
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import anyio
 from starlette.datastructures import Headers
-from starlette.responses import FileResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
@@ -92,6 +93,10 @@ class PrecompressedStaticFiles(StaticFiles):
         *args,
         encodings: Sequence[str] = (),
         router: Callable[[str], str | None] | None = None,
+        html_transformer: (
+            Callable[[str, str, str, Scope, bool], Awaitable[str | None]] | None
+        ) = None,
+        should_transform_html: Callable[[str, bool], bool] | None = None,
         **kwargs,
     ):
         """Initialize the static file server.
@@ -103,11 +108,19 @@ class PrecompressedStaticFiles(StaticFiles):
                 slash) and returning the matching app route, or ``None``. Paths
                 with no on-disk file that match a route are served the SPA
                 fallback with status 200 instead of 404.
+            html_transformer: Optional async callback receiving
+                ``(request_path, matched_route, html_text, scope, is_fallback)``
+                and returning updated HTML or ``None``.
+            should_transform_html: Optional predicate receiving
+                ``(matched_route, is_fallback)`` to skip reading static HTML
+                files when no transformation is needed.
             **kwargs: Passed through to ``StaticFiles``.
         """
         super().__init__(*args, **kwargs)
         self._encodings = tuple(_SUPPORTED_ENCODINGS[name] for name in encodings)
         self._router = router
+        self._html_transformer = html_transformer
+        self._should_transform_html = should_transform_html
 
     def _select_sidecar(
         self, full_path: str | PathLike[str], scope: Scope
@@ -254,7 +267,31 @@ class PrecompressedStaticFiles(StaticFiles):
         Returns:
             The resolved static response for the request.
         """
-        response = await super().get_response(path, scope)
+        method = scope.get("method", "GET")
+        request_path = "/" + path.replace(os.sep, "/")
+        matched_route = self._router(request_path) if self._router is not None else None
+        needs_live_html = (
+            self.html
+            and self._html_transformer is not None
+            and method in ("GET", "HEAD")
+            and matched_route is not None
+            and (
+                self._should_transform_html is None
+                or self._should_transform_html(matched_route, False)
+            )
+        )
+        effective_scope = scope
+        if needs_live_html:
+            effective_scope = {
+                **scope,
+                "headers": [
+                    (k, v)
+                    for k, v in scope.get("headers", ())
+                    if k.lower() not in (b"if-none-match", b"if-modified-since")
+                ],
+            }
+
+        response = await super().get_response(path, effective_scope)
         if isinstance(response, RedirectResponse):
             # Starlette builds the trailing-slash redirect from the Host header,
             # which a proxy may have rewritten. A relative Location keeps the
@@ -278,10 +315,27 @@ class PrecompressedStaticFiles(StaticFiles):
             # reserve 404 for genuinely unknown paths.
             # ``path`` was normalized with OS separators, so restore the URL
             # form before matching (Windows serves ``articles\\7`` here).
-            if (
-                self._router is not None
-                and self._router("/" + path.replace(os.sep, "/")) is not None
-            ):
+            if matched_route is not None:
+                if (
+                    self._html_transformer is not None
+                    and method in ("GET", "HEAD")
+                    and (
+                        self._should_transform_html is None
+                        or self._should_transform_html(matched_route, True)
+                    )
+                ):
+                    html_text = await anyio.Path(response.path).read_text(
+                        encoding="utf-8"
+                    )
+                    updated = await self._html_transformer(
+                        request_path, matched_route, html_text, scope, True
+                    )
+                    if updated is not None:
+                        return HTMLResponse(
+                            content=updated,
+                            status_code=200,
+                            headers={"Cache-Control": "no-store"},
+                        )
                 return self.file_response(
                     response.path, response.stat_result, scope, status_code=200
                 )
@@ -292,4 +346,32 @@ class PrecompressedStaticFiles(StaticFiles):
                 return self.file_response(
                     response.path, response.stat_result, scope, status_code=404
                 )
+        if (
+            needs_live_html
+            and matched_route is not None
+            and self._html_transformer is not None
+            and isinstance(response, FileResponse)
+            and response.status_code == 200
+        ):
+            uncompressed_path = os.fspath(response.path)
+            if response.headers.get("content-encoding"):
+                for fmt in self._encodings:
+                    if uncompressed_path.endswith(fmt.suffix):
+                        uncompressed_path = uncompressed_path[: -len(fmt.suffix)]
+                        break
+            if uncompressed_path.endswith(".html"):
+                html_text = await anyio.Path(uncompressed_path).read_text(
+                    encoding="utf-8"
+                )
+                updated = await self._html_transformer(
+                    request_path, matched_route, html_text, scope, False
+                )
+                if updated is not None:
+                    return HTMLResponse(
+                        content=updated,
+                        status_code=200,
+                        headers={"Cache-Control": "no-store"},
+                    )
+            if self.is_not_modified(response.headers, Headers(scope=scope)):
+                return NotModifiedResponse(response.headers)
         return response

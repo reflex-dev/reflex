@@ -588,7 +588,7 @@ def test_method_signatures_are_readable():
         "route: Optional[str] = None, "
         "title: Optional[str | Var] = None, "
         "description: Optional[str | Var] = None, "
-        "image: str = '', "
+        "image: str | Var = '', "
         "on_load: Optional[EventType[()]] = None, "
         "meta: Sequence[Mapping[str, Any] | Component] = [], "
         "context: Optional[dict[str, Any]] = None)"

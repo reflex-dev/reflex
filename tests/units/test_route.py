@@ -223,3 +223,30 @@ def test_get_load_events_strips_frontend_path(
         "404": ["404"],
     }
     assert app.get_load_events(url_path) == expected
+
+
+@pytest.mark.parametrize(
+    ("route", "path", "expected"),
+    [
+        ("index", "/", {}),
+        ("/about", "/about", {}),
+        ("/page/[slug]", "/page/hello-world", {"slug": "hello-world"}),
+        ("/page/[slug]", "/Page/hello-world/", {"slug": "hello-world"}),
+        ("/blog/[year]/[slug]", "/blog/2026/post", {"year": "2026", "slug": "post"}),
+        ("/docs/[[section]]", "/docs", {}),
+        ("/docs/[[section]]", "/docs/intro", {"section": "intro"}),
+        ("/posts/[[...splat]]", "/posts", {}),
+        (
+            "/posts/[[...splat]]",
+            "/posts/2026/05/hello",
+            {"splat": ["2026", "05", "hello"]},
+        ),
+    ],
+)
+def test_extract_route_params(
+    route: str, path: str, expected: dict[str, str | list[str]]
+):
+    """extract_route_params extracts single, optional, and splat segments."""
+    from reflex.route import extract_route_params
+
+    assert extract_route_params(route, path) == expected
