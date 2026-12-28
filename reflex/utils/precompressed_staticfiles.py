@@ -109,6 +109,28 @@ class PrecompressedStaticFiles(StaticFiles):
         self._encodings = tuple(_SUPPORTED_ENCODINGS[name] for name in encodings)
         self._router = router
 
+    def _resolve_sidecar_path(self, candidate: str) -> str | None:
+        """Resolve a sidecar path while enforcing ``follow_symlink`` containment.
+
+        Args:
+            candidate: Candidate sidecar file path.
+
+        Returns:
+            The resolved sidecar path if permitted, or ``None`` if it escapes
+            the configured static directories.
+        """
+        if self.follow_symlink:
+            return candidate
+        resolved = os.path.realpath(candidate)
+        for directory in self.all_directories:
+            real_directory = os.path.realpath(directory)
+            try:
+                if os.path.commonpath([resolved, real_directory]) == real_directory:
+                    return resolved
+            except ValueError:
+                continue
+        return None
+
     def _select_sidecar(
         self, full_path: str | PathLike[str], scope: Scope
     ) -> tuple[str, str, os.stat_result] | None:
@@ -134,7 +156,9 @@ class PrecompressedStaticFiles(StaticFiles):
             quality = accepted.get(encoding.content_encoding, accepted.get("*", 0.0))
             if quality <= best_quality:
                 continue
-            candidate = path_str + encoding.suffix
+            candidate = self._resolve_sidecar_path(path_str + encoding.suffix)
+            if candidate is None:
+                continue
             try:
                 sidecar_stat = Path(candidate).stat()
             except OSError:

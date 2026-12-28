@@ -532,3 +532,93 @@ def test_file_response_picks_the_sidecar_outside_get_response(tmp_path: Path):
     assert isinstance(response, FileResponse)
     assert response.path == str(tmp_path / "app.js.gz")
     assert response.headers["content-encoding"] == "gzip"
+
+
+@pytest.mark.asyncio
+async def test_precompressed_sidecar_symlink_outside_directory_is_rejected(
+    tmp_path: Path,
+):
+    """Sidecars symlinking outside the static root are ignored when follow_symlink=False."""
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    outside_secret = tmp_path / "secret.txt"
+    outside_secret.write_bytes(b"outside-secret")
+    sibling_dir = tmp_path / "static_secret"
+    sibling_dir.mkdir()
+    sibling_secret = sibling_dir / "leak.br"
+    sibling_secret.write_bytes(b"sibling-secret")
+
+    (static_dir / "app.js").write_bytes(b"plain-js")
+    (static_dir / "app.js.gz").symlink_to(outside_secret)
+    (static_dir / "app.js.br").symlink_to(sibling_secret)
+
+    static_files = PrecompressedStaticFiles(
+        directory=static_dir, encodings=["brotli", "gzip"]
+    )
+
+    scope_gz = _scope("/app.js", "gzip")
+    resp_gz = await static_files.get_response("app.js", scope_gz)
+    assert "content-encoding" not in resp_gz.headers
+    assert await _collect_body(resp_gz, scope_gz) == b"plain-js"
+
+    scope_br = _scope("/app.js", "br")
+    resp_br = await static_files.get_response("app.js", scope_br)
+    assert "content-encoding" not in resp_br.headers
+    assert await _collect_body(resp_br, scope_br) == b"plain-js"
+
+
+@pytest.mark.asyncio
+async def test_precompressed_sidecar_falls_back_to_safe_lower_priority_sidecar(
+    tmp_path: Path,
+):
+    """When the preferred sidecar escapes via symlink, a safe lower-priority sidecar is used."""
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    outside_secret = tmp_path / "secret.txt"
+    outside_secret.write_bytes(b"outside-secret")
+
+    (static_dir / "app.js").write_bytes(b"plain-js")
+    (static_dir / "app.js.br").symlink_to(outside_secret)
+    (static_dir / "app.js.gz").write_bytes(b"safe-gzip")
+
+    static_files = PrecompressedStaticFiles(
+        directory=static_dir, encodings=["brotli", "gzip"]
+    )
+
+    scope = _scope("/app.js", "br, gzip")
+    response = await static_files.get_response("app.js", scope)
+    assert response.headers["content-encoding"] == "gzip"
+    assert await _collect_body(response, scope) == b"safe-gzip"
+
+
+@pytest.mark.asyncio
+async def test_precompressed_sidecar_symlink_within_directory_or_with_follow_symlink(
+    tmp_path: Path,
+):
+    """In-tree symlinks are allowed by default; out-of-tree symlinks require follow_symlink=True."""
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    target_inside = static_dir / "shared.gz"
+    target_inside.write_bytes(b"inside-gzip")
+    outside_target = tmp_path / "outside.br"
+    outside_target.write_bytes(b"outside-br")
+
+    (static_dir / "app.js").write_bytes(b"plain-js")
+    (static_dir / "app.js.gz").symlink_to(target_inside)
+    (static_dir / "app.js.br").symlink_to(outside_target)
+
+    restricted = PrecompressedStaticFiles(
+        directory=static_dir, encodings=["gzip"], follow_symlink=False
+    )
+    scope_gz = _scope("/app.js", "gzip")
+    resp_inside = await restricted.get_response("app.js", scope_gz)
+    assert resp_inside.headers["content-encoding"] == "gzip"
+    assert await _collect_body(resp_inside, scope_gz) == b"inside-gzip"
+
+    permissive = PrecompressedStaticFiles(
+        directory=static_dir, encodings=["brotli"], follow_symlink=True
+    )
+    scope_br = _scope("/app.js", "br")
+    resp_outside = await permissive.get_response("app.js", scope_br)
+    assert resp_outside.headers["content-encoding"] == "br"
+    assert await _collect_body(resp_outside, scope_br) == b"outside-br"
