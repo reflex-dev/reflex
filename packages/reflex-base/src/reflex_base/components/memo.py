@@ -9,7 +9,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
 from enum import Enum
-from functools import cache, partial, update_wrapper
+from functools import cache, lru_cache, partial, update_wrapper
 from types import UnionType
 from typing import (
     Annotated,
@@ -46,7 +46,19 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    _CURRENT_EVENT_ARGS,
+    _CURRENT_EVENT_ARGS_SPEC,
+    EventChain,
+    EventHandler,
+    _check_no_required_keyword_only,
+    _max_positional_args,
+    check_fn_match_arg_spec,
+    no_args_event_spec,
+    parse_args_spec,
+    passthrough_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -61,7 +73,7 @@ from reflex_base.vars.function import (
     FunctionVar,
     ReflexCallable,
 )
-from reflex_base.vars.object import RestProp
+from reflex_base.vars.object import ObjectVar, RestProp
 
 # A `Var[Component]` default for memo `children` slots (and any prop typed
 # `rx.Var[rx.Component]`), mirroring `EMPTY_VAR_STR` / `EMPTY_VAR_INT`. It lives
@@ -1011,11 +1023,11 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     Args:
         placeholder_name: The destructured JS prop identifier (e.g. ``eventRxMemo``).
         args_spec: The user-declared spec, or a tuple of specs from
-            ``EventHandler[s1, s2]``. Only the first spec shapes the placeholder's
-            signature; the inner-trigger boundary handles the rest.
+            ``EventHandler[s1, s2]``. The first spec transforms values from a
+            different trigger spec.
 
     Returns:
-        A plain callable suitable as a memo-function placeholder.
+        A plain callable that forwards the resulting values to the memo prop.
     """
     prop_callback = Var(
         _js_expr=placeholder_name, _var_data=scoped_var_data(placeholder_name)
@@ -1023,10 +1035,83 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
     def _placeholder(*args: Any) -> Any:
+        current_args_spec = _CURRENT_EVENT_ARGS_SPEC.get()
+        current_primary_spec = (
+            current_args_spec[0]
+            if isinstance(current_args_spec, Sequence)
+            else current_args_spec
+        )
+        forwarded_args = _CURRENT_EVENT_ARGS.get()
+        forwarded_unchanged = (
+            forwarded_args is not None
+            and len(args) == len(forwarded_args)
+            and all(
+                arg is forwarded
+                for arg, forwarded in zip(args, forwarded_args, strict=True)
+            )
+        )
+        already_parsed = forwarded_unchanged and (
+            current_primary_spec is primary_spec
+            or getattr(current_primary_spec, "_memo_output_of", None) is primary_spec
+        )
+        if not already_parsed:
+            input_args = tuple(
+                arg if isinstance(arg, Var) else LiteralVar.create(arg) for arg in args
+            )
+            parameters = inspect.signature(primary_spec).parameters
+            _check_no_required_keyword_only(primary_spec, parameters, key=None)
+            check_fn_match_arg_spec(primary_spec, parameters, input_args)
+            args = primary_spec(*input_args[: _max_positional_args(parameters)])
         return run_script(prop_callback.call(*args))
 
-    _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
+
+
+@lru_cache(maxsize=128)
+def _event_handler_output_spec(args_spec: Any, infer_values: bool = True) -> Any:
+    """Build a passthrough spec for a handler's declared output arguments.
+
+    Args:
+        args_spec: The declared spec or a tuple of alternative specs.
+        infer_values: Whether an unannotated spec may be evaluated for its outputs.
+
+    Returns:
+        A spec that forwards the declared output values unchanged.
+    """
+    if isinstance(args_spec, tuple):
+        return tuple(
+            _event_handler_output_spec(spec, infer_values=index == 0)
+            for index, spec in enumerate(args_spec)
+        )
+
+    annotations = get_type_hints(args_spec)
+    return_type = annotations.get("return")
+    result_types = get_args(return_type) if get_origin(return_type) is tuple else ()
+    if get_origin(return_type) is tuple and Ellipsis not in result_types:
+        output_types = tuple(
+            get_args(annotation)[0]
+            if get_origin(annotation) in (Var, ObjectVar) and get_args(annotation)
+            else Any
+            for annotation in result_types
+        )
+    elif infer_values:
+        parsed_args, _ = parse_args_spec(args_spec)
+        output_types = tuple(
+            arg._var_type if isinstance(arg, Var) else type(arg) for arg in parsed_args
+        )
+    else:
+        output_types = tuple(
+            get_args(annotation)[0]
+            if get_origin(annotation) in (Var, ObjectVar) and get_args(annotation)
+            else Any
+            for name in inspect.signature(args_spec).parameters
+            for annotation in (annotations.get(name),)
+        )
+
+    # Even an empty output needs its own origin marker for nested forwarding.
+    spec = passthrough_event_spec(*output_types)
+    spec._memo_output_of = args_spec  # pyright: ignore[reportAttributeAccessIssue]
+    return spec
 
 
 def _classify_value(annotation: Any, name: str) -> tuple[bool, Any]:
@@ -1140,7 +1225,9 @@ def _bind_rest(param: MemoParam, binding: _MemoCallBinding) -> None:
 def _bind_event_trigger(param: MemoParam, binding: _MemoCallBinding) -> None:
     if param.name in binding.raw_kwargs:
         binding.add_event_trigger(
-            param.js_prop_name, binding.take(param.name), param.kind_data
+            param.js_prop_name,
+            binding.take(param.name),
+            _event_handler_output_spec(param.kind_data),
         )
 
 
