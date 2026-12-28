@@ -1,0 +1,1 @@
+Precompressed static sidecar lookups now enforce `follow_symlink` directory containment across configured static directories, skipping symlinked `.gz`, `.br`, and `.zst` files that resolve outside the static root when `follow_symlink=False`.
