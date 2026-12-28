@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import (
+    Boolean,
     String,
     Update,
     and_,
@@ -528,7 +529,14 @@ def _bucket_key_sql(
     Returns:
         The rate bucket key expression.
     """
-    named = func.coalesce(cast(value, String), "None")
+    if isinstance(value.type, Boolean):
+        named = case(
+            (value.is_(None), "None"),
+            (value.is_(True), "True"),
+            else_="False",
+        )
+    else:
+        named = func.coalesce(cast(value, String), "None")
     needs_hash = or_(
         func.length(named) > BUCKET_KEY_ROOM - len(cls.__tablename__),
         and_(

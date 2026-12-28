@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 from psycopg.sql import Literal
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -1164,3 +1165,60 @@ async def test_workflow_without_rate_limit_ignores_empty_rate_bucket(
         runtime, Capped, spec, Capped.customer, 10, None
     )
     assert eligible == ["capped-only"]
+
+
+class FlaggedRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Boolean column."""
+
+    __tablename__ = "wf_claim_flagged_rate_limited"
+    __workflow_limit__ = Limit(
+        by="is_priority", rate=1, per=datetime.timedelta(hours=1)
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    is_priority: Mapped[bool | None] = mapped_column(Boolean, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_boolean_rate_limited_group_out_of_quota_is_skipped(runtime, monkeypatch):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(FlaggedRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for flag, minutes_ago, tokens in (
+            (True, 10, 0.0),
+            (None, 5, 0.0),
+            (False, 1, 1.0),
+        ):
+            await session.execute(
+                insert(FlaggedRateLimited).values(
+                    is_priority=flag,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=minutes_ago),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(FlaggedRateLimited, flag),
+                    tokens=tokens,
+                    updated_at=now,
+                )
+            )
+
+    spec = FlaggedRateLimited.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        FlaggedRateLimited,
+        spec,
+        FlaggedRateLimited.is_priority,
+        10,
+        None,
+    )
+    assert eligible == [False]
