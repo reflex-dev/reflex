@@ -1,0 +1,11 @@
+import reflex as rx
+
+
+def index() -> rx.Component:
+    return rx.ui.center(rx.ui.text("Hello"))
+
+
+app = rx.App(
+    style={"font_family": "Inter"},
+)
+app.add_page(index)

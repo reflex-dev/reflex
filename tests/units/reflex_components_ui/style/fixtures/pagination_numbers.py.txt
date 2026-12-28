@@ -1,0 +1,26 @@
+"""Numbers computed from state reach the number props of a pagination."""
+
+import reflex as rx
+
+
+class Results(rx.State):
+    total: int = 95
+    size: int = 10
+
+    @rx.var
+    def pages(self) -> int:
+        return (self.total + self.size - 1) // self.size
+
+
+rx.ui.pagination(page_count=Results.pages)
+rx.ui.pagination(page_count=(Results.total + 9) // 10)
+rx.ui.pagination.root(
+    page=Results.total // 10,
+    default_page=Results.size - 9,
+    page_count=Results.total / 10,
+    total=Results.total + 0,
+    page_size=Results.size * 1,
+    siblings=Results.size - 9,
+    boundaries=Results.size - 9,
+)
+rx.ui.pagination.link(page=Results.size + 1)

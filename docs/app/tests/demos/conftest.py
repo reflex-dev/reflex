@@ -93,13 +93,20 @@ class LocatedDemo:
     def compiled_route(self) -> str:
         """The route whose compilation builds this demo's page.
 
-        A low-level ``-ll.md`` doc is only built with its high-level page.
+        A Low Level (``-ll.md``) or rx.ui (``-ui.md``) variant of a library doc
+        is only built with its main page. The rx.ui page of a component of
+        rx.ui alone is that component's main page.
 
         Returns:
             The route to whitelist for this demo.
         """
-        if self.source_path.name.endswith("-ll.md"):
-            return self.route.removesuffix("low/")
+        from reflex_docs.pages.docs.component import LIBRARY_VARIANTS
+
+        for suffix, segment, *_ in LIBRARY_VARIANTS:
+            if self.source_path.name.endswith(f"{suffix}.md") and self.route.endswith(
+                f"/{segment}/"
+            ):
+                return self.route.removesuffix(f"{segment}/")
         return self.route
 
 

@@ -1,0 +1,44 @@
+"""Every way of naming a component."""
+
+import reflex
+import reflex as rx
+from reflex import foreach
+from reflex_components_ui import text as t
+from reflex_components_ui import (
+    box,  # the outer box
+    vstack,
+)
+
+
+def menu() -> rx.Component:
+    return rx.ui.dropdown_menu.root(
+        rx.ui.dropdown_menu.trigger(rx.ui.button("Open")),
+        rx.ui.dropdown_menu.content(
+            rx.ui.dropdown_menu.item("Edit"),  # the first item
+            rx.ui.dropdown_menu.separator(),
+        ),
+    )
+
+
+def index() -> rx.Component:
+    return box(
+        vstack(
+            t("Hello", t.em("world")),
+            rx.ui.text.em("emphasis"),
+            reflex.ui.heading("Title", size="5"),
+            rx.ui.select.root(rx.ui.select.trigger(), rx.ui.select.content()),
+            rx.ui.input(placeholder="Name"),
+            rx.ui.divider(),
+            rx.ui.color_mode.button(),
+            rx.ui.theme_panel(),
+            foreach(["a", "b"], rx.ui.badge),
+            rx.el.div("plain"),
+            rx.icon("x"),
+            rx.cond(True, rx.ui.spacer(), rx.fragment()),
+        ),
+        menu(),
+    )
+
+
+app = rx.App()
+app.add_page(index)

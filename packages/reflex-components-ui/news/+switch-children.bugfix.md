@@ -1,0 +1,1 @@
+`rx.ui.switch("Sync settings")` no longer takes the page down with React's error for a child of an input: it fails to compile and names the label to put the text in, `rx.ui.text(rx.ui.flex(rx.ui.switch(), "Sync settings", spacing="2"), as_="label")`. `rx.switch` drops such text.

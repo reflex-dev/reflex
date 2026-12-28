@@ -1,0 +1,1 @@
+A memoized component that renders a component from a prop, such as an `as_child` element, now declares that component's custom code in its module, instead of failing in the browser with a `ReferenceError`.

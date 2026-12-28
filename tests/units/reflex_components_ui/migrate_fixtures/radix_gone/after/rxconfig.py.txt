@@ -1,0 +1,17 @@
+import reflex as rx
+
+config = rx.Config(
+    app_name="app",
+    plugins=[
+        rx.plugins.SitemapPlugin(),
+        rx.plugins.UIPlugin(
+            theme=rx.ui.Theme(
+                appearance="light",
+                has_background=True,
+                radius="large",
+                accent_color="amber",  # the brand color
+                gray_color="sand",
+            ),
+        ),
+    ],
+)

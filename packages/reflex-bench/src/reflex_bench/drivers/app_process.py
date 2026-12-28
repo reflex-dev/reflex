@@ -217,28 +217,135 @@ class _Topology:
     single_port: bool
 
 
-def _topology(mode: Mode, version: str | None, *, backend_only: bool) -> _Topology:
+@dataclass(frozen=True)
+class _Features:
+    """What the installed reflex's ``reflex run`` can do.
+
+    Attributes:
+        single_port_prod: Whether prod serves the frontend from the backend's
+            port (0.9.0 on).
+        preview: Whether ``--env preview`` exists (0.9.8 on).
+    """
+
+    single_port_prod: bool
+    preview: bool
+
+
+# Where the subject's reflex package is, found without importing it.
+_LOCATE_REFLEX = (
+    "import importlib.util as u; s = u.find_spec('reflex'); "
+    "print(s.submodule_search_locations[0] if s and s.submodule_search_locations "
+    "else '')"
+)
+
+
+def _reflex_features(
+    python: Path, env: Mapping[str, str] | None = None
+) -> _Features | None:
+    """Read what ``reflex run`` can do from the source of the installed reflex.
+
+    A version string says nothing in a checkout without tags, which reports
+    0.0.1.devN; the source does. The marker of each feature is the function
+    that brought it.
+
+    Args:
+        python: The subject's interpreter.
+        env: Its environment; this process's when None.
+
+    Returns:
+        The features, or None when the source of reflex is not found.
+    """
+    try:
+        found = subprocess.run(
+            [str(python), "-c", _LOCATE_REFLEX],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=dict(env) if env is not None else None,
+            # Not where the harness runs: a checkout there has a reflex
+            # directory of its own, which -c would find first.
+            cwd=python.parent,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not found:
+        return None
+    package = Path(found)
+
+    def has(path: str, marker: str) -> bool:
+        try:
+            return marker in (package / path).read_text(encoding="utf-8")
+        except OSError:
+            return False
+
+    return _Features(
+        single_port_prod=has("utils/exec.py", "def get_frontend_mount"),
+        preview=has("reflex.py", "def _run_preview"),
+    )
+
+
+def _untagged(version: str | None) -> bool:
+    """Tell whether a version is the one of a checkout without tags.
+
+    Args:
+        version: The subject's reflex version.
+
+    Returns:
+        Whether it is 0.0.1.devN, which says nothing of the release it is.
+    """
+    if version is None:
+        return False
+    try:
+        parsed = Version(version)
+    except ValueError:
+        return False
+    return parsed.release == (0, 0, 1) and parsed.is_devrelease
+
+
+def _topology(
+    mode: Mode,
+    version: str | None,
+    *,
+    backend_only: bool,
+    features: _Features | None = None,
+) -> _Topology:
     """Decide what a ``reflex run`` of this mode and version prints and binds.
 
     Args:
         mode: ``dev``, ``prod`` or ``preview``.
         version: The subject's reflex version.
         backend_only: Whether it runs with ``--backend-only``.
+        features: What the installed reflex can do, read from its source;
+            the version decides when None.
 
     Returns:
         The topology.
 
     Raises:
-        ValueError: On an unknown or unparsable version, or a mode the version lacks.
+        ValueError: On an unknown or unparsable version, the version of a
+            checkout without tags with no features, or a mode reflex lacks.
     """
-    if version is None:
-        msg = "the reflex version is unknown; pass the subject's reflex_version"
-        raise ValueError(msg)
-    release = Version(version).release
-    if mode == "preview" and release < PREVIEW:
+    if features is None:
+        if version is None:
+            msg = "the reflex version is unknown; pass the subject's reflex_version"
+            raise ValueError(msg)
+        parsed = Version(version)
+        if _untagged(version):
+            msg = (
+                f"reflex reports {version}, the version of a checkout without tags, "
+                "and its source was not found to tell what reflex run serves: fetch "
+                "the tags (git fetch --tags, or --unshallow in a shallow clone)"
+            )
+            raise ValueError(msg)
+        features = _Features(
+            single_port_prod=parsed.release >= SINGLE_PORT_PROD,
+            preview=parsed.release >= PREVIEW,
+        )
+    if mode == "preview" and not features.preview:
         msg = f"--env preview needs reflex 0.9.8 or later (subject has {version})"
         raise ValueError(msg)
-    if mode == "dev" or release < SINGLE_PORT_PROD:
+    if mode == "dev" or not features.single_port_prod:
         # Dev and 0.8.23 prod (sirv) print both lines once the frontend is up;
         # the backend binds on its own schedule.
         if backend_only:
@@ -1147,7 +1254,16 @@ class AppProcess:
         self.backend_only = backend_only
         self.start_timeout = start_timeout
         self.scope = scope
-        self._topology = _topology(mode, reflex_version, backend_only=backend_only)
+        # A tagged version tells the release; the version of a checkout
+        # without tags does not, and the source of reflex does.
+        self._topology = _topology(
+            mode,
+            reflex_version,
+            backend_only=backend_only,
+            features=_reflex_features(python, env)
+            if _untagged(reflex_version)
+            else None,
+        )
         if backend_only and frontend_port is not None:
             msg = "frontend_port does not apply to a backend-only run"
             raise ValueError(msg)

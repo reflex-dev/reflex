@@ -79,3 +79,25 @@ def test_empty_second_fence(tmp_path: Path, request: pytest.FixtureRequest) -> N
     with pytest.raises(pytest.Collector.CollectError) as err:
         list(module.collect())
     assert str(err.value) == f"{path}:8: no tests collected for demo on line 2"
+
+
+@pytest.mark.parametrize(
+    ("name", "route", "compiled"),
+    [
+        ("box.md", "/library/layout/box/", "/library/layout/box/"),
+        ("box-ll.md", "/library/layout/box/low/", "/library/layout/box/"),
+        ("box-ui.md", "/library/layout/box/ui/", "/library/layout/box/"),
+        ("meter-ui.md", "/library/data-display/meter/", "/library/data-display/meter/"),
+    ],
+)
+def test_variant_demos_compile_with_their_main_page(
+    tmp_path: Path, name: str, route: str, compiled: str
+) -> None:
+    """A Low Level or rx.ui page is built only with the main page it varies.
+
+    A page of a component of rx.ui alone has no main page and is built itself.
+    """
+    path = tmp_path / name
+    path.write_text("```python demo\nrx.text('A')\n```\n")
+    (demo,) = _locate_demos(route, path)
+    assert demo.compiled_route == compiled

@@ -1,0 +1,7 @@
+"""Plain elements and helpers only: nothing to migrate."""
+
+import reflex as rx
+
+
+def footer() -> rx.Component:
+    return rx.el.footer(rx.foreach(["a"], rx.el.span), rx.icon("heart"))

@@ -1,0 +1,3 @@
+/* Overrides of Radix Themes. */
+.rt-Button { border-radius: 0; }
+.card .rt-Text, .rt-Heading { color: red; }

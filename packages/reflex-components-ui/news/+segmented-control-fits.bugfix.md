@@ -1,0 +1,1 @@
+`rx.ui.segmented_control` fits a narrow container, its items sharing its width and ellipsizing their text. Each item's radio button covers the item, so a test can press it by its role and name, and an item's text is written once.

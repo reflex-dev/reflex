@@ -22,6 +22,7 @@ if TYPE_CHECKING:
         PostFrontendCompileContext,
         PreCompileContext,
         RegisterRouteContext,
+        VitePluginEntry,
         get_plugin,
     )
     from .compiler import (
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
         "SitemapPlugin",
         "TailwindV3Plugin",
         "TailwindV4Plugin",
+        "VitePluginEntry",
         "embed",
         "get_plugin",
         "sitemap",
@@ -81,6 +83,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
         "PostFrontendCompileContext",
         "PreCompileContext",
         "RegisterRouteContext",
+        "VitePluginEntry",
         "get_plugin",
     ],
     "compiler": [

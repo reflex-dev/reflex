@@ -19,6 +19,8 @@ $ uv run reflex-bench compare base.json head.json --format md
 $ uv run reflex-bench doctor
 $ uv run reflex-bench export result.json --to bmf
 $ uv run reflex-bench budgets check result.json
+$ uv run reflex-bench run --suite pages --json pages.json
+$ uv run reflex-bench export pages.json --to pages
 $ uv run reflex-bench noise ../bench-data/runs/<profile_id> --format md
 $ uv run reflex-bench subjects list
 ```
@@ -33,16 +35,16 @@ $ uv run reflex-bench subjects list
 | `show FILE [--samples]` | One result in detail, optionally with every raw sample. |
 | `compare BASE HEAD [--format term\|md\|json]` | Compares two results; `json` prints the annotated head result. |
 | `doctor` | Machine checks that affect measurement noise, with fix hints. |
-| `export FILE --to md\|bmf [-o OUT]` | Pull request markdown or [Bencher Metric Format](https://bencher.dev/docs/reference/bencher-metric-format/). |
-| `budgets check FILE [--budgets BUDGETS]` | Checks a result against the metric maxima of `budgets.json` ([Size budgets](#size-budgets)). |
+| `export FILE --to md\|bmf\|pages [-o OUT]` | Pull request markdown, [Bencher Metric Format](https://bencher.dev/docs/reference/bencher-metric-format/), or the table of the [page apps](#page-apps). |
+| `budgets check FILE [--budgets BUDGETS] [--only GLOB]` | Checks a result against the limits of `budgets.json` ([Budgets](#budgets)). |
 | `noise PATH... [--kind daily] [--min-runs 10] [--format term\|md\|json]` | The per-metric noise table of stored results ([Noise table](#noise-table)). |
 | `subjects list` | The cached [subject](#subjects) venvs: spec, Python, key, size and last use. |
 | `subjects prune [--older-than 30d]` | Deletes venvs not used for that long (`30d`, `12h`, `90m`), leftovers of interrupted builds and git worktrees no venv uses. |
 
 `FILTER` is a glob on the benchmark id (`lifecycle.*`, `*.warm`). Suites are named
 selections: `smoke`, `pr`, `daily`, `macro` (the timings the CodSpeed macro
-runner measures, see [CI](#ci)), `selftest` and `all` (every benchmark except
-the self-tests). Self-tests only run when asked for, with `--suite selftest` or a
+runner measures, see [CI](#ci)), `pages` (the [page apps](#page-apps)),
+`selftest` and `all` (every benchmark except the self-tests). Self-tests only run when asked for, with `--suite selftest` or a
 filter starting with `selftest`.
 
 Main `run` options (every effective value is printed in the header and stored in
@@ -140,6 +142,7 @@ from reflex_bench.registry import Metric, benchmark
     params={"ms": [10, 50]},  # cartesian product: selftest.sleep[ms=10], [ms=50]
     metrics={"wall": Metric(unit="s", direction="lower")},
     warmup=1,
+    runs=None,  # timed runs when --runs names none; None: 1 if exact, else automatic
     timeout=60,  # seconds per prepare/sample/conclude call
     estimate=5,  # rough seconds per sample, for `list`
     min_version=None,  # e.g. "0.9.8": older subjects report "unsupported"
@@ -745,20 +748,27 @@ reload's last `[timing]` line) and `dom_updated_s` (the page's mark).
 
 ## Size budgets
 
-`size.export[app=playground]` (suites `pr` and `daily`) measures what a
-production build of `examples/playground` ships. Its `setup` copies the files
-git tracks of the example into the instance's work directory (each arm of an
-`ab` run gets its own copy; `--keep` keeps it) and runs `reflex export
---frontend-only --no-zip --env prod` there; bun stays cached in reflex's data
-directory under the cache directory. `sample` then measures the files on disk.
-One export gives every metric, and every metric is exact, so one sample is
-taken:
+`size.export[app=...]` (suites `pr`, `daily` and `pages`; `pr` and `daily`
+measure the playground alone, `pages` every app) measures what a production build of an example app ships:
+`examples/playground`, or one of the [page apps](#page-apps). Its `setup`
+copies the files git tracks of the example into the instance's work directory
+(each arm of an `ab` run gets its own copy; `--keep` keeps it) and runs `reflex
+export --frontend-only --no-zip --env prod` there, with `PAGES_APP` naming a
+page app; bun stays cached in reflex's data directory under the cache
+directory. `sample` then measures the files on disk. One export gives every
+metric, and every metric but the build time is exact, so the benchmark declares
+one run:
 
 | Metric | What |
 | --- | --- |
 | `initial_raw`, `initial_gzip`, `initial_brotli` | The JS and CSS the first page loads: the files the prerendered `index.html` references with `<link rel="modulepreload">`, `<link rel="stylesheet">` or `<script src>`. URLs of other hosts are not part of the build. |
 | `total_raw`, `total_gzip`, `total_brotli` | Every file of `.web/build/client` except compression sidecars. |
 | `chunks` | The `.js` files of `.web/build/client/assets`. |
+| `js_gzip`, `css_gzip` | Every `.js` and every `.css` file of the client build, each gzipped: the page weight every step of the `rx.ui` plan measured. |
+| `first_page_js_gzip` | The `.js` files a browser loads for `/`, each gzipped: the React Router manifest and the modules it lists for the entry, the root route and the index route, with their imports. Reflex loads them from inline code after the first paint, so `initial_*` does not see them. |
+| `js_files` | The `.js` files of the client build. |
+| `emotion_files` | The `.js` files whose name or code mentions Emotion (case-insensitive), the CSS-in-JS runtime a page of `rx.ui` needs none of. |
+| `build_time` | The wall time of the export, bun warm and the frontend packages installed into the fresh copy. Reported, not compared: one run. |
 | `web_dir` | The regular files under `.web` outside `node_modules` (build output, compiled pages, templates). |
 | `node_modules` | The regular files under `.web/node_modules`. Symlinks are neither followed nor counted, here and in `web_dir`. |
 
@@ -797,31 +807,85 @@ from a change in the code. `node_modules` drifts this way over time (25 kB in
 18 hours on one commit), so its budget can go red on a pull request that
 changed nothing related; raising it in that pull request is the expected fix.
 
-`packages/reflex-bench/budgets.json` caps metrics, as whole numbers in the
-metric's unit:
+## Budgets
+
+`packages/reflex-bench/budgets.json` bounds metrics, in the metric's unit, and
+records the value each limit came from:
 
 ```json
 {
-  "schema": "reflex-bench-budgets/1",
+  "schema": "reflex-bench-budgets/2",
   "budgets": {
-    "size.export[app=playground]": {"initial_gzip": 330000, "chunks": 16}
+    "size.export[app=blank]": {
+      "js_gzip": {"max": 180000, "measured": 163900, "note": "..."}
+    },
+    "lighthouse.mobile[app=blank]": {
+      "simulate_lcp": {"max": 1.5, "measured": 1.2, "enforce": false}
+    }
   }
 }
 ```
 
-`reflex-bench budgets check RESULT.json [--budgets FILE]` prints one row per
-budget (value, budget, delta in the unit and in percent of the budget, verdict)
-and exits with `2` when a value (the largest timed sample) exceeds its budget,
-`1` when a budget cannot be checked (the benchmark is not in the result, did not
-finish `ok` or lacks the metric), else `0`. A metric without a budget is
-tracked, not gated. To raise a budget, edit `budgets.json` in the same pull
-request, so the review shows the new value; the value column prints it ready to
-paste. The budgets come from a measurement plus about 5 % headroom (20 % for
-`node_modules`, which moves with bun and the frontend packages' releases).
+`max` caps a metric and `min` floors one (a Lighthouse score); `note` says
+where a limit comes from. `"enforce": false` marks a budget that is reported
+and never fails: a noisy measurement, or one that moves with the outside world
+(`node_modules` of the playground grows with the frontend packages' releases).
 
-The `size-budgets` workflow runs `reflex-bench run 'size.*'` and `reflex-bench
-budgets check` on every pull request that touches reflex, the packages or the
-playground, on a standard GitHub runner, and uploads the result.
+`reflex-bench budgets check RESULT.json [--budgets FILE] [--only GLOB]` prints
+one row per budget (value, limit, delta in the unit and in percent of the
+limit, verdict), then a line per exceeded budget naming the metric, its value
+and its limit:
+
+```
+size.export[app=blank] js_gzip is 182,345 B, over its limit of 180,000 B
+reported, not enforced: lighthouse.mobile[app=blank] simulate_lcp is 1.800 s, over its limit of 1.500 s
+```
+
+It exits with `2` when an enforced budget is exceeded, `1` when a budget cannot
+be checked (the benchmark is not in the result, did not finish `ok` or lacks
+the metric), else `0`. The value checked is the largest timed sample of an
+exact metric and the median of the others. `--only` checks the instances a
+glob matches, for a result that holds some benchmarks only. A metric without a
+budget is tracked, not gated. To change a budget, edit `budgets.json` in the
+same pull request, so the review shows the new limit beside the measured value;
+the value column prints it ready to paste.
+
+In CI, the `size-budgets` workflow exports the playground and every page app
+on a standard GitHub runner and checks `size.*`; its gate is required, and its
+job runs on every pull request that touches reflex, the packages or the
+examples. Sizes are deterministic to about 150 B per export, far inside the
+headroom. The `pages` shard of the daily benchmarks measures the page apps and
+reports every budget; their Lighthouse budgets never fail: on a shared runner the
+median of five audits moves by more than a change a budget should catch, and
+auditing six apps takes some 20 minutes.
+
+## Page apps
+
+`examples/pages` holds the apps whose page weight and load the `rx.ui` plan is
+judged on, one directory whose app `PAGES_APP` selects:
+
+| App | What |
+| --- | --- |
+| `blank` | The blank template of `reflex init`, its plugins included (Radix Themes, Tailwind v4, the sitemap). |
+| `el_stateless` | A landing page of `rx.el` elements with inline styles, and `enable_state=False`. |
+| `el_stateful` | The same with a sign-up form bound to a state, and no toast. |
+| `ui_button` | One `rx.ui.button`, with `UIPlugin` alone. |
+| `kitchen_sink_rx` | Every component `rx` and `rx.ui` both have (54), on one page, on Radix Themes in one accent. |
+| `kitchen_sink_ui` | The same page on `rx.ui`, with `UIPlugin` in the same accent. |
+| `kitchen_sink_ui_sdk` | The same page on `rx.ui` under UI SDK's look, `rx.ui.Theme(look="ui-sdk")`: no scale of Radix Themes, UI SDK's stylesheet. |
+
+The kitchen sinks render one function, `kitchen_sink.page(ns)`, with `rx` and
+with `rx.ui`: the props are the same, so the two apps differ by namespace only.
+
+`reflex-bench run --suite pages` measures each app with `size.export` and with
+`lighthouse.mobile`, which builds and starts the app with `reflex run --env
+prod` and audits `/` with Lighthouse mobile five times (`runs=5`), each time
+with simulated throttling (Lighthouse's model of a slow 4G phone) and with the
+same throttling applied to the browser (`devtools`): the score, LCP, TBT, FCP
+and CLS of each. Lighthouse is the `lighthouse` command, else `npx --yes
+lighthouse@13.1.0`, or `REFLEX_LIGHTHOUSE_COMMAND`; the browser is Playwright's
+Chromium or `REFLEX_LIGHTHOUSE_CHROME_PATH`. `reflex-bench export RESULT --to
+pages` prints the table of a run, a row per app with the medians.
 
 ## How samples are taken
 
@@ -952,7 +1016,7 @@ percentiles, throughput) are not the duration of one call.
 | Workflow | Runner | When | What |
 | --- | --- | --- | --- |
 | `macro_benchmarks.yml` | CodSpeed macro runner (arm64, Cortex-A72) | daily at 03:17 UTC, manually, and on a pull request labeled `run-benchmarks` | `--suite macro`: timings and latency that need a quiet machine |
-| `benchmarks_daily.yml` | `ubuntu-24.04-arm` | daily at 04:43 UTC and manually | `--suite daily` in six shards (`lifecycle`, `memory`, `events`, `hmr`, `browser`, and `exact` for `wire.*` and `size.*`): trends of everything else, exact and memory metrics included |
+| `benchmarks_daily.yml` | `ubuntu-24.04-arm` | daily at 04:43 UTC and manually | `--suite daily` in six shards (`lifecycle`, `memory`, `events`, `hmr`, `browser`, and `exact` for `wire.*` and `size.*`): trends of everything else, exact and memory metrics included; and `--suite pages` in a seventh, `pages`, with the page apps' budgets reported in its summary |
 | `macro_watchdog.yml` | `ubuntu-latest` | every 15 minutes | cancels macro runs whose job waited more than 30 minutes for a runner |
 
 The `macro` suite is `lifecycle.compile.warm`, `.incremental` and
@@ -963,7 +1027,7 @@ benchmarks are not in it: on the macro runner their setup probe got no answer
 within its 2 s window, so they run on the standard runner only. Exact metrics
 (`wire.*`, `size.*`) and memory never run there: they are as good on a standard
 runner. Both jobs install the harness with `uv sync --no-dev --group bench
---extra db` on Python 3.12 (the `dev` group builds libsass from source on
+--extra db` (the daily one adds `--extra ui`, for the page apps) on Python 3.12 (the `dev` group builds libsass from source on
 arm64) and cache only the Playwright browser; `REFLEX_BENCH_HOME` is a fresh
 temporary directory, so every cache a measured phase reads is the harness's own.
 
