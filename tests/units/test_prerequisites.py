@@ -595,6 +595,63 @@ def test_initialise_vite_config(config, expected_output):
     assert expected_output in output
 
 
+def test_vite_config_limits_linked_stylesheets_to_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Allow sibling fonts without granting access to external directories.
+
+    Args:
+        tmp_path: The app root.
+        monkeypatch: Fixture for entering the app root.
+        mocker: Fixture for spying on the vite config template.
+    """
+    kwargs = {
+        "base": "/",
+        "hmr": True,
+        "force_full_reload": False,
+        "experimental_hmr": False,
+        "sourcemap": False,
+    }
+    server = "    port: process.env.PORT,\n    hmr: true,"
+    server_with_fs = (
+        "    port: process.env.PORT,\n"
+        "    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "
+        '...["/app", "/lib"]] },\n'
+        "    hmr: true,"
+    )
+
+    assert vite_config_template(
+        **kwargs, fs_allow=["/app", "/lib"]
+    ) == vite_config_template(**kwargs).replace(server, server_with_fs)
+
+    template = mocker.spy(frontend_skeleton.templates, "vite_config_template")
+    monkeypatch.chdir(tmp_path)
+    web = tmp_path / ".web"
+    mocker.patch.object(frontend_skeleton, "get_web_dir", return_value=web)
+    styles = web / constants.Dirs.STYLES
+    styles.mkdir(parents=True)
+    _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == []
+
+    source = tmp_path / "assets" / "theme" / "main.css"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    try:
+        (styles / "main.css").symlink_to(source)
+    except OSError:
+        pytest.skip("Symlinks unavailable")
+    external = tmp_path / "outside.css"
+    external.touch()
+    (styles / "extra.css").symlink_to(external)
+    _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == [
+        (tmp_path / "assets").resolve().as_posix()
+    ]
+    (styles / "main.css").unlink()
+    _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == []
+
+
 def test_css_minifier_vite_config():
     """The build's CSS goes through esbuild only when selected, and only when minifying."""
     default_output = _compile_vite_config(Config(app_name="test"))

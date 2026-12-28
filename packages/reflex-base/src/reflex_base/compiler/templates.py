@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from reflex_base import constants
 from reflex_base.utils import memo_paths
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import VarData
+from reflex_base.vars.base import Var, VarData
 
 if TYPE_CHECKING:
     from reflex.compiler.utils import _ImportDict
@@ -654,6 +654,7 @@ def page_template(
     render: dict[str, Any],
     route: str = "",
     client_state_owns: Sequence[str] = (),
+    links: Var | None = None,
 ):
     """Template for a single react page.
 
@@ -685,6 +686,8 @@ def page_template(
             given, the exported component is ``Component`` wrapped in a client
             state scope claiming them, so hooks in the page body resolve inside
             it.
+        links: The link descriptors the route module exports as ``links``,
+            which React Router renders in the head while the route is shown.
 
     Returns:
         Rendered React page component as string.
@@ -704,6 +707,7 @@ def page_template(
         if client_state_owns
         else "Component"
     )
+    links_str = f"export const links = () => {links!s};\n" if links is not None else ""
     return f"""{imports_str}
 
 {dynamic_imports_str}
@@ -717,7 +721,7 @@ function Component() {{
     {_RenderUtils.render(render)}
   )
 }}
-{display_name_str}
+{display_name_str}{links_str}
 export default {export_str};
 """
 
@@ -775,6 +779,7 @@ def vite_config_template(
     react_compiler: bool = False,
     css_minifier: Literal["lightningcss", "esbuild"] = "lightningcss",
     react_vendor_chunk: bool = False,
+    fs_allow: Sequence[str] = (),
 ):
     """Template for vite.config.js.
 
@@ -794,10 +799,18 @@ def vite_config_template(
         css_minifier: The minifier for the build's CSS when minifying.
         react_vendor_chunk: Bundle the React runtime into one chunk, whose
             boundaries the compile cache's shared memo modules cannot move.
+        fs_allow: Directories the dev server may serve files from besides the
+            frontend's own, such as the fonts a linked stylesheet references.
 
     Returns:
         Rendered vite.config.js content as string.
     """
+    fs_allow_line = (
+        "\n    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "
+        f"...{json.dumps(list(fs_allow))}] }},"
+        if fs_allow
+        else ""
+    )
     css_minify = (
         "false" if not minify else '"esbuild"' if css_minifier == "esbuild" else "true"
     )
@@ -912,7 +925,7 @@ function prodReactPrebundle() {
     react_compiler_plugin = "    reactCompiler(),\n" if react_compiler else ""
     return rf"""import {{ fileURLToPath, URL }} from "url";
 import {{ reactRouter }} from "@react-router/dev/vite";
-import {{ defineConfig }} from "vite";
+import {{ defineConfig, searchForWorkspaceRoot }} from "vite";
 import safariCacheBustPlugin from "./vite-plugin-safari-cachebust.js";
 {react_compiler_import}
 // Ensure that bun always uses the react-dom/server.node functions.
@@ -1011,7 +1024,7 @@ export default defineConfig((config) => ({{
     hmr: {"true" if experimental_hmr else "false"},
   }},{prod_react_str}
   server: {{
-    port: process.env.PORT,{allowed_hosts_line}
+    port: process.env.PORT,{allowed_hosts_line}{fs_allow_line}
     hmr: {"true" if hmr else "false"},{warmup_str}
     watch: {{
       ignored: [

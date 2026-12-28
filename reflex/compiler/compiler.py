@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from inspect import getattr_static, getmodule
@@ -44,14 +45,14 @@ from reflex_base.utils.imports import (
     ImportVar,
     ParsedImportDict,
 )
-from reflex_base.vars.base import LiteralVar, Var
-from reflex_base.vars.sequence import LiteralStringVar
+from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.sequence import LiteralArrayVar, LiteralStringVar
 from reflex_components_core.base.app_wrap import AppWrap
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
-from reflex.assets import AssetPathStr, _unlinked_shared_assets
+from reflex.assets import AssetPathStr, _link_shared_asset, _unlinked_shared_assets
 from reflex.compiler import page_cache, publication, templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
@@ -435,62 +436,160 @@ def _compile_root_stylesheet(
         sheet for plugin in active_plugins for sheet in plugin.get_stylesheet_paths()
     ])
 
-    failed_to_import_sass = False
-    assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
-
     # The path of each stylesheet below the assets directory, and its file.
     stylesheets_files: list[tuple[Path, Path]] = []
     stylesheets_urls = []
 
     for stylesheet in stylesheets:
-        if not utils.is_valid_url(stylesheet):
-            # check if stylesheet provided exists. An rx.asset url carries the
-            # frontend_path prefix, which is not part of the file's path, and a
-            # version query, which is dropped: the bundler versions the
-            # compiled stylesheet.
-            url = (
-                stylesheet._raw_path
-                if isinstance(stylesheet, AssetPathStr)
-                else stylesheet
-            )
-            asset_path = url.partition("?")[0].strip("/")
-            stylesheet_full_path = assets_app_path / asset_path
-
-            # A shared asset that could not be symlinked into the assets
-            # directory is read from its source.
-            if (source := _unlinked_shared_assets.get(asset_path)) is not None:
-                _validate_stylesheet(stylesheet_full_path, assets_app_path)
-                stylesheets_files.append((Path(asset_path), Path(source)))
-                continue
-
-            if not stylesheet_full_path.exists():
-                msg = f"The stylesheet file {stylesheet_full_path} does not exist."
-                raise FileNotFoundError(msg)
-
-            if stylesheet_full_path.is_dir():
-                all_files = (
-                    file
-                    for ext in constants.Reflex.STYLESHEETS_SUPPORTED
-                    for file in stylesheet_full_path.rglob("*." + ext)
-                )
-                for file in all_files:
-                    if file.is_dir():
-                        continue
-                    # Validate the stylesheet.
-                    _validate_stylesheet(file, assets_app_path)
-                    stylesheets_files.append((file.relative_to(assets_app_path), file))
-
-            else:
-                # Validate the stylesheet.
-                _validate_stylesheet(stylesheet_full_path, assets_app_path)
-                stylesheets_files.append((Path(asset_path), stylesheet_full_path))
-        else:
+        if utils.is_valid_url(stylesheet):
             stylesheets_urls.append(stylesheet)
+        else:
+            stylesheets_files.extend(_resolve_stylesheet_files(stylesheet))
 
     sheets.extend(dict.fromkeys(stylesheets_urls))
 
-    for asset_path, stylesheet in stylesheets_files:
-        target_path = asset_path.with_suffix(".css")
+    for target_path in _compile_stylesheet_files(stylesheets_files):
+        str_target_path = "./" + target_path
+        sheets.append(str_target_path) if str_target_path not in sheets else None
+
+    return templates.styles_template(stylesheets=sheets)
+
+
+def _resolve_stylesheet_files(
+    stylesheet: str, listings: set[Path] | None = None
+) -> list[tuple[Path, Path]]:
+    """Find the asset files a stylesheet path names.
+
+    Args:
+        stylesheet: A stylesheet file or directory, relative to the assets directory.
+        listings: Collects the directories whose entries decide the files and
+            their compiled names: each file's own, and every directory below a
+            stylesheet directory.
+
+    Returns:
+        The path below the assets directory and the file of the stylesheet, or of
+        each supported stylesheet below the directory.
+
+    Raises:
+        FileNotFoundError: If the stylesheet does not exist.
+    """
+    assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
+    # An rx.asset url carries the frontend_path prefix, which is not part of the
+    # file's path, and a version query, which is dropped: the bundler versions the
+    # compiled stylesheet.
+    url = stylesheet._raw_path if isinstance(stylesheet, AssetPathStr) else stylesheet
+    asset_path = url.partition("?")[0].strip("/")
+    stylesheet_full_path = assets_app_path / asset_path
+
+    # A shared asset that could not be symlinked into the assets directory is
+    # read from its source.
+    if (source := _unlinked_shared_assets.get(asset_path)) is not None:
+        _validate_stylesheet(stylesheet_full_path, assets_app_path)
+        if listings is not None:
+            listings.add(Path(source).parent)
+        return [(Path(asset_path), Path(source))]
+
+    if not stylesheet_full_path.exists():
+        msg = f"The stylesheet file {stylesheet_full_path} does not exist."
+        raise FileNotFoundError(msg)
+
+    if not stylesheet_full_path.is_dir():
+        _validate_stylesheet(stylesheet_full_path, assets_app_path)
+        if listings is not None:
+            listings.add(stylesheet_full_path.parent)
+        return [(Path(asset_path), stylesheet_full_path)]
+
+    if listings is not None:
+        listings.update(
+            Path(directory) for directory, _, _ in os.walk(stylesheet_full_path)
+        )
+    files = [
+        file
+        for ext in constants.Reflex.STYLESHEETS_SUPPORTED
+        for file in stylesheet_full_path.rglob("*." + ext)
+        if not file.is_dir()
+    ]
+    for file in files:
+        _validate_stylesheet(file, assets_app_path)
+    return [(file.relative_to(assets_app_path), file) for file in files]
+
+
+def _has_stylesheet_namesake(stylesheet: Path) -> bool:
+    """Check whether a stylesheet of another supported type has the same name.
+
+    Args:
+        stylesheet: The stylesheet file.
+
+    Returns:
+        Whether a file next to it differs from it only in its stylesheet suffix.
+    """
+    return any(
+        stylesheet.with_suffix(f".{ext}").is_file()
+        for ext in constants.Reflex.STYLESHEETS_SUPPORTED
+        if f".{ext}" != stylesheet.suffix
+    )
+
+
+def _compiled_stylesheet_name(stylesheet: Path) -> str:
+    """Name the CSS file a stylesheet compiles to in the styles directory.
+
+    A sass file with a namesake keeps its suffix and gets ``.css`` appended, as
+    often as it takes to pass every name a stylesheet next to it compiles to.
+
+    Args:
+        stylesheet: The stylesheet file.
+
+    Returns:
+        A file name no other stylesheet in the same directory compiles to.
+    """
+    if stylesheet.suffix == ".css":
+        return stylesheet.name
+    if not _has_stylesheet_namesake(stylesheet):
+        return stylesheet.with_suffix(".css").name
+    # Compiling to the namesake's file would overwrite its CSS. theme.scss next
+    # to theme.css can't take theme.scss.css either while theme.scss.css or
+    # theme.scss.scss exists, as those compile to it.
+    name = stylesheet.name
+    while any(
+        stylesheet.with_name(f"{name}.{ext}").is_file()
+        for ext in constants.Reflex.STYLESHEETS_SUPPORTED
+    ):
+        name += ".css"
+    return name + ".css"
+
+
+def _link_stylesheet(source: Path, target: Path) -> None:
+    """Link a stylesheet into the styles directory, or copy it where links fail.
+
+    The bundler resolves a linked stylesheet to the file it points at, so its
+    relative ``url()`` references resolve next to its real location: next to a
+    shared asset's package file rather than in the styles directory.
+
+    Args:
+        source: The stylesheet's real path.
+        target: Where the styles directory gets the stylesheet.
+    """
+    # Symlinks need a privilege on Windows. Where one cannot be created,
+    # _link_shared_asset removes a link an earlier compile left, so the copy
+    # cannot write through it into the source.
+    if not _link_shared_asset(target, source):
+        path_ops.cp(src=source, dest=target, overwrite=True)
+
+
+def _compile_stylesheet_files(files: Iterable[tuple[Path, Path]]) -> list[str]:
+    """Link stylesheet asset files into the styles directory, compiling sass.
+
+    Args:
+        files: The path below the assets directory and the file of each stylesheet.
+
+    Returns:
+        The path of each compiled file relative to the styles directory.
+    """
+    failed_to_import_sass = False
+    target_paths = []
+
+    for asset_path, stylesheet in files:
+        target_path = asset_path.with_name(_compiled_stylesheet_name(stylesheet))
         target = get_web_dir() / constants.Dirs.STYLES / target_path
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -498,35 +597,99 @@ def _compile_root_stylesheet(
         # Skip rewriting an unchanged target: Vite watches .web/styles, and a
         # rewrite-with-identical-content still fires an HMR update per reload.
         if stylesheet.suffix == ".css":
-            data = stylesheet.read_bytes()
-            if not target.exists() or target.read_bytes() != data:
-                target.write_bytes(data)
+            _link_stylesheet(stylesheet.resolve(), target)
         else:
             try:
                 from sass import compile as sass_compile
 
-                compiled_css = cast(
-                    "str",
-                    sass_compile(filename=str(stylesheet), output_style="compressed"),
-                ).encode("utf8")
-                if not target.exists() or target.read_bytes() != compiled_css:
-                    target.write_bytes(compiled_css)
+                path_ops.write_file(
+                    target,
+                    # libsass is untyped; compiling from a filename returns the CSS.
+                    cast(
+                        "str",
+                        sass_compile(
+                            filename=str(stylesheet),
+                            output_style="compressed",
+                        ),
+                    ),
+                )
             except ImportError:
                 failed_to_import_sass = True
 
         # Use POSIX separators: this string is emitted verbatim into a CSS
-        # `@import url(...)`, where a backslash is an escape introducer, not a
+        # `@import url(...)` or a module specifier, where a backslash is not a
         # path separator, so `str(target_path)` would break nested stylesheets
         # on Windows.
-        str_target_path = "./" + target_path.as_posix()
-        sheets.append(str_target_path) if str_target_path not in sheets else None
+        target_paths.append(target_path.as_posix())
 
     if failed_to_import_sass:
         logger.error(
             'The `libsass` package is required to compile sass/scss stylesheet files. Run `pip install "libsass>=0.23.0"`.'
         )
 
-    return templates.styles_template(stylesheets=sheets)
+    return target_paths
+
+
+def compile_page_stylesheets(
+    stylesheets: Sequence[str], listings: set[Path] | None = None
+) -> Var | None:
+    """Compile a page's stylesheets into the value of its route module's ``links``.
+
+    React Router renders a route's ``links`` after the global stylesheet in the
+    prerendered head, loads them before rendering the route on client-side
+    navigation, and removes them when the route is left. Asset files are
+    linked (or compiled from sass) into the styles directory and imported as
+    URLs, so the bundler processes and fingerprints them; URLs are linked as
+    given.
+
+    Args:
+        stylesheets: The page's stylesheets, as ``App.stylesheets`` takes them.
+        listings: Collects the directories whose entries decide the links.
+
+    Returns:
+        The page's stylesheet link descriptors in order, or None if it has none.
+    """
+    hrefs: dict[str, Var | str] = {}
+    for stylesheet in stylesheets:
+        if utils.is_valid_url(stylesheet):
+            hrefs.setdefault(stylesheet, stylesheet)
+            continue
+        for target_path in _compile_stylesheet_files(
+            _resolve_stylesheet_files(stylesheet, listings)
+        ):
+            if target_path in hrefs:
+                continue
+            name = f"reflexPageStylesheet{len(hrefs)}"
+            hrefs[target_path] = Var(
+                _js_expr=name,
+                _var_type=str,
+                _var_data=VarData(
+                    imports={
+                        f"$/{constants.Dirs.STYLES}/{target_path}?url": [
+                            ImportVar(tag=name, is_default=True)
+                        ]
+                    }
+                ),
+            )
+    if not hrefs:
+        return None
+    return LiteralArrayVar.create([
+        {"rel": "stylesheet", "href": href} for href in hrefs.values()
+    ])
+
+
+def compile_stylesheet_assets(stylesheets: Iterable[str]) -> None:
+    """Compile the asset files that stylesheets name, each file once.
+
+    Args:
+        stylesheets: Stylesheets as ``App.stylesheets`` takes them; a URL names
+            no file.
+    """
+    files: dict[Path, Path] = {}
+    for stylesheet in dict.fromkeys(stylesheets):
+        if not utils.is_valid_url(stylesheet):
+            files.update(_resolve_stylesheet_files(stylesheet))
+    _compile_stylesheet_files(files.items())
 
 
 def _compile_component(component: Component) -> str:
@@ -882,6 +1045,17 @@ def compile_page_from_context(
         ).items()
     }
     _apply_common_imports(imports)
+    reads = page_ctx.source_files
+    listings = set() if isinstance(reads, page_cache.SourceReads) else None
+    links = compile_page_stylesheets(page_ctx.stylesheets, listings)
+    if links is not None and (links_var_data := links._get_all_var_data()):
+        imports = utils.merge_imports(imports, links_var_data.imports)
+    if listings and isinstance(reads, page_cache.SourceReads):
+        # The links name the stylesheet files these directories hold, so the
+        # cache reuses the page only while they list the same entries.
+        for directory in listings:
+            key = f"dir:{directory.absolute()}"
+            reads.observed.setdefault(key, page_cache.observation(key))
 
     compiled_imports = utils.compile_imports(imports)
     render = page_ctx.root_component.render()
@@ -903,6 +1077,7 @@ def compile_page_from_context(
                 list(page_ctx.hooks),
                 page_ctx.route,
                 client_state_owns,
+                None if links is None else str(links),
             ],
         )
         if cached is not None:
@@ -916,6 +1091,7 @@ def compile_page_from_context(
         render=render,
         route=page_ctx.route,
         client_state_owns=client_state_owns,
+        links=links,
     )
     return output_path, code
 
@@ -1394,7 +1570,10 @@ def _walk_page_with_plugins(
         compile_context.hooks = CompilerHooks(plugins=plugins)
     hooks = compile_context.hooks
     page_context = PageContext(
-        name=page.route, route=page.route, root_component=component
+        name=page.route,
+        route=page.route,
+        root_component=component,
+        stylesheets=page.stylesheets,
     )
     with compile_context, page_context:
         if any(
@@ -1657,6 +1836,10 @@ def _compile_from_cache(
             app.stylesheets, app.reset_style, plugins=compiler_plugins
         )
         outputs[utils.resolve_path_of_web_dir(stylesheet_path)] = stylesheet_code
+        # The Vite allowlist depends on the stylesheets linked so far.
+        outputs[
+            utils.resolve_path_of_web_dir(constants.ReactRouter.VITE_CONFIG_FILE)
+        ] = frontend_skeleton._compile_vite_config(config)
         for task_fn, args, kwargs in save_tasks:
             result = task_fn(*args, **kwargs)
             if result is not None:
@@ -2011,14 +2194,6 @@ def _compile_frontend(
         if page_ctx.output_path is not None and page_ctx.output_code is not None
     ]
 
-    # Reinitialize vite config in case runtime options have changed. Like the
-    # other untracked outputs, every compile regenerates it.
-    with page_cache.untracked():
-        compile_results.append((
-            constants.ReactRouter.VITE_CONFIG_FILE,
-            frontend_skeleton._compile_vite_config(config),
-        ))
-
     all_imports = compile_ctx.all_imports
     progress.advance(task)
 
@@ -2127,6 +2302,14 @@ def _compile_frontend(
         )
     progress.advance(task)
 
+    # Reinitialize vite config in case runtime options have changed. Like the
+    # other untracked outputs, every compile regenerates it, after linking both
+    # page and global stylesheets for its allowlist.
+    with page_cache.untracked():
+        compile_results.append((
+            constants.ReactRouter.VITE_CONFIG_FILE,
+            frontend_skeleton._compile_vite_config(config),
+        ))
     compile_results.append(compile_theme(app.style))
     progress.advance(task)
 
