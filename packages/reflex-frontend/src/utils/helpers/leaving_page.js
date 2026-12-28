@@ -41,13 +41,21 @@ const CONTROLS =
   '[role="checkbox"], [role="link"], [role^="menuitem"], [role="option"], ' +
   '[role="radio"], [role="switch"], [role="tab"]';
 
+// Elements that navigate by themselves. Any other control needs an event.
+const NAVIGATES = "a[href], form[action]";
+
 // The element the user last used and its ancestors at that time, since a
 // handler can replace the element.
 /** @type {EventTarget[]} */
 let lastUsed = [];
+// The same for the user's last input that added an event. The user can use the
+// page again before a redirect of that event arrives.
+/** @type {EventTarget[]} */
+let lastActed = [];
 
 const recordUse = (event) => {
-  lastUsed = event.composedPath();
+  // The _download event clicks a link that the user did not.
+  if (event.isTrusted) lastUsed = event.composedPath();
 };
 
 /**
@@ -58,7 +66,7 @@ export const watchInput = () => {
   const types = ["pointerdown", "keydown", "click"];
   for (const type of types) window.addEventListener(type, recordUse, true);
   return () => {
-    lastUsed = [];
+    lastUsed = lastActed = [];
     for (const type of types) window.removeEventListener(type, recordUse, true);
   };
 };
@@ -80,8 +88,11 @@ export const endHold = (socket) => {
  * the end of the hold without an event as well.
  */
 export const startHold = (socket, eventsWait, connecting = false) => {
+  const byItself = lastUsed.some(
+    (target) => target instanceof Element && target.matches(NAVIGATES),
+  );
   const hold = Object.assign(new AbortController(), {
-    navigatedBy: lastUsed,
+    navigatedBy: byItself || lastActed.length === 0 ? lastUsed : lastActed,
     since: performance.now(),
     connect: connecting || Boolean(socket.leavingPage?.connect),
   });
@@ -108,20 +119,13 @@ export const startHold = (socket, eventsWait, connecting = false) => {
  */
 export const eventAdded = (socket, args, toBackend) => {
   const hold = socket?.leavingPage;
-  if (!hold) return;
   // A debounced event is only queued later, maybe after the hold.
-  hold.connect = true;
+  if (hold) hold.connect = true;
   // The React event also names the input after a debounce, when window.event
   // is gone. Triggers that pass a value only have window.event.
   const trigger = Array.isArray(args) && args.find((arg) => arg?.nativeEvent);
-  const input = trigger ? trigger.nativeEvent : window.event;
-  if (
-    !toBackend ||
-    !input?.isTrusted ||
-    !input.target ||
-    !INPUT_EVENTS.has(input.type) ||
-    input.timeStamp < hold.since
-  ) {
+  const input = trigger ? trigger.nativeEvent : globalThis.event;
+  if (!input?.isTrusted || !input.target || !INPUT_EVENTS.has(input.type)) {
     return;
   }
   // The element with the handler, so that any part of it is the same control.
@@ -129,5 +133,13 @@ export const eventAdded = (socket, args, toBackend) => {
     (trigger && trigger.currentTarget) ||
     input.target.closest?.(CONTROLS) ||
     input.target;
-  if (!hold.navigatedBy.includes(control)) endHold(socket);
+  lastActed = lastUsed.includes(control) ? lastUsed : [control];
+  if (
+    hold &&
+    toBackend &&
+    input.timeStamp >= hold.since &&
+    !hold.navigatedBy.includes(control)
+  ) {
+    endHold(socket);
+  }
 };

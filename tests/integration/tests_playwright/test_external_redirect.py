@@ -12,6 +12,8 @@ PROVIDER = "https://example.com"
 
 def LogoutApp():
     """An app that signs in and out at an identity provider on another site."""
+    import asyncio
+
     import reflex as rx
 
     class AuthState(rx.State):
@@ -32,12 +34,14 @@ def LogoutApp():
             return None if self.token else rx.redirect("https://example.com/authorize")
 
         @rx.event
-        def logout(self):
+        async def logout(self):
             """Forget the token and end the session at the provider.
 
             Yields:
                 The events that do both.
             """
+            # Leaves time to use the page before the redirect.
+            await asyncio.sleep(0.5)
             yield rx.clear_local_storage()
             self.reset()
             yield rx.redirect("https://example.com/end-session")
@@ -85,6 +89,16 @@ def logout_app(
         yield harness
 
 
+def open_private_page(app: AppHarness, page: Page) -> None:
+    """Log in and open the page that needs it."""
+    assert app.frontend_url is not None
+    page.goto(app.frontend_url)
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator("#token")).to_have_text("signed in")
+    page.goto(app.frontend_url.rstrip("/") + "/private")
+    expect(page.locator("#token")).to_have_text("signed in")
+
+
 def button_center(page: Page, name: str) -> tuple[float, float]:
     """Find where to click a button, since locators wait for a navigation.
 
@@ -125,15 +139,10 @@ def test_input_during_a_slow_logout_does_not_replace_it(
     use_page: Callable[[Page, tuple[float, float]], None],
 ):
     """A logout reaches the provider although the user clicks or types meanwhile."""
-    assert logout_app.frontend_url is not None
     page.add_init_script(init_script)
     pending: list[Route] = []
     page.route(f"{PROVIDER}/**", lambda route: pending.append(route))
-    page.goto(logout_app.frontend_url)
-    page.get_by_role("button", name="Log in").click()
-    expect(page.locator("#token")).to_have_text("signed in")
-    page.goto(logout_app.frontend_url.rstrip("/") + "/private")
-    expect(page.locator("#token")).to_have_text("signed in")
+    open_private_page(logout_app, page)
     logout = button_center(page, "Log out")
 
     with page.expect_request(f"{PROVIDER}/end-session"):
@@ -146,6 +155,24 @@ def test_input_during_a_slow_logout_does_not_replace_it(
 
     pending[0].fulfill(body="signed out", content_type="text/html")
     page.wait_for_url(f"{PROVIDER}/end-session")
+
+
+def test_click_elsewhere_before_the_redirect_is_not_what_navigated(
+    logout_app: AppHarness, page: Page
+):
+    """The logout button is what navigated, although the page was clicked since."""
+    pending: list[Route] = []
+    page.route(f"{PROVIDER}/**", lambda route: pending.append(route))
+    open_private_page(logout_app, page)
+    logout = button_center(page, "Log out")
+
+    with page.expect_request(f"{PROVIDER}/end-session"):
+        page.mouse.click(*logout)
+        page.mouse.click(600, 500)
+    page.wait_for_timeout(700)
+    page.mouse.click(*logout)
+    page.wait_for_timeout(1500)
+    assert [route.request.url for route in pending] == [f"{PROVIDER}/end-session"]
 
 
 def test_same_button_after_no_content_is_delivered_once_the_hold_ends(
