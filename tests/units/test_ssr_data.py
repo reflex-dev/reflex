@@ -6,6 +6,7 @@ import asyncio
 import gc
 import json
 import logging
+import re
 import weakref
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -699,6 +700,75 @@ async def test_ssr_data_awaited_handler_error():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("awaited", ["client_event", "cancelled_task"])
+async def test_ssr_data_cancelled_await_fails(
+    awaited: str, caplog: pytest.LogCaptureFixture
+):
+    """A handler that awaits something cancelled fails the render like an error.
+
+    An event for a client is cancelled because a render drops it. The request
+    itself is not cancelled, so it still gets a response.
+
+    Args:
+        awaited: The on_load handler, named after what it awaits.
+        caplog: Captures the warnings of the render.
+    """
+
+    class CancelledState(rx.State):
+        value: str = "untouched"
+
+        @rx.event
+        def rename(self, value: str):
+            self.value = value
+
+        @rx.event
+        async def client_event(self):
+            self.value = "partial"
+            unlocked = asyncio.Event()
+
+            async def rename_client():
+                await unlocked.wait()
+                await CancelledState.rename("client")
+
+            async with app.modify_state(
+                BaseStateToken(ident="client", cls=CancelledState),
+                session_token=SessionToken.SYSTEM,
+            ):
+                renaming = asyncio.create_task(rename_client())
+            unlocked.set()
+            await renaming
+
+        @rx.event
+        async def cancelled_task(self):
+            self.value = "partial"
+            waiting = asyncio.create_task(asyncio.Event().wait())
+            waiting.cancel()
+            await waiting
+
+    app = App()
+    app._state = CancelledState
+    app.add_page(
+        lambda: rx.text(CancelledState.value),
+        route="/cancelled",
+        on_load=[getattr(CancelledState, awaited), CancelledState.rename("next")],
+    )
+    context = _serve(app)
+
+    async with asyncio.timeout(5):
+        with caplog.at_level(logging.WARNING), context:
+            response = await ssr_data(app)(_make_request("/cancelled"))
+
+    assert (response.status_code, response.body) == (500, b"")
+    (warning,) = caplog.messages
+    # The frames of the traceback are its indented lines.
+    assert re.sub(r"(?m)^ .*\n", "", warning) == (
+        "SSR on_load handler failed for /cancelled: "
+        "Traceback (most recent call last):\nasyncio.exceptions.CancelledError\n"
+    )
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
 async def test_ssr_data_on_load_tasks_share_the_state():
     """The tasks an on_load handler starts change the rendered state too.
 
@@ -883,7 +953,7 @@ async def test_ssr_data_concurrent_renders():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["finished", "raised", "cancelled"])
+@pytest.mark.parametrize("outcome", ["finished", "raised", "dropped", "cancelled"])
 async def test_ssr_data_leaves_nothing_behind(
     outcome: str, caplog: pytest.LogCaptureFixture
 ):
@@ -915,6 +985,9 @@ async def test_ssr_data_leaves_nothing_behind(
             if outcome == "raised":
                 msg = "boom"
                 raise RuntimeError(msg)
+            if outcome == "dropped":
+                # What awaiting an event that the render drops raises.
+                raise asyncio.CancelledError
             self.done = True
 
         @rx.event

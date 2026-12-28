@@ -14,6 +14,7 @@ Everything here is a no-op unless ``config.ssr_mode`` is not ``OFF``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import traceback
 from collections import deque
@@ -199,11 +200,21 @@ async def _run_on_load_events(
 
     Returns:
         False if a handler raised, which stops the remaining ones.
+
+    Raises:
+        CancelledError: If the request was cancelled.
     """
     while events:
         try:
             await _run_on_load_event(ctx, state, events.popleft())
-        except Exception:
+        except (Exception, asyncio.CancelledError) as error:
+            # Awaiting an event the context dropped cancels the handler alone.
+            if (
+                isinstance(error, asyncio.CancelledError)
+                and (task := asyncio.current_task()) is not None
+                and task.cancelling()
+            ):
+                raise
             logger.warning(
                 f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
             )
