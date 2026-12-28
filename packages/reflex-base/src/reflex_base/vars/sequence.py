@@ -2370,6 +2370,27 @@ def array_range_operation(
     )
 
 
+_PY_ARRAY_CONTAINS_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyArrayContains")],
+}
+
+_SCALAR_TYPES = (str, int, float, decimal.Decimal, date, type(None))
+
+
+def _is_scalar_type(var_type: GenericType) -> bool:
+    """Check whether every value of a type serializes to a JSON scalar.
+
+    Args:
+        var_type: The type to check.
+
+    Returns:
+        Whether the type, or each member of a union, is a known scalar type.
+    """
+    if types.is_union(var_type):
+        return all(_is_scalar_type(arg) for arg in get_args(var_type))
+    return var_type is None or types.safe_issubclass(var_type, _SCALAR_TYPES)
+
+
 @var_operation
 def array_contains_field_operation(
     haystack: ArrayVar, needle: Any | Var, field: StringVar | str
@@ -2384,6 +2405,12 @@ def array_contains_field_operation(
     Returns:
         The array contains operation.
     """
+    if not _is_scalar_type(cast(Var, needle)._var_type):
+        return var_operation_return(
+            js_expression=f"pyArrayContains({haystack!s}.map(obj => obj[{field!s}]), {needle!s})",
+            var_type=bool,
+            var_data=VarData(imports=_PY_ARRAY_CONTAINS_IMPORT),
+        )
     return var_operation_return(
         js_expression=f"{haystack!s}.some(obj => obj[{field!s}] === {needle!s})",
         var_type=bool,
@@ -2403,6 +2430,16 @@ def array_contains_operation(
     Returns:
         The array contains operation.
     """
+    # `includes` compares arrays and objects by identity. A scalar on either side
+    # cannot equal one, so only the remaining cases pay for a comparison by value.
+    if not _is_scalar_type(cast(Var, needle)._var_type) and not _is_scalar_type(
+        _determine_value_of_array_index(haystack._var_type)
+    ):
+        return var_operation_return(
+            js_expression=f"pyArrayContains({haystack!s}, {needle!s})",
+            var_type=bool,
+            var_data=VarData(imports=_PY_ARRAY_CONTAINS_IMPORT),
+        )
     return var_operation_return(
         js_expression=f"{haystack!s}.includes({needle!s})",
         var_type=bool,

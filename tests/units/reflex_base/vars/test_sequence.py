@@ -373,3 +373,58 @@ def test_backend_url_var_resolves_only_backend_strings():
         # Outside a url argument, a var keeps decoding to its frontend source.
         assert (upload + "/a")._decode() == '(getBackendURL(env.UPLOAD)+"/a")'
     assert BackendUrlVar.create(Var.create("/a.txt"))._decode() == "/a.txt"
+
+
+@pytest.mark.parametrize(
+    ("item_type", "needle", "needle_js"),
+    [
+        (tuple[int, int], (1, 2), "[1, 2]"),
+        (list[str], ["a"], '["a"]'),
+        (dict[str, int], {"a": 1}, '({ ["a"] : 1 })'),
+        (dict[str, int], Var(_js_expr="row").to(dict[str, int]), "row"),
+        (Any, Var(_js_expr="row", _var_type=Any), "row"),
+    ],
+)
+def test_array_contains_compares_structured_items_by_value(
+    item_type: Any, needle: Any, needle_js: str
+):
+    """JS `includes` compares arrays and objects by identity, so they need the helper."""
+    contains = _array(list[item_type], "state.rows").contains(needle)
+    assert str(contains) == f"pyArrayContains(state.rows, {needle_js})"
+    var_data = contains._get_all_var_data()
+    assert var_data is not None
+    assert dict(var_data.imports) == {
+        f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyArrayContains"),)
+    }
+
+
+@pytest.mark.parametrize(
+    ("item_type", "needle", "needle_js"),
+    [
+        (str, "x", '"x"'),
+        (int, 1, "1"),
+        (str | None, None, "null"),
+        (date, date(2024, 1, 2), '"2024-01-02"'),
+        (str, Var(_js_expr="tag", _var_type=Any), "tag"),
+        (Any, Var(_js_expr="tag").to(str), "tag"),
+    ],
+)
+def test_array_contains_scalar_uses_includes(
+    item_type: Any, needle: Any, needle_js: str
+):
+    """A scalar on either side needs no structural comparison."""
+    contains = _array(list[item_type], "state.items").contains(needle)
+    assert str(contains) == f"state.items.includes({needle_js})"
+    assert contains._get_all_var_data() is None
+
+
+def test_array_contains_field_compares_structured_values():
+    """The field form compares structured field values by value too."""
+    rows = _array(list[dict[str, Any]], "state.rows")
+    assert (
+        str(rows.contains((1, 2), "pos"))
+        == 'pyArrayContains(state.rows.map(obj => obj["pos"]), [1, 2])'
+    )
+    assert (
+        str(rows.contains("a", "name")) == 'state.rows.some(obj => obj["name"] === "a")'
+    )

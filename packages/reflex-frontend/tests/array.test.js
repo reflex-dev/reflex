@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "vitest";
 
-import compareArrays from "$/utils/helpers/array";
+import compareArrays, { pyArrayContains } from "$/utils/helpers/array";
 import compareDatetime from "$/utils/helpers/datetime";
 
 describe("compareArrays", () => {
@@ -107,5 +107,27 @@ describe("compareArrays", () => {
     expect(
       compareArrays(["2024-01-01"], ["2024-01-01 00:00:00"], compareDatetime),
     ).toBeNaN();
+  });
+});
+
+describe("pyArrayContains", () => {
+  test.each([
+    [[[0, 1], [2, 2]], [2, 2], true],
+    [[[0, 1]], [1, 0], false],
+    [[["a", ["b"]]], ["a", ["b"]], true],
+    [[{ a: 1, b: 2 }], { b: 2, a: 1 }, true],
+    [[{ a: 1, b: 2 }], { a: 1 }, false],
+    [[{ a: { b: [1] } }], { a: { b: [1] } }, true],
+    [["x", "y"], "y", true],
+    [["1"], 1, false],
+    [[1], true, true],
+    [[null], null, true],
+    [[], [1], false],
+  ])("pyArrayContains(%j, %j) is %s, like Python's `in`", (arr, x, expected) => {
+    expect(pyArrayContains(arr, x)).toBe(expected);
+  });
+
+  test("a NaN item is found, as includes finds it", () => {
+    expect(pyArrayContains([NaN], NaN)).toBe(true);
   });
 });

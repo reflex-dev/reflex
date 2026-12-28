@@ -103,3 +103,15 @@ export default function compareArrays(lhs, rhs, compareItem = compareScalars) {
   }
   return Math.sign(lhs.length - rhs.length);
 }
+
+/** Check whether an array holds an item equal to `x`, like Python's `in`.
+ *
+ * `includes` compares arrays and objects by identity, so a tuple, list or dict
+ * that arrives in the state never matches one built on the page.
+ *
+ * @param {Array} arr The array to search.
+ * @param {*} x The item to look for.
+ * @returns {boolean} Whether an item equals x.
+ */
+export const pyArrayContains = (arr, x) =>
+  arr.some((item) => valuesEqual(item, x));

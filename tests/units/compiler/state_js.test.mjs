@@ -252,6 +252,7 @@ async function setup({
       getClientStore: () => ({}),
       setClientState: () => {},
     },
+    "$/utils/helpers/array": { pyArrayContains: () => {} },
     "$/utils/helpers/json": { parseJson: JSON.parse },
     "$/utils/helpers/debounce": { default() {} },
     "$/utils/helpers/throttle": { default() {} },
