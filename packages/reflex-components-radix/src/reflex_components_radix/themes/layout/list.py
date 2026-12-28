@@ -6,6 +6,7 @@ from collections.abc import Iterable, MutableSequence
 from typing import Any, Literal
 
 from reflex_base.components.component import ComponentNamespace, field
+from reflex_base.style import Style
 from reflex_base.vars.base import Var
 from reflex_components_core.core.foreach import Foreach
 from reflex_components_core.core.markdown_component_map import MarkdownComponentMap
@@ -78,11 +79,12 @@ class BaseList(BaseHTML, MarkdownComponentMap):
             else:
                 children = [ListItem.create(item) for item in items]
         props["direction"] = "column"
-        style = props.setdefault("style", {})
-        style["list_style_type"] = list_style_type
-        if "gap" in props:
-            style["gap"] = props["gap"]
-        return super().create(*children, **props)
+        component = super().create(*children, **props)
+        style = dict(component.style)
+        style.pop("listStyleType", None)
+        # A new Style, so that the hooks of a replaced value are dropped too.
+        component.style = Style({"list_style_type": list_style_type, **style})
+        return component
 
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.

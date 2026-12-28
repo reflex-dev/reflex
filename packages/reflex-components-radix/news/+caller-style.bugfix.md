@@ -1,0 +1,1 @@
+`rx.slider` and `rx.progress` now keep a width set in `style` instead of replacing it with `100%`. `rx.slider` and `rx.list` accept a list of styles and no longer change the `style` dict you pass, so you can reuse it for another component.
