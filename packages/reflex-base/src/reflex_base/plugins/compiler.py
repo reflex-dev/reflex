@@ -704,12 +704,16 @@ class CompileContext(BaseContext):
     # Auto-memoize wrapper tags seen during the tree walk (populated by
     # ``MemoizeStatefulPlugin``).
     memoize_wrappers: dict[str, None] = dataclasses.field(default_factory=dict)
-    # Reused pages need their wrappers to survive rewrites of sibling pages.
+    # Reused pages need their wrappers to survive rewrites of sibling pages, so
+    # the compiler doesn't place them by the pages using them.
     separate_page_memos: bool = False
     # Compiler-generated memo definitions for auto-memoized stateful wrappers.
-    # Only incremental builds share a content-addressed (tag, None) file. Wrappers
-    # scoped to a user memo body retain the owner module. Any avoids a
-    # circular import with reflex_base.components.memo.
+    # Keyed like ``MEMOS`` by ``(tag, source_module)``. A wrapper the compiler
+    # places by the pages using it carries no source module, as its tag names
+    # it by content. With ``separate_page_memos``, page wrappers share a
+    # content-addressed (tag, None) file and wrappers scoped to a user memo
+    # body retain the owner module. Any avoids a circular import with
+    # reflex_base.components.memo.
     auto_memo_components: dict[tuple[str, str | None], Any] = dataclasses.field(
         default_factory=dict
     )

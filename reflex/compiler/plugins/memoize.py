@@ -9,9 +9,13 @@ see the original components and collect their imports/hooks as usual.
 
 Each unique subtree shape contributes:
 
-- One generated memo component per source module and tag. Incremental builds use
-  ``$/utils/components/<name>``. Wrappers inside an explicit ``@rx.memo``
-  compile alongside their owner when its module can be mirrored.
+- One generated experimental memo component definition. Pages import it from
+  their own route module; after every page compiled, the compiler defines it
+  there when one route uses it, in the app root's module when the app root
+  uses it, or else in a module shared by the routes using it. Incremental
+  builds use ``$/utils/components/<name>`` instead, and compile wrappers
+  inside an explicit ``@rx.memo`` alongside their owner when its module can
+  be mirrored.
 - ``useCallback`` hook lines for each non-lifecycle event trigger, emitted into
   the generated memo body so handler hooks stay inside that rendering domain.
 
@@ -664,17 +668,19 @@ class MemoizeStatefulPlugin(Plugin):
         # tag is derived from the rendered memo body inside
         # ``create_passthrough_component_memo`` after the ``{children}`` hole
         # is substituted, so passthrough wrappers that differ only in their
-        # children collapse to a single definition. Page wrappers live in
-        # content-addressed files so a rewrite cannot clobber a reused page's
-        # memos. A wrapper in a user memo belongs to that memo's module, which
-        # is always rewritten as a unit.
+        # children collapse to a single definition. The compiler places it by
+        # the pages using it once they all compiled. Incremental builds reuse
+        # pages instead, so page wrappers live in content-addressed files a
+        # rewrite cannot clobber, and a wrapper in a user memo belongs to that
+        # memo's module, which is always rewritten as a unit.
+        separate = compile_context.separate_page_memos
         wrapper_factory, definition = create_passthrough_component_memo(
             comp,
-            source_module=page_context.source_module
-            if not compile_context.separate_page_memos
-            or isinstance(page_context, _MemoBodyContext)
-            else None,
             scope_vars=scope_vars,
+            placed_by_routes=not separate,
+            source_module=page_context.source_module
+            if separate and isinstance(page_context, _MemoBodyContext)
+            else None,
         )
         tag = definition.export_name
         compile_context.memoize_wrappers[tag] = None
