@@ -200,6 +200,9 @@ class FailoverTimeline:
 
     old_master: int
     started: float
+    # Whether the old master keeps running, so that it can be seen to turn
+    # into a replica; a killed or paused one does not answer until restarted.
+    old_master_runs: bool = True
     promoted: float | None = None
     discovered: float | None = None
     demoted: float | None = None
@@ -210,7 +213,7 @@ class FailoverTimeline:
         await asyncio.gather(
             self._observe_promotion(),
             self._observe_discovery(),
-            self._observe_demotion(),
+            *([self._observe_demotion()] if self.old_master_runs else []),
         )
 
     def _now(self) -> float:
@@ -246,7 +249,7 @@ class FailoverTimeline:
 
     async def _observe_demotion(self) -> None:
         while self.demoted is None:
-            if await asyncio.to_thread(_role, self.old_master) != "master":
+            if await asyncio.to_thread(_role, self.old_master) == "slave":
                 self.demoted = self._now()
             await asyncio.sleep(0.02)
 
@@ -548,8 +551,11 @@ async def _failover_under_load(
                 await asyncio.to_thread(_wait_for_replicas, master)
                 triggered = time.monotonic()
                 _last_failover = triggered
-                timeline = FailoverTimeline(master, triggered)
-                if scenario in ("kill-master", "pause-master"):
+                stops_master = scenario in ("kill-master", "pause-master")
+                timeline = FailoverTimeline(
+                    master, triggered, old_master_runs=not stops_master
+                )
+                if stops_master:
                     restart = await _stop_master(master, scenario)
                 else:
                     await _sentinel_failover(
@@ -557,7 +563,7 @@ async def _failover_under_load(
                     )
                 await asyncio.wait_for(timeline.observe(), timeout=60)
                 assert timeline.discovered is not None
-                assert timeline.demoted is not None
+                assert stops_master or timeline.demoted is not None
                 assert timeline.new_master is not None
                 # Carry on until the clients had their chance to reach the new master.
                 while time.monotonic() - triggered < timeline.discovered + 3 or (
@@ -606,7 +612,7 @@ async def _failover_under_load(
         "oplock": oplock,
         "promoted_s": timeline.promoted and round(timeline.promoted, 3),
         "clients_told_s": round(timeline.discovered, 3),
-        "old_master_demoted_s": round(timeline.demoted, 3),
+        "old_master_demoted_s": timeline.demoted and round(timeline.demoted, 3),
         "unavailable_s": round(load.unavailable(triggered), 3),
         "failed_handlers": len(errors_after_failover),
         "error_types": sorted(Counter(errors_after_failover).items()),
