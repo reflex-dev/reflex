@@ -27,7 +27,10 @@ from reflex_base.constants.base import RunningMode
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.decorator import once
-from reflex_base.utils.exceptions import EnvironmentVarValueError
+from reflex_base.utils.exceptions import (
+    EnvironmentVarValueError,
+    StatefulDocumentRootError,
+)
 
 from reflex.utils import net, path_ops
 from reflex.utils.misc import get_module_path
@@ -452,6 +455,10 @@ def compile_or_validate_app(
             )
         else:
             get_and_validate_app(check_if_schema_up_to_date=check_if_schema_up_to_date)
+    except StatefulDocumentRootError as e:
+        # The message names the component; a traceback would only show the compiler.
+        logger.error(str(e))
+        return False
     except Exception as e:
         import traceback
 

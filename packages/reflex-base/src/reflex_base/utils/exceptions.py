@@ -72,6 +72,10 @@ class ChildrenTypeError(ComponentTypeError):
         )
 
 
+class StatefulDocumentRootError(ReflexError, ValueError):
+    """Raised when the document root, such as one of its head components, uses state or hooks."""
+
+
 class EventHandlerTypeError(ReflexError, TypeError):
     """Custom TypeError for event handler related errors."""
 

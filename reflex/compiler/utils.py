@@ -36,7 +36,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
-from reflex_base.utils.exceptions import VarTypeError
+from reflex_base.utils.exceptions import StatefulDocumentRootError, VarTypeError
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Field, Var, VarData
 from reflex_base.vars.function import DestructuredArg
@@ -61,6 +61,7 @@ from reflex.utils.prerequisites import get_web_dir
 
 if TYPE_CHECKING:
     from reflex_base.components.memo import _MemoBodyAnalysis
+    from reflex_base.plugins import Plugin
 
 # To re-export this function.
 merge_imports = imports.merge_imports
@@ -905,6 +906,47 @@ def _without_static_id_refs(component: Component) -> Component:
     return component
 
 
+def _stateful_head_component_error(
+    component: BaseComponent, plugin: Plugin | None = None
+) -> StatefulDocumentRootError:
+    """Create the error for a head component that uses state or hooks.
+
+    Args:
+        component: The head component.
+        plugin: The plugin that added the component, if one did.
+
+    Returns:
+        The error, naming the component and the plugin.
+    """
+    source = "" if plugin is None else f" from plugin {type(plugin).__name__}"
+    return StatefulDocumentRootError(
+        f"The head component <{component.tag or type(component).__name__}>{source} "
+        "uses state or hooks, which can't run in the document root."
+    )
+
+
+def _plugin_head_component(component: Component, plugin: Plugin) -> Component:
+    """Prepare a plugin's head component for the document root.
+
+    Checked here because the document root no longer knows which plugin
+    added the component.
+
+    Args:
+        component: The head component.
+        plugin: The plugin that added it.
+
+    Returns:
+        The component, with static IDs represented as literal variables.
+
+    Raises:
+        StatefulDocumentRootError: If the component uses state or hooks.
+    """
+    component = _without_static_id_refs(component)
+    if component._get_all_hooks():
+        raise _stateful_head_component_error(component, plugin)
+    return component
+
+
 def create_document_root(
     head_components: Sequence[Component] | None = None,
     html_lang: str | None = None,
@@ -924,6 +966,10 @@ def create_document_root(
 
     Returns:
         The document root.
+
+    Raises:
+        StatefulDocumentRootError: If a head component, html_lang or
+            html_custom_attrs use state or hooks.
     """
     from reflex.utils.misc import preload_color_theme
 
@@ -984,14 +1030,16 @@ def create_document_root(
     # Add theme preload script as the very first component to prevent FOUC
     theme_preload_components = [preload_color_theme(default_color_mode)]
 
-    head_components = [
-        *theme_preload_components,
-        *(_without_static_id_refs(component) for component in head_components or []),
-        *maybe_head_components,
-        *always_head_components,
+    given_head_components = [
+        _without_static_id_refs(component) for component in head_components or []
     ]
     html_component = Html.create(
-        Head.create(*head_components),
+        Head.create(
+            *theme_preload_components,
+            *given_head_components,
+            *maybe_head_components,
+            *always_head_components,
+        ),
         Body.create(
             Var("children"),
             *([ScrollRestoration.create()] if scroll_restoration else []),
@@ -1000,10 +1048,15 @@ def create_document_root(
         lang=html_lang or "en",
         custom_attrs=html_custom_attrs or {},
     )
-    hooks = html_component._get_all_hooks()
-    if hooks:
-        msg = "You cannot use stateful components or hooks in the document root. Check your head components."
-        raise ValueError(msg)
+    if html_component._get_all_hooks():
+        for component in given_head_components:
+            if component._get_all_hooks():
+                raise _stateful_head_component_error(component)
+        msg = (
+            "The <html> attributes use state or hooks, which can't run in the "
+            "document root. Check html_lang and html_custom_attrs."
+        )
+        raise StatefulDocumentRootError(msg)
     return html_component
 
 

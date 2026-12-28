@@ -23,6 +23,7 @@ from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
 from reflex_base.session import ensure_secret_key
 from reflex_base.utils import console, log, supervisor
+from reflex_base.utils.exceptions import StatefulDocumentRootError
 from reflex_base.utils.process_tree import (
     descendant_pids,
     kill_descendants,
@@ -984,6 +985,25 @@ def _skip_exit_collections() -> None:
     gc.freeze()
 
 
+@contextmanager
+def _stateful_document_root_errors() -> Generator[None, None, None]:
+    """Report state or hooks in the document root as a one-line CLI error.
+
+    The message names the component; a traceback would only show the compiler.
+
+    Yields:
+        None, while the app compiles.
+
+    Raises:
+        Exit: With status 1 when the document root uses state or hooks.
+    """
+    try:
+        yield
+    except StatefulDocumentRootError as error:
+        logger.error(str(error))
+        raise click.exceptions.Exit(1) from None
+
+
 @cli.command()
 @log_options
 @click.option(
@@ -1010,9 +1030,10 @@ def compile(dry: bool, rich: bool):
     reload_config()
     starting_time = time.monotonic()
     try:
-        prerequisites.get_compiled_app(
-            dry_run=dry, use_rich=rich, trigger="cli_compile"
-        )
+        with _stateful_document_root_errors():
+            prerequisites.get_compiled_app(
+                dry_run=dry, use_rich=rich, trigger="cli_compile"
+            )
     finally:
         _skip_exit_collections()
     elapsed_time = time.monotonic() - starting_time
@@ -1105,17 +1126,20 @@ def export(
         _init(name=config.app_name)
 
     try:
-        export_utils.export(
-            zipping=zip,
-            frontend=running_mode.has_frontend(),
-            backend=running_mode.has_backend(),
-            zip_dest_dir=zip_dest_dir,
-            upload_db_file=upload_db_file,
-            env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
-            loglevel=config.loglevel.subprocess_level(),
-            backend_excluded_dirs=backend_excluded_dirs,
-            prerender_routes=ssr,
-        )
+        with _stateful_document_root_errors():
+            export_utils.export(
+                zipping=zip,
+                frontend=running_mode.has_frontend(),
+                backend=running_mode.has_backend(),
+                zip_dest_dir=zip_dest_dir,
+                upload_db_file=upload_db_file,
+                env=constants.Env.DEV
+                if env == constants.Env.DEV
+                else constants.Env.PROD,
+                loglevel=config.loglevel.subprocess_level(),
+                backend_excluded_dirs=backend_excluded_dirs,
+                prerender_routes=ssr,
+            )
     finally:
         _skip_exit_collections()
 
