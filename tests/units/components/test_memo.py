@@ -1677,8 +1677,9 @@ def test_component_memo_event_handler_compiles_to_prop_callback():
 
     # Signature destructures the EH prop with the RxMemo suffix.
     assert "event:eventRxMemo" in code
-    # Partial application: event(some_value) -> eventRxMemo(someValueRxMemo).
-    assert "eventRxMemo(someValueRxMemo)" in code
+    # Partial application: event(some_value) captures someValueRxMemo eagerly.
+    assert "(((_a0) => (() => (eventRxMemo(_a0))))(someValueRxMemo))" in code
+    assert '(((_a0) => (() => (eventRxMemo(_a0))))(_e?.["target"]?.["value"]))' in code
     # Raw pass-through: on_change=event -> eventRxMemo(...input event arg...).
     assert (
         "eventRxMemo(_ev_0)" in code or "eventRxMemo(" in code.split("onChange:", 1)[1]
@@ -1853,6 +1854,40 @@ def test_event_trigger_make_placeholder_returns_plain_callable():
     rendered = str(placeholder(arg))
     assert "eventRxMemo" in rendered
     assert "someValueRxMemo" in rendered
+
+
+def test_event_trigger_placeholder_captures_args_eagerly():
+    """Arguments passed to a memo event handler placeholder are evaluated immediately."""
+    spec = rx.event.passthrough_event_spec(str)
+    param = _make_param(
+        name="on_search",
+        kind=MemoParamKind.EVENT_TRIGGER,
+        annotation=rx.EventHandler[spec],
+        kind_data=spec,
+        placeholder_name="onSearchRxMemo",
+        js_prop_name="onSearch",
+    )
+    placeholder = param.make_placeholder()
+    event_value = Var(_js_expr='_e?.["target"]?.["value"]', _var_type=str)
+    event_spec = placeholder(event_value)
+    assert str(event_spec.args[0][1]) == (
+        '(((_a0) => (() => (onSearchRxMemo(_a0))))(_e?.["target"]?.["value"]))'
+    )
+
+
+def test_event_trigger_placeholder_zero_args():
+    """A zero-argument memo event handler call avoids an unnecessary capture wrapper."""
+    param = _make_param(
+        name="on_click",
+        kind=MemoParamKind.EVENT_TRIGGER,
+        annotation=rx.EventHandler[no_args_event_spec],
+        kind_data=no_args_event_spec,
+        placeholder_name="onClickRxMemo",
+        js_prop_name="onClick",
+    )
+    placeholder = param.make_placeholder()
+    event_spec = placeholder()
+    assert str(event_spec.args[0][1]) == "(() => (onClickRxMemo()))"
 
 
 def test_bind_value_routes_to_props():
