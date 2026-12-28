@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import logging
 import os
 import time
@@ -171,6 +172,13 @@ def _default_oplock_hold_time_ms() -> int:
 # The lock waiter task should subscribe to lock channel updates within this period.
 LOCK_SUBSCRIBE_TASK_TIMEOUT = 2  # seconds
 
+# Constant, so that error trackers group every failure as one issue; the token
+# goes in the record's extra.
+LEASE_BREAK_FAILED_MESSAGE = (
+    "Could not break an opportunistic lock lease for another instance waiting "
+    "for its lock."
+)
+
 
 SMR = f"[SMR:{os.getpid()}]"
 start = time.monotonic()
@@ -308,6 +316,13 @@ class StateManagerRedis(StateManager):
     _lease_cleanups: set[asyncio.Task] = dataclasses.field(
         default_factory=set, init=False
     )
+    # Contention notices waiting for a token's cached state to break its lease
+    # (token -> task).
+    _lease_breaks: dict[str, asyncio.Task] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    # Tokens whose pending lease break got another contention notice.
+    _lease_break_rechecks: set[str] = dataclasses.field(default_factory=set, init=False)
     # When the current user of a token's cached state got it (token -> monotonic time).
     _cached_state_users_since: dict[str, float] = dataclasses.field(
         default_factory=dict, init=False
@@ -1078,27 +1093,74 @@ class StateManagerRedis(StateManager):
             return
         lock_key = message["channel"].split(b":", 1)[1].removesuffix(b"_waiters")
         token = lock_key.removesuffix(b"_lock").decode()
-        lease_task = await self._get_local_lease(token)
-        if lease_task is None:
-            # A creator holds this lock between counting contenders and
-            # publishing its lease. A repeated SADD won't notify us again.
-            if (state_lock := self._cached_states_locks.get(token)) is None:
+        if token not in self._cached_states_locks:
+            return
+        # Breaking the lease waits for the token's cached state, which an event
+        # may hold for long, so it runs in a task of its own: the listener goes
+        # on delivering the lock notifications of the other tokens meanwhile.
+        pending = self._lease_breaks.get(token)
+        if pending is not None and not pending.done():
+            # The pending break may have counted the contenders before this
+            # one registered, so it checks again.
+            self._lease_break_rechecks.add(token)
+            return
+        task = asyncio.create_task(
+            self._break_lease(token, lock_key),
+            name=f"reflex_lease_contention|{token}",
+        )
+        self._lease_breaks[token] = task
+        task.add_done_callback(functools.partial(self._lease_break_done, token))
+
+    async def _break_lease(self, token: str, lock_key: bytes) -> None:
+        """Cancel a token's lease once its cached state is free, if another instance contends for its lock.
+
+        Args:
+            token: The token whose lock got a new contender.
+            lock_key: The redis key for the lock.
+        """
+        while True:
+            self._lease_break_rechecks.discard(token)
+            lease_task = await self._get_local_lease(token)
+            if lease_task is None:
+                # A creator holds this lock between counting contenders and
+                # publishing its lease. A repeated SADD won't notify us again.
+                # Looked up here: a lock taken from the registry stays
+                # registered only once it is entered.
+                if (state_lock := self._cached_states_locks.get(token)) is None:
+                    return
+                async with state_lock:
+                    lease_task = await self._get_local_lease(token)
+            # The lease serves this instance's own waiters. Keep cached edits
+            # running while Redis checks for other instances.
+            if lease_task is not None and await self._n_lock_contenders(lock_key):
+                if (state_lock := self._cached_states_locks.get(token)) is None:
+                    return
+                async with state_lock:
+                    # The contention notice may predate the current lease.
+                    if await self._get_local_lease(token) is lease_task:
+                        lease_task.cancel()
+                        if self._debug_enabled:
+                            logger.debug(
+                                f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
+                            )
+                        return
+            if token not in self._lease_break_rechecks:
                 return
-            async with state_lock:
-                lease_task = await self._get_local_lease(token)
-        # Keep cached edits running while Redis checks for other instances.
-        if lease_task is None or not await self._n_lock_contenders(lock_key):
-            return
-        if (state_lock := self._cached_states_locks.get(token)) is None:
-            return
-        async with state_lock:
-            # The contention notice may predate the current lease.
-            if await self._get_local_lease(token) is lease_task:
-                lease_task.cancel()
-                if self._debug_enabled:
-                    logger.debug(
-                        f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
-                    )
+
+    def _lease_break_done(self, token: str, task: asyncio.Task) -> None:
+        """Forget a finished lease break, and log its failure.
+
+        Args:
+            token: The token whose lease it broke.
+            task: The finished task.
+        """
+        if self._lease_breaks.get(token) is task:
+            del self._lease_breaks[token]
+            self._lease_break_rechecks.discard(token)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error(
+                LEASE_BREAK_FAILED_MESSAGE, exc_info=error, extra={"token": token}
+            )
 
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""
@@ -1488,6 +1550,11 @@ class StateManagerRedis(StateManager):
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._lock_task
                 self._lock_task = None
+            # Closing breaks every lease below anyway.
+            lease_breaks = list(self._lease_breaks.values())
+            for lease_break in lease_breaks:
+                lease_break.cancel()
+            await asyncio.gather(*lease_breaks, return_exceptions=True)
             # Then cancel all outstanding leases and write the cached states to redis.
             for lease_task in self._local_leases.values():
                 lease_task.cancel()
