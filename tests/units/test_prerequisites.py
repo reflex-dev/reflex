@@ -3851,6 +3851,115 @@ def test_get_redis_rejects_pool_wait_outside_state_lock(
         prerequisites.get_redis()
 
 
+def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
+    """A Sentinel URL gives clients of its master, built like the others."""
+    from redis.sentinel import SentinelConnectionPool as _SyncSentinelConnectionPool
+
+    from reflex.utils._redis_retry import FailFastRetry, FailFastRetrySync
+    from reflex.utils.redis_client import _SentinelConnectionPool
+
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1/mymaster"
+    )
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
+    default = prerequisites.get_redis()
+    monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
+    monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
+    capped = prerequisites.get_redis()
+    sync = prerequisites.get_redis_sync()
+
+    assert default is not None
+    assert capped is not None
+    assert sync is not None
+    for client, limits in ((default, (50, 2)), (capped, (3, 5))):
+        pool = client.connection_pool
+        assert type(pool) is _SentinelConnectionPool
+        assert (pool.max_connections, pool.timeout) == limits
+    assert type(sync.connection_pool) is _SyncSentinelConnectionPool
+    for client, retry_class in (
+        (default, FailFastRetry),
+        (capped, FailFastRetry),
+        (sync, FailFastRetrySync),
+    ):
+        kwargs = client.connection_pool.connection_kwargs
+        assert kwargs["socket_timeout"] is None
+        assert type(kwargs["retry"]) is retry_class
+        assert kwargs["retry"].get_retries() == 8
+
+
+@pytest.mark.parametrize(
+    "get_client",
+    [prerequisites.get_redis, prerequisites.get_redis_sync],
+    ids=["async", "sync"],
+)
+def test_sentinel_clients_pin_driver_version(
+    monkeypatch: pytest.MonkeyPatch, get_client: Callable
+):
+    """Connections to the Sentinels and to their master don't look the library version up."""
+    import redis
+    from redis.asyncio.sentinel import SentinelConnectionPool
+    from redis.sentinel import SentinelConnectionPool as SyncSentinelConnectionPool
+
+    def _lookup():
+        pytest.fail("redis-py resolved its version while creating a connection")
+
+    monkeypatch.setattr("redis.utils.get_lib_version", _lookup)
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1,s2/mymaster"
+    )
+
+    client = get_client()
+    assert client is not None
+    pool = client.connection_pool
+    assert isinstance(pool, (SentinelConnectionPool, SyncSentinelConnectionPool))
+    connections = [
+        pool.make_connection(),
+        *(
+            sentinel.connection_pool.make_connection()
+            for sentinel in pool.sentinel_manager.sentinels
+        ),
+    ]
+    versions = [
+        driver_info.lib_version
+        if (driver_info := getattr(connection, "driver_info", None)) is not None
+        else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+        for connection in connections
+    ]
+    assert versions == [redis.__version__] * 3
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://localhost",
+        "rediss://localhost",
+        "unix:///tmp/redis.sock",
+        "redis+sentinel://s1/mymaster",
+        "rediss+sentinel://s1/mymaster",
+    ],
+)
+def test_parse_redis_url_accepts(url: str, monkeypatch: pytest.MonkeyPatch):
+    """Single servers and masters monitored by Sentinel are accepted."""
+    monkeypatch.setattr(prerequisites, "get_config", lambda: mock.Mock(redis_url=url))
+
+    assert prerequisites.parse_redis_url() == url
+
+
+def test_parse_redis_url_rejects_other_schemes(monkeypatch: pytest.MonkeyPatch):
+    """An unsupported scheme is rejected with the supported ones."""
+    monkeypatch.setattr(
+        prerequisites, "get_config", lambda: mock.Mock(redis_url="http://localhost")
+    )
+
+    with pytest.raises(ValueError) as error:
+        prerequisites.parse_redis_url()
+
+    assert str(error.value) == (
+        "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', 'unix://', "
+        "'redis+sentinel://' or 'rediss+sentinel://'."
+    )
+
+
 async def test_get_redis_max_connections_waits_for_release(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
