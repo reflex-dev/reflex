@@ -40,6 +40,7 @@ from reflex_base.event import (
     Event,
     EventHandler,
     EventSpec,
+    _named_parameters,
     call_script,
 )
 from reflex_base.event.context import EventContext
@@ -1894,10 +1895,11 @@ class BaseState(StateNode, state_root=True):
 
         For each state below (and including) this one: its full name, the
         names and types of its frontend vars (base and computed), and its
-        event handler names. Defaults and values are left out, so a frontend
-        compiled from one tree matches a backend running another exactly when
-        the two trees are compatible. The compiler writes this hash into the
-        frontend and the backend compares it on each socket connect.
+        event handlers with their parameters. Defaults and values are left
+        out, so a frontend compiled from one tree matches a backend running
+        another exactly when the two trees are compatible. The compiler
+        writes this hash into the frontend and the backend compares it on
+        each socket connect.
 
         Returns:
             The hash of the frontend schema.
@@ -1993,6 +1995,32 @@ def _loaded_substate(root: BaseState, state_name: str) -> BaseState | None:
     return state
 
 
+def _handler_parameters(handler: EventHandler) -> list[tuple[str, str, bool]]:
+    """Describe the parameters a frontend sends an event handler's arguments by.
+
+    A frontend sends each argument under its parameter's name, so one built
+    for other parameters sends events the handler cannot be called with. Left
+    out are the state parameter and variadic parameters, which no argument is
+    sent by, and annotations and default values, which do not decide whether
+    an event's payload binds to the handler.
+
+    Args:
+        handler: The event handler of a state.
+
+    Returns:
+        The name and kind of each parameter, and whether it is required.
+    """
+    parameters = handler._parameters
+    return [
+        (
+            name,
+            parameters[name].kind.name,
+            parameters[name].default is inspect.Parameter.empty,
+        )
+        for name in _named_parameters(parameters, 1)
+    ]
+
+
 @functools.lru_cache
 def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str:
     """Hash the frontend schema of the state tree below ``root``.
@@ -2043,7 +2071,10 @@ def _frontend_schema_entries(
                 for name, cvar in state.computed_vars.items()
                 if not cvar._backend
             ),
-            sorted(state.event_handlers),
+            sorted(
+                (name, _handler_parameters(handler))
+                for name, handler in state.event_handlers.items()
+            ),
         ]
         pending.extend(context.get_substates(state))
     return entries

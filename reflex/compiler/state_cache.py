@@ -239,16 +239,12 @@ def _take_members(
                 entry[0],
                 *(
                     [item for item in group if item[0] not in names]
-                    for group in entry[1:3]
+                    for group in entry[1:]
                 ),
-                [handler for handler in entry[3] if handler not in names],
             ]
             items[state] = [
-                *(
-                    [list(item) for item in group if item[0] in names]
-                    for group in entry[1:3]
-                ),
-                [handler for handler in entry[3] if handler in names],
+                [list(item) for item in group if item[0] in names]
+                for group in entry[1:]
             ]
     return {
         # Serialized as the contexts file holds them (see ``state_slice``).
@@ -315,7 +311,7 @@ def _put_members(
         merged = storage.setdefault(kind, {})
         for key, value in entries.items():
             merged.setdefault(key, value)
-    for state, (base, computed, handlers) in members["schema"].items():
+    for state, groups in members["schema"].items():
         entry = schema[state]
         schema[state] = [
             entry[0],
@@ -324,9 +320,8 @@ def _put_members(
                     {item[0]: item for item in (*added, *group)}.values(),
                     key=itemgetter(0),
                 )
-                for group, added in ((entry[1], base), (entry[2], computed))
+                for group, added in zip(entry[1:], groups, strict=True)
             ),
-            sorted({*entry[3], *handlers}),
         ]
 
 
@@ -482,15 +477,14 @@ def _schema_names(groups: Sequence[list[Any]]) -> Iterator[str]:
     """The member names of an added-members schema slice.
 
     Args:
-        groups: Base var items, computed var items and handler names.
+        groups: Base var items, computed var items and handler items.
 
     Yields:
         Each var and handler name.
     """
-    base, computed, handlers = groups
-    for item in (*base, *computed):
-        yield item[0]
-    yield from handlers
+    for group in groups:
+        for item in group:
+            yield item[0]
 
 
 def hit_page_states(manifest: dict[str, Any], miss_routes: set[str]) -> set[str]:
