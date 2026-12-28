@@ -190,6 +190,9 @@ uploaded_files_url_prefix = BackendEndpointVar.create(Endpoint.UPLOAD)
 def get_upload_url(file_path: str | Var[str]) -> Var[str]:
     """Get the URL of an uploaded file.
 
+    The characters that would end the path of the URL ("#" and "?"), or be read
+    as an escape in it ("%"), are escaped. The browser escapes the others.
+
     Args:
         file_path: The path of the uploaded file.
 
@@ -198,7 +201,13 @@ def get_upload_url(file_path: str | Var[str]) -> Var[str]:
     """
     _require_upload_endpoint("rx.get_upload_url")
 
-    return Var.create(f"{uploaded_files_url_prefix}/{file_path}")
+    path = f"/{file_path}"
+    if isinstance(file_path, Var):
+        path = Var.create(path)
+    # "%" goes first, so the escapes of the others are not escaped again.
+    for char, escape in (("%", "%25"), ("#", "%23"), ("?", "%3F")):
+        path = path.replace(char, escape)
+    return Var.create(f"{uploaded_files_url_prefix}{path}")
 
 
 _on_drop_spec = passthrough_event_spec(list[UploadFile])
