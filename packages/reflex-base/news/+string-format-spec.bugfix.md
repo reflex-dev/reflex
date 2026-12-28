@@ -1,0 +1,1 @@
+Apply the format specifier of a string Var, such as `f"{State.title:.50}"` or `f"{State.name:>10}"`, as Python does: it was ignored, so the browser showed the whole string. A specifier Python rejects for a string now raises `VarValueError`.
