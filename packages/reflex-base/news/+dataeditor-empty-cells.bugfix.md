@@ -1,0 +1,1 @@
+Fix `rx.data_editor` crashing on a `None` in a text or datetime column, or on a value that is not a string in a text column. A `None` in a number column now gives an empty cell instead of the word "null".

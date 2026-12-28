@@ -73,3 +73,43 @@ describe("dropdown DataEditor cells", () => {
     });
   });
 });
+
+describe("number, text and datetime DataEditor cells", () => {
+  test.each([
+    ["int", 0, "0"],
+    ["int", 125, "125"],
+    ["float", 1.5, "1.5"],
+    ["int", null, ""],
+    ["int", undefined, ""],
+    ["float", null, ""],
+    ["float", undefined, ""],
+  ])("displays the %s %j as %j", (type, value, displayData) => {
+    expect(formatCell(value, { type })).toStrictEqual({
+      kind: "number",
+      data: value,
+      displayData,
+      readonly: false,
+      allowOverlay: true,
+    });
+  });
+
+  test.each([
+    ["str", "text", "text"],
+    ["str", "", ""],
+    ["str", 125, "125"],
+    ["str", false, "false"],
+    ["str", null, ""],
+    ["str", undefined, ""],
+    ["str", { amount: 125 }, '{"amount":125}'],
+    ["datetime", "2026-12-27", "2026-12-27"],
+    ["datetime", null, ""],
+  ])("displays the %s %j as %j", (type, value, displayData) => {
+    expect(formatCell(value, { type })).toStrictEqual({
+      kind: "text",
+      data: value,
+      displayData,
+      readonly: false,
+      allowOverlay: true,
+    });
+  });
+});
