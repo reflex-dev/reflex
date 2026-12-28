@@ -28,6 +28,7 @@ from typing import (
     get_type_hints,
     overload,
 )
+from urllib.parse import unquote, urlsplit
 
 from typing_extensions import (
     TypeAliasType,
@@ -2160,9 +2161,9 @@ def download(
             msg = "The URL argument should start with a /"
             raise ValueError(msg)
 
-        # if filename is not provided, infer it from url
+        # if filename is not provided, infer it from the path of the url
         if filename is None:
-            filename = url.rpartition("/")[-1]
+            filename = unquote(urlsplit(url).path.rpartition("/")[-1])
 
     if filename is None:
         filename = ""

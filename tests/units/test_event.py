@@ -814,6 +814,30 @@ def test_remove_local_storage():
     )
 
 
+@pytest.mark.parametrize(
+    ("url", "filename"),
+    [
+        ("/files/report.pdf", "report.pdf"),
+        ("/files/report.pdf?id=3", "report.pdf"),
+        ("/files/report.pdf?next=/home", "report.pdf"),
+        ("/files/report.pdf#page=2", "report.pdf"),
+        ("/files/my%20report.pdf", "my report.pdf"),
+        ("/files/?id=3", ""),
+    ],
+)
+def test_download_filename_from_url(url: str, filename: str):
+    """The inferred filename is the decoded last segment of the url's path.
+
+    Args:
+        url: The url to download.
+        filename: The expected filename.
+    """
+    args = {str(name): value for name, value in rx.download(url=url).args}
+
+    assert args["url"].equals(LiteralVar.create(url))
+    assert args["filename"].equals(LiteralVar.create(filename))
+
+
 def _download_var_data_url() -> Var:
     """Build the data: URL an ``rx.download`` of a list-typed Var produces.
 
