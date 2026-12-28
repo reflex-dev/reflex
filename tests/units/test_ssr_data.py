@@ -2,18 +2,39 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
+import logging
+import weakref
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
+from reflex_base.event.context import EventContext
+from reflex_base.session import SessionToken, is_client_token
+from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.exceptions import SessionAuthorizationError
 from starlette.responses import Response
 
 import reflex as rx
 from reflex.app import App
+from reflex.istate.manager import get_state_manager
+from reflex.istate.manager.redis import StateManagerRedis
+from reflex.middleware.middleware import Middleware
 from reflex.ssr import ssr_data
-from reflex.state import State
+from reflex.state import State, StateUpdate
+
+
+@pytest.fixture(autouse=True)
+def _enforce_sessions(monkeypatch: pytest.MonkeyPatch):
+    """Authorize state access as a running app does, which the unit tests relax.
+
+    Args:
+        monkeypatch: Sets the session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +91,56 @@ def _make_request(
     request.client = Mock()
     request.client.host = "127.0.0.1"
     return request
+
+
+def _serve(app: App) -> EventContext:
+    """Connect an app to clients, all of whose traffic is recorded.
+
+    Args:
+        app: The app to connect.
+
+    Returns:
+        The event context the session middleware sets for a request to the app,
+        whose state manager, and whatever it emits or enqueues with, are mocks.
+    """
+    app._state_manager = Mock(spec=StateManagerRedis)
+    app._event_namespace = AsyncMock()
+    return EventContext(
+        token="",
+        state_manager=app._state_manager,
+        enqueue_impl=AsyncMock(),
+        emit_delta_impl=AsyncMock(),
+        emit_event_impl=AsyncMock(),
+        emit_result_impl=AsyncMock(),
+        call_frontend_impl=AsyncMock(),
+        middleware=app,
+    )
+
+
+def _traffic(app: App, context: EventContext) -> list[Any]:
+    """Collect what reached the clients and the state of an app.
+
+    Args:
+        app: The app, connected by ``_serve``.
+        context: The event context ``_serve`` returned.
+
+    Returns:
+        The calls to the state manager, the event namespace and the event
+        processor of the app.
+    """
+    return [
+        call
+        for mock in (
+            app._state_manager,
+            app._event_namespace,
+            context.enqueue_impl,
+            context.emit_delta_impl,
+            context.emit_event_impl,
+            context.emit_result_impl,
+            context.call_frontend_impl,
+        )
+        for call in mock.mock_calls  # pyright: ignore[reportOptionalMemberAccess, reportAttributeAccessIssue]
+    ]
 
 
 def _parse_response(response: Response) -> dict[str, Any]:
@@ -489,6 +560,504 @@ async def test_ssr_data_async_on_load():
 
 
 @pytest.mark.asyncio
+async def test_ssr_data_on_load_awaits_handlers():
+    """An on_load handler can await handlers of other states and use their results.
+
+    They run on the rendered state, may await further handlers, and the backend
+    events they chain run before serializing.
+    """
+
+    class CommonState(rx.State):
+        log: list[str] = []
+
+        @rx.event
+        def record(self, step: str) -> int:
+            self.log.append(step)
+            return len(self.log)
+
+    class PageState(CommonState):
+        posts: list[str] = []
+        comments: int = 0
+        steps: int = 0
+
+        @rx.event
+        async def load(self):
+            await CommonState.record("page")
+            self.posts = await PostState.fetch(2)
+            self.comments = await CommentState.count(self.posts)
+            await PostState.stream()
+            self.steps = await CommonState.record("loaded")
+
+    class CommentState(PageState):
+        counted: list[str] = []
+
+        @rx.event
+        async def count(self, posts: list[str]) -> int:
+            self.counted = posts
+            await CommonState.record("comments")
+            return len(posts) * 10
+
+    class PostState(rx.State):
+        fetched: int = 0
+        streamed: list[str] = []
+
+        @rx.event
+        async def fetch(self, limit: int) -> list[str]:
+            self.fetched = limit
+            await CommonState.record(f"posts:{limit}")
+            return [f"post {i}" for i in range(limit)]
+
+        @rx.event
+        async def stream(self):
+            self.streamed.append("first")
+            yield PostState.chained("yielded")
+            self.streamed.append("second")
+            yield rx.redirect("/elsewhere")
+            yield PostState.in_background
+
+        @rx.event
+        def chained(self, value: str):
+            self.streamed.append(value)
+
+        @rx.event(background=True)
+        async def in_background(self):
+            async with self:
+                self.streamed.append("background")
+
+    app = App()
+    app._state = PageState
+    # A handler that returns a value for its callers is a page load as well.
+    app.add_page(
+        lambda: rx.text("posts"),
+        route="/posts",
+        on_load=[PageState.load, PostState.fetch(3)],
+    )
+    context = _serve(app)
+
+    with context:
+        response = await ssr_data(app)(_make_request("/posts"))
+
+    assert response.status_code == 200
+    state = _parse_response(response)["state"]
+    del state[rx.State.get_full_name()]
+    assert state == {
+        CommonState.get_full_name(): {
+            "log_rx_state_": ["page", "posts:2", "comments", "loaded", "posts:3"],
+        },
+        PageState.get_full_name(): {
+            "comments_rx_state_": 20,
+            "posts_rx_state_": ["post 0", "post 1"],
+            "steps_rx_state_": 4,
+        },
+        CommentState.get_full_name(): {"counted_rx_state_": ["post 0", "post 1"]},
+        PostState.get_full_name(): {
+            "fetched_rx_state_": 3,
+            "streamed_rx_state_": ["first", "second", "yielded"],
+        },
+    }
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_awaited_handler_error():
+    """An awaited handler's error is its caller's to catch, or fails the render."""
+
+    class FailingState(rx.State):
+        caught: str = ""
+
+        @rx.event
+        async def fail(self):
+            msg = "boom"
+            raise RuntimeError(msg)
+
+        @rx.event
+        async def tolerate(self):
+            try:
+                await FailingState.fail()
+            except RuntimeError as err:
+                self.caught = str(err)
+
+        @rx.event
+        async def propagate(self):
+            self.caught = "partial"
+            await FailingState.fail()
+
+    app = App()
+    app._state = FailingState
+    page = lambda: rx.text(FailingState.caught)  # noqa: E731
+    app.add_page(page, route="/tolerated", on_load=FailingState.tolerate)
+    app.add_page(page, route="/failed", on_load=FailingState.propagate)
+
+    response = await ssr_data(app)(_make_request("/tolerated"))
+    assert response.status_code == 200
+    assert _parse_response(response)["state"][FailingState.get_full_name()] == {
+        "caught_rx_state_": "boom",
+    }
+
+    response = await ssr_data(app)(_make_request("/failed"))
+    assert (response.status_code, response.body) == (500, b"")
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_on_load_tasks_share_the_state():
+    """The tasks an on_load handler starts change the rendered state too.
+
+    They enter it while the handler awaits them, and a handler run that nothing
+    awaits is finished before the state is serialized.
+    """
+
+    class TaskState(rx.State):
+        items: list[str] = []
+        late: str = ""
+
+        async def _add(self, item: str):
+            async with self:
+                await asyncio.sleep(0)
+                self.items.append(item)
+
+        @rx.event
+        async def load(self):
+            await asyncio.gather(self._add("a"), self._add("b"))
+            async with self:
+                self.items.append("c")
+            asyncio.ensure_future(TaskState.finish_late())  # noqa: RUF006
+            await asyncio.sleep(0)
+
+        @rx.event
+        async def finish_late(self):
+            for _ in range(5):
+                await asyncio.sleep(0)
+            self.late = "done"
+
+    app = App()
+    app._state = TaskState
+    app.add_page(lambda: rx.text("tasks"), route="/tasks", on_load=TaskState.load)
+
+    async with asyncio.timeout(5):
+        response = await ssr_data(app)(_make_request("/tasks"))
+
+    assert _parse_response(response)["state"][TaskState.get_full_name()] == {
+        "items_rx_state_": ["a", "b", "c"],
+        "late_rx_state_": "done",
+    }
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_reaches_no_client():
+    """A render gets every state from its own tree and sends nothing to a client.
+
+    Even trusted access to a client's state only finds an empty one, whose
+    changes and chained events are discarded.
+    """
+
+    class ClientState(rx.State):
+        name: str = "default"
+        seen: list[str] = []
+
+        @rx.event
+        async def load(self):
+            self.name = "render"
+            seen = [
+                (await self.get_state(ClientState)).name,
+                await self.get_var_value(OtherState.name),  # pyright: ignore[reportArgumentType]
+            ]
+            client = BaseStateToken(ident="client", cls=ClientState)
+            async with app.modify_state(
+                client, session_token=SessionToken.SYSTEM
+            ) as root:
+                client_state = await root.get_state(ClientState)
+                seen.append(client_state.name)
+                await ClientState.chain()
+                client_state.name = "changed"
+            manager_root = await get_state_manager().get_state(client)
+            seen.append(type(manager_root).__name__)
+            self.seen = seen
+
+        @rx.event
+        def chain(self):
+            return [ClientState.rename("chained"), rx.redirect("/elsewhere")]
+
+        @rx.event
+        def rename(self, name: str):
+            self.name = name
+
+    class OtherState(rx.State):
+        name: str = "other"
+
+    app = App()
+    app._state = ClientState
+    app.add_page(lambda: rx.text("client"), route="/client", on_load=ClientState.load)
+    context = _serve(app)
+
+    with context:
+        response = await ssr_data(app)(_make_request("/client"))
+
+    assert response.status_code == 200
+    state = _parse_response(response)["state"]
+    assert state[ClientState.get_full_name()] == {
+        "name_rx_state_": "render",
+        "seen_rx_state_": ["render", "other", "default", "State"],
+    }
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_session_authorizes_only_the_render():
+    """The session of a render does not authorize access to a client's state."""
+
+    class CuriousState(rx.State):
+        error: str = ""
+
+        @rx.event
+        async def load(self):
+            client = BaseStateToken(ident="client", cls=CuriousState)
+            try:
+                async with app.modify_state(client):
+                    self.error = "entered"
+            except SessionAuthorizationError as err:
+                self.error = str(err)
+
+    app = App()
+    app._state = CuriousState
+    app.add_page(lambda: rx.text("x"), route="/curious", on_load=CuriousState.load)
+    context = _serve(app)
+
+    with context:
+        response = await ssr_data(app)(_make_request("/curious"))
+
+    assert _parse_response(response)["state"][CuriousState.get_full_name()] == {
+        "error_rx_state_": "The session does not authorize this client token.",
+    }
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_concurrent_renders():
+    """Renders running at once share neither a state nor a client token.
+
+    A client that presents the token of a render gets a token of its own.
+    """
+    both_running = asyncio.Barrier(2)
+
+    class ConcurrentState(rx.State):
+        steps: list[str] = []
+        token: str = ""
+
+        @rx.event
+        async def load(self):
+            self.token = EventContext.get().token
+            await ConcurrentState.step("before")
+            await both_running.wait()
+            await ConcurrentState.step("after")
+
+        @rx.event
+        def step(self, name: str):
+            q = self.router.url.query_parameters["q"]
+            self.steps.append(f"{q}:{name}")
+
+    app = App()
+    app._state = ConcurrentState
+    app.add_page(lambda: rx.text("c"), route="/both", on_load=ConcurrentState.load)
+
+    async with asyncio.timeout(5):
+        responses = await asyncio.gather(
+            ssr_data(app)(_make_request("/both", search="?q=1")),
+            ssr_data(app)(_make_request("/both", search="?q=2")),
+        )
+
+    states = [_parse_response(response)["state"] for response in responses]
+    tokens = [
+        state[rx.State.get_full_name()]["rx_router_session_rx_state_"]["client_token"]
+        for state in states
+    ]
+    assert [state[ConcurrentState.get_full_name()] for state in states] == [
+        {
+            "steps_rx_state_": [f"{q}:before", f"{q}:after"],
+            "token_rx_state_": token,
+        }
+        for q, token in zip((1, 2), tokens, strict=True)
+    ]
+    assert tokens[0] != tokens[1]
+    sessions = app._session_token_manager
+    assert sessions.client_token_for(sessions.create(), tokens[0]) != tokens[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["finished", "raised", "cancelled"])
+async def test_ssr_data_leaves_nothing_behind(
+    outcome: str, caplog: pytest.LogCaptureFixture
+):
+    """A render frees its state, locks and tasks, and restores the event context.
+
+    Args:
+        outcome: How the on_load handler ends.
+        caplog: Clears the traceback logged for a failed handler.
+    """
+    alive: list[weakref.ref] = []
+    waiting = asyncio.Event()
+    restored = []
+
+    class LeakState(rx.State):
+        done: bool = False
+
+        @rx.event
+        async def load(self):
+            alive.extend((
+                weakref.ref(self._get_root_state()),
+                weakref.ref(self),
+                weakref.ref(get_state_manager()),
+            ))
+            await asyncio.gather(LeakState.wait(), LeakState.finish())
+
+        @rx.event
+        async def finish(self):
+            await asyncio.sleep(0)
+            if outcome == "raised":
+                msg = "boom"
+                raise RuntimeError(msg)
+            self.done = True
+
+        @rx.event
+        async def wait(self):
+            waiting.set()
+            await (
+                asyncio.Event().wait() if outcome == "cancelled" else asyncio.sleep(0)
+            )
+
+    app = App()
+    app._state = LeakState
+    app.add_page(lambda: rx.text("leak"), route="/leak", on_load=LeakState.load)
+    context = _serve(app)
+
+    async def request() -> Response:
+        """Handle a request in the context the session middleware sets.
+
+        Returns:
+            The response.
+        """
+        with context:
+            try:
+                return await ssr_data(app)(_make_request("/leak"))
+            finally:
+                restored.append(EventContext.get() is context)
+
+    tasks = asyncio.all_tasks()
+    async with asyncio.timeout(5):
+        rendering = asyncio.create_task(request())
+        await waiting.wait()
+        if outcome == "cancelled":
+            rendering.cancel()
+        (result,) = await asyncio.gather(rendering, return_exceptions=True)
+    del rendering
+    if outcome == "cancelled":
+        assert isinstance(result, asyncio.CancelledError)
+    else:
+        assert isinstance(result, Response)
+        assert result.status_code == (200 if outcome == "finished" else 500)
+    del result
+    caplog.clear()
+
+    # The state manager purges the state right after its lock is released.
+    for _ in range(3):
+        await asyncio.sleep(0)
+    gc.collect()
+    assert asyncio.all_tasks() == tasks
+    assert [ref() for ref in alive] == [None, None, None]
+    assert restored == [True]
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_middleware(caplog: pytest.LogCaptureFixture):
+    """A handler the app's middleware blocks does not run in a render either.
+
+    Args:
+        caplog: Captures the warnings of the render.
+    """
+
+    class GuardedState(rx.State):
+        events: list[str] = []
+        secret: str = ""
+
+        @rx.event
+        async def load(self):
+            self.events.append("load")
+            await GuardedState.reveal("awaited")
+
+        @rx.event
+        def reveal(self, secret: str):
+            self.secret = secret
+
+    class Guard(Middleware):
+        async def preprocess(self, app, state, event):
+            if event.name.endswith(".reveal"):
+                return StateUpdate(
+                    delta={GuardedState.get_full_name(): {"secret": "denied"}},
+                    events=[rx.redirect("/login")._to_event()],
+                )
+            return None
+
+        async def postprocess(self, app, state, event, update):
+            return update
+
+    app = App()
+    app._state = GuardedState
+    app.add_middleware(Guard())
+    app.add_page(
+        lambda: rx.text("guarded"),
+        route="/guarded",
+        on_load=[GuardedState.load, GuardedState.reveal("loaded")],
+    )
+    context = _serve(app)
+
+    with caplog.at_level(logging.WARNING), context:
+        response = await ssr_data(app)(_make_request("/guarded"))
+
+    assert _parse_response(response)["state"][GuardedState.get_full_name()] == {
+        "events_rx_state_": ["load"],
+        "secret_rx_state_": "",
+    }
+    assert caplog.messages == []
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_shared_state(monkeypatch: pytest.MonkeyPatch):
+    """An on_load handler that links a shared state renders its default values.
+
+    Args:
+        monkeypatch: Restores the root metadata that defining a shared state changes.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+
+    class RoomState(rx.SharedState):
+        name: str = "empty room"
+        visits: int = 0
+
+        @rx.event
+        async def join(self):
+            room = await self._link_to("lobby")
+            room.visits += 1
+
+    app = App()
+    app._state = State
+    app.add_page(lambda: rx.text("room"), route="/room", on_load=RoomState.join)
+    context = _serve(app)
+
+    with context:
+        response = await ssr_data(app)(_make_request("/room"))
+
+    assert response.status_code == 200
+    assert _parse_response(response)["state"][RoomState.get_full_name()] == {
+        "name_rx_state_": "empty room",
+        "visits_rx_state_": 1,
+    }
+    assert _traffic(app, context) == []
+
+
+@pytest.mark.asyncio
 async def test_ssr_data_on_load_error_fails():
     """If on_load raises, the endpoint fails instead of returning partial state.
 
@@ -595,8 +1164,10 @@ async def test_ssr_data_request_is_anonymous():
             "accept-language": "de-DE",
         },
     }
-    assert root["rx_router_session_rx_state_"] == {
-        "client_token": "__ssr__",
+    session = root["rx_router_session_rx_state_"]
+    assert is_client_token(session["client_token"])
+    assert session == {
+        "client_token": session["client_token"],
         "client_ip": "0.0.0.0",
         "session_id": "__ssr__",
         "backend_url": "",

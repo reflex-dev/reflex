@@ -2470,10 +2470,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     None if session_token is dataclasses.MISSING else session_token,
                     token.ident,
                 )
-                modify_state = self.state_manager.modify_state_with_links
+                state_manager = self.state_manager
+                modify_state = state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                state_manager = forked_context.state_manager
                 modify_state = forked_context.modify_state
             # Get exclusive access to the state.
             async with modify_state(
@@ -2483,7 +2485,9 @@ class App(MiddlewareMixin, LifespanMixin):
                 yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
-                if delta:
+                # A server-side render modifies states of its own manager, which
+                # are not the ones the clients of those tokens show.
+                if delta and state_manager is self._state_manager:
                     # When the frontend vars are modified emit the delta to the frontend.
                     await self.event_namespace.emit_update(
                         update=StateUpdate(delta=delta),
