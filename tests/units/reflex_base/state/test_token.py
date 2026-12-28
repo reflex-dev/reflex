@@ -21,6 +21,13 @@ def test_state_token_str_escapes_slashes():
     assert "/" in result
 
 
+def test_state_token_str_distinguishes_encoded_slash():
+    """An ident containing a literal %2F does not collide with one containing a slash."""
+    assert str(StateToken(ident="room/a", cls=int)) != str(
+        StateToken(ident="room%2Fa", cls=int)
+    )
+
+
 def test_state_token_with_cls():
     """with_cls returns a new token with updated cls, leaving the original unchanged."""
     token = StateToken(ident="tok", cls=int)
