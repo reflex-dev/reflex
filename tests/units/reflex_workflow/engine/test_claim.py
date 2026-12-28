@@ -16,6 +16,8 @@ import pytest
 import pytest_asyncio
 from psycopg.sql import Literal
 from sqlalchemy import (
+    DateTime,
+    Float,
     ForeignKey,
     String,
     TypeDecorator,
@@ -944,3 +946,221 @@ async def test_runs_that_would_share_what_they_load_are_read_by_their_own_steps(
         )
     claimed = await claim(runtime, cls, 2)
     assert [taken.run is not None for taken in claimed] == [handed_over] * 2
+
+
+class ClaimRateBucket(Base):
+    """Rate bucket table local to this module, avoiding the global RateBucket check."""
+
+    __tablename__ = "wf_claim_rate_bucket"
+
+    key: Mapped[str] = mapped_column(String(model.BUCKET_KEY_LENGTH), primary_key=True)
+    tokens: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RateLimited(Base, Workflow):
+    """A workflow limited by rate per customer."""
+
+    __tablename__ = "wf_claim_rate_limited"
+    __workflow_limit__ = Limit(by="customer", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class CappedAndRated(Base, Workflow):
+    """A workflow limited by both concurrency and rate per customer."""
+
+    __tablename__ = "wf_claim_capped_and_rated"
+    __workflow_limit__ = Limit(
+        by="customer", at_most=1, rate=1, per=datetime.timedelta(hours=1)
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_rate_limited_group_out_of_quota_does_not_hide_another_group(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    long_customer = "x" * 300
+    hex_customer = "a" * 64
+    exhausted = [
+        *[f"exhausted-{i}" for i in range(claim_module.GROUPS_PER_PASS)],
+        long_customer,
+        hex_customer,
+    ]
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(RateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for offset, customer in enumerate(exhausted):
+            await session.execute(
+                insert(RateLimited).values(
+                    customer=customer,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=20 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(RateLimited, customer),
+                    tokens=0.0,
+                    updated_at=now,
+                )
+            )
+        await session.execute(
+            insert(RateLimited).values(
+                customer="fresh",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=2),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(RateLimited).values(
+                customer="refilled",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(RateLimited, "refilled"),
+                tokens=0.0,
+                updated_at=now - datetime.timedelta(hours=2),
+            )
+        )
+
+    spec = RateLimited.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        RateLimited,
+        spec,
+        RateLimited.customer,
+        2 * claim_module.GROUPS_PER_PASS,
+        None,
+    )
+    assert eligible == ["fresh", "refilled"]
+
+    claimed = await claim(runtime, RateLimited, 2)
+    async with runtime.session_factory() as session:
+        customers = list(
+            (
+                await session.execute(
+                    select(RateLimited.customer)
+                    .where(RateLimited.id.in_([taken.pk[0] for taken in claimed]))
+                    .order_by(RateLimited.wake_at)
+                )
+            ).scalars()
+        )
+    assert customers == ["fresh", "refilled"]
+
+
+async def test_waiting_groups_applies_both_at_most_and_rate_limits(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(CappedAndRated))
+        await session.execute(delete(ClaimRateBucket))
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="at-cap",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=10),
+                claimed_until=now + datetime.timedelta(minutes=5),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="at-cap",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=9),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="out-of-quota",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=8),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(CappedAndRated, "out-of-quota"),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="ready",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+    spec = CappedAndRated.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime, CappedAndRated, spec, CappedAndRated.customer, 10, None
+    )
+    assert eligible == ["ready"]
+
+
+async def test_workflow_without_rate_limit_ignores_empty_rate_bucket(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Capped))
+        await session.execute(delete(ClaimRateBucket))
+        await session.execute(
+            insert(Capped).values(
+                customer="capped-only",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(Capped, "capped-only"),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+
+    spec = Capped.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime, Capped, spec, Capped.customer, 10, None
+    )
+    assert eligible == ["capped-only"]

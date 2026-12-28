@@ -10,9 +10,11 @@ from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import (
+    String,
     Update,
     and_,
     case,
+    cast,
     func,
     literal_column,
     null,
@@ -473,6 +475,8 @@ async def waiting_groups(
         .subquery()
     )
     stmt = select(waiting.c.grp).order_by(waiting.c.soonest.nullsfirst()).limit(most)
+    from_clause: Any = waiting
+    conditions: list[ColumnElement[bool]] = []
     if spec.at_most is not None:
         running = aliased(cls)
         # Counted once for the whole table and then joined, not asked again for
@@ -488,14 +492,73 @@ async def waiting_groups(
             .group_by(getattr(running, spec.by))
             .subquery()
         )
-        stmt = stmt.select_from(
-            # Not ``==``: a nullable column groups its NULLs together, and
-            # equality matches none of them. Here it joins one row per group
-            # rather than reading the table, so it costs nothing.
-            waiting.outerjoin(leased, waiting.c.grp.is_not_distinct_from(leased.c.grp))
-        ).where(func.coalesce(leased.c.held, 0) < spec.at_most)
+        # Not ``==``: a nullable column groups its NULLs together, and
+        # equality matches none of them. Here it joins one row per group
+        # rather than reading the table, so it costs nothing.
+        from_clause = from_clause.outerjoin(
+            leased, waiting.c.grp.is_not_distinct_from(leased.c.grp)
+        )
+        conditions.append(func.coalesce(leased.c.held, 0) < spec.at_most)
+    if spec.rate is not None and spec.per is not None and model.BUCKET is not None:
+        bucket = model.BUCKET
+        from_clause = from_clause.outerjoin(
+            bucket, bucket.key == _bucket_key_sql(cls, waiting.c.grp)
+        )
+        conditions.append(
+            or_(
+                bucket.key.is_(None),
+                _refilled_tokens(bucket, spec.rate, spec.per) >= 1.0,
+            )
+        )
+    if conditions:
+        stmt = stmt.select_from(from_clause).where(*conditions)
     async with runtime.store.reading() as tx:
         return (await tx.execute(stmt)).scalars()
+
+
+def _bucket_key_sql(
+    cls: type[Workflow], value: ColumnElement[Any]
+) -> ColumnElement[str]:
+    """Build the SQL expression matching :func:`bucket_key` for a group column.
+
+    Args:
+        cls: The workflow class.
+        value: The group column expression.
+
+    Returns:
+        The rate bucket key expression.
+    """
+    named = func.coalesce(cast(value, String), "None")
+    needs_hash = or_(
+        func.length(named) > BUCKET_KEY_ROOM - len(cls.__tablename__),
+        and_(
+            func.length(named) == DIGEST_LENGTH,
+            named.op("~")("^[0-9a-f]{64}$"),
+        ),
+    )
+    digest = func.encode(func.sha256(func.convert_to(named, "UTF8")), "hex")
+    return func.concat(f"{cls.__tablename__}:", case((needs_hash, digest), else_=named))
+
+
+def _refilled_tokens(
+    bucket: Any, rate: int, per: datetime.timedelta
+) -> ColumnElement[Any]:
+    """Build the SQL expression for a bucket's refilled token count.
+
+    Args:
+        bucket: The mapped rate bucket table.
+        rate: Maximum tokens allowed per ``per`` window.
+        per: Duration of the refill window.
+
+    Returns:
+        SQL expression capped at ``rate`` using the database clock.
+    """
+    a_second = rate / per.total_seconds()
+    return func.least(
+        float(rate),
+        bucket.tokens
+        + func.extract("epoch", func.now() - bucket.updated_at) * a_second,
+    )
 
 
 def bucket_key(cls: type[Workflow], value: Any) -> str:
@@ -565,12 +628,7 @@ async def take_tokens(
         )
         raise TypeError(msg)
     key = bucket_key(cls, value)
-    a_second = rate / per.total_seconds()
-    refilled = func.least(
-        float(rate),
-        bucket.tokens
-        + func.extract("epoch", func.now() - bucket.updated_at) * a_second,
-    )
+    refilled = _refilled_tokens(bucket, rate, per)
     # A group first seen now starts with a full period's worth.
     stmt = (
         pg_insert(bucket)
