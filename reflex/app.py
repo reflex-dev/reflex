@@ -2718,6 +2718,43 @@ class _SocketSession:
     from_cookie: bool
 
 
+def _positional_arity_bounds(
+    fn: Callable[..., Any], *, skip_first: bool = False
+) -> tuple[int, int | None]:
+    """Return ``(min_args, max_args)`` positional argument counts for ``fn``.
+
+    Args:
+        fn: The callable to inspect.
+        skip_first: Whether to drop a leading bound parameter (``self``/``cls``).
+
+    Returns:
+        Tuple of minimum required positional arguments and maximum accepted
+        positional arguments (or ``None`` when ``*args`` is accepted).
+    """
+    params = list(inspect.signature(fn).parameters.values())
+    if skip_first:
+        params = params[1:]
+    min_args = 0
+    max_args: int | None = 0
+    for param in params:
+        if param.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            if param.default is inspect.Parameter.empty:
+                min_args += 1
+            if max_args is not None:
+                max_args += 1
+        elif param.kind is inspect.Parameter.VAR_POSITIONAL:
+            max_args = None
+    return min_args, max_args
+
+
+_cached_method_positional_arity = functools.lru_cache(maxsize=64)(
+    _positional_arity_bounds
+)
+
+
 class EventNamespace(AsyncNamespace):
     """The event namespace."""
 
@@ -2771,6 +2808,51 @@ class EventNamespace(AsyncNamespace):
         self._warn_dropped_results = not is_prod_mode()
         # The handlers already warned about, so each warns once.
         self._warned_dropped_results: set[str] = set()
+
+    async def trigger_event(self, event: Any, *args: Any) -> Any:
+        """Dispatch a Socket.IO event after validating positional argument arity.
+
+        Args:
+            event: The incoming Socket.IO event name.
+            *args: Positional arguments unpacked from the frame (``sid``, ...).
+
+        Returns:
+            The handler result, or ``None`` if the frame is ignored or unhandled.
+        """
+        if not isinstance(event, str):
+            logger.debug(
+                f"Ignoring non-string Socket.IO event {format.sanitize_client_log_value(repr(event))}."
+            )
+            return None
+        handler = getattr(self, f"on_{event}", None)
+        if handler is not None and callable(handler):
+            if inspect.ismethod(handler):
+                min_args, max_args = _cached_method_positional_arity(
+                    handler.__func__, skip_first=True
+                )
+            else:
+                min_args, max_args = _positional_arity_bounds(handler)
+            arg_count = len(args)
+            if not (
+                event == "disconnect" and min_args == max_args == 1 and arg_count == 2
+            ) and (
+                arg_count < min_args or (max_args is not None and arg_count > max_args)
+            ):
+                sid = args[0] if args else "unknown"
+                expected = (
+                    f"{min_args}"
+                    if max_args == min_args
+                    else f"{min_args}..{max_args}"
+                    if max_args is not None
+                    else f"{min_args}+"
+                )
+                logger.debug(
+                    f"Ignoring Socket.IO event {format.sanitize_client_log_value(event)!r} "
+                    f"from SID {format.sanitize_client_log_value(str(sid))} "
+                    f"with unexpected argument count ({arg_count}; expected {expected})."
+                )
+                return None
+        return await super().trigger_event(event, *args)
 
     @property
     def token_to_sid(self) -> Mapping[str, str]:
