@@ -207,6 +207,22 @@ def _is_form_control_component(component: BaseComponent) -> bool:
     )
 
 
+def _is_statically_disabled(component: BaseComponent) -> bool:
+    """Return whether a component is statically disabled.
+
+    Args:
+        component: The component to inspect.
+
+    Returns:
+        True when ``disabled`` is statically True, False otherwise (including
+        dynamic ``Var`` values, so callers stay conservative).
+    """
+    disabled = _get_control_prop(component, "disabled")
+    return disabled is True or (
+        isinstance(disabled, LiteralVar) and disabled._decode() is True
+    )
+
+
 def _can_submit_value(control: Component) -> bool:
     """Check whether a control can contribute a value to form data.
 
@@ -216,10 +232,8 @@ def _can_submit_value(control: Component) -> bool:
     Returns:
         False for statically disabled controls and valueless input types.
     """
-    disabled = _get_control_prop(control, "disabled")
     return not (
-        disabled is True
-        or (isinstance(disabled, LiteralVar) and disabled._decode() is True)
+        _is_statically_disabled(control)
         or _get_static_string_prop(control, "type") in _VALUELESS_INPUT_TYPES
     )
 
@@ -228,6 +242,7 @@ def _iter_form_controls(
     component: BaseComponent,
     field_name: Any = None,
     control_name: Any = None,
+    fieldset_disabled: bool = False,
 ) -> Iterator[tuple[Component, Any]]:
     """Yield the form controls in a subtree with the ``name`` each submits under.
 
@@ -237,18 +252,30 @@ def _iter_form_controls(
     which Radix passes to the control at runtime. Components set
     ``_is_form_field`` and ``_is_form_field_control`` to take these roles.
 
+    Controls disabled by a statically disabled ancestor ``<fieldset>`` are
+    omitted, except for descendants of that fieldset's first direct
+    ``<legend>`` child.
+
     Args:
         component: The component tree to walk.
         field_name: The ``name`` of the enclosing form field, if any.
         control_name: The ``name`` passed to this component by the form field
             control rendering it, if any.
+        fieldset_disabled: Whether this subtree is disabled by an ancestor
+            ``<fieldset>``.
 
     Yields:
         Each form control and its ``name``, which is None when it has none.
     """
+    if fieldset_disabled:
+        return
     # A form field control names the child it renders, not what that child nests.
     child_control_name = None
+    is_fieldset = False
+    this_fieldset_disabled = False
     if isinstance(component, Component):
+        is_fieldset = getattr(component, "tag", None) == "fieldset"
+        this_fieldset_disabled = is_fieldset and _is_statically_disabled(component)
         if _has_form_role(component, "_is_form_field"):
             field_name = _get_control_prop(component, "name")
         if _has_form_role(component, "_is_form_field_control"):
@@ -262,13 +289,28 @@ def _iter_form_controls(
         elif _is_form_control_component(component):
             name = _get_control_prop(component, "name")
             yield component, control_name if name is None else name
+    seen_direct_legend = False
     for child in component.children:
         if isinstance(child, BaseComponent):
-            yield from _iter_form_controls(child, field_name, child_control_name)
+            child_fieldset_disabled = this_fieldset_disabled
+            if (
+                is_fieldset
+                and not seen_direct_legend
+                and isinstance(child, Component)
+                and getattr(child, "tag", None) == "legend"
+            ):
+                seen_direct_legend = True
+                child_fieldset_disabled = False
+            yield from _iter_form_controls(
+                child, field_name, child_control_name, child_fieldset_disabled
+            )
     if isinstance(component, Component):
         for component_in_props in component._get_components_in_props():
             yield from _iter_form_controls(
-                component_in_props, field_name, child_control_name
+                component_in_props,
+                field_name,
+                child_control_name,
+                this_fieldset_disabled,
             )
 
 
