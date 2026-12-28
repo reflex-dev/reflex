@@ -59,15 +59,17 @@ class ComponentTypeError(ReflexError, TypeError):
 class ChildrenTypeError(ComponentTypeError):
     """Raised when the children prop of a component is not a valid type."""
 
-    def __init__(self, component: str, child: Any):
+    def __init__(self, component: str, child: Any, child_type_name: str | None = None):
         """Initialize the exception.
 
         Args:
             component: The name of the component.
             child: The child that caused the error.
+            child_type_name: Optional override for the reported child type name.
         """
+        type_name = type(child).__name__ if child_type_name is None else child_type_name
         super().__init__(
-            f"Component {component} received child of type {type(child).__name__}. "
+            f"Component {component} received child of type {type_name}. "
             "Accepted types are other components, state vars, or primitive Python types (dict excluded)."
         )
 
