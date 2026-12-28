@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest import mock
@@ -327,6 +328,50 @@ async def test_resubscribes_after_node_failure(monkeypatch: pytest.MonkeyPatch):
 
         node.publish(b"channel", b"after")
         assert (await _next(messages))["data"] == b"after"
+
+
+async def test_logs_a_node_loss_as_info_and_warns_if_resubscribing_fails(  # noqa: RUF029 - retry schedules on the running loop
+    caplog: pytest.LogCaptureFixture,
+):
+    """A node that leaves, as in a rolling restart, is info; a failure in a row after it a warning, once."""
+    nodes = redis_pubsub._NodeSet(owner=mock.Mock(), topology=mock.Mock())
+
+    with caplog.at_level(logging.INFO, logger=redis_pubsub.logger.name):
+        for failure in range(3):
+            nodes.retry(f"failure {failure}")
+
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == redis_pubsub.logger.name
+    ] == [(logging.INFO, "failure 0"), (logging.WARNING, "failure 1")]
+
+
+async def test_resubscribing_at_once_after_a_node_loss_logs_no_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A subscription made again on the first try after its node failed reports no warning."""
+    topology = FakeTopology(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=redis_pubsub.logger.name):
+        async with redis_pubsub.pubsub(topology.redis) as pubsub:
+            await pubsub.psubscribe("*")
+            messages = pubsub.listen()
+            assert await _next(messages) == _change("psubscribe")
+
+            topology.node(("node", 1)).fail(
+                RedisConnectionError("Connection closed by server.")
+            )
+            assert await _next(messages) == _change("punsubscribe")
+            assert await _next(messages) == _change("psubscribe")
+
+    levels = [
+        record.levelno
+        for record in caplog.records
+        if record.name == redis_pubsub.logger.name
+    ]
+    assert levels
+    assert logging.WARNING not in levels
 
 
 async def test_retries_until_a_master_is_found(monkeypatch: pytest.MonkeyPatch):

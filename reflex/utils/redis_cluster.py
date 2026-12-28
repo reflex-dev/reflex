@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import contextvars
 import dataclasses
+import functools
 import ipaddress
 import itertools
 import logging
@@ -14,6 +15,7 @@ import weakref
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urlsplit
 
+import redis
 from redis._parsers import AsyncCommandsParser
 from redis.asyncio import Connection, ConnectionPool, Redis
 from redis.asyncio.cluster import (
@@ -65,8 +67,13 @@ DEFAULT_CLUSTER_CONNECT_TIMEOUT = 2.0
 # other clients Reflex builds, it cannot wait for a free connection.
 _UNBOUNDED_CONNECTIONS = 2**31
 
-# redis-py 8.2 and later ask the nodes they know when no startup node answers.
+# redis-py 8.2.1 and later ask the nodes they know when no startup node answers.
 _REDIS_ASKS_KNOWN_NODES = hasattr(NodesManager, "_current_topology_nodes")
+
+# redis-py 8.2.1 and later check an idle connection before reusing it. Earlier
+# versions reuse a connection that a node a rolling restart replaced has closed,
+# so a client that idled through the restart fails its next command.
+_REDIS_FOLLOWS_DEPARTED_NODES = hasattr(ClusterNode, "_prepare_acquired_connection")
 
 # redis-py 8.2 and later wait for the retry's backoff between the attempts of a
 # command. Earlier versions retry it at once after a connection error.
@@ -251,7 +258,7 @@ class _RedisCluster(RedisCluster):
         if not _REDIS_FETCHES_COMMANDS_ONCE:
             self.commands_parser = _CommandsParser()
         self._seed_names = frozenset(self.nodes_manager.startup_nodes)
-        # Host names stay the startup nodes. Before redis-py 8.2 a refresh that
+        # Host names stay the startup nodes. Before redis-py 8.2.1 a refresh that
         # none of them answers fails, though the nodes the client knows may.
         self._seeds: dict[str, ClusterNode] | None = (
             None
@@ -270,7 +277,7 @@ class _RedisCluster(RedisCluster):
 
         A multi-key command whose keys span several slots discovers the
         cluster outside its command and pipeline, too. When no startup node
-        answers, the nodes of the last topology are asked, as redis-py 8.2 does.
+        answers, the nodes of the last topology are asked, as redis-py 8.2.1 does.
 
         Args:
             args: The arguments of the cluster client's initialize.
@@ -461,11 +468,13 @@ class _RedisCluster(RedisCluster):
         """Close the connections that wait on a node that stopped answering.
 
         A node is left alone while the cluster names it a primary or it
-        answers a PING. A startup host name that names no node of the
-        cluster, such as a headless Service's, resolves to any of the nodes,
-        so a PING through it says nothing about the one a connection reached:
-        a topology query through it, which takes a moment, is given up when it
-        is still unanswered at the next check.
+        answers a PING. Otherwise the cluster serves its slots elsewhere, as
+        after a failover or once a rolling restart replaced it, and its
+        commands are retried there, so it is reported as info. A startup host
+        name that names no node of the cluster, such as a headless Service's,
+        resolves to any of the nodes, so a PING through it says nothing about
+        the one a connection reached: a topology query through it, which takes
+        a moment, is given up when it is still unanswered at the next check.
         """
         manager = self.nodes_manager
         waited_on: dict[Address, list[ClusterNode]] = {}
@@ -511,9 +520,10 @@ class _RedisCluster(RedisCluster):
                 continue
             if not keys <= self._reported_nodes:
                 self._reported_nodes.update(keys)
-                logger.warning(
-                    f"Redis cluster node {address[0]}:{address[1]} is no longer a primary "
-                    "and does not answer; its commands are retried on the new primary."
+                logger.info(
+                    f"Redis cluster node {address[0]}:{address[1]} is no longer a "
+                    "primary and does not answer; its commands are retried on the "
+                    "node that serves their slots now."
                 )
             await asyncio.gather(
                 *(node.disconnect() for node in nodes),
@@ -708,10 +718,22 @@ def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
         The client.
     """
     parsed = parse_cluster_url(url)
+    if not _REDIS_FOLLOWS_DEPARTED_NODES:
+        _warn_redis_version()
     return _RedisCluster(
         startup_nodes=[ClusterNode(host, port) for host, port in parsed.nodes],
         max_connections=_UNBOUNDED_CONNECTIONS,
         **_cluster_options(parsed, kwargs),
+    )
+
+
+@functools.cache
+def _warn_redis_version() -> None:
+    """Warn once that the installed redis-py does not follow replaced cluster nodes."""
+    logger.warning(
+        f"redis-py {redis.__version__} does not follow Redis Cluster nodes that "
+        "are replaced, as in a rolling restart: a client that was idle meanwhile "
+        "fails its next command. Use redis-py 8.2.1 or later."
     )
 
 

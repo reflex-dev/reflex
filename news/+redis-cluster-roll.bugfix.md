@@ -1,0 +1,1 @@
+A Redis Cluster client logs a node that left in a rolling restart or a failover as info, since its commands and subscriptions move to the node that serves its slots now, and warns only when subscribing again fails twice in a row. With a redis-py older than 8.2.1, which fails the first command of a client that idled through a rolling restart, the first cluster client warns once.

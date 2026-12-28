@@ -8,6 +8,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
+import redis
 from redis.asyncio import Redis, RedisCluster
 from redis.asyncio.cluster import ClusterNode, ClusterPipeline, NodesManager
 from redis.asyncio.connection import SSLConnection
@@ -625,6 +626,40 @@ def hold() -> Iterator[Hold]:
         connection.is_connected = False
 
 
+@pytest.mark.parametrize(
+    ("follows", "warnings"),
+    [
+        pytest.param(True, 0, id="redis-py-follows-departed-nodes"),
+        pytest.param(False, 1, id="older-redis-py"),
+    ],
+)
+def test_cluster_client_warns_once_about_a_redis_py_that_misses_departed_nodes(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    follows: bool,
+    warnings: int,
+):
+    """A redis-py that does not follow replaced nodes is reported once per process."""
+    monkeypatch.setattr(redis_cluster, "_REDIS_FOLLOWS_DEPARTED_NODES", follows)
+    redis_cluster._warn_redis_version.cache_clear()
+
+    with caplog.at_level(logging.WARNING, logger=redis_cluster.logger.name):
+        create_cluster_client(EXAMPLE, {})
+        create_cluster_client(EXAMPLE, {})
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == redis_cluster.logger.name
+    ] == [
+        (
+            f"redis-py {redis.__version__} does not follow Redis Cluster nodes "
+            "that are replaced, as in a rolling restart: a client that was idle "
+            "meanwhile fails its next command. Use redis-py 8.2.1 or later."
+        )
+    ][:warnings]
+
+
 @pytest.fixture
 def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
     """A cluster client whose topology names PRIMARY a primary and DEMOTED not.
@@ -784,31 +819,35 @@ def test_cluster_client_forgets_a_dropped_node_once_idle(
     assert all(known is not node for known in client._remember_nodes())
 
 
-async def test_cluster_client_warns_once_per_node(
+async def test_cluster_client_reports_a_hanging_node_once_as_info(
     watched: tuple[_RedisCluster, mock.Mock],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     hold: Hold,
 ):
-    """A node that keeps hanging is reported once, and freed at every check."""
+    """A node that keeps hanging is reported once, as info since its commands are retried, and freed at every check."""
     client, _ = watched
     client._in_flight = 1
     hold(_node(client, DEMOTED))
     disconnect = mock.AsyncMock()
     monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
-    with caplog.at_level(logging.WARNING, logger=redis_cluster.logger.name):
+    with caplog.at_level(logging.INFO, logger=redis_cluster.logger.name):
         await client._check_primaries()
         await client._check_primaries()
 
     assert [
-        record.getMessage()
+        (record.levelno, record.getMessage())
         for record in caplog.records
         if record.name == redis_cluster.logger.name
     ] == [
         (
-            "Redis cluster node 10.0.0.1:1 is no longer a primary and does not "
-            "answer; its commands are retried on the new primary."
+            logging.INFO,
+            (
+                "Redis cluster node 10.0.0.1:1 is no longer a primary and does "
+                "not answer; its commands are retried on the node that serves "
+                "their slots now."
+            ),
         )
     ]
     assert disconnect.await_count == 2

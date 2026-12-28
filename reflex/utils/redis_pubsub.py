@@ -430,10 +430,18 @@ class _NodeSet:
     next_check: float = 0
 
     def retry(self, reason: str) -> None:
-        """Schedule another topology check after a node failure."""
+        """Schedule another topology check after a node failure.
+
+        The first failure in a row is info: a node that leaves, as in a rolling
+        restart or a failover, ends the subscription on it, and the next check
+        subscribes on the node that took over. A second one is a warning.
+
+        Args:
+            reason: What failed.
+        """
         self.failures += 1
-        if self.failures == 1:
-            logger.warning(reason)
+        if self.failures <= 2:
+            logger.log(logging.INFO if self.failures == 1 else logging.WARNING, reason)
         self.next_check = min(
             self.next_check,
             asyncio.get_running_loop().time() + _resubscribe_delay(self.failures),
