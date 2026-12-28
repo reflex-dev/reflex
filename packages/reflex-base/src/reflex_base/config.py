@@ -1182,6 +1182,9 @@ def _get_config(project_root: Path | None = None) -> Config:
     """
     global _config_module_deps_root, _loaded_config_module
 
+    if _config_load.get() is not None:
+        msg = "Cannot reload rxconfig.py while it is being imported"
+        raise RuntimeError(msg)
     project_root = (project_root or Path.cwd()).resolve()
     with _load_config_lock:
         # A fresh str object, so the exact inserted entry can be removed by
@@ -1258,7 +1261,10 @@ def get_config(reload: bool = False) -> Config:
 
     The config is loaded from rxconfig.py once per RegistrationContext and
     cached on the context thereafter. If no context is currently attached,
-    one is created and attached automatically.
+    one is created and attached automatically. While _get_config() is loading
+    rxconfig.py on this thread, returns the Config built so far (or a default
+    one built from the environment before Config() runs) instead of loading
+    rxconfig.py again.
 
     Args:
         reload: Deprecated; force a fresh load of the config. Use
@@ -1276,6 +1282,13 @@ def get_config(reload: bool = False) -> Config:
         )
         with _load_config_lock:
             return reload_config()
+    if (load := _config_load.get()) is not None:
+        if load.config is None:
+            # rxconfig.py can call get_config() before it constructs Config(),
+            # e.g. rx.asset() at module scope. Build the env/default Config
+            # rather than executing rxconfig.py again from inside its import.
+            load.config = Config(app_name="", _skip_plugins_checks=True)
+        return load.config
     ctx = RegistrationContext.ensure_context()
     if ctx._config is None:
         # Serialize check/load/set so threads sharing a context load once.
