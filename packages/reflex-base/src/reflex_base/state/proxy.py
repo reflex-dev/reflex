@@ -780,6 +780,10 @@ class MutableProxy(wrapt.ObjectProxy):
                 # serve views that read each value back through this proxy.
                 return functools.partial(view_cls, self)
 
+            if __name == "copy" and isinstance(self.__wrapped__, (list, dict)):
+                # `list.copy`/`dict.copy` hand out the nested values unwrapped.
+                return self._copy_container
+
             if __name in type(self).__mark_dirty_attrs__:
                 # Wrap special callables, like "append", which should mark state dirty.
                 value = wrapt.FunctionWrapper(value, self._mark_dirty)
@@ -896,6 +900,21 @@ class MutableProxy(wrapt.ObjectProxy):
             # Iterated values have no stable key to refresh through, so their
             # proxies cannot be used as async context managers.
             yield _new_proxy(item_proxy_cls, value, state, field_name, child_path)
+
+    def _copy_container(self) -> list[Any] | dict[Any, Any]:
+        """Copy the proxied list or dict, keeping its mutable values tracked.
+
+        Returns:
+            The shallow copy, with its mutable values wrapped in a MutableProxy.
+        """
+        wrapped = self.__wrapped__
+        if isinstance(wrapped, list):
+            return list(self)
+        copied = wrapped.copy()
+        for key, value in _proxied_items(self, wrapped.items(), with_keys=True):
+            if isinstance(value, MutableProxy):
+                copied[key] = value
+        return copied
 
     def __delattr__(self, name: str):
         """Delete the attribute on the proxied object and mark state dirty.

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
@@ -2258,6 +2258,68 @@ def test_mutable_proxy_reversed_matches_the_wrapped_type() -> None:
     with pytest.raises(TypeError) as err:
         list(reversed(proxy))
     assert str(err.value) == "'set' object is not reversible"
+
+
+def test_mutable_proxy_list_copy_tracks_nested_mutation() -> None:
+    """Items read through `list.copy()` are proxies that mark the field dirty."""
+    state = TasksState()
+    assert state.remaining == 2
+    state._clean()
+
+    copied = state.tasks.copy()
+    assert type(copied) is list
+    assert copied == [{"done": False}, {"done": False}, {"done": True}]
+    # The copy itself is not connected to the state.
+    copied.append({"done": False})
+    assert state.dirty_vars == set()
+
+    copied[0]["done"] = True
+    assert state.tasks == [{"done": True}, {"done": False}, {"done": True}]
+    assert state.dirty_vars == {"tasks", "remaining"}
+    assert state.remaining == 1
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        {"tea": {"stock": 10}, "count": 1},
+        OrderedDict({"tea": {"stock": 10}, "count": 1}),
+        defaultdict(dict, {"tea": {"stock": 10}, "count": 1}),
+    ],
+)
+def test_mutable_proxy_dict_copy_tracks_nested_mutation(wrapped: dict) -> None:
+    """Values read through `dict.copy()` are proxies that mark the field dirty.
+
+    Args:
+        wrapped: The proxied dict.
+    """
+    state = NestedMutableProxyState()
+    state._clean()
+
+    copied = MutableProxy(wrapped, state, "data").copy()
+    assert type(copied) is type(wrapped)
+    assert copied == wrapped
+    assert list(copied) == list(wrapped)
+    # The copy itself is not connected to the state.
+    copied["count"] = 2
+    assert wrapped["count"] == 1
+    assert state.dirty_vars == set()
+
+    copied["tea"]["stock"] -= 1
+    assert wrapped["tea"] == {"stock": 9}
+    assert state.dirty_vars == {"data"}
+
+
+def test_mutable_proxy_copy_is_read_only_outside_the_lock(
+    mock_base_state_event_processor: BaseStateEventProcessor,
+) -> None:
+    """Items read through `copy()` keep the guard of a read-only state."""
+    ctx = mock_base_state_event_processor._root_context
+    assert ctx is not None
+    state = _detached_state(TasksState(), ctx)
+    copied = state.tasks.copy()
+    with pytest.raises(ImmutableStateError):
+        copied[0]["done"] = True
 
 
 @pytest.mark.asyncio
