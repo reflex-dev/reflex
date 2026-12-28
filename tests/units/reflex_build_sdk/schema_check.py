@@ -10,6 +10,7 @@ import types
 import typing
 import uuid
 from collections.abc import Collection
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -18,6 +19,7 @@ from reflex_build_sdk._decode import json_key
 OPENAPI_SNAPSHOT = Path(__file__).parents[3] / "packages/reflex-build-sdk/openapi.json"
 
 
+@cache
 def load_components() -> dict[str, Any]:
     """Load the schema components of the snapshot.
 
@@ -89,6 +91,10 @@ def type_problems(
     (schema,) = non_null
     if "$ref" in schema:
         component = schema["$ref"].rsplit("/", 1)[-1]
+        # Named aliases for primitives and free-form objects have no dataclass.
+        target = load_components().get(component)
+        if target and "type" in target and "properties" not in target:
+            return type_problems(tp, target, models, path)
         if component not in models.get(tp, ()):
             return [f"{path}: expected a model checked against {component}, got {tp!r}"]
         return []

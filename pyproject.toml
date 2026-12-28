@@ -125,7 +125,7 @@ dev = [
   "reflex-feedback",
   "reflex-otel",
   "reflex-release",
-  "reflex-build-sdk[aiohttp,httpx,httpx2,triggers]",
+  "reflex-build-sdk[agents,aiohttp,httpx,httpx2,triggers]",
   "reflex-site-shared",
   "reflex-workflow",
   "ruff",

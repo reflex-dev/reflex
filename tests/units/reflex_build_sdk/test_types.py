@@ -21,6 +21,8 @@ from tests.units.reflex_build_sdk.schema_check import load_components, model_pro
 # The schema components each model decodes, checked against the snapshot so a
 # backend change that breaks decoding fails here when the snapshot is refreshed.
 SCHEMA_MODELS: dict[type, tuple[str, ...]] = {
+    types.AgentRun: ("AgentRun",),
+    types.ToolCall: ("ToolCall",),
     types.AccessScope: ("AccessJson",),
     types.CreatedToken: ("CreateTokenResponse",),
     types.RotatedToken: ("RefreshTokenResponse",),
