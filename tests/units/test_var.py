@@ -1163,17 +1163,20 @@ def test_string_operations():
 
 
 def test_string_split_uses_code_points_for_empty_separator():
-    """Test that splitting by an empty separator yields code points, not UTF-16 units."""
+    """Test splitting: no separator on whitespace, an empty one on code points."""
     basic_string = LiteralStringVar.create("a😀b")
     literal = str(basic_string)
     code_point_split = f"pyStrChars({literal})"
-    assert str(basic_string.split()) == code_point_split
+    whitespace_split = f"pyStrSplit({literal}, null)"
+    assert str(basic_string.split()) == whitespace_split
+    assert str(basic_string.split(None)) == whitespace_split
     assert str(basic_string.split("")) == code_point_split
     assert str(basic_string.split(" ")) == f'{literal}.split(" ")'
     sep_var = Var(_js_expr="state.sep").to(str)
     assert str(basic_string.split(sep_var)) == f"pyStrSplit({literal}, state.sep)"
     for split_var, tag in (
-        (basic_string.split(), "pyStrChars"),
+        (basic_string.split(), "pyStrSplit"),
+        (basic_string.split(""), "pyStrChars"),
         (basic_string.split(sep_var), "pyStrSplit"),
     ):
         var_data = split_var._get_all_var_data()

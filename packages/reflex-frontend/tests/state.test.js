@@ -255,6 +255,25 @@ describe("python string operations", () => {
     expect(pyStrSplit("a b", " ")).toEqual(["a", "b"]);
   });
 
+  test("split with no separator splits on whitespace like str.split", () => {
+    expect(pyStrSplit(" Hello  World ", null)).toEqual(["Hello", "World"]);
+    expect(pyStrSplit(" Hello  World ")).toEqual(["Hello", "World"]);
+    expect(pyStrSplit("", null)).toEqual([]);
+    expect(pyStrSplit(" \t\n\u00a0\u3000", null)).toEqual([]);
+    expect(pyStrSplit("a\u001cb\u0085c\u3000d", null)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(pyStrSplit("a\ufeffb", null)).toEqual(["a\ufeffb"]);
+    expect(pyStrSplit(" \ud83d\ude00 a\ud83d\ude00b\t", null)).toEqual([
+      "\ud83d\ude00",
+      "a\ud83d\ude00b",
+    ]);
+    expect(pyStrSplit(null, null)).toEqual([]);
+  });
+
   test("title starts a word after any character that is not cased, like str.title", () => {
     expect(pyTitle("jean-luc picard")).toBe("Jean-Luc Picard");
     expect(pyTitle("hello\nworld\tagain")).toBe("Hello\nWorld\tAgain");

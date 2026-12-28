@@ -1013,21 +1013,22 @@ class StringVar(Var[STRING_TYPE], python_types=str):
             return string_contains_field_operation(self, other, field)
         return string_contains_operation(self._or_empty(), other)
 
-    def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
+    def split(self, separator: StringVar | str | None = None) -> ArrayVar[list[str]]:
         """Split the string.
 
-        With no separator, or an empty one, this splits into individual
-        characters. That differs from Python's ``str.split()``, which splits
-        on whitespace. Pass a separator such as ``" "`` to split into words.
+        With no separator (or ``None``), this splits on runs of whitespace and
+        drops empty leading and trailing parts, like Python's ``str.split()``.
+        Pass an empty string to split into individual characters, or another
+        separator to split on it.
 
         Args:
-            separator: The separator. Defaults to ``""``, which splits into
-                individual characters.
+            separator: The separator. Defaults to ``None``, which splits on
+                runs of whitespace.
 
         Returns:
             The string split operation.
         """
-        if not isinstance(separator, (StringVar, str)):
+        if separator is not None and not isinstance(separator, (StringVar, str)):
             raise_unsupported_operand_types("split", (type(self), type(separator)))
         return string_split_operation(self, separator)
 
@@ -1960,17 +1961,21 @@ def _backend_string(var: Var) -> str | None:
 
 
 @var_operation
-def string_split_operation(string: StringVar[Any], sep: StringVar | str = ""):
+def string_split_operation(string: StringVar[Any], sep: StringVar | str | None = None):
     """Split a string.
 
     Args:
         string: The string to split.
-        sep: The separator.
+        sep: The separator. ``None`` splits on runs of whitespace, and an empty
+            string splits by code points.
 
     Returns:
-        The split string. An empty separator splits by code points.
+        The split string.
     """
-    if not isinstance(sep, LiteralStringVar):
+    if sep is None:
+        js_expression = f"pyStrSplit({string._or_empty()!s}, null)"
+        var_data = VarData(imports=_PY_STR_SPLIT_IMPORT)
+    elif not isinstance(sep, LiteralStringVar):
         js_expression = f"pyStrSplit({string._or_empty()!s}, {sep!s})"
         var_data = VarData(imports=_PY_STR_SPLIT_IMPORT)
     elif sep._var_value == "":

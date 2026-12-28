@@ -66,7 +66,9 @@ matching Python string indexing and slicing. A non-BMP character such as
 clusters, so a visible character made from multiple code points may still have a
 length greater than one. `StringVar.reversed()` and `rx.foreach` over a string
 also operate on Unicode code points. Explicit string methods such as `split()`
-continue to follow their JavaScript operation semantics.
+continue to follow their JavaScript operation semantics, except that `split()`
+with no separator splits on runs of whitespace like Python's `str.split()`, and
+`split("")` splits into individual code points.
 
 Custom `Var` operations can also be defined:
 

@@ -108,6 +108,7 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.lstrip("-"), 'pyLstrip({}, "-")'),
     (lambda string: string.rstrip(_SEP), "pyRstrip({}, state.sep)"),
     (lambda string: string.contains("x"), '{}.includes("x")'),
+    (lambda string: string.split(), "pyStrSplit({}, null)"),
     (lambda string: string.split(" "), '{}.split(" ")'),
     (lambda string: string.split(_SEP), "pyStrSplit({}, state.sep)"),
     (lambda string: string.startswith("x"), '{}.startsWith("x")'),
@@ -156,7 +157,8 @@ def test_optional_string_operation_results():
     assert str(maybe.length()) == "pyStrLength(state.maybe)"
     assert str(maybe[0]) == "pyStrAt(state.maybe, 0)"
     assert str(maybe[1:]) == "pyStrSlice(state.maybe, 1, null)"
-    assert str(maybe.split()) == "pyStrChars(state.maybe)"
+    assert str(maybe.split()) == 'pyStrSplit((state.maybe ?? ""), null)'
+    assert str(maybe.split("")) == "pyStrChars(state.maybe)"
     assert str(maybe.reversed()) == 'pyStrChars(state.maybe).slice().reverse().join("")'
     # The var itself still reads as None.
     assert str(maybe.is_none()) == "!(isNotNullOrUndefined(state.maybe))"
