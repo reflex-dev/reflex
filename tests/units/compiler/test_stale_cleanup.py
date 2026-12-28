@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from reflex_base.plugins.sitemap import SitemapPlugin
 
 from reflex.compiler import utils as compiler_utils
 
@@ -202,3 +203,67 @@ def test_reconcile_keeps_untouched_files_and_drops_the_unused(fake_web_dir: Path
         (fake_web_dir / compiler_utils._MEMO_MANIFEST_FILENAME).read_text()
     )
     assert recorded == ["utils/components/Kept.jsx", "utils/components/Written.jsx"]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_reconfigure_sitemap(fake_web_dir: Path, edited: bool):
+    """Moving a sitemap and disabling its index prunes only unmodified outputs."""
+    public = fake_web_dir / "public"
+
+    def compile_sitemap(plugin: SitemapPlugin):
+        with compiler_utils.sitemap_outputs([plugin]):
+            for name in (plugin.path, plugin.index_path):
+                if name:
+                    path = public / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("generated")
+
+    compile_sitemap(SitemapPlugin(path="old/app.xml", index_path="index.xml"))
+    old = public / "old/app.xml"
+    if edited:
+        old.write_text("user content")
+    compile_sitemap(SitemapPlugin(path="new/app.xml"))
+    assert not (public / "index.xml").exists()
+    assert (public / "new/app.xml").read_text() == "generated"
+    if edited:
+        assert old.read_text() == "user content"
+    else:
+        assert not old.exists()
+
+
+def test_sitemap_written_before_a_failed_write_is_pruned_after_a_move(
+    fake_web_dir: Path,
+):
+    """A compile that fails after writing its sitemap still records the file."""
+    public = fake_web_dir / "public"
+    public.mkdir()
+    error = OSError("a later output failed to write")
+    with (
+        pytest.raises(OSError) as raised,
+        compiler_utils.sitemap_outputs([SitemapPlugin(path="old.xml")]),
+    ):
+        (public / "old.xml").write_text("generated")
+        raise error
+    assert raised.value is error
+    with compiler_utils.sitemap_outputs([SitemapPlugin(path="new.xml")]):
+        (public / "new.xml").write_text("generated")
+    assert sorted(path.name for path in public.iterdir()) == ["new.xml"]
+
+
+def test_failed_compile_keeps_its_error_when_the_sitemap_manifest_fails(
+    fake_web_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A manifest that cannot be written does not replace the compile's error."""
+
+    def write_file_manifest(*_: object) -> None:
+        msg = "no space left for the manifest"
+        raise OSError(msg)
+
+    monkeypatch.setattr(compiler_utils, "_write_file_manifest", write_file_manifest)
+    error = RuntimeError("a post-compile hook failed")
+    with (
+        pytest.raises(RuntimeError) as raised,
+        compiler_utils.sitemap_outputs([SitemapPlugin(path="sitemap.xml")]),
+    ):
+        raise error
+    assert raised.value is error

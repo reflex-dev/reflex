@@ -3095,6 +3095,152 @@ def test_compile_resets_postcss_config_when_tailwind_is_removed(
     assert postcss_config.read_text(encoding="utf-8") == template
 
 
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+def test_compile_keeps_the_sitemap_current(
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """Every compile rewrites the sitemap and removes the files it no longer writes.
+
+    With the compile cache, the deploy_url change reuses every page, so the
+    sitemap is rewritten by the cached path. The full compile that moves it
+    must still remove the rewritten files.
+
+    Args:
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    from reflex.compiler import rebuild
+    from reflex.utils import compile_daemon
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    # The cached compile runs in this process, where the spy sees its result.
+    mocker.patch.object(
+        compile_daemon, "compiled_in_predicting_child", return_value=False
+    )
+    conf = rx.Config(
+        app_name="testing",
+        deploy_url="https://a.example",
+        show_built_with_reflex=False,
+        plugins=[rx.plugins.SitemapPlugin(path="old/app.xml", index_path="index.xml")],
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    incremental = mocker.spy(rebuild, "try_incremental_rebuild")
+    app, web_dir = compilable_app
+    public = web_dir / constants.Dirs.PUBLIC
+
+    def urlset(*locs: str) -> str:
+        urls = "".join(f"  <url>\n    <loc>{loc}</loc>\n  </url>\n" for loc in locs)
+        return (
+            "<?xml version='1.0' encoding='utf-8'?>\n"
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{urls}</urlset>"
+        )
+
+    app.add_page(lambda: rx.el.div("index"), route="index")
+    app._compile()
+    conf.deploy_url = "https://b.example"
+    app._compile()
+    assert incremental.spy_return is (True if compile_cache == "1" else None)
+    assert (public / "old/app.xml").read_text() == urlset("https://b.example/")
+    assert (public / "index.xml").read_text() == (
+        "<?xml version='1.0' encoding='utf-8'?>\n"
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <sitemap>\n"
+        "    <loc>https://b.example/old/app.xml</loc>\n"
+        "  </sitemap>\n"
+        "</sitemapindex>"
+    )
+
+    app.add_page(lambda: rx.el.div("about"), route="about")
+    conf.plugins = [rx.plugins.SitemapPlugin(path="new/app.xml")]
+    app._compile()
+    assert sorted(
+        path.relative_to(public).as_posix() for path in public.rglob("*")
+    ) == [
+        "new",
+        "new/app.xml",
+    ]
+    assert (public / "new/app.xml").read_text() == urlset(
+        "https://b.example/", "https://b.example/about"
+    )
+
+
+@pytest.mark.parametrize("compile_cache", ["0", "1"])
+@pytest.mark.parametrize(
+    "hook_error", [None, RuntimeError("the hook failed")], ids=["succeeds", "fails"]
+)
+def test_compile_moves_a_sitemap_that_a_hook_rewrites(
+    hook_error: RuntimeError | None,
+    compile_cache: str,
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context,
+):
+    """A sitemap that a plugin rewrites after the compile is not a user's edit.
+
+    Args:
+        hook_error: What the first compile's hook raises after rewriting.
+        compile_cache: Value of the variable that turns the compile cache on.
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+    """
+    app, web_dir = compilable_app
+    public = web_dir / constants.Dirs.PUBLIC
+
+    class RewriteSitemapPlugin(rx.plugins.Plugin):
+        """Rewrite the generated sitemap once the frontend is written."""
+
+        def __init__(self, path: str, error: RuntimeError | None = None):
+            self.path = path
+            self.error = error
+
+        def post_frontend_compile(self, **context):
+            (public / self.path).write_text(f"rewritten {self.path}")
+            if self.error is not None:
+                raise self.error
+
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", compile_cache)
+    conf = rx.Config(
+        app_name="testing",
+        plugins=[
+            rx.plugins.SitemapPlugin(path="old.xml"),
+            RewriteSitemapPlugin("old.xml", hook_error),
+        ],
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+
+    if hook_error is None:
+        app._compile()
+    else:
+        with pytest.raises(RuntimeError) as raised:
+            app._compile()
+        assert raised.value is hook_error
+    assert {path.name: path.read_text() for path in public.iterdir()} == {
+        "old.xml": "rewritten old.xml"
+    }
+
+    conf.plugins = [
+        rx.plugins.SitemapPlugin(path="new.xml"),
+        RewriteSitemapPlugin("new.xml"),
+    ]
+    app._compile()
+    assert {path.name: path.read_text() for path in public.iterdir()} == {
+        "new.xml": "rewritten new.xml"
+    }
+
+
 @pytest.mark.parametrize("provider", ["save", "asset", "both"])
 def test_postcss_plugin_replacements(
     provider, compilable_app, mocker, clean_registration_context

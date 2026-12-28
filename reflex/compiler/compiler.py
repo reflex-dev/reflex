@@ -1668,7 +1668,8 @@ def _compile_from_cache(
             modify_tasks,
             pending.plugin_sources,
         )
-        pending.publish(lambda: _run_post_frontend_compile(app))
+        with utils.sitemap_outputs(config.plugins):
+            pending.publish(lambda: _run_post_frontend_compile(app))
     return rebuilt
 
 
@@ -2218,14 +2219,18 @@ def _compile_frontend(
     )
 
     inventory: publication.Inventory = {}
-    with log.timing(logger, "Write to Disk"), otel.span("reflex.compile.write"):
-        if cache_on:
-            publication.publish(output_mapping, inventory)
-        else:
-            for output_path, code in output_mapping.items():
-                utils.write_file(output_path, code)
+    with utils.sitemap_outputs(config.plugins):
+        with (
+            log.timing(logger, "Write to Disk"),
+            otel.span("reflex.compile.write"),
+        ):
+            if cache_on:
+                publication.publish(output_mapping, inventory)
+            else:
+                for output_path, code in output_mapping.items():
+                    utils.write_file(output_path, code)
+        _run_post_frontend_compile(app)
 
-    _run_post_frontend_compile(app)
     if cache_on:
         disk_cache.write_manifest(
             compile_ctx,

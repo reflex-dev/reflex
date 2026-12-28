@@ -11,7 +11,7 @@ import operator
 import os
 import tempfile
 import traceback
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
@@ -1214,6 +1214,7 @@ def resolve_path_of_web_dir(path: str | Path) -> Path:
 
 _MEMO_MANIFEST_FILENAME = ".memo-manifest.json"
 _ASSET_MANIFEST_FILENAME = ".asset-manifest.json"
+_SITEMAP_MANIFEST_FILENAME = ".sitemap-manifest.json"
 
 
 def _read_file_manifest(manifest_path: Path) -> dict[str, str | None]:
@@ -1321,6 +1322,59 @@ def _prune_stale_files(
                 except OSError:
                     break
                 parent = parent.parent
+
+
+@contextlib.contextmanager
+def sitemap_outputs(plugins: Iterable[object]) -> Iterator[None]:
+    """Prune obsolete sitemap files before writing and record the written ones.
+
+    Run the plugins' ``post_frontend_compile`` hooks inside, so a sitemap they
+    rewrite is recorded as rewritten and not taken for a user's edit later.
+
+    The files are recorded even when writing fails, so a later compile that
+    moves the sitemap still prunes what this one wrote. Recording them is then
+    best effort, so the compile's own error is the one raised.
+
+    Args:
+        plugins: Plugins contributing to this frontend build.
+
+    Yields:
+        Control to the compiler while it writes the output files and runs the hooks.
+    """
+    from reflex_base.plugins.sitemap import SitemapPlugin
+
+    web_dir = get_web_dir()
+    public = web_dir / constants.Dirs.PUBLIC
+    manifest = web_dir / _SITEMAP_MANIFEST_FILENAME
+    current = {
+        name
+        for plugin in plugins
+        if isinstance(plugin, SitemapPlugin)
+        for name in (plugin.path, plugin.index_path)
+        if name is not None
+    }
+    previous = _read_file_manifest(manifest)
+    _prune_stale_files(public, previous.keys() - current, fingerprints=previous)
+
+    def record() -> None:
+        """Write the fingerprints of the configured sitemap files on disk."""
+        if current or previous:
+            _write_file_manifest(
+                manifest,
+                {
+                    name: _asset_file_fingerprint(public / name)
+                    for name in current
+                    if (public / name).is_file()
+                },
+            )
+
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(OSError):
+            record()
+        raise
+    record()
 
 
 def _sync_app_assets(root: Path | None = None) -> None:

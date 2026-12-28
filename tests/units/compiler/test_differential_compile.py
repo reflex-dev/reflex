@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from reflex.compiler import disk_cache, rebuild
+from reflex.compiler import utils as compiler_utils
 from tests.compiler_project import compiler_project, write_input
 
 _APP = """\
@@ -43,8 +44,12 @@ app.add_page(about, route="/about")
 """
 
 
+# The incremental cache itself, and the sitemap's modification times.
+_BOOKKEEPING = {disk_cache._MANIFEST_FILE, compiler_utils._SITEMAP_MANIFEST_FILENAME}
+
+
 def _outputs(web: Path) -> dict[Path, bytes]:
-    """Return every generated artifact except the incremental cache itself.
+    """Return every generated artifact except the compiler's bookkeeping.
 
     Args:
         web: Build output directory.
@@ -55,7 +60,7 @@ def _outputs(web: Path) -> dict[Path, bytes]:
     return {
         path.relative_to(web): path.read_bytes()
         for path in web.rglob("*")
-        if path.is_file() and path.name != disk_cache._MANIFEST_FILE
+        if path.is_file() and path.name not in _BOOKKEEPING
     }
 
 
