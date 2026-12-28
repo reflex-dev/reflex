@@ -564,12 +564,14 @@ async def test_sentinel_pool_check_counts_other_lookups(
     await pool.disconnect()
 
 
-async def test_sentinel_pool_releases_a_command_waiting_on_an_old_master(
+async def test_sentinel_pool_closes_a_connection_waiting_on_an_old_master(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A command waiting on an old master is failed over once the Sentinels name a new one.
+    """A connection a command waits on with an old master is closed once the Sentinels name a new one.
 
     No other connection is taken meanwhile, as with the health check client.
+    The command's retry on the new master is the client's, which
+    tests/redis_ha/test_sentinel_failover.py covers with a paused master.
     """
     monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0.01)
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
