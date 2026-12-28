@@ -2185,6 +2185,137 @@ async def test_uncached_computed_var_unkeyable_value_always_sent():
         cs._clean()
 
 
+async def test_uncached_computed_var_dict_key_order_sent():
+    """Reordering keys changes the order rendered by foreach."""
+
+    class DictOrderState(BaseState):
+        flip: bool = False
+
+        @rx.var(cache=False)
+        def mapping(self) -> dict[str, int]:
+            return {"b": 2, "a": 1} if self.flip else {"a": 1, "b": 2}
+
+    dos = DictOrderState()
+    delta = await dos._get_resolved_delta()
+    assert delta[dos.get_name()]["mapping" + FIELD_MARKER] == {"a": 1, "b": 2}
+    dos._clean()
+
+    dos.flip = True
+    dos._clean()
+    delta = await dos._get_resolved_delta()
+    assert list(delta[dos.get_name()]["mapping" + FIELD_MARKER].items()) == [
+        ("b", 2),
+        ("a", 1),
+    ]
+
+
+async def test_uncached_computed_var_mixed_key_dict_deduped():
+    """Dicts with mixed key types still dedupe."""
+
+    class MixedKeyDictState(BaseState):
+        @rx.var(cache=False)
+        def mapping(self) -> dict[Any, Any]:
+            return {1: "one", "two": "two"}
+
+    mks = MixedKeyDictState()
+    delta = await mks._get_resolved_delta()
+    assert delta[mks.get_name()]["mapping" + FIELD_MARKER] == {1: "one", "two": "two"}
+    mks._clean()
+    assert await mks._get_resolved_delta() == {}
+
+
+@pytest.mark.usefixtures("app")
+@pytest.mark.parametrize("with_load", [False, True])
+async def test_hydration_corrects_snapshot_to_previous_value(
+    with_load: bool, attached_mock_event_context: EventContext, emitted_deltas: list
+):
+    """A correction can match the previous delivery but differ from the snapshot.
+
+    Args:
+        with_load: Whether to run the combined hydration and load handler.
+        attached_mock_event_context: The receiving client.
+        emitted_deltas: Deltas delivered during hydration.
+    """
+    readings = iter([1, 2, 1, 1])
+
+    class ReadingState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def reading(self) -> int:
+            return next(readings)
+
+    state = ReadingState()
+    name, key = state.get_full_name(), "reading" + FIELD_MARKER
+    assert (await state._get_resolved_delta())[name][key] == 1
+    state._clean()
+    if with_load:
+        await State.hydrate_and_load.fn(state, None, None)  # pyright: ignore[reportArgumentType]
+    else:
+        await State.hydrate.fn(state)  # pyright: ignore[reportArgumentType]
+    state._clean()
+    assert emitted_deltas[0][0] == attached_mock_event_context.token
+    assert emitted_deltas[0][1][name][key] == 1
+    assert await state._get_resolved_delta() == {}
+
+
+async def test_uncached_computed_var_recorded_on_hydrate(
+    attached_mock_event_context: EventContext,
+    emitted_deltas: list,
+):
+    """Hydration records uncached values so the next delta omits them.
+
+    Args:
+        attached_mock_event_context: An active session for the test client.
+        emitted_deltas: Deltas captured by the event context.
+    """
+
+    class HydrateUncachedState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def steady(self) -> int:
+            return 42
+
+    s = HydrateUncachedState()
+    expected = s.dict()
+    assert expected[s.get_full_name()]["steady" + FIELD_MARKER] == 42
+    await State.hydrate.fn(s)  # pyright: ignore[reportArgumentType]
+    assert emitted_deltas == [(attached_mock_event_context.token, expected)]
+    assert await s._get_resolved_delta() == {}
+
+
+async def test_failed_hydration_leaves_uncached_values_owed(
+    attached_mock_event_context: EventContext,
+):
+    """An emission failure must not suppress the next update.
+
+    Args:
+        attached_mock_event_context: The active client context.
+    """
+
+    class RetryState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def steady(self) -> int:
+            return 42
+
+    state = RetryState()
+    with (
+        dataclasses.replace(
+            attached_mock_event_context,
+            emit_delta_impl=AsyncMock(side_effect=ConnectionError),
+        ),
+        pytest.raises(ConnectionError),
+    ):
+        await State.hydrate.fn(state)  # pyright: ignore[reportArgumentType]
+    state._clean()
+    assert await state._get_resolved_delta() == {
+        state.get_full_name(): {"steady" + FIELD_MARKER: 42}
+    }
+
+
 async def test_uncached_async_computed_var_unchanged_omitted_from_delta():
     """An unchanged async uncached var is dropped from the resolved delta."""
 
