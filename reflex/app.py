@@ -67,6 +67,7 @@ from reflex_base.event.processor.browser_calls import (
     PageId,
     RequestId,
 )
+from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import (
     SHARED_TOKEN_PREFIX,
@@ -118,6 +119,7 @@ from reflex.compiler.compiler import readable_name_from_component
 from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import RouterData, SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
+from reflex.istate.manager.memory import StateManagerMemory
 from reflex.route import (
     extract_route_params,
     get_route_args,
@@ -2484,10 +2486,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     None if session_token is dataclasses.MISSING else session_token,
                     token.ident,
                 )
-                modify_state = self.state_manager.modify_state_with_links
+                state_manager = self.state_manager
+                modify_state = state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                state_manager = forked_context.state_manager
                 modify_state = forked_context.modify_state
             # Get exclusive access to the state.
             async with modify_state(
@@ -2497,7 +2501,9 @@ class App(MiddlewareMixin, LifespanMixin):
                 yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
-                if delta:
+                # A server-side render modifies states of its own manager, which
+                # are not the ones the clients of those tokens show.
+                if delta and state_manager is self._state_manager:
                     # When the frontend vars are modified emit the delta to the frontend.
                     await self.event_namespace.emit_update(
                         update=StateUpdate(delta=delta),
@@ -2649,57 +2655,117 @@ async def health(_request: Request) -> JSONResponse:
     return JSONResponse(content=health_status, status_code=status_code)
 
 
-async def _run_ssr_on_load(
+def _ssr_render_context(
     app: App,
-    state: BaseState,
-    router_data: dict[str, Any],
     session: SessionToken,
-    path: str,
-) -> None:
-    """Run on_load events and the backend events they chain on the ephemeral SSR state.
+    router_data: dict[str, Any],
+    events: deque[Event],
+) -> EventContext:
+    """Build the event context an SSR render runs in.
 
-    As in the live session, each event passes through the app's middleware and
-    runs in an event context holding the state, so a handler can await another.
-    Frontend events and background tasks are left to the browser's live session.
+    It is cut off from the app's clients: its state manager starts out empty,
+    its session authorizes only the render's own token, and nothing in it sends
+    to a browser or queues on the app's event processor.
 
     Args:
-        app: The app whose page is rendered.
-        state: The ephemeral root state instance.
+        app: The app, whose middleware the events pass through.
+        session: The session of the render, owning the client token in router_data.
         router_data: The router data of the rendered page.
-        session: The request's session, owning the client token in router_data.
-        path: The URL path (for error logging).
+        events: The events to run, to which the ones that handlers chain are added.
+
+    Returns:
+        The event context.
     """
-    queue = deque(Event.from_event_type(app.get_load_events(path)))
+    client_token = router_data[constants.RouteVar.CLIENT_TOKEN]
 
-    async def enqueue(token: str, *events: Event) -> tuple[()]:  # noqa: RUF029
-        queue.extend(events)
-        return ()
+    async def enqueue(token: str, *chained: Event) -> list[EventFuture]:  # noqa: RUF029
+        """Add chained events to the ones the render runs.
 
-    ctx = EventContext(
-        token=router_data[constants.RouteVar.CLIENT_TOKEN],
+        An event for another client is dropped, and so is one that a task
+        outliving the render enqueues.
+
+        Args:
+            token: The client token the events are for.
+            chained: The chained events.
+
+        Returns:
+            A cancelled future per event, as for any dropped event: a handler
+            holding the state lock cannot wait for the events it chains.
+        """
+        if token == client_token:
+            events.extend(chained)
+        futures = [EventFuture(txid=EventContext.get().txid) for _ in chained]
+        for future in futures:
+            future.cancel()
+        return futures
+
+    return EventContext(
+        token=client_token,
         session_token=session,
-        state_manager=app.state_manager,
+        # Expired from the start, a state is purged as soon as it is unlocked.
+        state_manager=StateManagerMemory(token_expiration=0),
         enqueue_impl=enqueue,
         middleware=app,
         router_data=router_data,
     )
-    ctx.state_locks.hold(ctx.token, state, asyncio.current_task())
-    with ctx:
-        while queue:
-            event = queue.popleft()
-            try:
-                *substate_path, name = event.name.split(".")
-                substate = state.get_substate(substate_path)
-                handler = substate.event_handlers[name]
-                if handler.is_background or await _process_middleware(
-                    ctx, state, event
-                ):
-                    continue
-                await process_event(handler, event.payload, substate, root_state=state)
-            except Exception:
-                logger.warning(
-                    f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
-                )
+
+
+async def _run_ssr_on_load_event(
+    ctx: EventContext, state: BaseState, event: Event
+) -> None:
+    """Run a single on_load event on the state of an SSR render.
+
+    The event runs like in the event processor. Background tasks are left to the
+    browser's live session, as are the frontend events that handlers chain,
+    which the context drops.
+
+    Args:
+        ctx: The event context of the render, holding the lock on the state.
+        state: The root state of the render.
+        event: The on_load event (``event.name`` is the dotted handler).
+    """
+    *substate_path, name = event.name.split(".")
+    substate = state.get_substate(substate_path)
+    handler = substate.event_handlers[name]
+    if handler.is_background or await _process_middleware(ctx, state, event):
+        return
+    try:
+        await process_event(handler, event.payload, substate, root_state=state)
+    finally:
+        # Tasks the handler started may still be changing the state.
+        await ctx._finish_inline_tasks()
+
+
+async def _run_ssr_on_load(
+    ctx: EventContext, state: BaseState, events: deque[Event], path: str
+) -> None:
+    """Run the page's on_load events and the backend events they chain.
+
+    A handler that fails is logged, and the remaining ones still run.
+
+    Args:
+        ctx: The event context of the render, holding the lock on the state.
+        state: The root state of the render.
+        events: The on_load events, to which the context adds the chained ones.
+        path: The URL path (for error logging).
+
+    Raises:
+        CancelledError: If the request was cancelled.
+    """
+    while events:
+        try:
+            await _run_ssr_on_load_event(ctx, state, events.popleft())
+        except (Exception, asyncio.CancelledError) as error:
+            # Awaiting an event the context dropped cancels the handler alone.
+            if (
+                isinstance(error, asyncio.CancelledError)
+                and (task := asyncio.current_task()) is not None
+                and task.cancelling()
+            ):
+                raise
+            logger.warning(
+                f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
+            )
 
 
 # The headers a render keeps: ones a browser sets itself, which any caller could
@@ -2749,11 +2815,6 @@ def ssr_data(app: App):
                 media_type="application/json",
             )
 
-        # Create an ephemeral state instance (no persistent session).
-        # Use State (root) rather than app._state which may be a subclass
-        # with inherited vars that can't be set without a parent.
-        state = State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
-
         # The router and router data take the path relative to frontend_path,
         # as the client sends it; the loader only runs below that basename.
         page_path = path.removeprefix(get_config().frontend_path.rstrip("/")) or "/"
@@ -2765,10 +2826,11 @@ def ssr_data(app: App):
         # e.g. route="blog/[slug]", path="/blog/hello-world" => {"slug": "hello-world"}
         params = extract_route_params(page_path, resolved_route)
 
-        # A new session owning only its own client token, as a new tab gets, so
-        # the page's on_load handlers reach no other client's state.
+        # A new session owning only its own client token, as a new tab gets,
+        # which no client and no other render shares.
         sessions = app._session_token_manager
         session = sessions.create()
+        token = sessions.create_client_token(session)
 
         # Build router_data dict (same structure as process() uses).
         router_data = {
@@ -2779,7 +2841,7 @@ def ssr_data(app: App):
                 **dict(urllib.parse.parse_qsl(search, keep_blank_values=True)),
                 **params,
             },
-            constants.RouteVar.CLIENT_TOKEN: sessions.create_client_token(session),
+            constants.RouteVar.CLIENT_TOKEN: token,
             constants.RouteVar.SESSION_ID: "__ssr__",
             constants.RouteVar.HEADERS: {
                 "origin": headers.get(
@@ -2791,17 +2853,25 @@ def ssr_data(app: App):
         }
         router_data[constants.RouteVar.QUERY] = format.format_query_params(router_data)
 
-        # Set router data on the state — this triggers DynamicRouteVar recomputation.
-        state.router_data = router_data
-        state.router = RouterData.from_router_data(router_data)
+        events = deque(Event.from_event_type(app.get_load_events(path)))
+        ctx = _ssr_render_context(app, session, router_data, events)
 
-        await _run_ssr_on_load(app, state, router_data, session, path)
+        # Shared, so the tasks an on_load handler starts and awaits can enter the
+        # state. Root State rather than app._state, which may be a subclass.
+        async with ctx.modify_state(
+            BaseStateToken(ident=token, cls=State), shared=True
+        ) as state:
+            # Set router data on the state — this triggers DynamicRouteVar recomputation.
+            state.router_data = router_data
+            state.router = RouterData.from_router_data(router_data)
 
-        # Serialize the full state tree for the frontend, async vars awaited.
-        full_state = await _resolve_delta(state.dict())
+            await _run_ssr_on_load(ctx, state, events, path)
 
-        # Use Reflex's json serializer to handle custom types (RouterData, etc.)
-        json_str = format.json_dumps({"state": full_state})
+            # Serialize the full state tree for the frontend, async vars awaited.
+            full_state = await _resolve_delta(state.dict())
+
+            # Use Reflex's json serializer to handle custom types (RouterData, etc.)
+            json_str = format.json_dumps({"state": full_state})
 
         return Response(
             content=json_str,
