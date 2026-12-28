@@ -21,6 +21,9 @@ const readSource = (relative) =>
   );
 const realModules = {
   "$/utils/event_results": await readSource("utils/event_results.js"),
+  "$/utils/helpers/leaving_page": await readSource(
+    "utils/helpers/leaving_page.js",
+  ),
   "$/utils/helpers/message_size": await readSource(
     "utils/helpers/message_size.js",
   ),

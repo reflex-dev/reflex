@@ -32,6 +32,12 @@ import {
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
 import {
+  endHold,
+  eventAdded,
+  startHold,
+  watchInput,
+} from "$/utils/helpers/leaving_page";
+import {
   EVENT_TOO_LARGE,
   frameSize,
   limitEventSize,
@@ -78,11 +84,6 @@ const STATE_MISMATCH_WINDOW_EVENT = "reflex:state-mismatch";
 const ERROR_TYPE_DISPATCH_MISSING = "dispatch_function_missing";
 const ERROR_TYPE_STATE_UPDATE = "state_update_processing_error";
 const ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
-
-// How long a page waits after beforeunload before it takes itself as staying
-// when nothing else shows it: the document a navigation leaves lives until the
-// next one commits, and a reconnect meanwhile hydrates the route being left.
-const UNLOAD_HOLD_MS = 10000;
 
 // These hostnames indicate that the backend and frontend are reachable via the same domain.
 // They are compared with URL.hostname, which gives an IPv6 address in brackets
@@ -1856,16 +1857,11 @@ export const connect = async (
   };
   // Set up a reconnect helper function
   socket.current.reconnect = async () => {
-    if (socket.current?.leavingPage) {
-      // An event asked for it that may only be queued after the hold, if it
-      // is debounced.
-      connectAfterHold = true;
-      return;
-    }
     if (
       socket.current &&
       !socket.current.connected &&
       !socket.current.wait_connect &&
+      !socket.current.leavingPage &&
       !hydrateTooLarge
     ) {
       socket.current.wait_connect = true;
@@ -1874,8 +1870,8 @@ export const connect = async (
       window.addEventListener("beforeunload", disconnectTrigger);
       const current = socket.current;
       const start = () => {
-        // A request queued before beforeunload can be granted after an
-        // attempt made once the page stayed has already connected.
+        // A request queued before the hold of a page being left can be granted
+        // after an attempt made once the hold ended has already connected.
         if (
           socket.current !== current ||
           current.leavingPage ||
@@ -1929,10 +1925,9 @@ export const connect = async (
       return;
     }
     if (document.visibilityState === "visible") {
-      // Shown again: the navigation beforeunload disconnected for did not
-      // leave the page (a download, a 204), or the page is back from the
-      // bfcache.
-      endUnloadHold();
+      // Shown again: the navigation that started a hold did not leave the page
+      // (a download, a 204), or the page is back from the bfcache.
+      endHold(socket.current);
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -1943,82 +1938,24 @@ export const connect = async (
     }
   }
 
-  let unloadHoldTimer;
-  // Whether the page was connecting when the hold began, or asked to since.
-  let connectAfterHold = false;
-  // Whether a press began during the hold.
-  let pressed = false;
-  const HOLD_INPUT = ["pointerdown", "click", "keydown", "drop"];
-
-  function endUnloadHold() {
-    window.clearTimeout(unloadHoldTimer);
-    connectAfterHold = false;
-    socket.current.leavingPage = false;
-    for (const type of HOLD_INPUT) {
-      window.removeEventListener(type, onHoldInput, true);
-    }
-  }
-
-  // New input after beforeunload: the navigation kept the page (a download, a
-  // 204, a beforeunload prompt the user declined). The rest of the input that
-  // navigated is not new: the repeats of a held key, the later clicks of a
-  // double-click, or the click of a press that navigated by itself. The click
-  // ends the hold rather than its press, because only the click has a count,
-  // and because one that navigates again does so before a connection opens.
-  function onHoldInput(event) {
-    if (event.type === "pointerdown") {
-      pressed = true;
-      return;
-    }
-    if (
-      event.repeat ||
-      (event.type === "click" && (!pressed || event.detail > 1))
-    ) {
-      return;
-    }
-    endUnloadHold();
-    void socket.current.reconnect();
-  }
-
-  function onHoldTimeout() {
-    // As after any deliberate disconnect, only an event reconnects a page
-    // that was connected.
-    const reconnect = connectAfterHold || isStateful();
-    endUnloadHold();
-    if (reconnect) {
-      void socket.current.reconnect();
-    }
-  }
-
   // Registered while the socket is connected or attempting to connect, and kept
   // by the disconnect here, so that another navigation starts the hold again.
   const disconnectTrigger = (event) => {
     if (!socket.current) {
       return;
     }
-    // The page lives until the next one commits, and its intervals and
-    // effects still add events. Reconnecting for them would hydrate the
-    // route being left and run its on_load handlers again, as would an
-    // attempt in progress, waiting for the session lock or for its retry,
-    // so they wait until the page shows that the navigation kept it.
-    socket.current.leavingPage = true;
-    pressed = false;
-    for (const type of HOLD_INPUT) {
-      window.addEventListener(type, onHoldInput, true);
-    }
-    window.clearTimeout(unloadHoldTimer);
-    // The prompt a beforeunload listener can ask for stops the page's timers
-    // until it is answered, and then runs those that are due. The hold is
-    // timed from a task of its own, which runs after the answer.
-    unloadHoldTimer = window.setTimeout(() => {
-      unloadHoldTimer = window.setTimeout(onHoldTimeout, UNLOAD_HOLD_MS);
-    });
-    // Disconnecting ends an initial session exchange, and the events it holds,
-    // frontend-only ones included, wait for the exchange of the next connection.
-    connectAfterHold ||=
+    // The page's intervals and effects still add events until the next page
+    // commits, and an attempt in progress, waiting for the session lock or for
+    // its retry, would connect as well. An initial session exchange ends with
+    // the connection, and the events it holds, frontend-only ones included,
+    // wait for the exchange of the next one.
+    startHold(
+      socket.current,
+      isStateful,
       socket.current.wait_connect ||
-      retry_timer !== undefined ||
-      Boolean(socket.current.waitingForInitialSession);
+        retry_timer !== undefined ||
+        Boolean(socket.current.waitingForInitialSession),
+    );
     if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
       socket.current.disconnect();
@@ -2354,7 +2291,6 @@ export const connect = async (
   // and the window, so they would otherwise outlive the socket and everything
   // they close over.
   socket.current.stopWatchingVisibility = () => {
-    endUnloadHold();
     document.removeEventListener("visibilitychange", checkVisibility);
     window.removeEventListener("beforeunload", disconnectTrigger);
     window.removeEventListener("pagehide", pagehideHandler);
@@ -2696,6 +2632,7 @@ export const useEventLoop = (
     );
 
     if (!event_actions?.temporal) {
+      eventAdded(socket.current, args, _events.some(isStatefulEvent));
       // Reconnect socket if needed for non-temporal events.
       void ensureSocketConnected();
     }
@@ -2763,6 +2700,7 @@ export const useEventLoop = (
 
   // Handle socket connect/disconnect.
   useEffect(() => {
+    const stopWatchingInput = watchInput();
     // Initialize the websocket connection.
     mounted.current = true;
     void ensureSocketConnected();
@@ -2770,10 +2708,12 @@ export const useEventLoop = (
     // Cleanup function.
     return () => {
       mounted.current = false;
+      stopWatchingInput();
       if (socket.current) {
         socket.current.releaseSessionBootstrap?.();
         socket.current.disconnect();
         socket.current.off();
+        endHold(socket.current);
         socket.current.stopWatchingVisibility();
         socket.current = null;
       }
