@@ -273,26 +273,30 @@ def _iter_form_controls(
 
 
 def _form_fills_field(
-    name: str, field_types: dict[str, Any], form_keys: set[str]
+    name: str, field_types: dict[str, Any], form_keys: dict[str, bool]
 ) -> bool:
     """Check whether a form's static field names fill a TypedDict field.
 
     Args:
         name: The TypedDict field.
         field_types: The TypedDict's field types.
-        form_keys: The form's static field names.
+        form_keys: Each static name and whether any control can submit it.
 
     Returns:
-        Whether a field of that name is submitted or, for a list field, one
-        named ``name[]``, unless the TypedDict declares ``name[]`` itself.
+        Whether a control supplies the key or the backend supplies a default
+        for a declared list or boolean whose controls submit nothing.
     """
-    if name in form_keys:
+    if form_keys.get(name):
         return True
-    bracketed = f"{name}[]"
-    if bracketed not in form_keys or bracketed in field_types:
-        return False
     field_type = value_inside_optional(field_types[name])
-    return (get_origin(field_type) or field_type) is list
+    if field_type is bool:
+        return name in form_keys
+    if (get_origin(field_type) or field_type) is not list:
+        return False
+    bracketed = f"{name}[]"
+    return name in form_keys or (
+        bracketed in form_keys and bracketed not in field_types
+    )
 
 
 def _format_field_list(fields: tuple[str, ...]) -> str:
@@ -487,21 +491,27 @@ class Form(BaseHTML):
             })
         return render_tag
 
-    def _get_static_form_field_names(self) -> tuple[set[str], bool]:
-        """Collect statically known form-data keys and whether any are dynamic.
+    def _get_static_form_field_names(self) -> tuple[dict[str, bool], bool]:
+        """Collect named controls and whether each key can be submitted.
 
         Returns:
-            The known field names and whether any names are dynamic.
+            Each static name and its submission eligibility, plus whether
+            a control can submit under a dynamic name.
         """
-        form_keys: set[str] = set()
+        form_keys: dict[str, bool] = {}
         has_dynamic_names = False
-
-        for _, name in _iter_form_controls(self):
+        for control, name in _iter_form_controls(self):
             name = _resolve_static_string(name)
-            if name is _DYNAMIC_FORM_FIELD:
+            if not name:
+                continue
+            if not _can_submit_value(control):
+                # Keep the name for boolean and list defaults.
+                if isinstance(name, str):
+                    form_keys.setdefault(name, False)
+            elif name is _DYNAMIC_FORM_FIELD:
                 has_dynamic_names = True
             elif isinstance(name, str):
-                form_keys.add(name)
+                form_keys[name] = True
 
         return form_keys, has_dynamic_names
 
