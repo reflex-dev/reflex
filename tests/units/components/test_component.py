@@ -2522,6 +2522,18 @@ def test_special_props(component_kwargs, exp_custom_attrs, exp_style):
             assert getattr(component, prop)._var_value == component_kwargs[prop]
 
 
+def test_special_props_do_not_change_the_given_custom_attrs():
+    """A custom_attrs dict can be reused for another component."""
+    custom_attrs = {"data-section": "nav"}
+
+    first = rx.el.a(custom_attrs=custom_attrs, aria_label="First")
+    second = rx.el.a(custom_attrs=custom_attrs)
+
+    assert first.custom_attrs == {"data-section": "nav", "aria-label": "First"}
+    assert second.custom_attrs == {"data-section": "nav"}
+    assert custom_attrs == {"data-section": "nav"}
+
+
 def test_custom_attrs_render_data_and_aria_names_verbatim():
     """Test that data-* and aria-* names with an underscore render as they are."""
     component = rx.el.a(custom_attrs={"data-url_code": "en", "aria-x_y": "z"})

@@ -1042,10 +1042,13 @@ class Component(BaseComponent, ABC):
             if key not in fields and SpecialAttributes.is_special(key)
         ]
         if special_attributes:
-            custom_attrs = kwargs.setdefault("custom_attrs", {})
-            custom_attrs.update({
-                format.to_kebab_case(key): kwargs.pop(key) for key in special_attributes
-            })
+            kwargs["custom_attrs"] = {
+                **kwargs.get("custom_attrs", {}),
+                **{
+                    format.to_kebab_case(key): kwargs.pop(key)
+                    for key in special_attributes
+                },
+            }
 
         # Add style props to the component.
         style = kwargs.get("style", {})
