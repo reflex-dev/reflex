@@ -656,12 +656,18 @@ def format_dataframe_values(df: _serializer_types.DataFrame) -> list[list[Any]]:
     """
     # pandas is already loaded when a DataFrame exists. Its NA marker has no JSON form, so send null.
     na = sys.modules["pandas"].NA
+    values = df.to_numpy()
+    if values.dtype.str.endswith("[ns]"):
+        # Only dates, or only durations: tolist() returns nanosecond ones as
+        # integers, and Python's own types at microsecond precision. Coarser
+        # units already convert, and can overflow microseconds.
+        values = values.astype(f"{values.dtype.kind}8[us]")
     return [
         [
             str(d) if isinstance(d, (list, tuple)) else None if d is na else d
             for d in data
         ]
-        for data in list(df.to_numpy().tolist())
+        for data in values.tolist()
     ]
 
 
