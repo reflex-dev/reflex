@@ -194,7 +194,7 @@ def _sdk_version_module(version: str) -> ModuleType:
         The module.
     """
     module = ModuleType("opentelemetry.sdk.version")
-    module.__version__ = version  # pyright: ignore[reportAttributeAccessIssue]
+    module.__version__ = version  # ty:ignore[missing-attribute]
     return module
 
 

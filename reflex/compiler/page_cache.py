@@ -33,11 +33,11 @@ import sys
 import threading
 import time
 import tokenize
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from reflex_base import constants
 from reflex_base.environment import environment
@@ -50,6 +50,8 @@ from reflex.compiler.queries import fingerprint
 if TYPE_CHECKING:
     from reflex_base.components.component import BaseComponent
     from reflex_base.plugins import PageContext
+
+_T = TypeVar("_T")
 
 #: Metadata used for file fingerprints, parsed sources and watcher snapshots.
 StatKey = tuple[int, int, int, int]
@@ -444,7 +446,7 @@ def _record_read(path: object) -> None:
         return
     with _suspend_tracking():
         try:
-            logical = Path(path).absolute()  # type: ignore[arg-type]
+            logical = Path(path).absolute()  # ty:ignore[invalid-argument-type]
             resolved = logical.resolve()
         except (OSError, TypeError, ValueError):
             return
@@ -520,7 +522,7 @@ def _recordable_module_file(file: object) -> str | None:
 
     with _suspend_tracking():
         try:
-            path = Path(file).absolute()  # type: ignore[arg-type]
+            path = Path(file).absolute()  # ty:ignore[invalid-argument-type]
         except (OSError, TypeError, ValueError):
             return None
 
@@ -693,11 +695,11 @@ def _install_config_hook() -> None:
             _observe("config:" + name, observations.setting(value))
         return value
 
-    Config.__getattribute__ = recording_getattribute
+    Config.__getattribute__ = recording_getattribute  # ty:ignore[invalid-assignment]
 
 
 @contextlib.contextmanager
-def record_settings() -> Iterator[dict[str, str]]:
+def record_settings() -> Generator[dict[str, str], None, None]:
     """Observe Reflex environment settings and config fields read in the block.
 
     Files and imports are not recorded, and a page evaluated in the block
@@ -891,7 +893,7 @@ def _install_read_hooks() -> None:
     # which bound ``builtins.open`` when it was imported.
     def tokenize_open(filename: object):
         _record_read(filename)
-        return orig_tokenize_open(filename)  # type: ignore[arg-type]
+        return orig_tokenize_open(filename)  # ty:ignore[invalid-argument-type]
 
     def import_(
         name: str,
@@ -1807,7 +1809,7 @@ class FileValidator:
         return not any(self.changed(path) for path in paths)
 
 
-def _subclasses(root_cls: type) -> list[type]:
+def _subclasses(root_cls: type[_T]) -> list[type[_T]]:
     """List a class and every subclass below it.
 
     Args:
@@ -1816,8 +1818,8 @@ def _subclasses(root_cls: type) -> list[type]:
     Returns:
         The classes, each once.
     """
-    seen: set[type] = set()
-    out: list[type] = []
+    seen: set[type[_T]] = set()
+    out: list[type[_T]] = []
     stack = [root_cls]
     while stack:
         cls = stack.pop()

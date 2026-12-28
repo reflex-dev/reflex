@@ -55,7 +55,7 @@ class WidgetState(rx.State):
         self.clicks = 0
 
 
-@rx.dynamic
+@rx.dynamic  # ty:ignore[deprecated]
 def shape_badge(state: WidgetState) -> rx.Component:
     """Build a component on the server from the state, with rx.dynamic.
 

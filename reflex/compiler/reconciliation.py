@@ -113,7 +113,7 @@ def memo_state_entries(
             continue
         if source_module is None or (path := memo_output_path(source_module)) is None:
             continue
-        entry = state.get(path)
+        entry: MemoRecord | None = state.get(path)
         if entry is None:
             module_file = _module_source_file(source_module)
             if module_file is None:
@@ -124,12 +124,13 @@ def memo_state_entries(
                 if dep_entry is not None:
                     files[dep] = dep_entry
                     deps.append(dep)
-            entry = state[path] = {
+            entry = {
                 "import_defs": [],
                 "root_defs": [],
                 "route_defs": {},
                 "deps": deps,
             }
+            state[path] = entry
         if owner is not None:
             keys = entry["route_defs"].setdefault(owner, [])
         elif root_memos and (name, source_module) in root_memos:

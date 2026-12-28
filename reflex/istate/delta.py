@@ -3,6 +3,6 @@
 import sys
 
 from reflex_base.state import delta
-from reflex_base.state.delta import *  # pyright: ignore[reportWildcardImportFromLibrary]
+from reflex_base.state.delta import *
 
-sys.modules[__name__] = delta  # pyright: ignore[reportArgumentType]
+sys.modules[__name__] = delta

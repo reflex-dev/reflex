@@ -54,7 +54,7 @@ def upload() -> rx.Component:
                 rx.button(
                     "Upload",
                     on_click=UploadState.handle_upload(
-                        rx.upload_files(  # pyright: ignore[reportArgumentType]
+                        rx.upload_files(
                             upload_id=UPLOAD_ID,
                             on_upload_progress=UploadState.on_progress,
                         )

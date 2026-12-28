@@ -148,7 +148,7 @@ async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(m
         "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
     )
     mixin = LifespanMixin()
-    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+    mixin.state_manager = mocker.Mock(  # ty:ignore[missing-attribute]
         close=mocker.AsyncMock(side_effect=OSError("disk full"))
     )
 
@@ -171,7 +171,7 @@ async def test_lifespan_shutdown_reports_state_manager_error_over_redis_error(
         side_effect=redis_error,
     )
     mixin = LifespanMixin()
-    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+    mixin.state_manager = mocker.Mock(  # ty:ignore[missing-attribute]
         close=mocker.AsyncMock(side_effect=OSError("disk full"))
     )
 
@@ -195,7 +195,7 @@ async def test_lifespan_shutdown_raises_health_redis_error(mocker):
         side_effect=ConnectionError("redis gone"),
     )
     mixin = LifespanMixin()
-    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock())  # pyright: ignore[reportAttributeAccessIssue]
+    mixin.state_manager = mocker.Mock(close=mocker.AsyncMock())  # ty:ignore[missing-attribute]
 
     with pytest.raises(ConnectionError, match=r"^redis gone$"):
         async with mixin._run_lifespan_tasks(Starlette()):

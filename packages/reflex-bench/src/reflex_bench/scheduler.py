@@ -32,12 +32,12 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from packaging.version import InvalidVersion, Version
 
@@ -66,7 +66,11 @@ Event = dict[str, Any]
 _T = TypeVar("_T")
 
 
-def utc_now(timespec: str = "milliseconds") -> str:
+def utc_now(
+    timespec: Literal[
+        "auto", "hours", "minutes", "seconds", "milliseconds", "microseconds"
+    ] = "milliseconds",
+) -> str:
     """Return the current UTC time in ISO 8601 with a ``Z`` suffix.
 
     Args:
@@ -906,7 +910,7 @@ class Scheduler:
     @contextlib.contextmanager
     def open(
         self, planned: Planned, entry: BenchmarkDoc, *, arm: str = "A"
-    ) -> Iterator[Session]:
+    ) -> Generator[Session, None, None]:
         """Set up an instance and hold it open for :meth:`Session.sample_once`.
 
         Several sessions can be open at once, e.g. one per arm to interleave

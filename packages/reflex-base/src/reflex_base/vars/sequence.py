@@ -59,7 +59,7 @@ from .number import (
 if TYPE_CHECKING:
     from typing_extensions import deprecated
 
-    from .base import DATACLASS_TYPE, SQLA_TYPE
+    from .base import BASE_MODEL_TYPE, DATACLASS_TYPE, SQLA_TYPE
     from .function import FunctionVar
     from .object import ObjectVar
 
@@ -128,9 +128,9 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         Returns:
             The reversed array.
         """
-        return array_reverse_operation(self._or_empty())
+        return array_reverse_operation(self._or_empty())  # ty:ignore[invalid-explicit-return]
 
-    def __add__(self, other: ArrayVar[ARRAY_VAR_TYPE]) -> ArrayVar[ARRAY_VAR_TYPE]:
+    def __add__(self, other: ArrayVar[ARRAY_VAR_TYPE]) -> ArrayVar[ARRAY_VAR_TYPE]:  # ty:ignore[invalid-generic-class]
         """Concatenate two arrays.
 
         Parameters:
@@ -146,7 +146,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
                 return other.__radd__(self)
             raise_unsupported_operand_types("+", (type(self), type(other)))
 
-        return array_concat_operation(self._or_empty(), other._or_empty())
+        return array_concat_operation(self._or_empty(), other._or_empty())  # ty:ignore[invalid-explicit-return]
 
     @overload
     def __getitem__(self, i: slice) -> ArrayVar[ARRAY_VAR_TYPE]: ...
@@ -177,7 +177,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
     ) -> NumberVar: ...
 
     @overload
-    def __getitem__(  # pyright: ignore [reportOverlappingOverload]
+    def __getitem__(
         self: ArrayVar[tuple[str, Any]], i: Literal[0, -2]
     ) -> StringVar: ...
 
@@ -232,6 +232,12 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         self: ArrayVar[Sequence[DATACLASS_TYPE]],
         i: int | NumberVar,
     ) -> ObjectVar[DATACLASS_TYPE]: ...
+
+    @overload
+    def __getitem__(
+        self: ArrayVar[Sequence[BASE_MODEL_TYPE]],
+        i: int | NumberVar,
+    ) -> ObjectVar[BASE_MODEL_TYPE]: ...
 
     @overload
     def __getitem__(self, i: int | NumberVar) -> Var: ...
@@ -349,7 +355,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         Returns:
             The array pluck operation.
         """
-        return array_pluck_operation(self._or_empty(), field)
+        return array_pluck_operation(self._or_empty(), field)  # ty:ignore[invalid-explicit-return]
 
     def __mul__(self, other: NumberVar | int) -> ArrayVar[ARRAY_VAR_TYPE]:
         """Multiply the sequence by a number or integer.
@@ -365,7 +371,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         ):
             raise_unsupported_operand_types("*", (type(self), type(other)))
 
-        return repeat_array_operation(self._or_empty(), other)
+        return repeat_array_operation(self._or_empty(), other)  # ty:ignore[invalid-explicit-return]
 
     __rmul__ = __mul__
 
@@ -617,7 +623,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
             (accumulator._js_expr, element._js_expr),
             return_expr,
             _var_type=Callable[
-                [accumulator_type, element._var_type], return_expr._var_type
+                [accumulator_type, element._var_type], return_expr._var_type  # ty:ignore[invalid-type-form]
             ],
         )
         if initial_var is None:
@@ -782,8 +788,6 @@ class LiteralArrayVar(
         Returns:
             The var.
         """
-        if _var_type is None:
-            _var_type = figure_out_type(value)
         # Compiled output embeds the literal; a set's order varies with the
         # hash seed, so it is sorted once here, not on the delta path.
         elements: Any = (
@@ -791,7 +795,7 @@ class LiteralArrayVar(
         )
         return LiteralArrayVar(
             _js_expr="",
-            _var_type=_var_type,
+            _var_type=figure_out_type(value) if _var_type is None else _var_type,
             _var_data=_var_data,
             _var_value=elements,
         )
@@ -1114,7 +1118,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         return string_ge_operation(self, other)
 
     @overload
-    def replace(  # pyright: ignore [reportOverlappingOverload]
+    def replace(
         self, search_value: StringVar | str, new_value: StringVar | str
     ) -> StringVar: ...
 
@@ -1123,7 +1127,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         self, search_value: Any, new_value: Any
     ) -> CustomVarOperationReturn[StringVar]: ...
 
-    def replace(self, search_value: Any, new_value: Any) -> StringVar:  # pyright: ignore [reportInconsistentOverload]
+    def replace(self, search_value: Any, new_value: Any) -> StringVar:
         """Replace a string with a value.
 
         Args:
@@ -1919,7 +1923,7 @@ class BackendUrlVar(ToOperation, StringVar[str]):
     absolute url; any other url decodes as the var it wraps.
     """
 
-    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))
+    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))  # ty:ignore[incompatible-attribute-override]
 
     _default_var_type: ClassVar[GenericType] = str
 

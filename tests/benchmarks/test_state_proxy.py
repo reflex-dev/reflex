@@ -91,7 +91,7 @@ def test_var_access(access_fn, benchmark: BenchmarkFixture):
         access_fn: The parametrized var-access routine.
         benchmark: The codspeed benchmark fixture.
     """
-    state = ProxyBenchmarkState()  # pyright: ignore [reportCallIssue]
+    state = ProxyBenchmarkState()
     benchmark(lambda: access_fn(state))
 
 
@@ -108,7 +108,7 @@ def test_proxy_list_mutation(benchmark: BenchmarkFixture):
         Returns:
             CodSpeed pedantic positional and keyword arguments.
         """
-        state = ProxyBenchmarkState()  # pyright: ignore [reportCallIssue]
+        state = ProxyBenchmarkState()
         return ((state,), {})
 
     def mutate(state: ProxyBenchmarkState) -> int:
@@ -140,7 +140,7 @@ def test_proxy_mapping_mutation(benchmark: BenchmarkFixture):
         Returns:
             CodSpeed pedantic positional and keyword arguments.
         """
-        state = ProxyBenchmarkState()  # pyright: ignore [reportCallIssue]
+        state = ProxyBenchmarkState()
         return ((state,), {})
 
     def mutate(state: ProxyBenchmarkState) -> int:

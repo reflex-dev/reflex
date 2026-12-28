@@ -16,7 +16,14 @@ import abc
 import contextlib
 import contextvars
 import json
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Generator,
+    Mapping,
+    Sequence,
+)
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
 from sqlalchemy import select
@@ -206,7 +213,7 @@ class _AsText:
         Returns:
             The processor.
         """
-        return self._make_bind_processor(None, json.dumps)  # pyright: ignore[reportAttributeAccessIssue]
+        return self._make_bind_processor(None, json.dumps)  # ty:ignore[missing-attribute]
 
     def result_processor(self, dialect: Any, coltype: Any) -> None:
         """Leave a value the driver already decoded alone.
@@ -287,7 +294,7 @@ class _Dialect(PGDialect_psycopg):
         ``Range``, so a model with a range column needs psycopg importable.
         """
         super().__init__()
-        self.dbapi = _DBAPI  # pyright: ignore[reportAttributeAccessIssue]
+        self.dbapi = _DBAPI  # ty:ignore[invalid-assignment]
 
     def do_execute(
         self,
@@ -478,7 +485,7 @@ _ENGINE = Engine(
 
 
 @contextlib.contextmanager
-def _bound(connection: Connection) -> Iterator[BoundConnection]:
+def _bound(connection: Connection) -> Generator[BoundConnection, None, None]:
     """Open a SQLAlchemy connection whose statements run on a driver's.
 
     Args:
@@ -713,7 +720,7 @@ class SessionStore(Store):
         self.sessions = sessions
 
     @contextlib.asynccontextmanager
-    async def reading(self) -> AsyncIterator[Transaction]:
+    async def reading(self) -> AsyncGenerator[Transaction, None]:
         """Open a session, rolled back when it closes.
 
         Yields:
@@ -723,7 +730,7 @@ class SessionStore(Store):
             yield _SessionTransaction(session)
 
     @contextlib.asynccontextmanager
-    async def writing(self) -> AsyncIterator[Transaction]:
+    async def writing(self) -> AsyncGenerator[Transaction, None]:
         """Open a session in a transaction it commits.
 
         Yields:
@@ -745,7 +752,7 @@ class DriverStore(Store):
         self.database = database
 
     @contextlib.asynccontextmanager
-    async def reading(self) -> AsyncIterator[Transaction]:
+    async def reading(self) -> AsyncGenerator[Transaction, None]:
         """Open one of the database's transactions.
 
         Yields:

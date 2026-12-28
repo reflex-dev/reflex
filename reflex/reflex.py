@@ -102,7 +102,7 @@ def _as_click_command(command: object) -> click.Command:
         A Click-compatible command.
     """
     if find_spec("typer") and find_spec("typer.main"):
-        import typer  # pyright: ignore[reportMissingImports]
+        import typer
 
         if isinstance(command, typer.Typer):
             # typer >=0.27 vendors click, so its commands are structurally but

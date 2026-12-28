@@ -60,19 +60,19 @@ class DataState(rx.State):
         """Query the current page of the filtered, sorted products."""
         statement = Product.select()
         if self.query:
-            statement = statement.where(Product.name.contains(self.query))  # pyright: ignore[reportAttributeAccessIssue]
+            statement = statement.where(Product.name.contains(self.query))  # ty:ignore[missing-attribute]
         if self.category != "all":
             statement = statement.where(Product.category == self.category)
         column = getattr(Product, self.sort_by)
         with rx.session() as session:
             # Product.id is typed as its value; sqlalchemy takes the column.
-            ids = statement.with_only_columns(Product.id)  # pyright: ignore[reportCallIssue, reportArgumentType]
+            ids = statement.with_only_columns(Product.id)
             self.total = len(session.exec(ids).all())
             self.page = min(self.page, pages_for(self.total) - 1)
             self.products = list(
                 session.exec(
                     statement
-                    .order_by(column.desc() if self.descending else column, Product.id)  # pyright: ignore[reportArgumentType]
+                    .order_by(column.desc() if self.descending else column, Product.id)
                     .offset(self.page * PAGE_SIZE)
                     .limit(PAGE_SIZE)
                 ).all()

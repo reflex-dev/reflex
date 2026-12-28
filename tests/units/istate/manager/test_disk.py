@@ -670,7 +670,7 @@ async def test_set_state_persists_untouched_base_state(
     monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
     state_manager = StateManagerDisk(_write_debounce_seconds=write_debounce_seconds)
     token = BaseStateToken(ident="client", cls=DiskPersistState)
-    state = DiskPersistState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    state = DiskPersistState(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
     object.__setattr__(state, "num", 9.5)
     state.dirty_vars.clear()
     state._was_touched = False
@@ -878,7 +878,7 @@ async def test_populate_substates_loads_stored_substates(
         return await run_read(read)
 
     monkeypatch.setattr(reader, "_run_read", counting_run_read)
-    root = PopulateRoot(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    root = PopulateRoot(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
     await reader.populate_substates(bs_token, root, root)
 
     assert len(worker_calls) == 1
@@ -1150,7 +1150,7 @@ async def test_set_state_for_substate_builds_tokens_for_written_states_only(
     state = await state_manager.get_state(token)
     assert isinstance(state, DiskTreeParent)
     assert len(state.substates) == 2
-    state.substates[DiskTreeFirst.get_name()].value_first = 1  # pyright: ignore [reportAttributeAccessIssue]
+    state.substates[DiskTreeFirst.get_name()].value_first = 1
 
     written: list[type[BaseState]] = []
     with_cls = BaseStateToken.with_cls

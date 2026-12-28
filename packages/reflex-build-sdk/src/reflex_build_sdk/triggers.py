@@ -842,9 +842,8 @@ def _location(event: Any, loc: Iterable[Any]) -> str:
             shape = _shape(args[0]) if len(args) >= 1 else None
             continue
         parts.append("*")
-        is_mapping = isinstance(typing.get_origin(shape), type) and issubclass(
-            typing.get_origin(shape), Mapping
-        )
+        origin = typing.get_origin(shape)
+        is_mapping = isinstance(origin, type) and issubclass(origin, Mapping)
         shape = _shape(args[1]) if is_mapping and len(args) == 2 else None
     return ".".join(parts)
 
@@ -964,9 +963,14 @@ class EntryPoints:
                 The function, unchanged.
 
             Raises:
-                ValueError: If an entry point by that name is already declared.
+                ValueError: If no name is given for a callable without a
+                    ``__name__``, or an entry point by that name is already
+                    declared.
             """
-            entry_name = name or function.__name__
+            entry_name = name or getattr(function, "__name__", None)
+            if entry_name is None:
+                msg = "an entry point for a callable without a __name__ needs a name"
+                raise ValueError(msg)
             if entry_name in self._by_name:
                 msg = f"an entry point named {entry_name!r} is already declared"
                 raise ValueError(msg)

@@ -39,7 +39,7 @@ def _state() -> FeedbackState:
     Returns:
         The state.
     """
-    root = rx.State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    root = rx.State(_reflex_internal_init=True)
     return cast(FeedbackState, root.get_substate([FeedbackState.get_name()]))
 
 

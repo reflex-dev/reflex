@@ -172,7 +172,7 @@ class _Shifted(int):
         return 99
 
 
-class _Price(Decimal, enum.Enum):
+class _Price(Decimal, enum.Enum):  # ty:ignore[lost-keyword-for-regular-parameter]
     BASE = "1.10"
 
 

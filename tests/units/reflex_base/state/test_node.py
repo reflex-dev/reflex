@@ -27,8 +27,8 @@ class Child(Parent):
 def _tree() -> tuple[Parent, Child]:
     parent = Parent()
     # Typed as the reflex BaseState, which the tree of any app state holds.
-    child = Child(parent_state=parent)  # pyright: ignore[reportArgumentType]
-    parent.substates[Child.get_name()] = child  # pyright: ignore[reportArgumentType]
+    child = Child(parent_state=parent)  # ty:ignore[invalid-argument-type]
+    parent.substates[Child.get_name()] = child  # ty:ignore[invalid-assignment]
     return parent, child
 
 
@@ -68,7 +68,7 @@ def test_undeclared_attribute_rejected():
     """Assigning a name the state does not declare raises outside prod mode."""
     parent, _ = _tree()
     with pytest.raises(SetUndefinedStateVarError):
-        parent.cuont = 1  # pyright: ignore[reportAttributeAccessIssue]
+        parent.cuont = 1
 
 
 def test_pickle_keeps_own_fields_only():

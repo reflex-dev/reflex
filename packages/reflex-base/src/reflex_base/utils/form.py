@@ -167,7 +167,7 @@ class FormData(Mapping[_K, _V_co]):
             return self._items == other._items
         return super().__eq__(other)
 
-    __hash__ = None  # pyright: ignore[reportAssignmentType]
+    __hash__ = None
 
     def __repr__(self) -> str:
         """Represent the FormData by its items.
@@ -185,7 +185,7 @@ class FormData(Mapping[_K, _V_co]):
         """
         return type(self), (list(self._items),)
 
-    def getlist(self, key: _K) -> list[_V_co]:
+    def getlist(self, key: _K) -> list[_V_co]:  # ty:ignore[invalid-generic-class]
         """Get every value of a key.
 
         Args:
@@ -198,7 +198,7 @@ class FormData(Mapping[_K, _V_co]):
 
     getAll = getlist  # noqa: N815
 
-    def multi_items(self) -> list[tuple[_K, _V_co]]:
+    def multi_items(self) -> list[tuple[_K, _V_co]]:  # ty:ignore[invalid-generic-class]
         """Get every ``(key, value)`` item, repeated keys included.
 
         Returns:

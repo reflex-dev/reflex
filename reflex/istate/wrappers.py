@@ -1,7 +1,5 @@
 """Wrappers for the state manager."""
 
-from typing import Any
-
 from reflex_base.event.context import EventContext
 from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.state.token import BaseStateToken
@@ -9,7 +7,7 @@ from reflex_base.state.token import BaseStateToken
 from reflex.state import BaseState, State, _split_substate_key
 
 
-async def get_state(token: str, state_cls: Any | None = None) -> BaseState:
+async def get_state(token: str, state_cls: type[BaseState] | None = None) -> BaseState:
     """Get the instance of a state for a token, read-only outside of `async with` it.
 
     Args:

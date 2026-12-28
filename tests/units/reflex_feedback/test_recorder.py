@@ -214,7 +214,7 @@ def test_drawing_surface_requires_the_plugin(recorder_config: Config):
 def test_unknown_attribute():
     """A name the module lacks is an ordinary missing attribute."""
     with pytest.raises(AttributeError) as error:
-        recorder.no_such_var  # pyright: ignore[reportAttributeAccessIssue]
+        recorder.no_such_var
     assert str(error.value) == (
         "module 'reflex_feedback.recorder' has no attribute 'no_such_var'"
     )

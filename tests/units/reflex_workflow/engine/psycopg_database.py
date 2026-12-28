@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from typing import Any, LiteralString, cast
 
 import psycopg
@@ -59,7 +59,7 @@ class PsycopgDatabase:
         self.transactions = 0
 
     @contextlib.asynccontextmanager
-    async def transaction(self) -> AsyncIterator[PsycopgConnection]:
+    async def transaction(self) -> AsyncGenerator[PsycopgConnection, None]:
         """Open a transaction, committed when the block ends.
 
         Yields:
@@ -87,7 +87,7 @@ class PsycopgDatabase:
                     await connection.close()
 
     @contextlib.asynccontextmanager
-    async def listen(self, channel: str) -> AsyncIterator[AsyncIterator[str]]:
+    async def listen(self, channel: str) -> AsyncGenerator[AsyncIterator[str], None]:
         """Listen on a connection of its own.
 
         Args:

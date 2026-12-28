@@ -129,19 +129,16 @@ def test_a_key_the_engine_cannot_store_is_refused_by_name():
 def test_a_composite_key_is_stored_and_read_back_column_by_column():
     stored = rows.json_pk([IDENT, 7])
     assert stored == ["4b1f2c3d-5e6a-4b8c-9d0e-1f2a3b4c5d6e", 7]
-    assert [
-        clause.right.value  # pyright: ignore[reportAttributeAccessIssue]
-        for clause in rows.pk_filter(Pair, stored)
-    ] == [IDENT, 7]
+    assert [clause.right.value for clause in rows.pk_filter(Pair, stored)] == [IDENT, 7]
 
 
 def test_a_key_straight_from_the_database_needs_no_reading_back():
     # A claim hands back what the columns hold, which is already what they compare
     # against; only a pointer that went through jsonb has to be read back.
-    assert [
-        clause.right.value  # pyright: ignore[reportAttributeAccessIssue]
-        for clause in rows.pk_filter(Pair, [IDENT, 7])
-    ] == [IDENT, 7]
+    assert [clause.right.value for clause in rows.pk_filter(Pair, [IDENT, 7])] == [
+        IDENT,
+        7,
+    ]
 
 
 def test_a_rows_own_key_is_read_in_key_order():

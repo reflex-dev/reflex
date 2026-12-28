@@ -67,7 +67,7 @@ def compile_dependencies(
 
     def decorate(fn: _F) -> _F:
         previous = getattr(fn, "__rx_compile_dependencies__", _Declaration())
-        fn.__rx_compile_dependencies__ = _Declaration(  # pyright: ignore[reportFunctionMemberAccess]
+        fn.__rx_compile_dependencies__ = _Declaration(  # ty:ignore[missing-attribute]
             previous.files + paths, previous.env + names, previous.volatile or volatile
         )
         return fn

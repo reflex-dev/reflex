@@ -127,7 +127,7 @@ class _Group(click.Group):
         ctx.meta[_ARGV] = list(args)
         return super().parse_args(ctx, args)
 
-    def main(  # pyright: ignore[reportIncompatibleMethodOverride]
+    def main(
         self,
         args: Sequence[str] | None = None,
         prog_name: str | None = None,

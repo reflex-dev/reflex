@@ -17,7 +17,7 @@ from reflex.compiler.dependencies import declared_inputs
 from reflex.compiler.queries import fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
     from reflex_base.plugins import PageContext, PageDefinition
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 
 @contextlib.contextmanager
-def record_page_reads() -> Iterator[page_cache.SourceReads]:
+def record_page_reads() -> Generator[page_cache.SourceReads, None, None]:
     """Attribute process-wide changes made during evaluation to the page.
 
     Yields:

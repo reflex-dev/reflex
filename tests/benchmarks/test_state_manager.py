@@ -298,8 +298,8 @@ def _touch(state: BaseState) -> None:
     Args:
         state: The root state to dirty.
     """
-    state.counter += 1  # pyright: ignore[reportAttributeAccessIssue]
-    state.substates[DATA_SUBSTATE_NAME].revision += 1  # pyright: ignore[reportAttributeAccessIssue]
+    state.counter += 1  # ty:ignore[missing-attribute]
+    state.substates[DATA_SUBSTATE_NAME].revision += 1  # ty:ignore[missing-attribute]
 
 
 async def _get_state(manager: StateManager) -> None:
@@ -427,7 +427,7 @@ def test_state_manager_memory_cold_get(benchmark: BenchmarkFixture):
 
     def teardown(token: BaseStateToken) -> None:
         """Purge the measured state."""
-        manager._purge_token(token)  # pyright: ignore [reportPrivateUsage]
+        manager._purge_token(token)
 
     # Isolate the registry so the measured cold construction instantiates only
     # PerformanceState's subtree, not every state in the collected session.
@@ -557,13 +557,13 @@ async def wide_tree_modify(
         try:
             async with manager.modify_state(token) as state:
                 for substate in state.substates.values():
-                    substate.count += 1  # pyright: ignore[reportAttributeAccessIssue]
+                    substate.count += 1  # ty:ignore[missing-attribute]
             # The root holds no vars of its own, so only the substates are saved.
             assert len(list(states_directory.iterdir())) == request.param
 
             async def modify() -> None:
                 async with manager.modify_state(token) as state:
-                    state.substates[written_name].count += 1  # pyright: ignore[reportAttributeAccessIssue]
+                    state.substates[written_name].count += 1  # ty:ignore[missing-attribute]
 
             yield modify
         finally:

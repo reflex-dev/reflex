@@ -347,7 +347,7 @@ def _refusal(cls: type[Workflow], key: object) -> str:
         The exception's type and message.
     """
     with pytest.raises((TypeError, ValueError)) as raised:
-        handles.key_column(cls, key)  # pyright: ignore[reportArgumentType]
+        handles.key_column(cls, key)  # ty:ignore[invalid-argument-type]
     return f"{type(raised.value).__name__}: {raised.value}"
 
 
@@ -783,7 +783,7 @@ async def test_a_call_its_step_refuses_is_an_error_span_counted_by_error_type(
 ):
     exporter, reader = telemetry
     with pytest.raises(TypeError):
-        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # pyright: ignore[reportCallIssue]
+        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # ty:ignore[missing-argument]
     (refused,) = _operation_spans(exporter)
     assert refused.name == f"deliver {Onboarding.__tablename__}"
     assert refused.status.status_code is StatusCode.ERROR

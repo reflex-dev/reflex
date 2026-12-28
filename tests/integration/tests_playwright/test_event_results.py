@@ -48,10 +48,10 @@ def EventResultsApp():
     class Triggers(rx.Fragment):
         """Publishes its event triggers on window.__events for the test to call."""
 
-        on_stream: rx.EventHandler[rx.event.passthrough_event_spec(str)]
-        on_fail: rx.EventHandler[rx.event.no_args_event_spec]
-        on_slow_echo: rx.EventHandler[rx.event.passthrough_event_spec(str)]
-        on_echo: rx.EventHandler[rx.event.passthrough_event_spec(str)]
+        on_stream: rx.EventHandler[rx.event.passthrough_event_spec(str)]  # ty:ignore[invalid-type-form]
+        on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # ty:ignore[invalid-type-form]
+        on_slow_echo: rx.EventHandler[rx.event.passthrough_event_spec(str)]  # ty:ignore[invalid-type-form]
+        on_echo: rx.EventHandler[rx.event.passthrough_event_spec(str)]  # ty:ignore[invalid-type-form]
 
         def add_hooks(self) -> list[str | rx.Var]:
             events = rx.Var.create(dict(self.event_triggers))

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
+from typing import Any, Protocol
 from unittest import mock
 
 import pytest
@@ -601,7 +601,7 @@ def test_css_minifier_vite_config():
     esbuild_output = _compile_vite_config(
         Config(app_name="test", frontend_css_minifier="esbuild")
     )
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "base": "/",
         "hmr": True,
         "force_full_reload": False,
@@ -3558,7 +3558,7 @@ def test_redis_clients_pin_driver_version(
     connection = client.connection_pool.make_connection()
     driver_info = getattr(connection, "driver_info", None)
     lib_version = (
-        driver_info.lib_version if driver_info is not None else connection.lib_version  # pyright: ignore[reportAttributeAccessIssue]
+        driver_info.lib_version if driver_info is not None else connection.lib_version
     )
     assert lib_version == redis.__version__
 

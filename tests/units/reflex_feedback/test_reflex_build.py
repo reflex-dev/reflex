@@ -60,8 +60,8 @@ def enterprise(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             return signed_in.claims
 
     auth = ModuleType("reflex_enterprise.auth")
-    auth.AuthPlugin = AuthPlugin  # pyright: ignore[reportAttributeAccessIssue]
-    auth.AuthUserState = AuthUserState  # pyright: ignore[reportAttributeAccessIssue]
+    auth.AuthPlugin = AuthPlugin  # ty:ignore[missing-attribute]
+    auth.AuthUserState = AuthUserState  # ty:ignore[missing-attribute]
     monkeypatch.setitem(
         sys.modules, "reflex_enterprise", ModuleType("reflex_enterprise")
     )
@@ -126,11 +126,12 @@ def _recording() -> tuple[FeedbackMetadata, list[FeedbackArtifact]]:
     Returns:
         The metadata and the artifacts.
     """
-    metadata = FeedbackMetadata(**{
+    fields: dict[str, Any] = {
         **METADATA,
         "id": SUBMISSION_ID,
         "received_at": RECEIVED_AT,
-    })
+    }
+    metadata = FeedbackMetadata(**fields)
     artifacts = [
         FeedbackArtifact(name, io.BytesIO(content), "application/octet-stream")
         for name, content in FILES.items()
@@ -261,7 +262,7 @@ async def test_refusal_returned(
         ),
     )
     result = await ReflexBuildFeedback.receive.fn(None, *_recording())
-    assert result == _Refused(refusal)  # pyright: ignore[reportArgumentType]
+    assert result == _Refused(refusal)  # ty:ignore[invalid-argument-type]
     warn.assert_called_once_with(
         f"Reflex Build refused a feedback recording: {status} {reason}: Refused."
     )

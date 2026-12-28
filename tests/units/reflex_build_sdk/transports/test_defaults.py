@@ -81,7 +81,7 @@ def test_async_default_transport_needs_an_http_library(
 
 def test_transports_rejects_unknown_attributes():
     with pytest.raises(AttributeError, match="Nope"):
-        transports.Nope  # pyright: ignore[reportAttributeAccessIssue]
+        transports.Nope
 
 
 def test_sdk_imports_without_http_libraries():

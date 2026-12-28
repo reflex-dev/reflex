@@ -284,7 +284,7 @@ def test_isinstance_resolves_type_alias(alias_cls: type) -> None:
     name = alias_cls("Name", str)
     key = alias_cls("Key", Literal["a", "b"])
     t = TypeVar("t")
-    items = alias_cls("Items", list[t], type_params=(t,))  # pyright: ignore[reportGeneralTypeIssues]
+    items = alias_cls("Items", list[t], type_params=(t,))
 
     assert _isinstance("y", name, nested=1, treat_var_as_type=False)
     assert not _isinstance(1, name, nested=1, treat_var_as_type=False)
@@ -307,10 +307,10 @@ def test_isinstance_checks_type_parameter_bounds() -> None:
     t = TypeVar("t")
     bounded = TypeVar("bounded", bound=str)
     constrained = TypeVar("constrained", int, str)
-    forward = TypeVar("forward", bound="Unresolvable")  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
+    forward = TypeVar("forward", bound="Unresolvable")  # noqa: F821  # ty:ignore[unresolved-reference]
     assert _isinstance(1, t, nested=1, treat_var_as_type=False)
     assert _isinstance("x", t | None, nested=1, treat_var_as_type=False)
-    assert not _isinstance("x", list[t], nested=1, treat_var_as_type=False)  # pyright: ignore[reportGeneralTypeIssues]
+    assert not _isinstance("x", list[t], nested=1, treat_var_as_type=False)
     assert _isinstance("x", bounded, nested=1, treat_var_as_type=False)
     assert not _isinstance(1, bounded, nested=1, treat_var_as_type=False)
     assert _isinstance(1, constrained, nested=1, treat_var_as_type=False)
@@ -396,7 +396,7 @@ def test_typehint_issubclass_resolves_type_alias(alias_cls: type) -> None:
     key = alias_cls("Key", Literal["a", "b"])
     k = TypeVar("k")
     v = TypeVar("v")
-    pair = alias_cls("Pair", dict[k, v], type_params=(k, v))  # pyright: ignore[reportGeneralTypeIssues]
+    pair = alias_cls("Pair", dict[k, v], type_params=(k, v))
 
     assert typehint_issubclass(str, name)
     assert not typehint_issubclass(int, name)
@@ -427,7 +427,7 @@ def test_resolve_type_alias_unwraps_annotated(alias_cls: type) -> None:
     assert resolve_type_alias(Annotated[Annotated[int, "a"], "b"]) is int
     assert resolve_type_alias(Annotated[int | str, "meta"]) == int | str
     # An alias on either side of the annotation resolves through it.
-    assert resolve_type_alias(Annotated[alias_cls("Name", str), "meta"]) is str
+    assert resolve_type_alias(Annotated[alias_cls("Name", str), "meta"]) is str  # ty:ignore[invalid-type-form]
     assert resolve_type_alias(alias_cls("Meta", Annotated[str, "meta"])) is str
     # A union member keeps resolving.
     assert resolve_type_alias(Annotated[int, "meta"] | str) == int | str
@@ -761,7 +761,7 @@ def test_get_typed_dict_field_types_through_stdlib_plain_subclass():
 
 
 class _Unresolved(TypedDict):
-    value: _FieldT  # pyright: ignore[reportGeneralTypeIssues]
+    value: _FieldT  # ty:ignore[unbound-type-variable]
 
 
 def test_get_typed_dict_field_types_rejects_unresolved_type_variables():
