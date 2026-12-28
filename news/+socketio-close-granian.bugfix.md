@@ -1,0 +1,1 @@
+The minimum granian version is now 2.8.9. Older versions do not deliver a websocket close the server sends while it waits for the browser's next message, which the Socket.IO transport relies on to reconnect a socket that lost its token.

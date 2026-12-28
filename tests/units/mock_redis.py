@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 from redis.asyncio import Redis
+from redis.exceptions import ResponseError
 from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
@@ -19,6 +20,10 @@ from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
 )
 from reflex.utils import prerequisites
+from reflex.utils.token_manager import (
+    _CLAIM_SOCKET_RECORD_SCRIPT,
+    _RENEW_SOCKET_RECORD_SCRIPT,
+)
 
 WRONGTYPE_MESSAGE = "WRONGTYPE Operation against a key holding the wrong kind of value"
 
@@ -89,6 +94,9 @@ def mock_redis() -> Redis:
         px: int | None = None,
         nx: bool = False,
     ) -> bool:
+        if (ex is not None and ex <= 0) or (px is not None and px <= 0):
+            msg = "invalid expire time in 'set' command"
+            raise ResponseError(msg)
         _expire_keys()
         key = _key_bytes(key)
         if nx and key in keys:
@@ -150,6 +158,10 @@ def mock_redis() -> Redis:
             return 1
         return 0
 
+    async def mock_exists(*names: KeyT) -> int:  # noqa: RUF029
+        _expire_keys()
+        return sum(_key_bytes(name) in keys for name in names)
+
     async def mock_getdel(key: KeyT) -> Any:
         value = await redis_mock.get(key)
         await redis_mock.delete(key)
@@ -190,6 +202,9 @@ def mock_redis() -> Redis:
         def pexpire(self, key: KeyT, px: int, xx: bool = False):
             self.results.append(redis_mock.pexpire(key=key, px=px, xx=xx))
 
+        def eval(self, script: str, numkeys: int, *keys_and_args: Any):
+            self.results.append(redis_mock.eval(script, numkeys, *keys_and_args))
+
         async def execute(self):
             results = await asyncio.gather(*self.results)
             self.results = []
@@ -199,7 +214,7 @@ def mock_redis() -> Redis:
         return _Pipeline()
 
     async def mock_eval(script: str, numkeys: int, *keys_and_args: Any) -> Any:
-        """Emulate the scripts the redis state manager runs.
+        """Emulate the scripts the redis state and token managers run.
 
         The fenced save checks the lock held in KEYS[1] against ARGV[1], writes
         the remaining keys with the expiration in ARGV[2], and returns the
@@ -208,7 +223,12 @@ def mock_redis() -> Redis:
         and returns the ID that held it. The lock extension sets the lock's
         expiration to ARGV[2] milliseconds only while it holds ARGV[1], and
         returns 1 when it did. The contender count returns the size of the set
-        in KEYS[1], less one when ARGV[1] is a member.
+        in KEYS[1], less one when ARGV[1] is a member. The socket record
+        renewal sets the expiration of the record in KEYS[1] to ARGV[2]
+        seconds only while it holds ARGV[1], and returns 1 when it did, else
+        the record held. The socket record claim stores ARGV[2] in KEYS[1]
+        with an expiration of ARGV[3] seconds while KEYS[1] is absent or holds
+        ARGV[1], and returns 1 when it did, else the record held.
 
         Args:
             script: The Lua source, which must be one of the state manager's.
@@ -219,7 +239,7 @@ def mock_redis() -> Redis:
             The script's reply.
 
         Raises:
-            NotImplementedError: If the script is not one of the state manager's.
+            NotImplementedError: If the script is not one of the managers'.
         """
         if script == _ACQUIRE_LOCK_SCRIPT:
             lock_key, lock_id, px = keys_and_args
@@ -243,8 +263,19 @@ def mock_redis() -> Redis:
             waiters_key, instance_id = keys_and_args
             contenders = await redis_mock.scard(waiters_key)
             return contenders - (instance_id in keys.get(_key_bytes(waiters_key), ()))
+        if script == _RENEW_SOCKET_RECORD_SCRIPT:
+            record_key, record, ex = keys_and_args
+            if (held := await redis_mock.get(record_key)) != record:
+                return held
+            return int(await redis_mock.pexpire(record_key, int(ex) * 1000))
+        if script == _CLAIM_SOCKET_RECORD_SCRIPT:
+            record_key, expected, record, ex = keys_and_args
+            held = await redis_mock.get(record_key)
+            if held is not None and held != expected:
+                return held
+            return int(await redis_mock.set(record_key, record, ex=int(ex)))
         if script != _FENCED_SAVE_SCRIPT:
-            msg = "mock_redis only emulates the state manager's scripts."
+            msg = "mock_redis only emulates the state and token managers' scripts."
             raise NotImplementedError(msg)
         lock_key, *state_keys = keys_and_args[:numkeys]
         lock_id, expiration, *payloads = keys_and_args[numkeys:]
@@ -328,6 +359,7 @@ def mock_redis() -> Redis:
     redis_mock.mget = mock_mget
     redis_mock.set = mock_set
     redis_mock.delete = mock_delete
+    redis_mock.exists = mock_exists
     redis_mock.getdel = mock_getdel
     redis_mock.sadd = mock_sadd
     redis_mock.srem = mock_srem

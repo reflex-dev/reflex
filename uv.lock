@@ -4127,7 +4127,7 @@ requires-dist = [
     { name = "aiosqlite", marker = "extra == 'db'", specifier = ">=0.20.0" },
     { name = "alembic", marker = "extra == 'db'", specifier = ">=1.15.2,<2.0" },
     { name = "click", specifier = ">=8.2" },
-    { name = "granian", extras = ["reload"], specifier = ">=2.7.4" },
+    { name = "granian", extras = ["reload"], specifier = ">=2.8.9" },
     { name = "greenlet", marker = "extra == 'db'", specifier = ">=3.3" },
     { name = "httpx2", specifier = ">=2.15.1,<3.0" },
     { name = "packaging", specifier = ">=24.2,<27" },

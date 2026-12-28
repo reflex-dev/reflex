@@ -612,6 +612,41 @@ describe("session", () => {
     }
   });
 
+  test("generateUUID builds a version 4 uuid from crypto.getRandomValues", () => {
+    // Also outside a secure context, where crypto.randomUUID is missing: the
+    // page id a reconnect takes its token over with must not be guessable.
+    const bytes = [
+      Array.from({ length: 16 }, (_, i) => i),
+      Array.from({ length: 16 }, () => 0xff),
+    ];
+    const getRandomValues = vi
+      .spyOn(crypto, "getRandomValues")
+      .mockImplementation((array) => {
+        array.set(bytes.shift());
+        return array;
+      });
+    const random = vi.spyOn(Math, "random");
+    try {
+      // Only the version nibble and the variant's two high bits are fixed.
+      expect([generateUUID(), generateUUID()]).toEqual([
+        "00010203-0405-4607-8809-0a0b0c0d0e0f",
+        "ffffffff-ffff-4fff-bfff-ffffffffffff",
+      ]);
+      expect(
+        getRandomValues.mock.calls.map(([array]) => [
+          array.constructor.name,
+          array.length,
+        ]),
+      ).toEqual([
+        ["Uint8Array", 16],
+        ["Uint8Array", 16],
+      ]);
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   test("getToken has no token until the server issues one", () => {
     // The backend binds the tab token to the browser session it issues.
     expect(getToken()).toBe("");
