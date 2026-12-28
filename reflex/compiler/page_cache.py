@@ -46,6 +46,7 @@ from reflex.compiler import observations
 from reflex.compiler.analysis import ModuleAnalysis
 from reflex.compiler.manifest import ABSENT_ENTRY, RACY_ENTRY, FileEntry
 from reflex.compiler.queries import fingerprint
+from reflex.minify import MINIFY_JSON
 
 if TYPE_CHECKING:
     from reflex_base.components.component import BaseComponent
@@ -70,10 +71,12 @@ _GLOBAL_FILES = (
     "pyproject.toml",
     "requirements.txt",
     "package.json",
+    MINIFY_JSON,
 )
 
-#: Matches a JS state-context identifier in compiled page output.
-STATE_CONTEXT_RE = re.compile(r"reflex___state[A-Za-z0-9_]+")
+#: Matches a JS state-context identifier in compiled page output: a state's
+#: default name, or ``$rx_`` and the name a resolver gave it.
+STATE_CONTEXT_RE = re.compile(r"reflex___state[A-Za-z0-9_]+|\$rx_[A-Za-z0-9_$]+")
 
 
 @functools.lru_cache(maxsize=2048)
@@ -1835,7 +1838,7 @@ def state_dependency_index(
     """Build the state-context -> file index for fine-grained invalidation.
 
     A page references the JS state-context identifier
-    ``format_state_name(state.get_full_name())`` in its output; mapping that to
+    ``format_state_local(state)`` in its output; mapping that to
     the state's module file lets a state edit invalidate only its dependents.
     Only *pure* state modules under ``root`` (no Component defined in them) are
     fine-grained; mixed state/component modules stay coarse (in the shared
@@ -1861,7 +1864,7 @@ def state_dependency_index(
         rf = _class_module_file(cls, roots)
         if rf is not None and rf not in component_files:
             with contextlib.suppress(Exception):
-                id_to_file[fmt.format_state_name(cls.get_full_name())] = rf
+                id_to_file[fmt.format_state_local(cls)] = rf
     return id_to_file
 
 

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from reflex_base.components.component import BaseComponent
 from reflex_base.event import EventHandler
+from reflex_base.registry import scheme_digest
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars import Var
 
@@ -262,6 +263,8 @@ class Registrations:
         )
         inputs = _app_digests(app, radix)
         inputs["factory imports"] = fingerprint([modules for _, modules in bindings])
+        # Every output carries the state and event names the resolver gives.
+        inputs["wire names"] = scheme_digest()
         return cls(
             registration_digests(app._unevaluated_pages.values()), inputs, bindings
         )

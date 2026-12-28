@@ -953,6 +953,7 @@ def _reset_first_party(roots: list[Path]) -> None:
     ]
     ctx.base_states.clear()
     ctx.base_state_substates.clear()
+    ctx._states_by_default_name.clear()
     ctx.event_handlers.clear()
     all_base_state_classes.clear()
     # Kept classes' per-class caches stay valid; these caches span the tree.

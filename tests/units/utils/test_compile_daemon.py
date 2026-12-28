@@ -976,6 +976,10 @@ def test_reset_first_party_purges_modules_and_registries(tmp_path, posix_fork):
             from reflex.state import all_base_state_classes
 
             RegistrationContext.ensure_context().base_states["sentinel"] = object()  # type: ignore[assignment]
+            by_default_name = (
+                RegistrationContext.ensure_context()._states_by_default_name
+            )
+            by_default_name["sentinel"] = object()  # type: ignore[assignment]
             all_base_state_classes["sentinel"] = None
             RegistrationContext.ensure_context().decorated_pages.append((
                 lambda: None,
@@ -989,6 +993,7 @@ def test_reset_first_party_purges_modules_and_registries(tmp_path, posix_fork):
             # real states from surviving modules are kept (see the test above).
             cleared = (
                 "sentinel" not in RegistrationContext.ensure_context().base_states
+                and "sentinel" not in by_default_name
                 and "sentinel" not in all_base_state_classes
                 and not RegistrationContext.ensure_context().decorated_pages
             )

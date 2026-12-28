@@ -200,6 +200,18 @@ def test_global_inputs_tracks_global_files(tmp_path):
     assert _global_inputs(tmp_path) != epoch
 
 
+def test_global_inputs_track_the_minify_config(tmp_path):
+    """Its ids are the names every page compiles, read once per process."""
+    import hashlib
+
+    assert _global_inputs(tmp_path)["minify.json"] is None
+    (tmp_path / "minify.json").write_text('{"version": 1}')
+    assert (
+        _global_inputs(tmp_path)["minify.json"]
+        == hashlib.sha256(b'{"version": 1}').hexdigest()
+    )
+
+
 def test_global_inputs_tracks_app_entrypoint(tmp_path, monkeypatch):
     """Editing the app entrypoint (theme/app_wraps live there) bumps the epoch.
 
@@ -626,6 +638,39 @@ def test_used_state_files_from_output_and_memos(tmp_path, mocker):
         nested,
         other,
     }
+
+
+def test_used_state_files_finds_a_renamed_state(temp_minify_json, monkeypatch):
+    """A state the name resolver renames is still traced to its module.
+
+    The page reads a renamed state's context into ``$rx_<name>``, which no
+    longer starts with the default ``reflex___state`` path.
+    """
+    from reflex.minify import StateEntry
+    from tests.units.minify_helpers import install_config, set_minify_modes
+
+    source = temp_minify_json / "renamed_state.py"
+    source.write_text(
+        "from reflex.state import BaseState\n\n"
+        "class RenamedRoot(BaseState):\n"
+        "    value: int = 0\n"
+    )
+    set_minify_modes(monkeypatch, states=True)
+    install_config(
+        states={"cache_renamed_state.RenamedRoot": StateEntry(id="b", parent=None)}
+    )
+    module = ModuleType("cache_renamed_state")
+    module.__file__ = str(source)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(compile(source.read_text(), str(source), "exec"), module.__dict__)
+    value = str(module.RenamedRoot.value)
+    assert value == "$rx_b.value_rx_state_"
+
+    state_index = page_cache.state_dependency_index(temp_minify_json)
+    page = cast(Any, SimpleNamespace(output_code=f"jsx({value})", memo_uses={}))
+    assert page_cache.PageSources(temp_minify_json).used_state_files(
+        page, state_index
+    ) == {source.resolve()}
 
 
 def test_windows_stat_and_fstat_agree_on_file_identity(monkeypatch):
