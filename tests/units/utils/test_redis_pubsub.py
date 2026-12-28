@@ -655,6 +655,35 @@ async def test_cluster_keyspace_lapses_for_a_primary_failed_as_it_left(
         ]
 
 
+async def test_cluster_keyspace_raises_a_fault_of_a_primary_that_left(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A fault that ended a primary's subscription is raised even when the topology check drops that primary first."""
+    cluster = FakeCluster(monkeypatch)
+    discover_topology = cluster.discover_topology
+    leaving = cluster.node(("node", 3))
+
+    async def fail_and_leave(
+        _cluster: RedisCluster, prefer: Any = ()
+    ) -> ClusterTopology:
+        monkeypatch.setattr(redis_cluster, "discover_topology", discover_topology)
+        leaving.fail(AuthenticationError("invalid password"))
+        while not leaving.closed:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        cluster.primaries = [("node", 1), ("node", 2)]
+        return await discover_topology(_cluster, prefer)
+
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        monkeypatch.setattr(redis_cluster, "discover_topology", fail_and_leave)
+        with pytest.raises(AuthenticationError):
+            await _next(messages)
+
+
 async def test_cluster_channels_subscribe_on_one_node(monkeypatch: pytest.MonkeyPatch):
     """Other channels are subscribed on one node, which stays until it leaves the cluster."""
     cluster = FakeCluster(monkeypatch)

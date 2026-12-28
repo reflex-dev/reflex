@@ -102,6 +102,24 @@ def _is_node_failure(error: BaseException) -> bool:
     ) and not isinstance(error, (AuthenticationError, AuthorizationError))
 
 
+def _node_error(task: asyncio.Task[None]) -> BaseException | None:
+    """Get the node failure an ended subscription task failed with.
+
+    Args:
+        task: The ended task.
+
+    Returns:
+        The node failure, or None if the task was cancelled or ended without one.
+
+    Raises:
+        BaseException: The task's error if it is unrelated to node availability.
+    """
+    error = None if task.cancelled() else task.exception()
+    if error is not None and not _is_node_failure(error):
+        raise error
+    return error
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _NodeConfirmed:
     """A node confirmed all patterns of the subscription."""
@@ -458,9 +476,7 @@ class _NodeSet:
             node.confirmed = True
             return False
         del self.nodes[node.address]
-        error = None if node.task.cancelled() else node.task.exception()
-        if error is not None and not _is_node_failure(error):
-            raise error
+        error = _node_error(node.task)
         self.retry(
             f"Redis pub/sub lost its node {_describe([node.address])} and subscribes again: {error!r}"
         )
@@ -491,9 +507,20 @@ class _NodeSet:
 
         Returns:
             Whether any nodes departed and whether a departed task already failed.
+
+        Raises:
+            BaseException: A departed task's error unrelated to node availability,
+                which its end event would have raised but no longer will.
         """
         departed = self.nodes.keys() - self.wanted
-        lapsed = any(self.nodes[address].task.done() for address in departed)
+        ended = [
+            self.nodes[address].task
+            for address in departed
+            if self.nodes[address].task.done()
+        ]
+        for task in ended:
+            _node_error(task)
+        lapsed = bool(ended)
         for address in departed:
             await self.nodes.pop(address).stop()
         return bool(departed), lapsed
