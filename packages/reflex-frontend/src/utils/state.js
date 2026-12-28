@@ -1130,6 +1130,7 @@ const leavePage = (socket) => {
     socket,
     isStateful,
     socket.wait_connect || Boolean(socket.waitingForInitialSession),
+    true,
   );
   // Disconnecting also cancels a connection attempt in progress, which then
   // reports no disconnect, so release the session lock it holds here.

@@ -19,6 +19,7 @@ beforeEach(() => {
     <button id="leave"><svg><path></path></svg></button>
     <button id="other"><svg><path></path></svg></button>
     <a id="link" href="https://example.com/"><b></b></a>
+    <form action="/search"><button id="inside"></button><i></i></form>
     <div id="card"><b></b><i></i></div>`;
   socket = { reconnect: vi.fn() };
   // A script cannot dispatch a trusted event, so pass the listeners one.
@@ -116,6 +117,21 @@ test("the control whose event redirects is the one that navigated, not one used 
   eventAdded(socket, [reactEvent("#leave")], true);
   expect(socket.leavingPage).not.toBeNull();
   eventAdded(socket, [reactEvent("#card b", { on: "#card" })], true);
+  expect(socket.leavingPage).toBeNull();
+});
+
+test.each([
+  ["a link", "#leave", "#link b"],
+  ["the form with an action around the control", "#inside", "form i"],
+])("%s used before an event redirects did not navigate", (_name, control, since) => {
+  use(control);
+  eventAdded(socket, [reactEvent(control)], true);
+  use(since);
+  startHold(socket, () => false, false, true);
+  eventAdded(socket, [reactEvent(control)], true);
+  expect(socket.leavingPage).not.toBeNull();
+  // If the redirect kept the page, another control still ends the hold.
+  eventAdded(socket, [reactEvent("#other")], true);
   expect(socket.leavingPage).toBeNull();
 });
 

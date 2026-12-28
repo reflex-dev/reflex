@@ -338,6 +338,56 @@ test("a redirect to another site stops reconnecting until the page is visible ag
   await loop.unmount();
 });
 
+test("a link clicked before a redirect to another site arrives is not what navigated", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(window.location.href), { assign: vi.fn() }),
+  });
+  const listen = vi.spyOn(window, "addEventListener");
+  const loop = await mountEventLoop();
+  const recordUse = listen.mock.calls.find(([type]) => type === "click")[1];
+  const { socket } = loop;
+  /** Click as the user, which a script cannot: its events are not trusted. */
+  const click = async (target, events) => {
+    recordUse({ isTrusted: true, composedPath: () => [target] });
+    if (!events) return;
+    const timeStamp = performance.now();
+    const nativeEvent = { isTrusted: true, type: "click", target, timeStamp };
+    await act(async () => {
+      loop.addEvents(events, [{ currentTarget: target, nativeEvent }]);
+    });
+  };
+  const logout = document.createElement("button");
+  const link = Object.assign(document.createElement("a"), { href: "#top" });
+  try {
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await click(logout, [stateful]);
+    await click(link);
+    await state.applyEvent(
+      {
+        name: "_redirect",
+        payload: { path: "https://idp.example.com/logout" },
+      },
+      socket,
+      navigate,
+      params,
+    );
+    socket.connected = false;
+    socket.connect.mockClear();
+
+    await click(logout, [stateful]);
+    expect(socket.connect).not.toHaveBeenCalled();
+    await click(document.createElement("button"), [stateful]);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    await loop.unmount();
+    Object.defineProperty(window, "location", location);
+  }
+});
+
 test("a redirect to another site releases the session lock of the connection it cancels", async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   localStorage.clear();

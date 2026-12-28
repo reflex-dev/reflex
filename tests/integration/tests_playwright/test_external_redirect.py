@@ -3,7 +3,7 @@
 from collections.abc import Callable, Generator
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from reflex.testing import AppHarness
 
@@ -65,6 +65,7 @@ def LogoutApp():
     def private():
         return rx.vstack(
             rx.button("Log out", on_click=AuthState.logout),
+            rx.el.a("Top", href="#top", id="top-link"),
             rx.text(AuthState.token, id="token"),
         )
 
@@ -100,12 +101,21 @@ def open_private_page(app: AppHarness, page: Page) -> None:
 
 
 def button_center(page: Page, name: str) -> tuple[float, float]:
-    """Find where to click a button, since locators wait for a navigation.
+    """Find a button.
 
     Returns:
         The position of its center.
     """
-    box = page.get_by_role("button", name=name).bounding_box()
+    return center(page.get_by_role("button", name=name))
+
+
+def center(control: Locator) -> tuple[float, float]:
+    """Find where to click a control, since locators wait for a navigation.
+
+    Returns:
+        The position of its center.
+    """
+    box = control.bounding_box()
     assert box is not None
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
@@ -157,18 +167,28 @@ def test_input_during_a_slow_logout_does_not_replace_it(
     page.wait_for_url(f"{PROVIDER}/end-session")
 
 
+@pytest.mark.parametrize(
+    "find_elsewhere",
+    [
+        pytest.param(lambda page: (600, 500), id="empty space"),
+        pytest.param(lambda page: center(page.locator("#top-link")), id="link"),
+    ],
+)
 def test_click_elsewhere_before_the_redirect_is_not_what_navigated(
-    logout_app: AppHarness, page: Page
+    logout_app: AppHarness,
+    page: Page,
+    find_elsewhere: Callable[[Page], tuple[float, float]],
 ):
     """The logout button is what navigated, although the page was clicked since."""
     pending: list[Route] = []
     page.route(f"{PROVIDER}/**", lambda route: pending.append(route))
     open_private_page(logout_app, page)
     logout = button_center(page, "Log out")
+    elsewhere = find_elsewhere(page)
 
     with page.expect_request(f"{PROVIDER}/end-session"):
         page.mouse.click(*logout)
-        page.mouse.click(600, 500)
+        page.mouse.click(*elsewhere)
     page.wait_for_timeout(700)
     page.mouse.click(*logout)
     page.wait_for_timeout(1500)
