@@ -307,7 +307,8 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     the dev server or build. A value already present in ``environ`` wins.
 
     The backend's session secret keys are left out, so no frontend output can
-    depend on them.
+    depend on them. Start the process with ``inherit_env=False``, or
+    ``new_process`` adds them back.
 
     Args:
         environ: The base environment.
@@ -349,6 +350,7 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
                 run_command,
                 cwd=get_web_dir(),
                 shell=constants.IS_WINDOWS,
+                inherit_env=False,
                 **kwargs,
             )
             global frontend_process

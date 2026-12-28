@@ -351,6 +351,7 @@ def _build_frontend(wdir: Path, command: list[str]) -> None:
         cwd=wdir,
         shell=constants.IS_WINDOWS,
         env=frontend_env(os.environ),
+        inherit_env=False,
     )
     processes.show_progress("Creating Production Build", process, checkpoints)
     process.wait()

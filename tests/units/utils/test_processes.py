@@ -1,6 +1,8 @@
 """Test process utilities."""
 
+import json
 import logging
+import os
 import signal
 import socket
 import subprocess
@@ -8,6 +10,7 @@ import sys
 import threading
 import time
 from contextlib import closing
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -519,3 +522,52 @@ def test_stream_logs_still_fails_on_a_real_error_exit(caplog):
         list(stream_logs("Starting frontend", process))
 
     assert any("failed with exit code 1" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("env_has_path", [True, False])
+@pytest.mark.parametrize("inherit_env", [True, False])
+def test_new_process_environment(
+    inherit_env: bool,
+    env_has_path: bool,
+    dump_env_command: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Variables missing from ``env`` are inherited unless ``inherit_env`` is off.
+
+    ``env`` wins over the parent's variables and over the PATH that starts with
+    node's directory, which a process gets when ``env`` has none.
+
+    Args:
+        inherit_env: Whether the process inherits the parent's variables.
+        env_has_path: Whether the caller sets PATH.
+        dump_env_command: Command that records its environment.
+        tmp_path: Directory the command writes to.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    node_bin_path = tmp_path / "node"
+    monkeypatch.delenv("REFLEX_BACKEND_ONLY", raising=False)
+    monkeypatch.setattr(processes.path_ops, "get_node_bin_path", lambda: node_bin_path)
+    # The rest of the environment, which Python needs to start on Windows.
+    env = {name: value for name, value in os.environ.items() if name != "PATH"}
+    env["SET_BY_BOTH"] = "caller"
+    caller_path = f"{os.environ['PATH']}{os.pathsep}{tmp_path}"
+    if env_has_path:
+        env["PATH"] = caller_path
+    monkeypatch.setenv("SET_BY_BOTH", "parent")
+    monkeypatch.setenv("SET_BY_PARENT", "parent")
+
+    processes.new_process(
+        dump_env_command, run=True, env=env, inherit_env=inherit_env
+    ).check_returncode()
+
+    child_env = json.loads((tmp_path / "child-env.json").read_text())
+    assert {
+        name: child_env.get(name) for name in ("SET_BY_BOTH", "SET_BY_PARENT", "PATH")
+    } == {
+        "SET_BY_BOTH": "caller",
+        "SET_BY_PARENT": "parent" if inherit_env else None,
+        "PATH": caller_path
+        if env_has_path
+        else f"{node_bin_path}{os.pathsep}{os.environ['PATH']}",
+    }

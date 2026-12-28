@@ -2,6 +2,7 @@
 
 import builtins
 import gc
+import json
 import logging
 import multiprocessing
 import os
@@ -519,6 +520,35 @@ def test_frontend_env_omits_backend_secret_keys():
     }) == {
         "PATH": "/bin",
         "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        "NO_COLOR": "1",
+    }
+
+
+def test_dev_server_does_not_receive_backend_secret_keys(
+    dump_env_command: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The dev server process gets the parent's environment without the session keys."""
+    monkeypatch.setenv("REFLEX_SECRET_KEY", "a" * 64)
+    monkeypatch.setenv("__REFLEX_GENERATED_SECRET_KEY", "b" * 64)
+    monkeypatch.setenv("APP_RELEASE", "1.2.3")
+    monkeypatch.setattr(exec_utils, "get_web_dir", lambda: tmp_path)
+    monkeypatch.setattr(exec_utils, "frontend_process", None)
+
+    exec_utils.run_process_and_launch_url(dump_env_command, backend_present=False)
+
+    child_env = json.loads((tmp_path / "child-env.json").read_text())
+    assert {
+        name: child_env.get(name)
+        for name in (
+            "REFLEX_SECRET_KEY",
+            "__REFLEX_GENERATED_SECRET_KEY",
+            "APP_RELEASE",
+            "NO_COLOR",
+        )
+    } == {
+        "REFLEX_SECRET_KEY": None,
+        "__REFLEX_GENERATED_SECRET_KEY": None,
+        "APP_RELEASE": "1.2.3",
         "NO_COLOR": "1",
     }
 
