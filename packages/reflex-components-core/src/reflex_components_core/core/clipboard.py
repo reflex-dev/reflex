@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import cast
 
 from reflex_base.components.component import field
 from reflex_base.components.tags.tag import CommonTag
-from reflex_base.event import EventChain, EventHandler, passthrough_event_spec
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    EventSpec,
+    passthrough_event_spec,
+)
 from reflex_base.utils.format import format_prop, wrap
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import get_unique_variable_name
@@ -49,11 +55,22 @@ class Clipboard(Fragment):
                     c.id = f"clipboard_{get_unique_variable_name()}"
                 targets.append(c.id)
 
-        if "on_paste" in props:
-            # Capture the event actions for the on_paste handler if not specified.
-            props.setdefault("on_paste_event_actions", props["on_paste"].event_actions)
-
-        return super().create(*children, **props)
+        clipboard = cast("Clipboard", super().create(*children, **props))
+        # The component has already resolved handler lists and lambdas.
+        chain = clipboard.event_triggers.get("on_paste")
+        if chain is not None and clipboard.on_paste_event_actions is None:
+            event_actions = {}
+            if isinstance(chain, EventChain):
+                for event in chain.events:
+                    if isinstance(event, EventSpec):
+                        # The native event is shared by all paste handlers.
+                        for key, value in event.event_actions.items():
+                            if key in ("preventDefault", "stopPropagation"):
+                                value = value or event_actions.get(key, False)
+                            event_actions[key] = value
+                event_actions.update(chain.event_actions)
+            clipboard.on_paste_event_actions = Var.create(event_actions)
+        return clipboard
 
     def _exclude_props(self) -> list[str]:
         return [*super()._exclude_props(), "on_paste", "on_paste_event_actions"]
@@ -81,7 +98,7 @@ class Clipboard(Fragment):
         Returns:
             The hooks to add to the component.
         """
-        on_paste = self.event_triggers["on_paste"]
+        on_paste = self.event_triggers.get("on_paste")
         if on_paste is None:
             return []
         if isinstance(on_paste, EventChain):
