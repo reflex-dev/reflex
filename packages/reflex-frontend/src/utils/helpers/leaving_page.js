@@ -86,11 +86,20 @@ export const endHold = (socket) => {
  * @param eventsWait Returns whether queued events need a connection.
  * @param connecting Whether the page was connecting, so that it connects at
  * the end of the hold without an event as well.
+ * @param byEvent Whether an event is known to have redirected, so that a link
+ * or a form the user used since did not navigate.
  */
-export const startHold = (socket, eventsWait, connecting = false) => {
-  const byItself = lastUsed.some(
-    (target) => target instanceof Element && target.matches(NAVIGATES),
-  );
+export const startHold = (
+  socket,
+  eventsWait,
+  connecting = false,
+  byEvent = false,
+) => {
+  const byItself =
+    !byEvent &&
+    lastUsed.some(
+      (target) => target instanceof Element && target.matches(NAVIGATES),
+    );
   const hold = Object.assign(new AbortController(), {
     navigatedBy: byItself || lastActed.length === 0 ? lastUsed : lastActed,
     since: performance.now(),
