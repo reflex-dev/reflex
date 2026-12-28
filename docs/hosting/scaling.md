@@ -285,7 +285,7 @@ During a failover:
 - While commands are in flight, Reflex asks the cluster for its primaries about once a second. Commands waiting on a node that is no longer a primary and does not answer, such as one that hangs or dropped off the network, are retried on the new primary. A query for the topology through a listed host name that names no node, such as a Service's, is given up when it gets no answer for about two seconds, and asked of the nodes Reflex knows.
 - The subscriptions that wake waiting event handlers listen on every primary, since each publishes the notifications of its own keys only, and follow failovers and primaries that join or leave. Reflex sets `notify-keyspace-events` on each primary it subscribes on; where `CONFIG SET` is disabled, set it to include `K$sgxe` on every node and `REFLEX_IGNORE_REDIS_CONFIG_ERROR=true`.
 
-For planned switchovers, such as rolling updates of the nodes, run `CLUSTER FAILOVER` on a replica: its primary stops taking writes until the replica has caught up and taken over, so no writes are lost. Resharding moves the keys of a token with its slot; commands follow the redirects while the slot moves.
+For planned switchovers, such as rolling updates of the nodes, run `CLUSTER FAILOVER` on a replica: its primary stops taking writes until the replica has caught up and taken over, so no writes are lost. A rolling restart that brings nodes back at new addresses, as in Kubernetes, needs redis-py 8.2.1 or later: earlier versions fail the first command of a client that was idle meanwhile, and Reflex warns once when a cluster client starts with one. Resharding moves the keys of a token with its slot; commands follow the redirects while the slot moves.
 
 ## Keep builds and state versions compatible
 
