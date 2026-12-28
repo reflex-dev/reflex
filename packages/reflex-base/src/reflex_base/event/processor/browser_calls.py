@@ -29,7 +29,7 @@ RequestId = NewType("RequestId", str)
 # The ``kind`` of the error the frontend reports for a value JSON cannot carry.
 SERIALIZATION_ERROR_KIND = "serialization"
 
-# The payload key of a browser call's request id (must match state.js).
+# The payload key of a browser call's request id (must match transport.js).
 RID_KEY = "rid"
 
 _PAGE_REPLACED = (
