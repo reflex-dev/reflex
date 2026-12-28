@@ -1,11 +1,13 @@
 """Tests for reflex_base.vars.number."""
 
+import enum
 from decimal import Decimal
 
 import pytest
 from reflex_base.constants.base import Dirs
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
+from wrapt import ObjectProxy
 
 
 def test_exponent_parenthesizes_a_unary_base():
@@ -153,3 +155,58 @@ def test_decimal_format_rounds_like_python(spec: str, decimals: int, separator: 
             import_var.tag
             for import_var in dict(var_data.imports)[f"$/{Dirs.STATE_PATH}"]
         ] == ["pyRound"]
+
+
+class _Priority(int, enum.Enum):
+    LOW = 1
+    NEGATIVE = -2
+
+
+class _Rate(float, enum.Enum):
+    HALF = 0.5
+
+
+class _Shifted(int):
+    @property
+    def real(self) -> int:
+        return 99
+
+
+class _Price(Decimal, enum.Enum):
+    BASE = "1.10"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (_Priority.LOW, "1"),
+        (_Priority.NEGATIVE, "-2"),
+        (_Rate.HALF, "0.5"),
+        (_Price.BASE, "1.10"),
+        (_Shifted(3), "3"),
+        ([_Priority.LOW], "[1]"),
+        ({_Priority.LOW: _Rate.HALF}, "({ [1] : 0.5 })"),
+    ],
+)
+def test_numeric_enum_member_renders_as_its_number(value: object, expected: str):
+    """The name of a member of `class Priority(int, Enum)` is not defined in the browser."""
+    assert str(LiteralVar.create(value)) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(1, "1"), (0.5, "0.5"), (Decimal("1.10"), "1.10")]
+)
+def test_proxied_numeric_literal(value: object, expected: str):
+    """Numeric proxies render like the underlying number."""
+    assert str(LiteralVar.create(ObjectProxy(value))) == expected
+
+
+def test_numeric_literal_ignores_overridden_class():
+    """Formatting a number should use its native type without reading __class__."""
+
+    class Number(int):
+        @property
+        def __class__(self) -> type:
+            raise AssertionError
+
+    assert str(LiteralNumberVar.create(Number(3))) == "3"
