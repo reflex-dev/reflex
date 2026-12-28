@@ -11,7 +11,6 @@ from reflex_pyplot import pyplot
 import numpy as np
 import random
 import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
 from reflex.style import toggle_color_mode
 ```
 
@@ -189,15 +188,17 @@ def test_bar_chart_renders_as_image(demo):
 
 Let's create a scatter plot of random data. We'll also allow the user to randomize the data and change the number of points.
 
-In this example, we'll use a `color_mode_cond` to display the plot in both light and dark mode. We need to do this manually here because the colors are determined by the matplotlib chart and not the theme.
+Matplotlib sets the chart colors, so we render both light and dark versions when the data changes. We store the PNG data URLs returned by the Pyplot serializer and use `rx.color_mode_cond` to select one. Switching themes or reloading the page reuses the images without running Matplotlib again.
+
+`pyplot(State.fig)` also works, where `fig` is an `rx.var` that returns a `Figure`. This example stores the images instead, to avoid extra Matplotlib renders.
 
 ```python demo exec
 import random
-from typing import Literal
+
 import matplotlib.pyplot as plt
-import reflex as rx
-from reflex_pyplot import pyplot
 import numpy as np
+import reflex as rx
+from reflex_pyplot import Pyplot
 
 
 def create_plot(theme: str, plot_data: tuple, scale: list):
@@ -229,21 +230,24 @@ def create_plot(theme: str, plot_data: tuple, scale: list):
 
 class PyplotState(rx.State):
     num_points: int = 25
-    # Generated when the demo mounts, so the figures are not computed up front.
-    plot_data: tuple = ()
-    scale: list = []
+    fig_light: str | None = None
+    fig_dark: str | None = None
 
     def _generate(self):
-        """Generate both scatter series and marker sizes for the current point count."""
-        self.plot_data = tuple(np.random.rand(2, self.num_points) for _ in range(2))
-        self.scale = [random.uniform(0, 100) for _ in range(self.num_points)]
+        """Render both themes from the same points and marker sizes."""
+        points = tuple(np.random.rand(2, self.num_points) for _ in range(2))
+        scale = [random.uniform(0, 100) for _ in range(self.num_points)]
+        self.fig_light = Pyplot.serialize_matplotlib_figure(
+            create_plot("light", points, scale)
+        )
+        self.fig_dark = Pyplot.serialize_matplotlib_figure(
+            create_plot("dark", points, scale)
+        )
 
     @rx.event
     def load(self):
-        """Generate data on the first mount and reuse it on later mounts."""
-        # Not temporal: on_mount can fire before the websocket connects, and
-        # temporal events sent while disconnected are dropped.
-        if not self.plot_data:
+        """Draw the chart on first mount and reuse it on later mounts."""
+        if self.fig_light is None:
             self._generate()
 
     @rx.event(temporal=True, throttle=500)
@@ -255,43 +259,17 @@ class PyplotState(rx.State):
         self.num_points = int(num_points[0])
         yield PyplotState.randomize()
 
-    @rx.var
-    def fig_light(self) -> Figure:
-        if not self.plot_data:
-            # Placeholder until the demo mounts and generates data.
-            return Figure(figsize=(0.01, 0.01))
-        fig = create_plot("light", self.plot_data, self.scale)
-        return fig
-
-    @rx.var
-    def fig_dark(self) -> Figure:
-        if not self.plot_data:
-            # Placeholder until the demo mounts and generates data.
-            return Figure(figsize=(0.01, 0.01))
-        fig = create_plot("dark", self.plot_data, self.scale)
-        return fig
-
 
 def pyplot_example():
     return rx.vstack(
         rx.card(
-            rx.color_mode_cond(
-                pyplot(
-                    PyplotState.fig_light,
-                    alt="Scatter plot of the current randomized points",
-                    loading="lazy",
-                    decoding="async",
-                    width="100%",
-                    height="100%",
-                ),
-                pyplot(
-                    PyplotState.fig_dark,
-                    alt="Scatter plot of the current randomized points",
-                    loading="lazy",
-                    decoding="async",
-                    width="100%",
-                    height="100%",
-                ),
+            rx.el.img(
+                src=rx.color_mode_cond(PyplotState.fig_light, PyplotState.fig_dark),
+                alt="Scatter plot of the current randomized points",
+                loading="lazy",
+                decoding="async",
+                width="100%",
+                height="100%",
             ),
             rx.vstack(
                 rx.hstack(
@@ -301,7 +279,7 @@ def pyplot_example():
                     ),
                     rx.text("Number of Points:"),
                     rx.slider(
-                        default_value=25,
+                        default_value=PyplotState.num_points,
                         min_=10,
                         max=100,
                         on_value_commit=PyplotState.set_num_points,
@@ -340,7 +318,7 @@ Create the figure with `matplotlib.pyplot` as usual, then pass the `Figure` obje
 
 ### Can I make Matplotlib interactive in Reflex?
 
-Yes. Compute the figure inside an `rx.var` that depends on your state, then update the state from buttons, sliders, or other events. The chart re-renders automatically, as shown in the Stateful Example above.
+Yes. Update the chart in an event handler when a button, slider, or other control changes the data, as shown in the Stateful Example above.
 
 ### Do I need to call `plt.show()`?
 
