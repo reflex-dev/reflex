@@ -21,6 +21,7 @@ from reflex_components_radix.themes.base import (
     LiteralAccentColor,
     LiteralRadius,
     RadixThemesComponent,
+    normalize_optional_prop,
 )
 
 
@@ -39,7 +40,7 @@ class SelectRoot(RadixThemesComponent):
         )
     )
 
-    default_value: Var[str] = field(
+    default_value: Var[str | None] = field(
         doc=(
             "The value that's selected when the dropdown first renders. Use this "
             "when you want the select to start with a specific option but don't "
@@ -136,6 +137,21 @@ class SelectRoot(RadixThemesComponent):
             "(like a sidebar or tooltip) when the menu appears."
         )
     )
+
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create a Select.Root component.
+
+        Args:
+            *children: The children of the component.
+            **props: The properties of the component.
+
+        Returns:
+            The Select.Root component.
+        """
+        if "default_value" in props:
+            props["default_value"] = normalize_optional_prop(props["default_value"])
+        return super().create(*children, **props)
 
     def _get_form_control_id(self) -> str | None:
         """Get the id of the trigger, where rx.select puts its id.

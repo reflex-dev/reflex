@@ -11,6 +11,7 @@ from reflex_components_radix.themes.base import (
     LiteralAccentColor,
     LiteralSpacing,
     RadixThemesComponent,
+    normalize_optional_prop,
 )
 from reflex_components_radix.themes.layout.flex import Flex
 from reflex_components_radix.themes.typography.text import Text
@@ -43,7 +44,9 @@ class Checkbox(RadixThemesComponent):
         doc="Whether to render the checkbox with higher contrast color against background"
     )
 
-    default_checked: Var[bool] = field(doc="Whether the checkbox is checked by default")
+    default_checked: Var[bool | None] = field(
+        doc="Whether the checkbox is checked by default"
+    )
 
     checked: Var[bool] = field(doc="Whether the checkbox is checked")
 
@@ -65,6 +68,21 @@ class Checkbox(RadixThemesComponent):
     on_change: EventHandler[passthrough_event_spec(bool)] = field(
         doc="Fired when the checkbox is checked or unchecked."
     )
+
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create a Checkbox component.
+
+        Args:
+            *children: The children of the component.
+            **props: The properties of the component.
+
+        Returns:
+            The Checkbox component.
+        """
+        if "default_checked" in props:
+            props["default_checked"] = normalize_optional_prop(props["default_checked"])
+        return super().create(*children, **props)
 
 
 class HighLevelCheckbox(RadixThemesComponent):
@@ -96,7 +114,9 @@ class HighLevelCheckbox(RadixThemesComponent):
         doc="Whether to render the checkbox with higher contrast color against background"
     )
 
-    default_checked: Var[bool] = field(doc="Whether the checkbox is checked by default")
+    default_checked: Var[bool | None] = field(
+        doc="Whether the checkbox is checked by default"
+    )
 
     checked: Var[bool] = field(doc="Whether the checkbox is checked")
 

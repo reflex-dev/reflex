@@ -1,0 +1,1 @@
+Accept optional `default_value` and `default_checked` state vars in `rx.text_area`, `rx.select`, and `rx.checkbox` without the `None` deprecation warning, and normalize runtime `null` to `undefined` for Radix `Select.Root` and `Checkbox`.
