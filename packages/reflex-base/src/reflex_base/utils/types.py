@@ -1804,6 +1804,34 @@ def safe_issubclass(cls: Any, cls_check: Any | tuple[Any, ...]):
         return False
 
 
+def _union_member_issubclass(
+    possible_subclass: Any, possible_superclass: Any, **kwargs
+) -> bool:
+    """``typehint_issubclass`` for one member of a union.
+
+    ``issubclass`` refuses a TypedDict, so a union that holds one raised a bare
+    ``TypeError`` from ``typing`` instead of letting the other members decide
+    (#8568). A member the check cannot compare does not match.
+
+    Args:
+        possible_subclass: The type hint to check.
+        possible_superclass: The type hint to check against.
+        **kwargs: Passed to :func:`typehint_issubclass`.
+
+    Returns:
+        Whether the member is satisfied.
+    """
+    try:
+        return typehint_issubclass(possible_subclass, possible_superclass, **kwargs)
+    except TypeError:
+        # ``issubclass`` refuses a TypedDict: the value it stands for is a dict.
+        if is_typeddict(possible_superclass):
+            return possible_subclass is dict
+        if is_typeddict(possible_subclass):
+            return possible_superclass is dict
+        return False
+
+
 def typehint_issubclass(
     possible_subclass: Any,
     possible_superclass: Any,
@@ -1919,7 +1947,7 @@ def typehint_issubclass(
                     treat_any_as_subtype_of_everything=treat_any_as_subtype_of_everything,
                 )
             return any(
-                typehint_issubclass(
+                _union_member_issubclass(
                     possible_subclass,
                     accepted_arg,
                     treat_mutable_superclasss_as_immutable=treat_mutable_superclasss_as_immutable,
@@ -1930,7 +1958,7 @@ def typehint_issubclass(
             )
         return all(
             any(
-                typehint_issubclass(
+                _union_member_issubclass(
                     provided_arg,
                     accepted_arg,
                     treat_mutable_superclasss_as_immutable=treat_mutable_superclasss_as_immutable,
@@ -1953,7 +1981,7 @@ def typehint_issubclass(
                 treat_any_as_subtype_of_everything=treat_any_as_subtype_of_everything,
             )
         return all(
-            typehint_issubclass(
+            _union_member_issubclass(
                 provided_arg,
                 possible_superclass,
                 treat_mutable_superclasss_as_immutable=treat_mutable_superclasss_as_immutable,
