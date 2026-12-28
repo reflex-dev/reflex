@@ -1794,14 +1794,19 @@ class ConcatVarOperation(CachedVarOperation, StringVar[str]):
         if last_string:
             list_of_strs.append(last_string)
 
-        list_of_strs_filtered = [
-            str(LiteralVar.create(s)) for s in list_of_strs if isinstance(s, Var) or s
-        ]
+        parts = [LiteralVar.create(s) for s in list_of_strs if isinstance(s, Var) or s]
 
-        if len(list_of_strs_filtered) == 1:
-            return list_of_strs_filtered[0]
+        if len(parts) == 1:
+            return str(parts[0])
 
-        return "(" + "+".join(list_of_strs_filtered) + ")"
+        # JavaScript evaluates `+` from the left and adds two numbers, so start
+        # from a string unless one of the first two parts always is one.
+        prefix = (
+            ""
+            if any(types.typehint_issubclass(part._var_type, str) for part in parts[:2])
+            else '""+'
+        )
+        return "(" + prefix + "+".join(map(str, parts)) + ")"
 
     @cached_property_no_lock
     def _cached_get_all_var_data(self) -> VarData | None:

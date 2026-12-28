@@ -924,6 +924,12 @@ def VarOperations():
                 rx.text.span(f"{-rx.Var.create(1234.5):,.2f}"),
                 id="float_format_comma_2f_negated",
             ),
+            rx.box(
+                rx.text.span(
+                    f"{VarOperationState.int_var1}{VarOperationState.int_var2}"
+                ),
+                id="fstring_int_int",
+            ),
             # ObjectVar
             rx.box(
                 rx.text.span(VarOperationState.obj.name),
@@ -1208,6 +1214,7 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("float_format_2f_half_even", "0.12"),
         ("float_format_2f_below_half", "1.00"),
         ("float_format_comma_2f_negated", "-1,234.50"),
+        ("fstring_int_int", "105"),
         ("obj_name", "hello"),
         ("obj_optional_none", ""),
         ("obj_optional_str", "hello"),
