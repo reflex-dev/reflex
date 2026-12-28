@@ -32,6 +32,12 @@ import {
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
 import {
+  endHold,
+  eventAdded,
+  startHold,
+  watchInput,
+} from "$/utils/helpers/leaving_page";
+import {
   EVENT_TOO_LARGE,
   frameSize,
   limitEventSize,
@@ -1813,8 +1819,8 @@ export const connect = async (
   // The server drops a transport whose frame exceeds the limit its handshake
   // announced, so a CONNECT packet (type 0) that carries an oversized hydrate
   // is reported instead of sent. The page stays offline until browser storage
-  // shrinks and it reloads: wait_connect stays set, so reconnect() does not
-  // rebuild the hydrate.
+  // shrinks and it reloads, so reconnect() does not rebuild the hydrate.
+  let hydrateTooLarge = false;
   const { encoder } = socket.current.io;
   const encode = encoder.encode.bind(encoder);
   encoder.encode = (packet) => {
@@ -1834,6 +1840,7 @@ export const connect = async (
       error.code = ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE;
       console.error(error.message);
       setConnectErrors((errors) => [...errors.slice(-9), error]);
+      hydrateTooLarge = true;
       // No connect or disconnect event follows, so free the cold-tab lock here.
       releaseBootstrap();
       socket.current.disconnect();
@@ -1852,17 +1859,31 @@ export const connect = async (
   socket.current.reconnect = async () => {
     if (
       socket.current &&
+      !hydrateTooLarge &&
       !socket.current.connected &&
-      !socket.current.wait_connect
+      !socket.current.wait_connect &&
+      !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
+      // A navigation away holds the attempt as it holds a connected socket.
+      window.addEventListener("pagehide", pagehideHandler);
+      window.addEventListener("beforeunload", disconnectTrigger);
       const current = socket.current;
       const start = () => {
-        if (socket.current !== current) {
+        // A request queued before the hold of a page being left can be granted
+        // after an attempt made once the hold ended has already connected.
+        if (
+          socket.current !== current ||
+          current.leavingPage ||
+          current.connected
+        ) {
           releaseBootstrap();
           return;
         }
         current.auth = bootAuth(firstConnect);
+        // A cancelled attempt leaves what it received before "connect", which
+        // would be delivered as if it came from this one.
+        current.receiveBuffer = [];
         current.connect();
       };
       const key = sessionStorageKey();
@@ -1904,6 +1925,9 @@ export const connect = async (
       return;
     }
     if (document.visibilityState === "visible") {
+      // Shown again: the navigation that started a hold did not leave the page
+      // (a download, a 204), or the page is back from the bfcache.
+      endHold(socket.current);
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
@@ -1914,9 +1938,34 @@ export const connect = async (
     }
   }
 
+  // Registered while the socket is connected or attempting to connect, and kept
+  // by the disconnect here, so that another navigation starts the hold again.
   const disconnectTrigger = (event) => {
-    if (socket.current?.connected) {
+    if (!socket.current) {
+      return;
+    }
+    // The page's intervals and effects still add events until the next page
+    // commits, and an attempt in progress, waiting for the session lock or for
+    // its retry, would connect as well. An initial session exchange ends with
+    // the connection, and the events it holds, frontend-only ones included,
+    // wait for the exchange of the next one.
+    startHold(
+      socket.current,
+      isStateful,
+      socket.current.wait_connect ||
+        retry_timer !== undefined ||
+        Boolean(socket.current.waitingForInitialSession),
+    );
+    if (socket.current.connected) {
       console.log("Disconnect websocket on page navigation");
+      socket.current.disconnect();
+      return;
+    }
+    if (socket.current.wait_connect) {
+      // Disconnecting cancels the attempt, which then reports no disconnect,
+      // so release the session lock it holds here.
+      socket.current.wait_connect = false;
+      socket.current.releaseSessionBootstrap();
       socket.current.disconnect();
     }
   };
@@ -1962,8 +2011,6 @@ export const connect = async (
     retry_timer = undefined;
     setConnectErrors([]);
     window.__reflex_otel?.onSocketConnect?.();
-    window.addEventListener("pagehide", pagehideHandler);
-    window.addEventListener("beforeunload", disconnectTrigger);
     // The connection auth event already loads its route, and every queued
     // on_load loads the route current when it is sent. Keep the last queued
     // on_load, after every navigation's storage update, only if the route
@@ -2030,8 +2077,10 @@ export const connect = async (
     window.__reflex_otel?.onSocketDisconnect?.(reason);
     const try_reconnect =
       reason !== "io server disconnect" && reason !== "io client disconnect";
-    window.removeEventListener("beforeunload", disconnectTrigger);
-    window.removeEventListener("pagehide", pagehideHandler);
+    if (!socket.current.leavingPage) {
+      window.removeEventListener("beforeunload", disconnectTrigger);
+      window.removeEventListener("pagehide", pagehideHandler);
+    }
     if (try_reconnect) {
       // Attempt to reconnect transient non-intentional disconnects.
       socket.current.reconnect();
@@ -2238,10 +2287,14 @@ export const connect = async (
   socket.current.on(STATE_MISMATCH_EVENT, handleStateMismatch);
 
   document.addEventListener("visibilitychange", checkVisibility);
-  // Called by whoever releases the socket: the listener lives on the document,
-  // so it would otherwise outlive the socket and everything it closes over.
-  socket.current.stopWatchingVisibility = () =>
+  // Called by whoever releases the socket: the listeners live on the document
+  // and the window, so they would otherwise outlive the socket and everything
+  // they close over.
+  socket.current.stopWatchingVisibility = () => {
     document.removeEventListener("visibilitychange", checkVisibility);
+    window.removeEventListener("beforeunload", disconnectTrigger);
+    window.removeEventListener("pagehide", pagehideHandler);
+  };
   await socket.current.reconnect();
 };
 
@@ -2579,6 +2632,7 @@ export const useEventLoop = (
     );
 
     if (!event_actions?.temporal) {
+      eventAdded(socket.current, args, _events.some(isStatefulEvent));
       // Reconnect socket if needed for non-temporal events.
       void ensureSocketConnected();
     }
@@ -2646,6 +2700,7 @@ export const useEventLoop = (
 
   // Handle socket connect/disconnect.
   useEffect(() => {
+    const stopWatchingInput = watchInput();
     // Initialize the websocket connection.
     mounted.current = true;
     void ensureSocketConnected();
@@ -2653,10 +2708,12 @@ export const useEventLoop = (
     // Cleanup function.
     return () => {
       mounted.current = false;
+      stopWatchingInput();
       if (socket.current) {
         socket.current.releaseSessionBootstrap?.();
         socket.current.disconnect();
         socket.current.off();
+        endHold(socket.current);
         socket.current.stopWatchingVisibility();
         socket.current = null;
       }
