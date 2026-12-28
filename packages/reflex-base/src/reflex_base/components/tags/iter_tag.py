@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from reflex_base.components.tags.tag import CommonTag
@@ -24,6 +25,11 @@ if TYPE_CHECKING:
 _POSITIONAL_KINDS = (
     inspect.Parameter.POSITIONAL_ONLY,
     inspect.Parameter.POSITIONAL_OR_KEYWORD,
+)
+
+# The javascript names bound by the loops whose render functions are running.
+_bound_loop_var_names: ContextVar[frozenset[str]] = ContextVar(
+    "bound_loop_var_names", default=frozenset()
 )
 
 
@@ -124,21 +130,27 @@ class IterTag(CommonTag):
         arg = self.get_arg_var()
         index = self.get_index_var()
 
-        if len(args) == 1:
-            # If the render function doesn't take the index as an argument.
-            component = self.render_fn(arg)
-        else:
-            # If the render function takes the index as an argument.
-            if len(args) != 2:
-                msg = "The render function must take 2 arguments."
-                raise ValueError(msg)
-            component = self.render_fn(arg, index)
+        token = _bound_loop_var_names.set(
+            _bound_loop_var_names.get() | {self.arg_var_name, self.index_var_name}
+        )
+        try:
+            if len(args) == 1:
+                # If the render function doesn't take the index as an argument.
+                component = self.render_fn(arg)
+            else:
+                # If the render function takes the index as an argument.
+                if len(args) != 2:
+                    msg = "The render function must take 2 arguments."
+                    raise ValueError(msg)
+                component = self.render_fn(arg, index)
 
-        # Nested foreach components or cond must be wrapped in fragments.
-        if isinstance(component, (Foreach, Cond)):
-            component = Fragment.create(component)
+            # Nested foreach components or cond must be wrapped in fragments.
+            if isinstance(component, (Foreach, Cond)):
+                component = Fragment.create(component)
 
-        component = _into_component_once(component)
+            component = _into_component_once(component)
+        finally:
+            _bound_loop_var_names.reset(token)
 
         if component is None:
             msg = "The render function must return a component."

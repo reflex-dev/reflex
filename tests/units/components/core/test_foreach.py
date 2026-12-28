@@ -459,3 +459,185 @@ def test_optional_list():
         ForEachState.optional_dict_value,
         lambda color: text(color[0], color[1]),
     )
+
+
+_COLORS = f"{ForEachState.get_full_name()}.colors_list{FIELD_MARKER}"
+
+
+def _loop_js(item: str, index: str, body: str) -> str:
+    """Get the javascript of a loop over ``ForEachState.colors_list``.
+
+    Args:
+        item: The name of the item variable.
+        index: The name of the index variable.
+        body: The javascript the loop returns for each item.
+
+    Returns:
+        The javascript of the loop.
+    """
+    return f"Array.prototype.map.call({_COLORS} ?? [],(({item},{index})=>({body})))"
+
+
+def _text_js(key: str, *children: str) -> str:
+    """Get the javascript of a keyed text component.
+
+    Args:
+        key: The key of the component.
+        *children: The javascript of the children.
+
+    Returns:
+        The javascript of the component.
+    """
+    return f'jsx(RadixThemesText,{{as:"p",key:{key}}},{",".join(children)})'
+
+
+def _fragment_js(key: str, child: str) -> str:
+    """Get the javascript of the fragment that wraps a nested loop.
+
+    Args:
+        key: The key of the fragment.
+        child: The javascript of the nested loop.
+
+    Returns:
+        The javascript of the fragment.
+    """
+    return f"jsx(Fragment,{{key:{key}}},{child})"
+
+
+def test_nested_foreach_same_param_names():
+    """Test that an inner loop does not hide the variables of an outer loop.
+
+    Both render functions call their parameters ``item`` and ``index``, and the
+    inner one also reads the variables of the outer one.
+    """
+
+    def cells(row, row_index):
+        return rx.foreach(
+            ForEachState.colors_list,
+            lambda item, index: text(row, row_index, item, index),
+        )
+
+    component = rx.foreach(
+        ForEachState.colors_list, lambda item, index: cells(item, index)
+    )
+
+    item, index = f"item{FIELD_MARKER}", f"index{FIELD_MARKER}"
+    inner_item, inner_index = f"inner_{item}", f"inner_{index}"
+    assert str(component) == _loop_js(
+        item,
+        index,
+        _fragment_js(
+            index,
+            _loop_js(
+                inner_item,
+                inner_index,
+                _text_js(inner_index, item, index, inner_item, inner_index),
+            ),
+        ),
+    )
+
+
+def test_nested_foreach_same_param_names_three_levels():
+    """Test that each of three loops with the same parameter names gets its own."""
+
+    def cells(row, row_index, column, column_index):
+        return rx.foreach(
+            ForEachState.colors_list,
+            lambda item, index: text(row, row_index, column, column_index, item, index),
+        )
+
+    def columns(row, row_index):
+        return rx.foreach(
+            ForEachState.colors_list,
+            lambda item, index: cells(row, row_index, item, index),
+        )
+
+    component = rx.foreach(
+        ForEachState.colors_list, lambda item, index: columns(item, index)
+    )
+
+    items = [f"{prefix}item{FIELD_MARKER}" for prefix in ("", "inner_", "inner_inner_")]
+    indexes = [
+        f"{prefix}index{FIELD_MARKER}" for prefix in ("", "inner_", "inner_inner_")
+    ]
+    innermost = _loop_js(
+        items[2],
+        indexes[2],
+        _text_js(
+            indexes[2],
+            items[0],
+            indexes[0],
+            items[1],
+            indexes[1],
+            items[2],
+            indexes[2],
+        ),
+    )
+    middle = _loop_js(items[1], indexes[1], _fragment_js(indexes[1], innermost))
+    assert str(component) == _loop_js(
+        items[0], indexes[0], _fragment_js(indexes[0], middle)
+    )
+
+
+def test_nested_foreach_param_already_named_like_a_renamed_one():
+    """Test that the item and the index of a renamed loop keep different names.
+
+    The inner item is renamed to ``inner_item``, the name of the inner index.
+    """
+
+    def cells(row, row_index):
+        return rx.foreach(
+            ForEachState.colors_list,
+            lambda item, inner_item: text(row, row_index, item, inner_item),
+        )
+
+    component = rx.foreach(
+        ForEachState.colors_list, lambda item, index: cells(item, index)
+    )
+
+    item, index = f"item{FIELD_MARKER}", f"index{FIELD_MARKER}"
+    inner_item, inner_index = f"inner_{item}", f"inner_inner_{item}"
+    assert str(component) == _loop_js(
+        item,
+        index,
+        _fragment_js(
+            index,
+            _loop_js(
+                inner_item,
+                inner_index,
+                _text_js(inner_index, item, index, inner_item, inner_index),
+            ),
+        ),
+    )
+
+
+def test_foreach_param_names_kept_without_a_clash():
+    """Test that sibling loops and nested loops with other names are not renamed."""
+
+    def cells(row, row_index):
+        return rx.foreach(
+            ForEachState.colors_list,
+            lambda color, position: text(row, row_index, color, position),
+        )
+
+    component = rx.fragment(
+        rx.foreach(ForEachState.colors_list, lambda item, index: cells(item, index)),
+        rx.foreach(ForEachState.colors_list, lambda item, index: text(item, index)),
+    )
+
+    item, index = f"item{FIELD_MARKER}", f"index{FIELD_MARKER}"
+    color, position = f"color{FIELD_MARKER}", f"position{FIELD_MARKER}"
+    nested = _loop_js(
+        item,
+        index,
+        _fragment_js(
+            index,
+            _loop_js(
+                color,
+                position,
+                _text_js(position, item, index, color, position),
+            ),
+        ),
+    )
+    sibling = _loop_js(item, index, _text_js(index, item, index))
+    assert str(component) == f"jsx(Fragment,{{}},{nested},{sibling})"

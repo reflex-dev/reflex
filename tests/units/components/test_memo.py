@@ -1964,6 +1964,35 @@ def test_event_trigger_validate_rejects_in_var_returning_memo():
         _SPECS[MemoParamKind.EVENT_TRIGGER].validate(parameter, "fn", False)
 
 
+@pytest.mark.parametrize("first_use_in_loop", [False, True])
+def test_memo_loop_names_do_not_depend_on_first_use(first_use_in_loop: bool):
+    """A memo body is named the same wherever the memo is first used.
+
+    Its loop reuses the parameter name of the loop that first uses the memo, but
+    does not run inside that loop in javascript.
+
+    Args:
+        first_use_in_loop: Whether the memo is first used inside a loop.
+    """
+
+    @rx.memo
+    def labels(rows: rx.Var[list[str]]) -> rx.Component:
+        return rx.box(rx.foreach(rows, lambda item: rx.text(item, key=item)))
+
+    rows = Var(_js_expr="rows", _var_type=list[str])
+    if first_use_in_loop:
+        rx.foreach(rows, lambda item: labels(rows=rows))
+    definition = MEMOS["Labels", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(definition.component))
+    assert rendered == (
+        "jsx(RadixThemesBox,{},Array.prototype.map.call(rowsRxMemo ?? [],"
+        "((item_rx_state_,index_<hash>)=>(jsx(RadixThemesText,"
+        '{as:"p",key:item_rx_state_},item_rx_state_)))))'
+    )
+
+
 def test_self_referencing_component_memo():
     """Component memos whose body recursively calls themselves should decorate."""
 

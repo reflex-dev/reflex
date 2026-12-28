@@ -567,6 +567,105 @@ def test_nested_foreach_item_wrapper_receives_outer_loop_var() -> None:
     assert "innerRxState:inner_rx_state_" in inner_loop
 
 
+def _wrapper_props(wrappers: str, foreach: str) -> tuple[str, str]:
+    """Get the props of the only item wrapper, with hashes replaced by a placeholder.
+
+    Args:
+        wrappers: The code of the memo wrappers of loop items.
+        foreach: The code of the Foreach memo body.
+
+    Returns:
+        The signature of the wrapper, and the props it gets where it is called.
+    """
+    signature = wrappers.partition("memo((")[2].partition(") => {")[0]
+    (call_props,) = re.findall(r"jsx\(Text_\w+,(\{[^{}]*\}),", foreach)
+    signature, call_props = (
+        re.sub(r"(index_?)[0-9A-Fa-f]{32}", r"\1<hash>", code)
+        for code in (signature, call_props)
+    )
+    return signature, call_props
+
+
+def test_nested_foreach_item_wrapper_receives_both_loop_vars_of_same_name() -> None:
+    """A wrapper in an inner loop gets both loop variables, named alike in Python."""
+
+    def render_inner(item: Var[str], outer: Var[str]) -> Component:
+        """Render an item whose hook reads the items of both loops.
+
+        Args:
+            item: The item of the inner loop.
+            outer: The item of the outer loop.
+
+        Returns:
+            The rendered item.
+        """
+        return rx.text(item, on_mount=rx.console_log(f"{outer}-{item}"))
+
+    def render_row(outer: Var[str]) -> Component:
+        """Render the inner loop of a row.
+
+        Args:
+            outer: The item of the outer loop.
+
+        Returns:
+            The inner loop.
+        """
+        return rx.foreach(
+            SpecialFormMemoState.items, lambda item: render_inner(item, outer)
+        )
+
+    wrappers, foreach = _foreach_memo_parts(
+        lambda: rx.foreach(SpecialFormMemoState.items, lambda item: render_row(item))
+    )
+
+    assert _wrapper_props(wrappers, foreach) == (
+        (
+            "{children, itemRxState:item_rx_state_, "
+            "innerItemRxState:inner_item_rx_state_, "
+            "index<hash>:index_<hash>, ...rest}"
+        ),
+        (
+            "{index<hash>:index_<hash>,innerItemRxState:inner_item_rx_state_,"
+            "itemRxState:item_rx_state_,key:index_<hash>}"
+        ),
+    )
+
+
+def test_nested_foreach_item_wrapper_props_differ_from_camel_case_names() -> None:
+    """A renamed loop variable does not get the prop name of another loop variable.
+
+    ``inner_item`` and a parameter called ``innerItem`` are different javascript
+    variables, but a wrapper gets both as the prop ``innerItemRxState``.
+    """
+    wrappers, foreach = _foreach_memo_parts(
+        lambda: rx.foreach(
+            SpecialFormMemoState.items,
+            lambda item: rx.foreach(
+                SpecialFormMemoState.items,
+                lambda innerItem: rx.foreach(
+                    SpecialFormMemoState.items,
+                    lambda item: rx.text(
+                        item, on_mount=rx.console_log(f"{innerItem}-{item}")
+                    ),
+                ),
+            ),
+        )
+    )
+
+    assert _wrapper_props(wrappers, foreach) == (
+        (
+            "{children, innerItemRxState:innerItem_rx_state_, "
+            "innerInnerItemRxState:inner_inner_item_rx_state_, "
+            "index<hash>:index_<hash>, ...rest}"
+        ),
+        (
+            "{index<hash>:index_<hash>,"
+            "innerInnerItemRxState:inner_inner_item_rx_state_,"
+            "innerItemRxState:innerItem_rx_state_,key:index_<hash>}"
+        ),
+    )
+
+
 def test_foreach_item_key_state_is_declared_where_the_key_is_read() -> None:
     """The state that an item key reads is declared in the loop's own function."""
     _wrappers, foreach = _foreach_memo_parts(
