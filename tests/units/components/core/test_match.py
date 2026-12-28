@@ -1,3 +1,4 @@
+import dataclasses
 import re
 from typing import Any
 
@@ -7,6 +8,7 @@ from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.utils.exceptions import MatchTypeError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var
+from reflex_base.vars.object import ObjectVar
 from reflex_components_core.core.match import Match
 
 import reflex as rx
@@ -388,3 +390,93 @@ def test_match_multiple_default_cases(match_case):
 def test_match_no_cond():
     with pytest.raises(ValueError):
         _ = Match.create(None)  # pyright: ignore [reportCallIssue]
+
+
+def test_match_dict_case_compares_like_python():
+    """A dict case matches a dict subject it equals, whatever its key order.
+
+    ``rx.match`` compares JSON, which follows key order, so a subject that
+    equals a dict case is swapped for that case before the comparison, as a
+    set subject is. The cases themselves compile as before.
+    """
+    scores = Var(_js_expr="scores").to(dict[str, int])
+    match_var = Match.create(scores, ({"a": 1, "b": 2}, "ab"), ("x", "x"), "other")
+    assert isinstance(match_var, Var)
+    assert str(match_var) == (
+        "(() => { switch (JSON.stringify("
+        'pyDictMatch(scores, [(() => ({ ["a"] : 1, ["b"] : 2 })), (() => "x")]))) {'
+        'case JSON.stringify(({ ["a"] : 1, ["b"] : 2 })):  return ("ab");  break;'
+        'case JSON.stringify("x"):  return ("x");  break;'
+        'default:  return ("other");  break;};})()'
+    )
+    var_data = match_var._get_all_var_data()
+    assert var_data is not None
+    assert (
+        ImportVar(tag="pyDictMatch", install=False)
+        in dict(var_data.imports)["$/utils/helpers/array.js"]
+    )
+
+    match_comp = rx.match(scores, ({"b": 2, "a": 1}, rx.text("ab")), rx.text("other"))
+    assert isinstance(match_comp, Component)
+    match_child = match_comp.render()["children"][0]
+    assert match_child["cond"] == (
+        'pyDictMatch(scores, [(() => ({ ["b"] : 2, ["a"] : 1 }))])'
+    )
+    assert (
+        ImportVar(tag="pyDictMatch", install=False)
+        in match_comp._get_all_imports()["$/utils/helpers/array.js"]
+    )
+
+
+def test_match_without_dict_case_is_unchanged():
+    """A match without a dict case keeps comparing the subject directly."""
+    assert str(Match.create(Var(_js_expr="x").to(int), (1, "one"), "other")) == (
+        "(() => { switch (JSON.stringify(x)) {"
+        'case JSON.stringify(1):  return ("one");  break;'
+        'default:  return ("other");  break;};})()'
+    )
+
+
+@dataclasses.dataclass
+class _Point:
+    a: int
+    b: int
+
+
+def test_match_dict_case_keeps_python_case_order_and_types():
+    """Every case goes to the helper in order, so the first equal case wins.
+
+    A dataclass case serializes like a dict but never equals one in Python, so
+    it stands in as None, and a dataclass subject is compared as before.
+    """
+    item = Var(_js_expr="item", _var_type=Any)
+    earlier = Var(_js_expr="earlier", _var_type=Any)
+    assert str(
+        Match.create(
+            item, (earlier, "earlier"), (_Point(1, 2), "point"), ({"a": 1}, "a"), "o"
+        )
+    ) == (
+        "(() => { switch (JSON.stringify("
+        "pyDictMatch(item, [(() => earlier), (() => null), "
+        '(() => ({ ["a"] : 1 }))]))) {'
+        'case JSON.stringify(earlier):  return ("earlier");  break;'
+        'case JSON.stringify(({ ["a"] : 1, ["b"] : 2 })):  return ("point");  break;'
+        'case JSON.stringify(({ ["a"] : 1 })):  return ("a");  break;'
+        'default:  return ("o");  break;};})()'
+    )
+    point = Var(_js_expr="point").to(_Point)
+    assert str(Match.create(point, ({"a": 1, "b": 2}, "dict"), "o")) == (
+        "(() => { switch (JSON.stringify(point)) {"
+        'case JSON.stringify(({ ["a"] : 1, ["b"] : 2 })):  return ("dict");  break;'
+        'default:  return ("o");  break;};})()'
+    )
+
+
+def test_match_optional_dict_case_and_subject():
+    """A dict var typed as optional counts as a dict, as a subject and a case."""
+    maybe = Var(_js_expr="maybe").to(ObjectVar, dict[str, int] | None)
+    assert str(Match.create(maybe, (maybe, "same"), "o")) == (
+        "(() => { switch (JSON.stringify(pyDictMatch(maybe, [(() => maybe)]))) {"
+        'case JSON.stringify(maybe):  return ("same");  break;'
+        'default:  return ("o");  break;};})()'
+    )
