@@ -329,12 +329,12 @@ def _merge_static_output(source: Path, destination: Path) -> None:
 
 
 def _generate_ssr_shell(wdir: Path):
-    """Generate a static SPA shell (build/client/index.html) after SSR build.
+    """Generate a static SPA shell (build/client/__spa-fallback.html) after SSR build.
 
-    Runs the generate-shell.mjs script which renders the app with a normal
-    user-agent (so the loader returns empty state) and writes the resulting
-    HTML to build/client/index.html.  The production server (ssr-serve.js)
-    serves this file to non-bot users for zero SSR overhead.
+    Runs the generate-shell.mjs script, which renders the root route without a
+    page or state, as React Router does for its own SPA fallback.  The
+    production server (ssr-serve.js) serves this file to non-bot users for every
+    URL, for zero SSR overhead.
 
     Args:
         wdir: The web directory (.web/).
@@ -346,15 +346,16 @@ def _generate_ssr_shell(wdir: Path):
 
     logger.info("Generating SPA shell for non-bot users...")
     node_path = str(path_ops.get_node_path() or "node")
-    shell_process = processes.new_process(
+    result = processes.new_process(
         [node_path, "generate-shell.mjs"],
         cwd=wdir,
         shell=constants.IS_WINDOWS,
+        run=True,
     )
-    shell_process.wait()
-    if shell_process.returncode != 0:
+    if result.returncode != 0:
         logger.warning(
-            "SPA shell generation failed.  Non-bot users will fall back to SSR."
+            "SPA shell generation failed.  Non-bot users will fall back to SSR.\n"
+            f"{result.stdout.strip()}"
         )
     else:
         logger.info("SPA shell generated successfully.")

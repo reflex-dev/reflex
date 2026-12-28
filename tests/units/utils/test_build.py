@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -318,6 +319,70 @@ def _patch_build(
     mocker.patch("reflex.utils.build.processes.show_progress")
     mocker.patch("reflex.utils.build.path_ops.rm")
     return static_dir
+
+
+@pytest.mark.parametrize(
+    ("frontend_path", "expected"),
+    [
+        (
+            "",
+            {
+                "index.html": "home page",
+                "__spa-fallback.html": "shell",
+                "404.html": "shell",
+            },
+        ),
+        (
+            "/app",
+            {
+                "app/index.html": "home page",
+                "app/app.html": "home page",
+                "app/__spa-fallback.html": "shell",
+                "app/404.html": "shell",
+            },
+        ),
+    ],
+)
+def test_build_keeps_the_ssr_shell_apart_from_the_home_page(
+    tmp_path: Path, mocker: MockerFixture, frontend_path: str, expected: dict[str, str]
+):
+    """The shell goes next to the prerendered home page, where ssr-serve.js reads it."""
+    static_dir = _patch_build(mocker, tmp_path, frontend_path=frontend_path)
+    build.get_config().runtime_ssr = True
+    mocker.patch("reflex.utils.build._compress_static_output")
+    pages = static_dir / frontend_path.strip("/")
+    pages.mkdir(exist_ok=True)
+    (pages / "index.html").write_text("home page")
+    mocker.patch(
+        "reflex.utils.build._generate_ssr_shell",
+        side_effect=lambda wdir: (static_dir / "__spa-fallback.html").write_text(
+            "shell"
+        ),
+    )
+
+    build.build()
+
+    assert {
+        path.relative_to(static_dir).as_posix(): path.read_text()
+        for path in static_dir.rglob("*.html")
+    } == expected
+
+
+def test_generate_ssr_shell_reports_why_it_failed(
+    tmp_path: Path, mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A page error in the shell is shown instead of only its consequence."""
+    (tmp_path / "generate-shell.mjs").touch()
+    mocker.patch(
+        "reflex.utils.build.processes.new_process",
+        return_value=subprocess.CompletedProcess([], 1, stdout="Error: no shell\n"),
+    )
+
+    build._generate_ssr_shell(tmp_path)
+
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        "SPA shell generation failed.  Non-bot users will fall back to SSR.\nError: no shell"
+    ]
 
 
 def test_build_compresses_after_post_build(tmp_path: Path, mocker: MockerFixture):

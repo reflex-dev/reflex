@@ -3,15 +3,17 @@
 Spins up a blog app with ``runtime_ssr=True`` via ``AppHarnessSSR``, then
 verifies:
   - Bots receive fully rendered HTML with blog data, the home page included.
-  - Normal users receive the SPA shell (no blog content in raw HTML).
+  - Normal users receive one SPA shell for every URL, without any page's content.
   - Both hold below a frontend_path prefix.
-  - Playwright (a real browser) can navigate to dynamic routes and hydrate.
+  - A real browser hydrates every kind of URL without an error and can navigate.
   - The ``/_ssr_data`` backend endpoint returns serialized state.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Generator
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -86,6 +88,10 @@ def SSRBlogApp():
             ),
         )
 
+    @rx.page(route="/about")
+    def about() -> rx.Component:
+        return rx.heading("About this blog", data_testid="about-heading")
+
     @rx.page(
         route="/blog/[slug]",
         title="Blog Post",
@@ -118,6 +124,19 @@ CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args: dict[str, Any]) -> dict[str, Any]:
+    """Open pages as a normal user: headless Chromium names itself like a bot.
+
+    Args:
+        browser_context_args: The browser context arguments from pytest-playwright.
+
+    Returns:
+        The arguments with a normal user's user agent.
+    """
+    return {**browser_context_args, "user_agent": CHROME_UA}
 
 
 @pytest.fixture(scope="module", params=["", "/app"], ids=["no-prefix", "prefix"])
@@ -228,41 +247,72 @@ def test_bot_gets_ssr_home_page(
     expect(page.get_by_test_id("post-count")).to_have_text("2")
 
 
-def test_normal_user_gets_spa_shell(
-    pages_url: str, server_html: Callable[[str, str], Page]
-):
-    """Normal users should receive the SPA shell without blog-specific content.
+# A URL of every kind, with the test id and text of the page it shows.
+DIRECT_VISITS = [
+    pytest.param("/", "index-heading", "SSR Blog", id="home"),
+    pytest.param("/about", "about-heading", "About this blog", id="static"),
+    pytest.param("/blog/hello-world", "post-title", "Hello World", id="dynamic"),
+    pytest.param("/no/such/page", None, "404: Page not found", id="unknown"),
+]
+
+
+def test_normal_user_gets_neutral_shell(pages_url: str):
+    """Every URL serves normal users the same shell, with no page's content.
 
     Args:
         pages_url: The URL the app's pages are served below.
-        server_html: Opens a page showing the HTML the server sent.
     """
-    page = server_html(f"{pages_url}/blog/hello-world", CHROME_UA)
+    shells = {
+        httpx.get(
+            f"{pages_url}{path}", headers={"User-Agent": CHROME_UA, "Accept": accept}
+        ).text
+        for path in ("/", "/about", "/blog/hello-world", "/no/such/page")
+        for accept in ("text/html", "text/html,application/xhtml+xml,*/*;q=0.8")
+    }
 
-    # The shell is the home page rendered without backend state.
-    expect(page.get_by_test_id("index-heading")).to_have_text("SSR Blog")
-    expect(page.get_by_test_id("post-count")).to_have_text("0")
-    expect(page.get_by_test_id("post-content")).to_have_count(0)
+    assert len(shells) == 1
+    assert re.findall(r'data-testid="[^"]*"|<title>.*?</title>', shells.pop()) == []
 
 
-def test_direct_access_blog_post(pages_url: str, page: Page):
-    """Navigating directly to a blog post URL should hydrate and show content.
+@pytest.mark.parametrize(("path", "test_id", "text"), DIRECT_VISITS)
+def test_direct_visit_hydrates_the_requested_page(
+    pages_url: str, page: Page, path: str, test_id: str | None, text: str
+):
+    """A direct visit hydrates the shell without an error and shows its own page.
+
+    The live session loads the page, so the visit never runs the SSR loader.
 
     Args:
         pages_url: The URL the app's pages are served below.
         page: A Playwright page.
+        path: The page's path.
+        test_id: The test id of the element showing the text, if it has one.
+        text: The text only this page shows.
     """
-    page.goto(f"{pages_url}/blog/hello-world")
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on(
+        "console",
+        lambda message: (
+            errors.append(message.text) if message.type == "error" else None
+        ),
+    )
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(request.url))
 
-    title = page.get_by_test_id("post-title")
-    expect(title).to_be_visible(timeout=15000)
-    expect(title).to_have_text("Hello World")
+    page.goto(f"{pages_url}{path}")
 
-    content = page.get_by_test_id("post-content")
-    expect(content).to_have_text("First post content for SSR testing.", timeout=15000)
-
-    author = page.get_by_test_id("post-author")
-    expect(author).to_have_text("Test Author", timeout=15000)
+    content = page.get_by_test_id(test_id) if test_id else page.get_by_text(text)
+    expect(content).to_have_text(text, timeout=15000)
+    if test_id == "post-title":
+        expect(page.get_by_test_id("post-content")).to_have_text(
+            "First post content for SSR testing."
+        )
+        expect(page.get_by_test_id("post-author")).to_have_text("Test Author")
+    if test_id == "index-heading":
+        expect(page.get_by_test_id("post-count")).to_have_text("2")
+    assert errors == []
+    assert [url for url in requests if urlsplit(url).path.endswith(".data")] == []
 
 
 def test_client_navigation(pages_url: str, page: Page):
