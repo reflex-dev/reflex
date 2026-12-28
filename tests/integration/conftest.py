@@ -1,11 +1,16 @@
 """Shared conftest for all integration tests."""
 
 import logging
+import os
+from collections.abc import Generator
 
 import pytest
+from oidc_provider_mock import User as IdpUser
+from oidc_provider_mock import run_server_in_thread
 
 from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.js_runtimes import install_bun
+from tests.integration.auth_harness import ALICE_CLAIMS, BOB_CLAIMS
 
 
 def pytest_configure(config: pytest.Config):
@@ -71,3 +76,41 @@ def raise_console_error(request):
         assert not capture.records, "\n".join(
             record.getMessage() for record in capture.records
         )
+
+
+@pytest.fixture(scope="session")
+def mock_idp() -> Generator[str, None, None]:
+    """Run a mock OIDC identity provider and point the ``OIDC_*`` env vars at it.
+
+    The provider (``oidc-provider-mock``) runs on a background thread, so the
+    whole authorization-code + PKCE flow (token exchange, JWKS validation,
+    userinfo) runs with no cloud IdP. The backend under test runs in this
+    process, so it reads the env vars set here. ``AUTHLIB_INSECURE_TRANSPORT``
+    lets the provider accept plain-http localhost.
+
+    Yields:
+        The issuer URI of the running mock IdP.
+    """
+    env = {
+        "AUTHLIB_INSECURE_TRANSPORT": "1",
+        "OIDC_CLIENT_ID": "reflex-integration-test",
+        "OIDC_CLIENT_SECRET": "reflex-integration-test-secret",
+    }
+    saved = {key: os.environ.get(key) for key in [*env, "OIDC_ISSUER_URI"]}
+    os.environ.update(env)
+    users = [
+        IdpUser(sub="alice", claims=ALICE_CLAIMS),
+        IdpUser(sub="bob", claims=BOB_CLAIMS),
+    ]
+    try:
+        with run_server_in_thread(user_claims=users) as server:
+            os.environ["OIDC_ISSUER_URI"] = issuer = (
+                f"http://localhost:{server.server_port}"
+            )
+            yield issuer
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
