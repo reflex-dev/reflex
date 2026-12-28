@@ -908,9 +908,12 @@ class MutableProxy(wrapt.ObjectProxy):
             The shallow copy, with its mutable values wrapped in a MutableProxy.
         """
         wrapped = self.__wrapped__
-        if isinstance(wrapped, list):
-            return list(self)
         copied = wrapped.copy()
+        if isinstance(wrapped, list):
+            return [
+                self._wrap_recursive(item, _UNREFRESHABLE_ACCESS_SPEC)
+                for item in copied
+            ]
         for key, value in _proxied_items(self, wrapped.items(), with_keys=True):
             if isinstance(value, MutableProxy):
                 copied[key] = value

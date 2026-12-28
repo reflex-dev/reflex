@@ -2279,6 +2279,18 @@ def test_mutable_proxy_list_copy_tracks_nested_mutation() -> None:
     assert state.remaining == 1
 
 
+def test_mutable_proxy_list_copy_ignores_an_overridden_iter() -> None:
+    """`list.copy()` keeps every item of a subclass that iterates over fewer."""
+
+    class OpenTasks(list):
+        def __iter__(self) -> Iterator[Any]:
+            return (task for task in super().__iter__() if not task["done"])
+
+    wrapped = OpenTasks([{"done": False}, {"done": True}])
+    copied = MutableProxy(wrapped, TasksState(), "tasks").copy()
+    assert copied == [{"done": False}, {"done": True}]
+
+
 @pytest.mark.parametrize(
     "wrapped",
     [
