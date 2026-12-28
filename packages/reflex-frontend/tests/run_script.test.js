@@ -8,7 +8,7 @@ import { encodePayload } from "engine.io-parser";
 import { describe, expect, test, vi } from "vitest";
 
 import { getClientState } from "$/utils/client_state";
-import { eventLoop } from "$/utils/context-registry";
+import { eventLoop, registerApp } from "$/utils/context-registry";
 import { applyEvent, getToken } from "$/utils/state";
 
 import { connectedSocket, realSocket } from "./fixtures/sockets";
@@ -145,6 +145,28 @@ describe("_call_script", () => {
       null,
     );
     expect(seen).toEqual([7]);
+  });
+});
+
+describe("the transport after a frontend event", () => {
+  test("clearing local storage hydrates again when connected", async () => {
+    localStorage.setItem("kept", "1");
+    const socket = { connected: true, emit: vi.fn() };
+    registerApp({
+      initialEvents: () => [{ name: "state.hydrate_and_load" }],
+      clientStorage: {},
+      state_name: "state",
+    });
+    await applyEvent({ name: "_clear_local_storage" }, socket, null, {
+      current: {},
+    });
+    expect(localStorage.getItem("kept")).toBeNull();
+    await vi.waitFor(() =>
+      expect(socket.emit).toHaveBeenCalledWith(
+        "event",
+        expect.objectContaining({ name: "state.hydrate_and_load" }),
+      ),
+    );
   });
 });
 
