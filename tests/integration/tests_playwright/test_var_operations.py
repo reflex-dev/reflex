@@ -63,6 +63,21 @@ def VarOperations():
         ])
         obj: rx.Field[Object] = rx.field(Object())
 
+    def same_param_names_row(row: rx.Var[str], row_index: rx.Var[int]) -> rx.Component:
+        """Render a row with a loop that reuses the outer loop's parameter names.
+
+        Args:
+            row: The item of the outer loop.
+            row_index: The index of the outer loop.
+
+        Returns:
+            The inner loop.
+        """
+        return rx.foreach(
+            ["c", "d"],
+            lambda item, index: rx.text(row, row_index, item, index, as_="p"),
+        )
+
     app = rx.App()
 
     @rx.memo
@@ -717,6 +732,13 @@ def VarOperations():
             ),
             rx.box(
                 rx.foreach(
+                    ["a", "b"],
+                    lambda item, index: same_param_names_row(item, index),
+                ),
+                id="foreach_same_param_names",
+            ),
+            rx.box(
+                rx.foreach(
                     ArrayVar.range(0, 2),
                     lambda x: VarOperationState.list1[x],
                 ),
@@ -1170,6 +1192,7 @@ def test_var_operations(driver, var_operations: AppHarness):
         ("foreach_list_arg", "1\n2"),
         ("foreach_list_ix", "1\n2"),
         ("foreach_list_nested", "1\n1\n2"),
+        ("foreach_same_param_names", "a0c0\na0d1\nb1c0\nb1d1"),
         ("foreach_list_arg2", "12"),
         # rx.memo component with state
         ("memo_comp", "1210"),

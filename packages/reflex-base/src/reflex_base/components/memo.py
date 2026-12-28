@@ -40,6 +40,7 @@ from reflex_base.components.memoize_helpers import (
     _var_data_key,
     get_memoization_strategy,
 )
+from reflex_base.components.tags.iter_tag import _bound_loop_var_names
 from reflex_base.constants.compiler import (
     MemoizationDisposition,
     MemoizationMode,
@@ -278,13 +279,18 @@ class _LazyBody(Generic[_BodyT]):
         self._busy = True
         try:
             # First use may be on any page or in a memo-only rebuild. Draw
-            # names from the memo's own sequence and resume its caller's.
-            with (
-                seeded_unique_variable_names(f"memo:{_memo_registry_key(memo)!r}")
-                if memo is not None
-                else nullcontext()
-            ):
-                self._value = (self._thunk if thunk is None else thunk)()
+            # names from the memo's own sequence and resume its caller's. The
+            # body is its own javascript function, outside any enclosing loop.
+            token = _bound_loop_var_names.set(frozenset())
+            try:
+                with (
+                    seeded_unique_variable_names(f"memo:{_memo_registry_key(memo)!r}")
+                    if memo is not None
+                    else nullcontext()
+                ):
+                    self._value = (self._thunk if thunk is None else thunk)()
+            finally:
+                _bound_loop_var_names.reset(token)
             self._ready = True
         finally:
             self._busy = False

@@ -567,6 +567,161 @@ def test_nested_foreach_item_wrapper_receives_outer_loop_var() -> None:
     assert "innerRxState:inner_rx_state_" in inner_loop
 
 
+def _comparable_code(code: str) -> str:
+    """Replace the parts of compiled code that a test cannot spell out.
+
+    Args:
+        code: The compiled code.
+
+    Returns:
+        The code on one line, with each hash replaced by its number in order of
+        appearance, so that different hashes stay different.
+    """
+    numbers: dict[str, int] = {}
+    code = re.sub(
+        r"[0-9A-Fa-f]{32}",
+        lambda match: f"<{numbers.setdefault(match[0].lower(), len(numbers) + 1)}>",
+        code,
+    )
+    return " ".join(code.split())
+
+
+def test_nested_foreach_item_wrapper_receives_both_loop_vars_of_same_name() -> None:
+    """A wrapper in an inner loop gets both loop variables, named alike in Python."""
+
+    def render_inner(item: Var[str], outer: Var[str]) -> Component:
+        """Render an item whose hook reads the items of both loops.
+
+        Args:
+            item: The item of the inner loop.
+            outer: The item of the outer loop.
+
+        Returns:
+            The rendered item.
+        """
+        return rx.text(item, on_mount=rx.console_log(f"{outer}-{item}"))
+
+    def render_row(outer: Var[str]) -> Component:
+        """Render the inner loop of a row.
+
+        Args:
+            outer: The item of the outer loop.
+
+        Returns:
+            The inner loop.
+        """
+        return rx.foreach(
+            SpecialFormMemoState.items, lambda item: render_inner(item, outer)
+        )
+
+    wrappers, foreach = _foreach_memo_parts(
+        lambda: rx.foreach(SpecialFormMemoState.items, lambda item: render_row(item))
+    )
+
+    assert _comparable_code(wrappers + foreach) == (
+        "Text_text_<1> = /*#__PURE__*/ (() => { const Text_text_<1> = "
+        "memo(({children, itemRxState:item_rx_state_, "
+        "innerItemRxState:inner_item_rx_state_, index<2>:index_<2>, "
+        "...rest}) => { useEffect(() => { ((...args) => "
+        '(addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() '
+        "=> "
+        '(console?.["log"]((item_rx_state_+"-"+inner_item_rx_state_)))), '
+        '["callback"] : null }), ({ })))], args, ({ }))))() return () => { '
+        "} }, []); return( jsx(RadixThemesText,{...mergeSlotProps(rest, ({ "
+        'as:"p", key:index_<2> }))},children) ) }); '
+        'Text_text_<1>.displayName = "Text"; return Text_text_<1>; })(); '
+        'import {isTrue} from "$/utils/state" import {useStateContext} '
+        'from "$/utils/context-registry" import {Fragment,memo,useEffect} '
+        'from "react" import {Text_text_<1>} from '
+        '"$/utils/components/Text_text_<1>" import {jsx} from '
+        '"@emotion/react" Foreach_comp_<3> = /*#__PURE__*/ (() => { const '
+        "Foreach_comp_<3> = memo(({children}) => { const "
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state = "
+        "useStateContext("
+        '"tests___units___compiler___test_memoize_plugin____special_form_me'
+        'mo_state", ["items_rx_state_"]) return( '
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((item_rx_state_,index_<4>)=>(jsx(Fragment,{key:index_<4>},"
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((inner_item_rx_state_,index_<2>)=>(jsx(Text_text_<1>,"
+        "{index<2>:index_<2>,innerItemRxState:inner_item_rx_state_,"
+        "itemRxState:item_rx_state_,key:index_<2>},"
+        "inner_item_rx_state_)))))))) ) }); Foreach_comp_<3>.displayName = "
+        '"Foreach"; return Foreach_comp_<3>; })();'
+    )
+
+
+def test_nested_foreach_item_wrapper_props_differ_from_camel_case_names() -> None:
+    """A renamed loop variable does not get the prop name of another loop variable.
+
+    ``inner_item`` and a parameter called ``innerItem`` are different javascript
+    variables, but a wrapper gets both as the prop ``innerItemRxState``.
+    """
+    wrappers, foreach = _foreach_memo_parts(
+        lambda: rx.foreach(
+            SpecialFormMemoState.items,
+            lambda item: rx.foreach(
+                SpecialFormMemoState.items,
+                lambda innerItem: rx.foreach(
+                    SpecialFormMemoState.items,
+                    lambda item: rx.text(
+                        item, on_mount=rx.console_log(f"{innerItem}-{item}")
+                    ),
+                ),
+            ),
+        )
+    )
+
+    assert _comparable_code(wrappers + foreach) == (
+        "Text_text_<1> = /*#__PURE__*/ (() => { const Text_text_<1> = "
+        "memo(({children, innerItemRxState:innerItem_rx_state_, "
+        "innerInnerItemRxState:inner_inner_item_rx_state_, "
+        "index<2>:index_<2>, ...rest}) => { useEffect(() => { ((...args) "
+        '=> (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(() => "
+        '(console?.["log"](('
+        'innerItem_rx_state_+"-"+inner_inner_item_rx_state_)))), '
+        '["callback"] : null }), ({ })))], args, ({ }))))() return () => { '
+        "} }, []); return( jsx(RadixThemesText,{...mergeSlotProps(rest, ({ "
+        'as:"p", key:index_<2> }))},children) ) }); '
+        'Text_text_<1>.displayName = "Text"; return Text_text_<1>; })(); '
+        'import {isTrue} from "$/utils/state" import {useStateContext} '
+        'from "$/utils/context-registry" import {Fragment,memo,useEffect} '
+        'from "react" import {Text_text_<1>} from '
+        '"$/utils/components/Text_text_<1>" import {jsx} from '
+        '"@emotion/react" Foreach_comp_<3> = /*#__PURE__*/ (() => { const '
+        "Foreach_comp_<3> = memo(({children}) => { const "
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state = "
+        "useStateContext("
+        '"tests___units___compiler___test_memoize_plugin____special_form_me'
+        'mo_state", ["items_rx_state_"]) return( '
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((item_rx_state_,index_<4>)=>(jsx(Fragment,{key:index_<4>},"
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((innerItem_rx_state_,index_<5>)=>(jsx(Fragment,"
+        "{key:index_<5>},Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((inner_inner_item_rx_state_,index_<2>)=>(jsx(Text_text_<1>,"
+        "{index<2>:index_<2>,"
+        "innerInnerItemRxState:inner_inner_item_rx_state_,"
+        "innerItemRxState:innerItem_rx_state_,key:index_<2>},"
+        "inner_inner_item_rx_state_)))))))))))) ) }); "
+        'Foreach_comp_<3>.displayName = "Foreach"; return '
+        "Foreach_comp_<3>; })();"
+    )
+
+
 def test_foreach_item_key_state_is_declared_where_the_key_is_read() -> None:
     """The state that an item key reads is declared in the loop's own function."""
     _wrappers, foreach = _foreach_memo_parts(
