@@ -534,6 +534,14 @@ def test_file_response_picks_the_sidecar_outside_get_response(tmp_path: Path):
     assert response.headers["content-encoding"] == "gzip"
 
 
+def _create_symlink(link: Path, target: Path) -> None:
+    """Create a symlink or skip when the environment disallows symlinks."""
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks are not supported in this environment")
+
+
 @pytest.mark.asyncio
 async def test_precompressed_sidecar_symlink_outside_directory_is_rejected(
     tmp_path: Path,
@@ -549,8 +557,8 @@ async def test_precompressed_sidecar_symlink_outside_directory_is_rejected(
     sibling_secret.write_bytes(b"sibling-secret")
 
     (static_dir / "app.js").write_bytes(b"plain-js")
-    (static_dir / "app.js.gz").symlink_to(outside_secret)
-    (static_dir / "app.js.br").symlink_to(sibling_secret)
+    _create_symlink(static_dir / "app.js.gz", outside_secret)
+    _create_symlink(static_dir / "app.js.br", sibling_secret)
 
     static_files = PrecompressedStaticFiles(
         directory=static_dir, encodings=["brotli", "gzip"]
@@ -578,7 +586,7 @@ async def test_precompressed_sidecar_falls_back_to_safe_lower_priority_sidecar(
     outside_secret.write_bytes(b"outside-secret")
 
     (static_dir / "app.js").write_bytes(b"plain-js")
-    (static_dir / "app.js.br").symlink_to(outside_secret)
+    _create_symlink(static_dir / "app.js.br", outside_secret)
     (static_dir / "app.js.gz").write_bytes(b"safe-gzip")
 
     static_files = PrecompressedStaticFiles(
@@ -604,8 +612,8 @@ async def test_precompressed_sidecar_symlink_within_directory_or_with_follow_sym
     outside_target.write_bytes(b"outside-br")
 
     (static_dir / "app.js").write_bytes(b"plain-js")
-    (static_dir / "app.js.gz").symlink_to(target_inside)
-    (static_dir / "app.js.br").symlink_to(outside_target)
+    _create_symlink(static_dir / "app.js.gz", target_inside)
+    _create_symlink(static_dir / "app.js.br", outside_target)
 
     restricted = PrecompressedStaticFiles(
         directory=static_dir, encodings=["gzip"], follow_symlink=False
