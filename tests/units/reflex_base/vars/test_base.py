@@ -17,7 +17,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, Generic, Literal, Self, TypedDict, TypeVar
+from typing import Any, ClassVar, Generic, Literal, Protocol, Self, TypedDict, TypeVar
 from unittest import mock
 
 import pytest
@@ -1163,6 +1163,9 @@ def test_mixin_var_without_default_warns_on_another_type(
     class Point(TypedDict):
         x: int
 
+    class HasX(Protocol):
+        x: int
+
     @dataclasses.dataclass
     class Pair:
         x: int = 0
@@ -1182,9 +1185,15 @@ def test_mixin_var_without_default_warns_on_another_type(
     class PointMixin(BaseState, mixin=True):
         point: Point
 
+    class HasXMixin(BaseState, mixin=True):
+        point: HasX
+
     with caplog.at_level(logging.DEBUG):
 
         class StrChild(IntMixin, StrParent):  # pyright: ignore[reportIncompatibleVariableOverride]
+            pass
+
+        class PointChild(PointMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]
             pass
 
     assert [
@@ -1198,7 +1207,17 @@ def test_mixin_var_without_default_warns_on_another_type(
                 f"{__name__}.StrParent, but the mixin {__name__}.IntMixin types it "
                 "as int; the mixin's code uses the var declared as str"
             ),
-        )
+        ),
+        (
+            "reflex_base.vars.base",
+            logging.WARNING,
+            (
+                f"The var `point` in {__name__}.PointChild is declared as "
+                f"{Pair.__qualname__} by {__name__}.PairParent, but the mixin "
+                f"{__name__}.PointMixin types it as {Point.__qualname__}; the "
+                f"mixin's code uses the var declared as {Pair.__qualname__}"
+            ),
+        ),
     ]
     caplog.clear()
     with caplog.at_level(logging.DEBUG):
@@ -1206,7 +1225,7 @@ def test_mixin_var_without_default_warns_on_another_type(
         class IntChild(IntMixin, IntParent):
             pass
 
-        class PointChild(PointMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]
+        class HasXChild(HasXMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]
             pass
 
     assert caplog.records == []

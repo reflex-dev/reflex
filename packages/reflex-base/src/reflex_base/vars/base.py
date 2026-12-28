@@ -5386,7 +5386,7 @@ def _warn_restated_type(
             declared.annotated_type, restated.annotated_type
         )
     except TypeError:
-        # A TypedDict refuses class checks, so it cannot be compared.
+        # A Protocol that is not runtime checkable refuses class checks.
         return
     if matches:
         return
