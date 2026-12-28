@@ -46,7 +46,13 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    _MEMO_EVENT_SPEC_MARKER,
+    EventChain,
+    EventHandler,
+    no_args_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1025,6 +1031,8 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     def _placeholder(*args: Any) -> Any:
         return run_script(prop_callback.call(*args))
 
+    # The memo caller already binds this spec, including prebuilt chains.
+    setattr(_placeholder, _MEMO_EVENT_SPEC_MARKER, primary_spec)
     _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder
 

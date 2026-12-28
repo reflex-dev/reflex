@@ -8,12 +8,13 @@ The `@rx.memo` decorator turns a function into a memoized React component. The c
 
 ## Requirements
 
-Every parameter must be annotated with `rx.Var[...]` or `rx.RestProp`. The compiler reads those annotations to generate prop names, prop forwarding, and the JS function signature.
+Every parameter must be annotated with `rx.Var[...]`, `rx.RestProp` or `rx.EventHandler`. The compiler reads those annotations to generate prop names, prop forwarding, and the JS function signature.
 
 1. **`rx.Var[T]` for props** — annotate each prop as `rx.Var[T]` where `T` is the prop's runtime type (`str`, `int`, a TypedDict, etc.). Inside the function body, the parameter is a `Var` you compose into the rendered tree.
 2. **`rx.RestProp` for spread props** — at most one parameter may be annotated as `rx.RestProp`, which forwards unrecognized kwargs through to the rendered root.
 3. **`rx.Var[rx.Component]` for slot children** — a parameter named `children` annotated as `rx.Var[rx.Component]` accepts children rendered by the caller.
-4. **Keyword arguments at the call site** — pass props by name, not by position.
+4. **`rx.EventHandler[spec]` for event handlers** — a parameter annotated as `rx.EventHandler` accepts an event handler from the caller. See [Event Handler Props](#event-handler-props).
+5. **Keyword arguments at the call site** — pass props by name, not by position.
 
 Defaults need to be `rx.Var` values. For the common empty cases use the module-level constants `rx.EMPTY_VAR_STR` (an empty string), `rx.EMPTY_VAR_INT` (zero), and `rx.EMPTY_VAR_COMPONENT` (an empty component): `class_name: rx.Var[str] = rx.EMPTY_VAR_STR` falls back to `""` when the caller omits the prop, and `children: rx.Var[rx.Component] = rx.EMPTY_VAR_COMPONENT` makes a slot optional.
 
@@ -227,6 +228,103 @@ def index():
     )
 ```
 
+## Event Handler Props
+
+Annotate a parameter as `rx.EventHandler[spec]` to let the caller decide what an
+event does. Bind the parameter to a trigger in the body, and pass a handler by
+keyword at the call site, as you would to a built-in trigger.
+
+```python
+class PadState(rx.State):
+    x: int = 0
+
+    @rx.event
+    def pressed(self, info: rx.event.PointerEventInfo):
+        self.x = info["client_x"]
+
+
+@rx.memo
+def press_pad(
+    on_press: rx.EventHandler[rx.event.pointer_event_spec],
+) -> rx.Component:
+    return rx.box("Press me", on_click=on_press)
+
+
+def index():
+    return press_pad(on_press=PadState.pressed)
+```
+
+The spec says which arguments the caller's handler receives. How it combines
+with the trigger the parameter is bound to depends on whether the two specs
+match:
+
+- **The same spec as the trigger.** `on_click` is declared with
+  `rx.event.pointer_event_spec`, the spec `on_press` uses above, so the handler
+  receives what it would receive bound to `on_click` directly. Anything a
+  trigger accepts works at the call site: a handler, a handler with some
+  arguments already filled in, a lambda, a list of handlers, or a handler with
+  [event actions](/docs/events/event-actions/).
+- **A different spec from the trigger.** The trigger's spec runs first and its
+  results are the arguments of the parameter's spec. To hand the trigger's
+  values to the caller unchanged, declare the parameter with
+  `rx.event.passthrough_event_spec(...)`, giving the type of each value.
+
+Here `on_change` produces the text of the input, and the passthrough spec hands
+it on as a `str`:
+
+```python
+class SearchState(rx.State):
+    query: str = ""
+
+    @rx.event
+    def set_query(self, query: str):
+        self.query = query
+
+
+@rx.memo
+def search_box(
+    on_search: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+) -> rx.Component:
+    return rx.input(placeholder="Search", on_change=on_search)
+
+
+def index():
+    return search_box(on_search=SearchState.set_query)
+```
+
+A passthrough spec is also the one to use when the body calls the parameter
+with values of its own, such as another prop:
+
+```python
+class ListState(rx.State):
+    picked: str = ""
+
+    @rx.event
+    def pick(self, item_id: str):
+        self.picked = item_id
+
+
+@rx.memo
+def item_row(
+    item_id: rx.Var[str],
+    on_pick: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+) -> rx.Component:
+    return rx.button(item_id, on_click=on_pick(item_id))
+
+
+def index():
+    return item_row(item_id="a1", on_pick=ListState.pick)
+```
+
+Bind a parameter whose spec converts the event, such as
+`rx.event.pointer_event_spec` or `rx.event.input_event`, to the trigger itself
+(`on_click=on_press`). Calling it with a value the trigger has already
+converted (`on_click=lambda info: on_press(info)`) converts that value a second
+time.
+
+A bare `rx.EventHandler` is a handler that takes no arguments. Only a
+component-returning memo can declare an event handler parameter.
+
 ## Returning a `Var` Instead of a Component
 
 A memo function can return `rx.Var[T]` instead of `rx.Component`. The compiler emits a plain JavaScript function and the call site is just a `Var` you can compose into the page.
@@ -313,9 +411,9 @@ rx.memo(component_fn)
 rx.memo(wrapper=...)(component_fn)
 ```
 
-Wraps a function whose parameters are all `rx.Var[...]` or `rx.RestProp`. Returns a callable that constructs the memoized component (or a `Var` if the function's return annotation is `rx.Var[T]`). Called with only keyword arguments, it returns a decorator applying them.
+Wraps a function whose parameters are all `rx.Var[...]`, `rx.RestProp` or `rx.EventHandler[...]`. Returns a callable that constructs the memoized component (or a `Var` if the function's return annotation is `rx.Var[T]`). Called with only keyword arguments, it returns a decorator applying them.
 
 | Argument | Type | Description |
 | --- | --- | --- |
-| `component_fn` | `Callable[..., rx.Component \| rx.Var]` | The function to memoize. All parameters must be `rx.Var[...]` or `rx.RestProp`. |
+| `component_fn` | `Callable[..., rx.Component \| rx.Var]` | The function to memoize. All parameters must be `rx.Var[...]`, `rx.RestProp` or `rx.EventHandler[...]`. |
 | `wrapper` | `rx.Var \| None` | The JS function the compiled function component is wrapped in. Defaults to React's `memo`; pass `None` to omit the wrapper. Only supported on component-returning memos. |
