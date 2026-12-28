@@ -1,0 +1,173 @@
+"""What a page does with its websocket while a redirect leaves for another site."""
+
+from collections.abc import Callable, Generator
+
+import pytest
+from playwright.sync_api import Page, Route, expect
+
+from reflex.testing import AppHarness
+
+PROVIDER = "https://example.com"
+
+
+def LogoutApp():
+    """An app that signs in and out at an identity provider on another site."""
+    import reflex as rx
+
+    class AuthState(rx.State):
+        token: str = rx.LocalStorage("")
+
+        @rx.event
+        def login(self):
+            """Store a token."""
+            self.token = "signed in"
+
+        @rx.event
+        def require_login(self):
+            """Send a visitor without a token to the login.
+
+            Returns:
+                The redirect, if there is no token.
+            """
+            return None if self.token else rx.redirect("https://example.com/authorize")
+
+        @rx.event
+        def logout(self):
+            """Forget the token and end the session at the provider.
+
+            Yields:
+                The events that do both.
+            """
+            yield rx.clear_local_storage()
+            self.reset()
+            yield rx.redirect("https://example.com/end-session")
+
+        @rx.event
+        def download(self):
+            """Start a download.
+
+            Returns:
+                The redirect.
+            """
+            return rx.redirect("https://example.com/download")
+
+    def index():
+        return rx.vstack(
+            rx.button("Log in", on_click=AuthState.login),
+            rx.button("Download", on_click=AuthState.download),
+            rx.text(AuthState.token, id="token"),
+        )
+
+    def private():
+        return rx.vstack(
+            rx.button("Log out", on_click=AuthState.logout),
+            rx.text(AuthState.token, id="token"),
+        )
+
+    app = rx.App()
+    app.add_page(index)
+    app.add_page(private, route="/private", on_load=AuthState.require_login)
+
+
+@pytest.fixture(scope="module")
+def logout_app(
+    app_harness_env: type[AppHarness],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[AppHarness, None, None]:
+    """Run the app in dev and prod.
+
+    Yields:
+        The running harness.
+    """
+    with app_harness_env.create(
+        root=tmp_path_factory.mktemp("external_redirect"), app_source=LogoutApp
+    ) as harness:
+        yield harness
+
+
+def button_center(page: Page, name: str) -> tuple[float, float]:
+    """Find where to click a button, since locators wait for a navigation.
+
+    Returns:
+        The position of its center.
+    """
+    box = page.get_by_role("button", name=name).bounding_box()
+    assert box is not None
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+# iOS Safari never fires beforeunload.
+NO_BEFOREUNLOAD = """
+addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), true);
+"""
+
+
+@pytest.mark.parametrize(
+    "init_script",
+    [
+        pytest.param("", id="beforeunload"),
+        pytest.param(NO_BEFOREUNLOAD, id="no beforeunload"),
+    ],
+)
+@pytest.mark.parametrize(
+    "use_page",
+    [
+        pytest.param(lambda page, logout: page.mouse.click(*logout), id="second click"),
+        pytest.param(lambda page, _: page.keyboard.press("Enter"), id="enter"),
+        pytest.param(lambda page, _: page.keyboard.press("Shift"), id="shift"),
+        pytest.param(lambda page, _: page.keyboard.press("a"), id="letter"),
+    ],
+)
+def test_input_during_a_slow_logout_does_not_replace_it(
+    logout_app: AppHarness,
+    page: Page,
+    init_script: str,
+    use_page: Callable[[Page, tuple[float, float]], None],
+):
+    """A logout reaches the provider although the user clicks or types meanwhile."""
+    assert logout_app.frontend_url is not None
+    page.add_init_script(init_script)
+    pending: list[Route] = []
+    page.route(f"{PROVIDER}/**", lambda route: pending.append(route))
+    page.goto(logout_app.frontend_url)
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator("#token")).to_have_text("signed in")
+    page.goto(logout_app.frontend_url.rstrip("/") + "/private")
+    expect(page.locator("#token")).to_have_text("signed in")
+    logout = button_center(page, "Log out")
+
+    with page.expect_request(f"{PROVIDER}/end-session"):
+        page.mouse.click(*logout)
+    page.wait_for_timeout(700)
+    use_page(page, logout)
+    page.wait_for_timeout(1500)
+    # A reconnect runs require_login, whose redirect would replace the logout.
+    assert [route.request.url for route in pending] == [f"{PROVIDER}/end-session"]
+
+    pending[0].fulfill(body="signed out", content_type="text/html")
+    page.wait_for_url(f"{PROVIDER}/end-session")
+
+
+def test_same_button_after_no_content_is_delivered_once_the_hold_ends(
+    logout_app: AppHarness, page: Page
+):
+    """The button that redirected waits after a 204, and then runs once."""
+    assert logout_app.frontend_url is not None
+    answered: list[Route] = []
+
+    def answer(route: Route) -> None:
+        answered.append(route)
+        route.fulfill(status=204)
+
+    page.route(f"{PROVIDER}/**", answer)
+    page.goto(logout_app.frontend_url)
+    download = button_center(page, "Download")
+    with page.expect_request(f"{PROVIDER}/download"):
+        page.mouse.click(*download)
+    page.wait_for_timeout(1000)
+    with page.expect_request(f"{PROVIDER}/download", timeout=15000):
+        page.mouse.click(*download)
+        page.wait_for_timeout(3000)
+        assert len(answered) == 1
+    page.wait_for_timeout(1000)
+    assert len(answered) == 2
