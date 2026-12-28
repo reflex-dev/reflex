@@ -10,15 +10,28 @@ import {
 
 let socket;
 let stopWatching;
+/** Press on an element, which is then the control the user last used. */
+let use;
 
 beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = `
     <button id="leave"><svg><path></path></svg></button>
     <button id="other"><svg><path></path></svg></button>
+    <a id="link" href="https://example.com/"><b></b></a>
     <div id="card"><b></b><i></i></div>`;
   socket = { reconnect: vi.fn() };
+  // A script cannot dispatch a trusted event, so pass the listeners one.
+  const listen = vi.spyOn(window, "addEventListener");
   stopWatching = watchInput();
+  const recordUse = listen.mock.calls.find(([type]) => type === "click")[1];
+  listen.mockRestore();
+  use = (selector, isTrusted = true) => {
+    const path = [];
+    for (let node = find(selector); node; node = node.parentNode)
+      path.push(node);
+    recordUse({ isTrusted, composedPath: () => [...path, window] });
+  };
 });
 
 afterEach(() => {
@@ -30,13 +43,7 @@ afterEach(() => {
 
 const find = (selector) => document.querySelector(selector);
 
-/** Press on an element, which is then the control the user last used. */
-const press = (selector) =>
-  find(selector).dispatchEvent(
-    new MouseEvent("pointerdown", { bubbles: true, composed: true }),
-  );
-
-/** The React event a trigger passes: a script cannot dispatch a trusted one. */
+/** The React event a trigger passes. */
 const reactEvent = (selector, { on = null, ...native } = {}) => ({
   currentTarget: on && find(on),
   nativeEvent: {
@@ -49,7 +56,7 @@ const reactEvent = (selector, { on = null, ...native } = {}) => ({
 });
 
 const leave = (...options) => {
-  press("#leave path");
+  use("#leave path");
   startHold(socket, () => false, ...options);
 };
 
@@ -95,9 +102,40 @@ test("a frontend event does not end the hold", () => {
 });
 
 test("every part of the element with the handler is the control that navigated", () => {
-  press("#card b");
+  use("#card b");
   startHold(socket, () => false);
   eventAdded(socket, [reactEvent("#card i", { on: "#card" })], true);
+  expect(socket.leavingPage).not.toBeNull();
+});
+
+test("the control whose event redirects is the one that navigated, not one used since", () => {
+  use("#leave path");
+  eventAdded(socket, [reactEvent("#leave")], true);
+  use("#card b");
+  startHold(socket, () => false);
+  eventAdded(socket, [reactEvent("#leave")], true);
+  expect(socket.leavingPage).not.toBeNull();
+  eventAdded(socket, [reactEvent("#card b", { on: "#card" })], true);
+  expect(socket.leavingPage).toBeNull();
+});
+
+test("a link is the control that navigated, not one that added an event before", () => {
+  use("#other");
+  eventAdded(socket, [reactEvent("#other")], true);
+  use("#link b");
+  startHold(socket, () => false);
+  eventAdded(socket, [reactEvent("#link b")], true);
+  expect(socket.leavingPage).not.toBeNull();
+  eventAdded(socket, [reactEvent("#other")], true);
+  expect(socket.leavingPage).toBeNull();
+});
+
+test("a link that a script clicks is not a control the user used", () => {
+  use("#leave path");
+  eventAdded(socket, [reactEvent("#leave")], true);
+  use("#link", false);
+  startHold(socket, () => false);
+  eventAdded(socket, [reactEvent("#leave")], true);
   expect(socket.leavingPage).not.toBeNull();
 });
 
