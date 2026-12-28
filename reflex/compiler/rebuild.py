@@ -485,6 +485,15 @@ class _Rebuild:
         Args:
             prerender_routes: Whether the router should prerender pages.
         """
+        # A reused page's stylesheet files can change without the page, through
+        # a sass import, say. The files it links can't: the page observes the
+        # directories that name them.
+        compiler.compile_stylesheet_assets(
+            stylesheet
+            for page in self.pages
+            if page.route not in self.routes
+            for stylesheet in getattr(page, "stylesheets", ())
+        )
         compiler_utils._sync_app_assets(self.root)
         with log.timing(logger, "Install Frontend Packages"):
             self.app._get_frontend_packages(self.libraries)
