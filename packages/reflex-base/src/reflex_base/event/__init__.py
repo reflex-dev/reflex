@@ -295,6 +295,7 @@ BACKGROUND_TASK_MARKER = "_reflex_background_task"
 SUPERSEDES_MARKER = "_reflex_supersedes"
 EVENT_ACTIONS_MARKER = "_rx_event_actions"
 _UNDECORATED_STATE_METHOD_MARKER = "_rx_undecorated_state_method"
+_PASSTHROUGH_SPEC_MARKER = "_rx_passthrough_spec"
 # How to fix a reference to an undecorated state method; ends its error.
 _UNDECORATED_STATE_METHOD_HINT = (
     "Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, "
@@ -1601,6 +1602,8 @@ def passthrough_event_spec(*event_types: type[T]) -> IdentityEventReturn[T]:  # 
 
     def inner(*values: Var[T]) -> tuple[Var[T], ...]:
         return values
+
+    setattr(inner, _PASSTHROUGH_SPEC_MARKER, True)
 
     inner_type = tuple(Var[event_type] for event_type in event_types)
     return_annotation = tuple[inner_type]
@@ -3928,6 +3931,8 @@ class EventNamespace:
     event_sequence = staticmethod(event_sequence)
 
     # Private/Internal Functions
+    _PASSTHROUGH_SPEC_MARKER = _PASSTHROUGH_SPEC_MARKER
+    EventArgVar = EventArgVar
     resolve_upload_handler_param = staticmethod(resolve_upload_handler_param)
     resolve_upload_chunk_handler_param = staticmethod(
         resolve_upload_chunk_handler_param

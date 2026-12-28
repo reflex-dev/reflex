@@ -1741,6 +1741,22 @@ def test_component_memo_rejects_event_handler_named_children():
             return rx.box()
 
 
+def test_component_memo_warns_when_converting_event_handler_called_in_lambda():
+    """Calling a converting EH prop inside a lambda applies the spec twice and should warn."""
+    def _on_press(info: rx.event.PointerEventInfo):
+        pass
+
+    with pytest.warns(UserWarning, match="applies `pointer_event_spec` a second time"):
+
+        @rx.memo
+        def pad_lambda(
+            on_press: rx.EventHandler[rx.event.pointer_event_spec],
+        ) -> rx.Component:
+            return rx.box("x", on_click=lambda info: on_press(info))
+
+        pad_lambda(on_press=EventHandler(fn=_on_press))
+
+
 # ---------------------------------------------------------------------------
 # Interface-level tests: target the _MemoParamSpec Seam directly.
 # These exercise per-kind behavior without going through the @rx.memo decorator,
