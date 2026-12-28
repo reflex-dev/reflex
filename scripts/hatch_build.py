@@ -103,15 +103,27 @@ class CustomBuilder(BuildHookInterface):
 
         # Only a successful strict build can certify the current stubs.
         marker.unlink(missing_ok=True)
-        for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi"):
+        stubs = {
+            file: file.read_bytes()
+            for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi")
+        }
+        for file in stubs:
             file.unlink(missing_ok=True)
 
-        subprocess.run(
-            [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
-            check=True,
-            # Fail the build rather than ship it without a module's stub.
-            env={**os.environ, key: setting},
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "reflex_base.utils.pyi_generator"],
+                check=True,
+                # Fail the build rather than ship it without a module's stub.
+                env={**os.environ, key: setting},
+            )
+        except BaseException:
+            # The stubs are gitignored, so nothing else could bring them back.
+            for file in (pathlib.Path(self.root) / "reflex").rglob("**/*.pyi"):
+                file.unlink()
+            for file, content in stubs.items():
+                file.write_bytes(content)
+            raise
         if strict:
             marker.touch()
 

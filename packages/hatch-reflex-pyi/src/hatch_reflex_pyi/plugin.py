@@ -69,18 +69,27 @@ class ReflexPyiBuildHook(BuildHookInterface):
 
         # Only a successful strict build can certify the current stubs.
         marker.unlink(missing_ok=True)
-        for file in src_dir.rglob("*.pyi"):
+        stubs = {file: file.read_bytes() for file in src_dir.rglob("*.pyi")}
+        for file in stubs:
             file.unlink(missing_ok=True)
 
         # Run from src/ so _path_to_module_name produces valid import names
         # (e.g. "reflex_components_core.core.banner" instead of
         # "packages.reflex-components-core.src.reflex_components_core.core.banner").
-        subprocess.run(
-            [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
-            cwd=src_dir.parent,
-            check=True,
-            # Fail the build rather than ship it without a module's stub.
-            env={**os.environ, key: setting},
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "reflex_base.utils.pyi_generator", src_dir.name],
+                cwd=src_dir.parent,
+                check=True,
+                # Fail the build rather than ship it without a module's stub.
+                env={**os.environ, key: setting},
+            )
+        except BaseException:
+            # The stubs are gitignored, so nothing else could bring them back.
+            for file in src_dir.rglob("*.pyi"):
+                file.unlink()
+            for file, content in stubs.items():
+                file.write_bytes(content)
+            raise
         if strict:
             marker.touch()
