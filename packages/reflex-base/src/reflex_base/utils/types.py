@@ -10,6 +10,7 @@ import logging
 import sys
 import types
 import typing
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import Enum
 from functools import lru_cache
@@ -1636,6 +1637,13 @@ def _isinstance(
                 if origin is dict and not treat_mutable_obj_as_immutable
                 else Mapping
             )
+            if origin is Counter:
+                # A Counter is subscripted with its key type alone.
+                args = (args[0], int)
+            if len(args) != 2:
+                # These are not the key and value types, e.g. of a generic subclass
+                # of ``dict[str, T]``, so only the container can be checked.
+                return isinstance(obj, expected_class)
             return (
                 isinstance(obj, expected_class)
                 and _all_isinstance(obj.keys(), args[0], nested - 1, treat_var_as_type)
