@@ -406,6 +406,7 @@ def moment_live_example():
         rx.switch(
             is_checked=MomentLiveState.updating,
             on_change=MomentLiveState.set_updating,
+            aria_label="Live updates",
         ),
     )
 ```

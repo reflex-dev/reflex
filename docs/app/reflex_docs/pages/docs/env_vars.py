@@ -7,12 +7,12 @@ from typing import Any, List, Optional, Tuple
 
 import reflex as rx
 from reflex_base.environment import EnvironmentVariables
-from reflex_docgen import FieldDocumentation
+from reflex_docgen import FieldDocumentation, format_type
 
-from reflex_docs.docgen_pipeline import render_markdown
-from reflex_docs.templates.docpage import docpage, h1_comp, h2_comp
+from reflex_docs.component_reference import portable_default
+from reflex_docs.templates.docpage import docpage, h1_comp
 
-from .api_reference_layout import field_row
+from .api_reference_layout import field_rows, reference_page, render_reference, toggle
 
 # Page sections in display order, each claiming the variables whose names start
 # with one of its prefixes. The first matching section wins, so a narrower
@@ -62,12 +62,35 @@ ENV_VAR_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # Claims the rest: run modes, ports, servers, directories and the like.
 GENERAL_SECTION = "General"
 
+# Sections that start open, with the variables they keep in view.
+OPEN_SECTIONS = {
+    GENERAL_SECTION: (
+        "REFLEX_BACKEND_PORT",
+        "REFLEX_FRONTEND_PORT",
+        "REFLEX_BACKEND_ONLY",
+        "REFLEX_FRONTEND_ONLY",
+        "REFLEX_SECRET_KEY",
+        "REFLEX_UPLOADED_FILES_DIR",
+        "REFLEX_CHECK_LATEST_VERSION",
+        "REFLEX_BACKEND_COLD_START_TIMEOUT",
+    ),
+    "Hot reload": (
+        "REFLEX_HOT_RELOAD_INCLUDE_PATHS",
+        "REFLEX_HOT_RELOAD_EXCLUDE_PATHS",
+        "REFLEX_AUTO_RELOAD_COOLDOWN",
+        "VITE_HMR",
+    ),
+}
 
 ENV_VARS_INTRO = """
-Reflex provides a number of environment variables that can be used to configure the behavior of your application.
-These environment variables can be set in your shell environment or in a `.env` file.
+Environment variables configure the behavior of your application. Set them in your shell environment or in a `.env` file.
 
-This page documents the environment variables that `rx.Config` does not define, plus a few, such as the ports, that also override a config parameter. Any other `rx.Config` parameter can be set with a `REFLEX_`-prefixed variable (e.g. `REFLEX_DB_URL`); those are listed in the [config reference](/docs/api-reference/config/).
+```dotenv
+REFLEX_BACKEND_PORT=8001
+REFLEX_FRONTEND_PORT=3001
+```
+
+Any other `rx.Config` parameter can be set with a `REFLEX_`-prefixed variable, such as `REFLEX_DB_URL`. Those are listed in the [config reference](/docs/api-reference/config/).
 """
 
 
@@ -119,8 +142,8 @@ class EnvVarDocs:
             FieldDocumentation(
                 name=var.name,
                 type=var.type_,
-                type_display=str(getattr(var.type_, "__name__", var.type_)),
-                default=str(var.default),
+                type_display=format_type(var.type_),
+                default=portable_default(var.default),
                 description=cls.get_env_var_docstring(name),
             )
             for name, var in sorted(cls.get_all_env_vars())
@@ -157,34 +180,33 @@ def group_env_vars(
     return {title: fields for title, fields in sections.items() if fields}
 
 
-def env_vars_page():
+def env_vars_page() -> tuple[tuple[list[tuple[int, str]], str], rx.Component]:
     """Generate the environment variables documentation page.
 
     Returns:
-        A Reflex component containing the documentation.
+        The table of contents with the introduction's Markdown, and the page body.
     """
     sections = group_env_vars(EnvVarDocs.get_documented_fields())
     # Variables keep their own anchors, but the table of contents lists only
     # the sections so it stays short enough to scan.
-    toc = [(2, title) for title in sections]
-    return toc, rx.el.div(
+    toc = [(1, "Environment Variables"), *((2, title) for title in sections)]
+    return (toc, ENV_VARS_INTRO), reference_page(
         h1_comp(text="Environment Variables"),
         rx.el.p(
             f"{EnvironmentVariables.__module__}.{EnvironmentVariables.__qualname__}",
-            class_name="mb-5 font-mono text-sm text-muted-foreground",
+            class_name="api-path",
         ),
-        render_markdown(ENV_VARS_INTRO),
+        render_reference(ENV_VARS_INTRO),
         *(
-            rx.el.section(
-                h2_comp(text=title),
-                rx.el.div(
-                    *(field_row(field) for field in fields),
-                    class_name="border-t border-border",
-                ),
+            toggle(
+                title,
+                *field_rows(fields, "variables", featured=OPEN_SECTIONS.get(title, ())),
+                size="group",
+                level=2,
+                is_open=title in OPEN_SECTIONS,
             )
             for title, fields in sections.items()
         ),
-        class_name="min-w-0 api-reference-detail",
     )
 
 

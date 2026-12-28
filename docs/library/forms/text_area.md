@@ -3,7 +3,7 @@ components:
   - rx.text_area
 
 TextArea: |
-  lambda **props: rx.text_area(**props)
+  lambda **props: rx.text_area(aria_label="Message", **props)
 ---
 
 ```python exec

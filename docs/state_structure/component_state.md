@@ -138,6 +138,7 @@ class EditableText(rx.ComponentState):
             ),
             rx.icon_button(
                 rx.icon("x"),
+                aria_label="Cancel",
                 on_click=[
                     on_change(cls.original_text),
                     cls.stop_editing,
@@ -145,7 +146,7 @@ class EditableText(rx.ComponentState):
                 type="button",
                 color_scheme="red",
             ),
-            rx.icon_button(rx.icon("check")),
+            rx.icon_button(rx.icon("check"), aria_label="Save"),
             align="center",
             width="100%",
         )
@@ -307,8 +308,16 @@ def extended_counter():
     return rx.vstack(
         counter1,
         rx.hstack(
-            rx.icon_button(rx.icon("step_back"), on_click=counter1.State.set_count(0)),
-            rx.icon_button(rx.icon("plus"), on_click=counter1.State.increment),
+            rx.icon_button(
+                rx.icon("step_back"),
+                aria_label="Set to zero",
+                on_click=counter1.State.set_count(0),
+            ),
+            rx.icon_button(
+                rx.icon("plus"),
+                aria_label="Add one",
+                on_click=counter1.State.increment,
+            ),
             rx.button(
                 "Double", on_click=counter1.State.set_count(counter1.State.count * 2)
             ),

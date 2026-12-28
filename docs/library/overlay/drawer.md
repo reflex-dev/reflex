@@ -72,23 +72,23 @@ def test_drawer_opens_and_closes(demo, page):
 
 This example shows how to create a sidebar menu with a drawer. The drawer is opened by clicking a button. The drawer contains links to different sections of the page. When a link is clicked the drawer closes and the page scrolls to the section.
 
-The `rx.drawer.root` component has an `open` prop that is set by the state variable `is_open`. Setting the `modal` prop to `False` allows the user to interact with the rest of the page while the drawer is open and allows the page to be scrolled when a user clicks one of the links.
+The `rx.drawer.root` component has an `open` prop that is set by the state variable `is_open`, and its `on_open_change` event keeps that variable up to date. Setting the `modal` prop to `False` allows the user to interact with the rest of the page while the drawer is open and allows the page to be scrolled when a user clicks one of the links.
 
 ```python demo exec
 class DrawerState(rx.State):
     is_open: bool = False
 
     @rx.event
-    def toggle_drawer(self):
-        self.is_open = not self.is_open
+    def set_is_open(self, value: bool):
+        self.is_open = value
 
 
 def drawer_content():
     return rx.drawer.content(
         rx.flex(
-            rx.drawer.close(rx.button("Close", on_click=DrawerState.toggle_drawer)),
-            rx.link("Link 1", href="#test1", on_click=DrawerState.toggle_drawer),
-            rx.link("Link 2", href="#test2", on_click=DrawerState.toggle_drawer),
+            rx.drawer.close(rx.button("Close")),
+            rx.link("Link 1", href="#test1", on_click=DrawerState.set_is_open(False)),
+            rx.link("Link 2", href="#test2", on_click=DrawerState.set_is_open(False)),
             align_items="start",
             direction="column",
         ),
@@ -101,10 +101,11 @@ def drawer_content():
 
 def lateral_menu():
     return rx.drawer.root(
-        rx.drawer.trigger(rx.button("Open Drawer", on_click=DrawerState.toggle_drawer)),
+        rx.drawer.trigger(rx.button("Open Drawer")),
         rx.drawer.overlay(),
         rx.drawer.portal(drawer_content()),
         open=DrawerState.is_open,
+        on_open_change=DrawerState.set_is_open,
         direction="left",
         modal=False,
     )

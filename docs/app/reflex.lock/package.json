@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",
-    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
     "@fontsource-variable/instrument-sans": "5.3.1",
     "@fontsource-variable/inter": "5.3.2",
     "@fontsource-variable/jetbrains-mono": "5.3.1",

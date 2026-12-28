@@ -21,6 +21,7 @@ def test_context_menu_callout_title_has_room_for_code_chips(
 ):
     """Wrapped callout lines clear code chips and keep the disclosure usable."""
     page.set_viewport_size({"width": width, "height": 1000})
+    page.emulate_media(color_scheme=color_mode)
     page.add_init_script(f"localStorage.setItem('theme', '{color_mode}')")
     page.goto(
         f"{PREVIEW_URL}/docs/library/overlay/context-menu/", wait_until="networkidle"
@@ -31,9 +32,13 @@ def test_context_menu_callout_title_has_room_for_code_chips(
     page.evaluate("document.fonts.ready")
     trigger.scroll_into_view_if_needed()
     expect(trigger).to_have_attribute("aria-expanded", "false")
-    padding = "24px" if width >= 480 else "16px"
     item = callout.locator(".AccordionItem")
-    for side in ("top", "right", "bottom", "left"):
+    for side, padding in (
+        ("top", "16px"),
+        ("right", "20px"),
+        ("bottom", "16px"),
+        ("left", "20px"),
+    ):
         expect(item).to_have_css(f"padding-{side}", padding)
     geometry = trigger.evaluate("""el => {
         const chips = [...el.querySelectorAll('code')];
@@ -94,11 +99,11 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
     paragraph = (
         page.locator("p").filter(has_text="State holds the app's mutable data").first
     )
-    expect(paragraph).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
+    expect(paragraph).to_have_css("font-family", re.compile(r"^Inter(?:,|$)"))
     expect(paragraph).to_have_css("font-weight", "400")
     guide_color = paragraph.evaluate("""el => {
         const sample = document.createElement("span");
-        sample.style.color = "color-mix(in srgb, var(--foreground) 72%, var(--background))";
+        sample.style.color = "var(--secondary-text)";
         el.append(sample);
         const color = getComputedStyle(sample).color;
         sample.remove();
@@ -112,50 +117,48 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
             property_name,
         )
         expect(link).to_have_css(property_name, expected)
-    heading_size = "30px" if width >= 640 else "26px"
     heading = page.get_by_role("heading", name="Goals", exact=True)
-    expect(heading).to_have_css("font-size", "24px")
-    expect(heading).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
-    expect(heading).to_have_css("font-weight", "500")
+    expect(heading).to_have_css("font-size", "26px")
+    expect(heading).to_have_css("font-family", re.compile(r"^Inter(?:,|$)"))
+    expect(heading).to_have_css("font-weight", "410")
     live_heading = (
         page
         .get_by_role("button", name="Increment", exact=True)
         .locator("..")
         .get_by_role("heading")
     )
-    expect(live_heading).to_have_css("font-weight", "700")
+    expect(live_heading).to_have_css("font-weight", "400")
     page.goto(f"{PREVIEW_URL}/docs/api-reference/app/")
     expect(page.get_by_role("heading", name="Fields", exact=True)).to_have_css(
-        "font-size", heading_size
+        "font-size", "28px" if width >= 640 else "26px"
     )
     if width >= 1024:
         action = page.get_by_role("link", name="Report an issue", exact=True)
-        expect(action).to_have_css("border-radius", "8px")
-        expect(action).to_have_css("font-weight", "525")
-        expect(action).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
+        expect(action).to_have_css("font-weight", "400")
+        expect(action).to_have_css("font-family", re.compile(r"^Inter(?:,|$)"))
 
 
 def test_sidebar_labels_match_reading_text_color(page: Page):
-    """Sidebar navigation uses foreground while section captions recede."""
+    """Group labels use foreground while page links and section captions recede."""
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/getting-started/introduction/")
     expect(
         page.get_by_role("link", name="Navigate to Components").locator("h3")
-    ).to_have_css("color", "rgb(10, 10, 10)")
+    ).to_have_css("color", "rgb(85, 84, 82)")
     expect(page.locator("summary").filter(has_text="Getting Started")).to_have_css(
-        "color", "rgb(10, 10, 10)"
+        "color", "rgb(9, 9, 9)"
     )
     expect(
         page.get_by_role("link", name="Installation", exact=True).locator("p")
-    ).to_have_css("color", "rgb(10, 10, 10)")
+    ).to_have_css("color", "rgb(85, 84, 82)")
     expect(page.get_by_role("heading", name="Onboarding", exact=True)).to_have_css(
-        "color", "rgb(107, 107, 107)"
+        "color", "rgb(93, 96, 102)"
     )
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_enterprise_sidebar_links_match_group_color(page: Page, width: int):
-    """Inactive links match group labels in the desktop sidebar and mobile drawer."""
+def test_enterprise_sidebar_links_share_one_color(page: Page, width: int):
+    """Links inside a group are quieter than the rows of the group's own level."""
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/enterprise/testing/")
     if width < 1024:
@@ -165,16 +168,16 @@ def test_enterprise_sidebar_links_match_group_color(page: Page, width: int):
         sidebar = page.locator(".docs-sidebar")
     expect(sidebar).to_be_visible()
     grid_label = sidebar.get_by_text("AG Grid", exact=True)
-    expect(grid_label).to_have_css("color", "rgb(10, 10, 10)")
+    expect(grid_label).to_have_css("color", "rgb(9, 9, 9)")
     grid_label.click()
-    for href in (
-        "/docs/enterprise/overview/",
-        "/docs/enterprise/ag-grid/",
-        "/docs/enterprise/ag-chart/",
+    for href, color in (
+        ("/docs/enterprise/overview/", "rgb(9, 9, 9)"),
+        ("/docs/enterprise/ag-chart/", "rgb(9, 9, 9)"),
+        ("/docs/enterprise/ag-grid/", "rgb(85, 84, 82)"),
     ):
         label = sidebar.locator(f'a[href="{href}"] p')
         expect(label).to_be_visible()
-        expect(label).to_have_css("color", "rgb(10, 10, 10)")
+        expect(label).to_have_css("color", color)
 
 
 @pytest.mark.parametrize(
@@ -257,8 +260,9 @@ def test_platform_overview_choices_and_landing_actions(page: Page, width: int):
         ("Administration", "/docs/ai/organization/overview/"),
     ):
         page.goto(f"{PREVIEW_URL}/docs/platform/")
+        # A row is named by its title and description, a step by its title.
         choice = page.locator("main article").get_by_role(
-            "link", name=label, exact=True
+            "link", name=re.compile(rf"^{re.escape(label)}( \w|$)")
         )
         expect(choice).to_have_attribute("href", destination)
         choice.focus()
@@ -274,7 +278,7 @@ def test_integration_cards_have_single_link_and_hydrate(page: Page):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{PREVIEW_URL}/docs/ai/integrations/overview/", wait_until="networkidle")
-    cards = page.locator("a.group").filter(has_text="Learn more")
+    cards = page.locator(".docs-integration-catalog a")
     total = cards.count()
     assert total > 0
     expect(cards.locator("a, button")).to_have_count(0)
@@ -285,19 +289,14 @@ def test_integration_cards_have_single_link_and_hydrate(page: Page):
 
 @pytest.mark.parametrize("width", [375, 1440])
 def test_treemap_preview_loads_with_reserved_space(page: Page, width: int):
-    """Bundled preview artwork loads inside a stable aspect-ratio card."""
+    """Category cards draw their preview inside a stage of fixed height."""
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/library/graphing/charts/")
-    image = page.locator('img[src*="/charts/light/treemap.svg"]')
-    image.scroll_into_view_if_needed()
-    expect(image).to_be_visible()
-    page.wait_for_function(
-        "[...document.images].some(el => el.src.includes('/charts/light/treemap.svg') && el.complete && el.naturalWidth > 0)"
-    )
-    assert (
-        image.locator("..").evaluate("el => getComputedStyle(el).aspectRatio")
-        == "320 / 232"
-    )
+    card = page.get_by_role("main").get_by_role("link", name="Treemap", exact=True)
+    drawing = card.locator("svg")
+    drawing.scroll_into_view_if_needed()
+    expect(drawing).to_be_visible()
+    expect(card.locator(".docs-library-card-preview")).to_have_css("height", "120px")
 
 
 @pytest.mark.parametrize("width", [1024, 1440])
@@ -307,7 +306,7 @@ def test_platform_overview_keeps_desktop_content_gutters(page: Page, width: int)
     page.goto(f"{PREVIEW_URL}/docs/platform/")
     article = page.locator("main article")
     expect(article).to_be_visible()
-    padding = article.locator("../..").evaluate(
+    padding = page.locator(".docs-reading-column").evaluate(
         "element => parseFloat(getComputedStyle(element).paddingLeft)"
     )
     assert padding >= 32
@@ -417,7 +416,7 @@ def test_sidebar_offsets_follow_navbar_and_announcement(page: Page):
     """The sidebar begins below the navbar with and without the announcement."""
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/platform/")
-    sidebar = page.locator("main > .sticky.left-0")
+    sidebar = page.locator(".docs-sidebar")
     expect(sidebar).to_be_visible()
     for dismiss in (False, True):
         if dismiss:
@@ -445,7 +444,7 @@ def test_sidebar_announces_current_page(page: Page, width: int):
         page.get_by_role("button", name="Open documentation navigation").click()
         sidebar = page.get_by_role("dialog")
     else:
-        sidebar = page.locator("main > .sticky.left-0")
+        sidebar = page.locator(".docs-sidebar")
     expect(
         sidebar.get_by_role("link", name="Installation", exact=True)
     ).to_have_attribute("aria-current", "page")
@@ -466,12 +465,12 @@ def test_single_page_sidebar_links_keep_neutral_hover_color(page: Page):
     for label in ("Stripe", "Browse Integrations"):
         link = sidebar.get_by_role("link", name=label, exact=True)
         link.hover()
-        expect(link.locator("p")).to_have_css("color", "rgb(10, 10, 10)")
+        expect(link.locator("p")).to_have_css("color", "rgb(9, 9, 9)")
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_single_page_sidebar_link_has_selected_background(page: Page, width: int):
-    """The active direct link has a neutral highlight that follows navigation."""
+def test_single_page_sidebar_link_has_selected_marker(page: Page, width: int):
+    """The active direct link has a small square marker that follows navigation."""
     page.set_viewport_size({"width": width, "height": 1000})
     page.emulate_media(color_scheme="light")
     page.goto(f"{PREVIEW_URL}/docs/ai/integrations/stripe/")
@@ -482,19 +481,17 @@ def test_single_page_sidebar_link_has_selected_background(page: Page, width: int
         sidebar = page.locator("#sidebar-container")
     selected = sidebar.get_by_role("link", name="Stripe", exact=True)
     expect(selected).to_have_attribute("aria-current", "page")
-    expect(selected).to_have_css("background-color", "rgb(245, 245, 245)")
-    expect(selected.locator("p")).to_have_css("color", "rgb(10, 10, 10)")
+    marker = "el => getComputedStyle(el, '::before').width"
+    assert selected.evaluate(marker) == "4px"
+    expect(selected.locator("p")).to_have_css("color", "rgb(9, 9, 9)")
     inactive = sidebar.get_by_role("link", name="Browse Integrations", exact=True)
-    expect(inactive).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    assert inactive.evaluate(marker) == "auto"
     inactive.click()
     if width < 1024:
         page.get_by_role("button", name="Open documentation navigation").click()
-    expect(
-        sidebar.get_by_role("link", name="Browse Integrations", exact=True)
-    ).to_have_css("background-color", "rgb(245, 245, 245)")
-    expect(sidebar.get_by_role("link", name="Stripe", exact=True)).to_have_css(
-        "background-color", "rgba(0, 0, 0, 0)"
-    )
+    expect(inactive).to_have_attribute("aria-current", "page")
+    assert inactive.evaluate(marker) == "4px"
+    assert selected.evaluate(marker) == "auto"
 
 
 def test_sidebar_click_preserves_scroll_position(page: Page):
@@ -535,9 +532,9 @@ def test_unknown_route_serves_docs_recovery_page(page: Page):
     expect(
         page.get_by_role("heading", name="Page not found", exact=True)
     ).to_be_visible()
-    expect(page.get_by_role("link", name="Back to docs", exact=True)).to_have_attribute(
-        "href", "/docs/"
-    )
+    expect(
+        page.get_by_role("link", name="Go to docs home", exact=False)
+    ).to_have_attribute("href", "/docs/")
     expect(page.locator('meta[name="robots"]')).to_have_attribute("content", "noindex")
 
 
@@ -556,7 +553,7 @@ def test_unknown_route_serves_docs_recovery_page(page: Page):
 )
 @pytest.mark.parametrize(
     ("color_mode", "foreground"),
-    [("light", "rgb(10, 10, 10)"), ("dark", "rgb(245, 245, 245)")],
+    [("light", "rgb(9, 9, 9)"), ("dark", "rgb(244, 243, 242)")],
 )
 def test_recharts_legend_labels_use_reading_color(
     page: Page, path: str, color_mode: str, foreground: str
@@ -583,10 +580,15 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
     expect(row).to_have_count(1)
     expected = "dict[str, str | Var | Color]"
     if width < 640:
-        chip = row.locator("th span")
+        chip = row.locator("th .docs-reference-type")
         expect(chip).to_have_text(expected)
     else:
         chip = row.get_by_role("button", name=expected, exact=True)
+        # Focus opens the full type only once React has the button.
+        page.wait_for_function(
+            "el => Object.keys(el).some(key => key.startsWith('__reactProps$'))",
+            arg=chip.element_handle(),
+        )
         chip.focus()
         expect(
             page.locator("code:visible").filter(has_text=expected).last
@@ -840,7 +842,7 @@ def test_platform_first_thread_controls(page: Page, width: int):
     expect(question).to_have_attribute("aria-expanded", "true")
     expect(article.get_by_text("Build with this file", exact=True)).to_be_visible()
     expect(
-        article.get_by_role("link", name="Onboard your team", exact=True).first
+        article.get_by_role("link", name=re.compile(r"^Onboard your team \w")).first
     ).to_have_attribute("href", "/docs/platform/onboard-team/")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -892,7 +894,7 @@ def test_platform_guide_variants(page: Page, width: int):
         article.get_by_role("heading", name="Preferred setup", exact=True)
     ).to_be_in_viewport()
     visit("ai/integrations/skills/")
-    article.get_by_role("link", name="Setup", exact=True).first.click()
+    article.get_by_role("link", name=re.compile(r"^Setup \w")).first.click()
     setup = article.get_by_role("tabpanel", name="Setup", exact=True)
     expect(setup.get_by_text("setup-python-env", exact=True).first).to_be_visible()
 
@@ -902,24 +904,23 @@ def test_compact_docs_footer(page: Page, width: int):
     """Keep feedback and page utilities usable even when the rows wrap."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{PREVIEW_URL}/docs/platform/")
-    footer = page.locator("footer.docs-page-footer")
+    feedback = page.locator(".docs-feedback-row")
+    footer = page.locator("footer.docs-site-footer")
     footer.scroll_into_view_if_needed()
-    expect(footer.get_by_text("Was this page helpful?", exact=True)).to_be_visible()
+    expect(feedback.get_by_text("Was this page helpful?", exact=True)).to_be_visible()
     for label in ("Yes", "No"):
-        expect(footer.get_by_role("button", name=label, exact=True)).to_be_visible()
+        expect(feedback.get_by_role("button", name=label, exact=True)).to_be_visible()
     for action in ("Report an issue", "Edit this page"):
-        expect(footer.get_by_role("link", name=action, exact=True)).to_be_visible()
+        expect(feedback.get_by_role("link", name=action, exact=True)).to_be_visible()
     expect(footer.locator('a[href="https://status.reflex.dev"]')).to_be_visible()
     expect(footer.locator("h4, [aria-label^='Social link']")).to_have_count(0)
-    theme = footer.get_by_role("button", name="Toggle dark color mode")
-    theme.click()
-    expect(theme).to_have_attribute("aria-pressed", "true")
     settings = footer.locator("[data-cookie-settings]")
     settings.click()
     expect(page.locator(".cookie-panel")).to_be_focused()
     page.keyboard.press("Escape")
     expect(settings).to_be_focused()
-    assert footer.evaluate("el => el.scrollWidth <= el.clientWidth")
+    for row in (feedback, footer):
+        assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -956,7 +957,7 @@ def test_scroll_rails_stay_below_header(page: Page, height: int):
             )
             assert toc.evaluate("el => el.getBoundingClientRect().top") >= bottom - 1
             assert page.evaluate(
-                "document.documentElement.scrollHeight <= Math.max(innerHeight, document.querySelector('main').offsetHeight) + 1"
+                "document.documentElement.scrollHeight <= Math.max(innerHeight, document.querySelector('.docs-reading-layout').offsetHeight) + 1"
             )
 
 
@@ -982,9 +983,9 @@ def test_sidebar_chevron_contrast(page: Page, width: int, theme: str):
     expect(icon).to_be_visible()
     expect(icon).to_have_css("transition-duration", "0s")
     resting, active, foreground = (
-        ("rgb(144, 144, 144)", "rgb(107, 107, 107)", "rgb(10, 10, 10)")
+        ("rgb(85, 84, 82)", "rgb(9, 9, 9)", "rgb(9, 9, 9)")
         if theme == "light"
-        else ("rgb(128, 128, 128)", "rgb(183, 183, 183)", "rgb(245, 245, 245)")
+        else ("rgb(194, 191, 187)", "rgb(244, 243, 242)", "rgb(244, 243, 242)")
     )
     page.mouse.move(0, 0)
     expect(icon).to_have_css("color", resting)
@@ -1100,6 +1101,34 @@ def test_prompt_latest_copy_wins(page: Page):
     expect(copy).to_have_attribute("data-copied", "")
 
 
+@pytest.mark.parametrize(
+    ("path", "button"),
+    [
+        ("/", ".dl-install"),
+        ("/library/forms/button/", ".docs-playground-code button"),
+        ("/library/forms/button/", "button[data-copy-target]"),
+    ],
+)
+def test_button_latest_copy_wins(page: Page, path: str, button: str):
+    """Ignore the late failure of a previous clipboard request."""
+    page.add_init_script("""let rejectFirst;
+        const first = new Promise((_, reject) => { rejectFirst = reject; });
+        let writes = 0;
+        window.denyFirst = () => rejectFirst(new Error("denied"));
+        const write = () => writes++ ? Promise.resolve() : first;
+        Object.defineProperty(navigator, "clipboard", {
+            value: {write, writeText: write}
+        });""")
+    page.goto(f"{PREVIEW_URL}/docs{path}", wait_until="networkidle")
+    copy = page.locator(button).first
+    copy.click()
+    copy.click()
+    expect(copy).to_have_attribute("data-copy-state", "copied")
+    page.evaluate("window.denyFirst()")
+    page.wait_for_timeout(100)
+    expect(copy).to_have_attribute("data-copy-state", "copied")
+
+
 def test_region_names_fit_narrow_screens(page: Page):
     """Long locations stay inside the table at the smallest layout."""
     page.set_viewport_size({"width": 320, "height": 844})
@@ -1114,30 +1143,24 @@ def test_region_names_fit_narrow_screens(page: Page):
 
 
 @pytest.mark.parametrize("width", [375, 1440])
-def test_platform_cards_follow_the_delivery_example(page: Page, width: int):
-    """Follow the overview's rule, question and recurring use on the docs home."""
+def test_homepage_platform_links_open_their_guides(page: Page, width: int):
+    """The docs home lists the platform areas and opens the one chosen."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{PREVIEW_URL}/docs/")
-    cards = page.locator("a[data-tone]").filter(has_text="Read the guide")
-    expect(cards.locator("h3")).to_have_text([
-        "Connect data and context",
-        "Ask in a thread",
-        "Put the answer to work",
-    ])
-    for card, target in zip(
-        cards.all(),
-        (
-            "/docs/platform/connect-data/",
-            "/docs/platform/first-thread/",
-            "/docs/platform/first-thread/#choose-what-happens-next",
-        ),
-        strict=True,
+    links = page.locator("section").filter(
+        has=page.get_by_role("heading", name="Platform", exact=True, level=2)
+    )
+    for name, href in (
+        ("Threads", "/docs/ai/overview/what-is-reflex-build/"),
+        ("Automations", "/docs/ai/features/workflows/"),
+        ("Administration", "/docs/ai/organization/overview/"),
     ):
-        expect(card).to_have_attribute("href", target)
-    cards.last.click()
-    expect(
-        page.get_by_role("heading", name="Choose what happens next")
-    ).to_be_in_viewport()
+        expect(links.get_by_role("link", name=name, exact=True)).to_have_attribute(
+            "href", href
+        )
+    links.get_by_role("link", name="Threads", exact=True).click()
+    expect(page).to_have_url(f"{PREVIEW_URL}/docs/ai/overview/what-is-reflex-build/")
+    expect(page.locator("h1")).to_be_in_viewport()
 
 
 @pytest.mark.parametrize("width", [375, 1440])

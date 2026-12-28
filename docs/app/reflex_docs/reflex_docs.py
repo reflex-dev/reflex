@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import cached_property, partial, wraps
+from functools import cached_property, partial, update_wrapper, wraps
 
 import reflex as rx
 import reflex_enterprise as rxe
@@ -23,6 +23,7 @@ from reflex_site_shared.meta.meta import (
 
 from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
 from reflex_docs.cookie_consent import CookieBanner, consent_head
+from reflex_docs.fonts import font_preloads
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -50,13 +51,30 @@ class _PageTemplate:
         return self.component()
 
 
+def _page_module(path: str) -> str:
+    """Name the module that holds one page's own compiled components.
+
+    The compiler writes a page's components to a file named after the module of
+    its factory. Docs pages share a few factories, so without a name for each
+    route every library page would download the demos of all the others.
+
+    Args:
+        path: The route path of the page.
+
+    Returns:
+        A dotted name that no importable module has.
+    """
+    return ".".join(["docs_routes", *(path.strip("/") or "index").split("/")])
+
+
 def _stable_page_factory(
-    component: Callable[[], rx.Component],
+    component: Callable[[], rx.Component], path: str
 ) -> Callable[[], rx.Component]:
     """Keep demo state identities stable while isolating compiler mutations.
 
     Args:
         component: The page factory whose demos must be instantiated only once.
+        path: The route path of the page.
 
     Returns:
         A factory yielding independent copies of the pristine component tree.
@@ -72,7 +90,11 @@ def _stable_page_factory(
         """
         return deepcopy(template.pristine)
 
-    return page
+    # The compiler tracks the source files of the wrapped function, which must stay
+    # those of the page: only the outer name decides where its components go.
+    named = update_wrapper(partial(page), page)
+    named.__module__ = _page_module(path)
+    return named
 
 
 def _llms_txt_directive() -> rx.Component:
@@ -97,15 +119,22 @@ app = rxe.App(
         "/docs-theme.css",
         "/docs-header-theme.css",
         "/docs-overlays-theme.css",
+        "/docs-content.css",
+        "/docs-reference.css",
+        "/docs-api.css",
+        "/docs-browse.css",
+        "/docs-previews.css",
+        "/docs-landing.css",
     ],
     app_wraps={(0, "CookieBanner"): lambda _: rx.fragment(CookieBanner.create())},
     theme=rx.theme(
         _llms_txt_directive(),
         has_background=True,
-        radius="large",
-        accent_color="violet",
+        radius="full",
+        accent_color="gray",
     ),
     head_components=[
+        *font_preloads(),
         *consent_head(*get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR")),
         *favicons_links(),
         rx.el.meta(
@@ -232,7 +261,7 @@ for route in routes:
         page_args = {
             # XY registers chart plans by evaluating pages again at worker startup.
             # Instantiate demos once, but give each compiler its own mutable tree.
-            "component": _stable_page_factory(route.component)
+            "component": _stable_page_factory(route.component, route.path)
             if callable(route.component)
             else route.component,
             "route": route.path,

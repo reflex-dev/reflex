@@ -134,6 +134,7 @@ def match_demo():
             ],
             value=MatchState.cat_breed,
             on_change=MatchState.set_cat_breed,
+            custom_attrs={"aria-label": "Breed"},
         ),
         direction="column",
         gap="2",

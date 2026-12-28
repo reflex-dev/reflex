@@ -9,21 +9,21 @@ HighLevelRadioGroup: |
 
 RadioGroupRoot: |
   lambda **props: rx.radio_group.root(
-      rx.radio_group.item(value="1"),
-      rx.radio_group.item(value="2"),
-      rx.radio_group.item(value="3"),
-      rx.radio_group.item(value="4"),
-      rx.radio_group.item(value="5"),
+      rx.radio_group.item(value="1", aria_label="Option 1"),
+      rx.radio_group.item(value="2", aria_label="Option 2"),
+      rx.radio_group.item(value="3", aria_label="Option 3"),
+      rx.radio_group.item(value="4", aria_label="Option 4"),
+      rx.radio_group.item(value="5", aria_label="Option 5"),
       **props
   )
 
 RadioGroupItem: |
   lambda **props: rx.radio_group.root(
-      rx.radio_group.item(value="1", **props),
-      rx.radio_group.item(value="2", **props),
-      rx.radio_group.item(value="3", **props),
-      rx.radio_group.item(value="4", **props),
-      rx.radio_group.item(value="5", **props),
+      rx.radio_group.item(value="1", aria_label="Option 1", **props),
+      rx.radio_group.item(value="2", aria_label="Option 2", **props),
+      rx.radio_group.item(value="3", aria_label="Option 3", **props),
+      rx.radio_group.item(value="4", aria_label="Option 4", **props),
+      rx.radio_group.item(value="5", aria_label="Option 5", **props),
       default_value="1",
   )
 ---
@@ -49,7 +49,7 @@ class RadioGroupState(rx.State):
 
 def radio_group_state_example():
     return rx.vstack(
-        rx.badge(RadioGroupState.item, color_scheme="green"),
+        rx.badge(RadioGroupState.item, color_scheme="grass"),
         rx.radio(["1", "2", "3"], on_change=RadioGroupState.set_item, direction="row"),
     )
 ```

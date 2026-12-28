@@ -30,7 +30,7 @@ def get_integration_path() -> list:
         "skills",
     ]  # without .md extension
 
-    for filename in os.listdir(base_dir):
+    for filename in sorted(os.listdir(base_dir)):
         if filename.endswith(".md"):
             name_without_ext = filename[:-3]
             if name_without_ext in exclude_files:

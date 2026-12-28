@@ -275,13 +275,16 @@ def backend_var_example():
                 width="5em",
                 value=BackendVarState.limit,
                 on_change=BackendVarState.set_limit,
+                aria_label="Page Size",
             ),
             rx.button("Generate More", on_click=BackendVarState.generate_more),
         ),
         rx.list(
             rx.foreach(
                 BackendVarState.page,
-                lambda x, ix: rx.text(f"_backend[{ix + BackendVarState.offset}] = {x}"),
+                lambda x, ix: rx.list.item(
+                    f"_backend[{ix + BackendVarState.offset}] = {x}"
+                ),
             ),
         ),
     )

@@ -1,21 +1,18 @@
-from .ai_builder import ai_builder_section
-from .divider import divider
-from .enterprise import enterprise_section
+"""Sections of the documentation homepage."""
+
+from .cta import docs_cta
+from .deploy import deploy_section
+from .directory import components_section, platform_section
+from .footer import landing_footer
 from .framework import framework
 from .hero import hero
-from .hosting import hosting_section
-from .link_item import link_item
-from .other import other_section
-from .self_hosting import self_hosting_section
 
 __all__ = [
-    "ai_builder_section",
-    "divider",
-    "enterprise_section",
+    "components_section",
+    "deploy_section",
+    "docs_cta",
     "framework",
     "hero",
-    "hosting_section",
-    "link_item",
-    "other_section",
-    "self_hosting_section",
+    "landing_footer",
+    "platform_section",
 ]

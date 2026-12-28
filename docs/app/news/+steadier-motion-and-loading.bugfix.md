@@ -1,0 +1,1 @@
+Preload the docs fonts and size every documentation image so text no longer jumps while a page loads, let the phone navigation drawer slide out from wherever it is, and open search and callouts without an animation.

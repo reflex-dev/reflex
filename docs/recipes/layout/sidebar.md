@@ -114,7 +114,11 @@ def sidebar() -> rx.Component:
         ),
         rx.mobile_and_tablet(
             rx.drawer.root(
-                rx.drawer.trigger(rx.icon("align-justify", size=30)),
+                rx.drawer.trigger(
+                    rx.el.button(
+                        rx.icon("align-justify", size=30), aria_label="Open menu"
+                    )
+                ),
                 rx.drawer.overlay(z_index="5"),
                 rx.drawer.portal(
                     rx.drawer.content(
@@ -265,7 +269,11 @@ def sidebar_bottom_profile() -> rx.Component:
         ),
         rx.mobile_and_tablet(
             rx.drawer.root(
-                rx.drawer.trigger(rx.icon("align-justify", size=30)),
+                rx.drawer.trigger(
+                    rx.el.button(
+                        rx.icon("align-justify", size=30), aria_label="Open menu"
+                    )
+                ),
                 rx.drawer.overlay(z_index="5"),
                 rx.drawer.portal(
                     rx.drawer.content(
@@ -429,7 +437,11 @@ def sidebar_top_profile() -> rx.Component:
         ),
         rx.mobile_and_tablet(
             rx.drawer.root(
-                rx.drawer.trigger(rx.icon("align-justify", size=30)),
+                rx.drawer.trigger(
+                    rx.el.button(
+                        rx.icon("align-justify", size=30), aria_label="Open menu"
+                    )
+                ),
                 rx.drawer.overlay(z_index="5"),
                 rx.drawer.portal(
                     rx.drawer.content(

@@ -22,6 +22,7 @@ class SpeedDialVertical(rx.ComponentState):
             return rx.tooltip(
                 rx.icon_button(
                     rx.icon(icon, padding="2px"),
+                    aria_label=text,
                     variant="soft",
                     color_scheme="gray",
                     size="3",
@@ -58,6 +59,7 @@ class SpeedDialVertical(rx.ComponentState):
                             "transition": "transform 150ms cubic-bezier(0.4, 0, 0.2, 1)",
                         },
                     ),
+                    aria_label="Show or hide the actions",
                     variant="solid",
                     color_scheme="blue",
                     size="3",
@@ -119,6 +121,7 @@ class SpeedDialHorizontal(rx.ComponentState):
             return rx.tooltip(
                 rx.icon_button(
                     rx.icon(icon, padding="2px"),
+                    aria_label=text,
                     variant="soft",
                     color_scheme="gray",
                     size="3",
@@ -156,6 +159,7 @@ class SpeedDialHorizontal(rx.ComponentState):
                         },
                         class_name="dial",
                     ),
+                    aria_label="Show or hide the actions",
                     variant="solid",
                     color_scheme="green",
                     size="3",
@@ -218,6 +222,7 @@ class SpeedDialVerticalText(rx.ComponentState):
                 rx.text(text, weight="medium"),
                 rx.icon_button(
                     rx.icon(icon, padding="2px"),
+                    aria_label=text,
                     variant="soft",
                     color_scheme="gray",
                     size="3",
@@ -260,6 +265,7 @@ class SpeedDialVerticalText(rx.ComponentState):
                         },
                         class_name="dial",
                     ),
+                    aria_label="Show or hide the actions",
                     variant="solid",
                     color_scheme="crimson",
                     size="3",
@@ -319,6 +325,7 @@ class SpeedDialReveal(rx.ComponentState):
             return rx.tooltip(
                 rx.icon_button(
                     rx.icon(icon, padding="2px"),
+                    aria_label=text,
                     variant="soft",
                     color_scheme="gray",
                     size="3",
@@ -371,6 +378,7 @@ class SpeedDialReveal(rx.ComponentState):
                         },
                         class_name="dial",
                     ),
+                    aria_label="Show or hide the actions",
                     variant="solid",
                     color_scheme="violet",
                     size="3",
@@ -478,6 +486,7 @@ class SpeedDialMenu(rx.ComponentState):
                         },
                         class_name="dial",
                     ),
+                    aria_label="Show or hide the actions",
                     variant="solid",
                     color_scheme="orange",
                     size="3",

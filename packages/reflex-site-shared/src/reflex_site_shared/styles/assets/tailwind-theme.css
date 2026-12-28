@@ -1878,9 +1878,24 @@
         padding: 6px 8px !important;
     }
 
-    .code-block button::after,
-    .code-block>button::after {
+    .docs-code-copy::after {
         content: "Copy";
+    }
+
+    .docs-code-copy[data-copy-state="copied"]::after {
+        content: "Copied";
+    }
+
+    .docs-code-copy[data-copy-state="failed"]::after {
+        content: "Try again";
+    }
+
+    .docs-code-copy[data-copy-state] {
+        color: var(--foreground) !important;
+    }
+
+    .code-block button[data-copy-state] {
+        opacity: 1 !important;
     }
 
     .code-block:hover button,

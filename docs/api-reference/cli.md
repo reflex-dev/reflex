@@ -2,52 +2,42 @@
 
 The `reflex` command line interface (CLI) is a tool for creating and managing Reflex apps.
 
-To see a list of all available commands, run `reflex --help`.
-
 ```bash
 $ reflex --help
-
-Usage: reflex [OPTIONS] COMMAND [ARGS]...
-
-  Reflex CLI to create, run, and deploy apps.
-
-Options:
-  --version  Show the version and exit.
-  --help     Show this message and exit.
-
-Commands:
-  cloud      The Hosting CLI.
-  db         Subcommands for managing the database schema.
-  deploy     Deploy the app to the Reflex hosting service.
-  export     Export the app to a zip file.
-  init       Initialize a new Reflex app in the current directory.
-  login      Authenticate with experimental Reflex hosting service.
-  logout     Log out of access to Reflex hosting service.
-  rename     Rename the app in the current directory.
-  run        Run the app in the current directory.
-  script     Subcommands for running helper scripts.
 ```
+
+Every command also accepts `--help`, and `reflex --version` shows the installed version.
+
+## Commands
+
+* `reflex init`: Initialize a new Reflex app in the current directory.
+* `reflex run`: Run the app in the current directory.
+* `reflex compile`: Compile the app in the current directory.
+* `reflex export`: Export the app to a zip file.
+* `reflex deploy`: Deploy the app to the Reflex hosting service.
+* `reflex rename`: Rename the app in the current directory.
+* `reflex db`: Subcommands for managing the database schema.
+* `reflex cloud`: The Hosting CLI.
+* `reflex login`: Authenticate with experimental Reflex hosting service.
+* `reflex logout`: Log out of access to Reflex hosting service.
+* `reflex script`: Subcommands for running helper scripts.
 
 ## Init
 
 The `reflex init` command creates a new Reflex app in the current directory.
-If an `rxconfig.py` file already exists already, it will re-initialize the app with the latest template.
+If an `rxconfig.py` file already exists, it will re-initialize the app with the latest template.
 
 ```bash
-$ reflex init --help
-Usage: reflex init [OPTIONS]
-
-  Initialize a new Reflex app in the current directory.
-
-Options:
-  --name APP_NAME                 The name of the app to initialize.
-  --template [demo|sidebar|blank]
-                                  The template to initialize the app with.
-  --loglevel [debug|info|warning|error|critical]
-                                  The log level to use.  [default:
-                                  LogLevel.INFO]
-  --help                          Show this message and exit.
+$ reflex init [OPTIONS]
 ```
+
+**Options**
+
+* `--name APP_NAME`: The name of the app to initialize.
+* `--template TEXT`: The template to initialize the app with.
+* `--ai`: Use AI to create the initial template. It can't be combined with an existing app or `--template`.
+* `--agents/--no-agents`: Write an `AGENTS.md` that guides AI coding agents working in the app. Default: `--agents`
+* `--loglevel [debug|default|info|warning|error|critical]`: The log level to use. Default: `default`
 
 ## Run
 
@@ -60,27 +50,19 @@ You can also run in production mode which will create an optimized build of your
 You can configure the mode, as well as other options through flags.
 
 ```bash
-$ reflex run --help
-Usage: reflex run [OPTIONS]
-
-  Run the app in the current directory.
-
-Options:
-  --env [dev|prod]                The environment to run the app in.
-                                  [default: Env.DEV]
-  --frontend-only                 Execute only frontend.
-  --backend-only                  Execute only backend.
-  --frontend-port TEXT            Specify a different frontend port.
-                                  [default: 3000]
-  --backend-port TEXT             Specify a different backend port.  [default:
-                                  8000]
-  --backend-host TEXT             Specify the backend host.  [default:
-                                  0.0.0.0]
-  --loglevel [debug|info|warning|error|critical]
-                                  The log level to use.  [default:
-                                  LogLevel.INFO]
-  --help                          Show this message and exit.
+$ reflex run [OPTIONS]
 ```
+
+**Options**
+
+* `--env [dev|preview|prod]`: The environment to run the app in. Default: `dev`, or `preview` in GitHub Codespaces
+* `--frontend-only`: Execute only frontend.
+* `--backend-only`: Execute only backend.
+* `--frontend-port INTEGER`: Specify a different frontend port. Default: `3000`
+* `--backend-port INTEGER`: Specify a different backend port. Default: `8000`
+* `--backend-host TEXT`: Specify the backend host. Default: `0.0.0.0`
+* `--single-port`: Run both frontend and backend on the same port.
+* `--loglevel [debug|default|info|warning|error|critical]`: The log level to use. Default: `default`
 
 ## Export
 
@@ -95,16 +77,12 @@ See the self-hosting guide for more information.
 The `reflex rename` command allows you to rename your Reflex app. This updates the app name in the configuration files.
 
 ```bash
-$ reflex rename --help
-Usage: reflex rename [OPTIONS] NEW_NAME
-
-  Rename the app in the current directory.
-
-Options:
-  --loglevel [debug|default|info|warning|error|critical]
-                                  The log level to use.
-  --help                          Show this message and exit.
+$ reflex rename [OPTIONS] NEW_NAME
 ```
+
+**Options**
+
+* `--loglevel [debug|default|info|warning|error|critical]`: The log level to use.
 
 ## Cloud
 
@@ -117,11 +95,8 @@ For detailed documentation on Reflex Cloud and deployment, see the [Cloud Quick 
 The `reflex script` command provides access to helper scripts for Reflex development.
 
 ```bash
-$ reflex script --help
-Usage: reflex script [OPTIONS] COMMAND [ARGS]...
-
-  Subcommands for running helper scripts.
-
-Options:
-  --help  Show this message and exit.
+$ reflex script [OPTIONS] COMMAND [ARGS]...
 ```
+
+**Options**
+

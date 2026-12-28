@@ -97,14 +97,14 @@ Try clicking the badge below to change its color.
 ```python demo exec
 class PropExampleState(rx.State):
     text: str = "Hello World"
-    color: str = "red"
+    color: str = "plum"
 
     @rx.event
     def flip_color(self):
-        if self.color == "red":
-            self.color = "blue"
+        if self.color == "plum":
+            self.color = "indigo"
         else:
-            self.color = "red"
+            self.color = "plum"
 
 
 def index():
@@ -118,11 +118,11 @@ def index():
 ```python test
 def test_state_var_prop_flips_color(demo):
     button = demo.get_by_role("button", name="Hello World")
-    expect(button).to_have_attribute("data-accent-color", "red")
+    expect(button).to_have_attribute("data-accent-color", "plum")
     button.click()
-    expect(button).to_have_attribute("data-accent-color", "blue")
+    expect(button).to_have_attribute("data-accent-color", "indigo")
     button.click()
-    expect(button).to_have_attribute("data-accent-color", "red")
+    expect(button).to_have_attribute("data-accent-color", "plum")
 ```
 
 In this example, the `color_scheme` prop is bound to the `color` state var.

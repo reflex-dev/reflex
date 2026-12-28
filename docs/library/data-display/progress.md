@@ -3,7 +3,7 @@ components:
   - rx.progress
 
 Progress: |
-  lambda **props: rx.box(rx.progress(value=50, **props), width="20rem")
+  lambda **props: rx.box(rx.progress(value=50, aria_label="Progress", **props), width="20rem")
 ---
 
 # Progress
@@ -21,9 +21,9 @@ import reflex as rx
 
 ```python demo
 rx.vstack(
-    rx.progress(value=0),
-    rx.progress(value=50),
-    rx.progress(value=100),
+    rx.progress(value=0, aria_label="Not started"),
+    rx.progress(value=50, aria_label="Halfway"),
+    rx.progress(value=100, aria_label="Finished"),
     width="50%",
 )
 ```
@@ -57,7 +57,7 @@ class ProgressState(rx.State):
 
 def live_progress():
     return rx.hstack(
-        rx.progress(value=ProgressState.value),
+        rx.progress(value=ProgressState.value, aria_label="Progress"),
         rx.button("Start", on_click=ProgressState.start_progress),
         width="50%",
     )

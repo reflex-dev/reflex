@@ -15,18 +15,12 @@ from reflex_site_shared.components.blocks.demo import *
 from reflex_site_shared.components.blocks.headings import *
 from reflex_site_shared.components.blocks.typography import *
 from reflex_site_shared.components.docs_page_actions import docs_page_actions
-from reflex_site_shared.components.docs_shell import (
-    docs_feedback_button_toc,
-    docs_left_sidebar,
-    docs_right_sidebar,
-)
-from reflex_site_shared.components.icons import get_icon
+from reflex_site_shared.components.docs_shell import docs_feedback_button_toc
 from reflex_site_shared.route import Route, get_path
 from reflex_site_shared.templates.docs import docs_layout_shell
-from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
 
-from reflex_docs.components.docpage.footer import docs_page_footer
-from reflex_docs.sections import FRAMEWORK, PLATFORM, docs_section, navbar_tab
+from reflex_docs.components.docpage.footer import docs_page_feedback, docs_site_footer
+from reflex_docs.sections import PLATFORM, navbar_tab
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
 _REGISTERED_DOC_ROUTES: set[str] = set()
@@ -106,25 +100,188 @@ def _resolve_breadcrumb_href(
     return None
 
 
-def feedback_button_toc() -> rx.Component:
-    return docs_feedback_button_toc()
+# Marks the heading being read in both heading lists, names it in the phone page
+# bar, and closes that bar the way a menu closes. Runs once per mounted page.
+_TRACK_HEADINGS = rx.vars.FunctionStringVar.create(
+    r"""(layout) => {
+        const lists = [...(layout?.querySelectorAll('[data-docs-toc]') ?? [])];
+        if (!lists.length) return;
+        const bar = layout.querySelector('.docs-page-bar');
+        const label = bar?.querySelector('[data-docs-toc-current]');
+        const fragment = (hash) => {
+            try { return decodeURIComponent(hash.slice(1)); }
+            catch { return hash.slice(1); }
+        };
+        const links = lists.map((list) => [...list.querySelectorAll('a')]);
+        const ids = links[0].map((link) => fragment(link.hash));
+        let current = -1;
+        let chosen = false;
+        let frame = 0;
+        const select = (index) => {
+            if (index < 0 || index === current) return;
+            current = index;
+            links.forEach((group, i) => {
+                group.forEach((link, j) => {
+                    if (j === index) link.setAttribute('aria-current', 'location');
+                    else link.removeAttribute('aria-current');
+                });
+                const list = lists[i];
+                const row = group[index].getBoundingClientRect();
+                const box = list.getBoundingClientRect();
+                if (row.top < box.top) list.scrollTop += row.top - box.top;
+                else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+            });
+            if (label) label.textContent = links[0][index].textContent;
+        };
+        const update = () => {
+            frame = 0;
+            if (chosen) return;
+            const line = window.innerHeight * 0.28;
+            const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+            let index = 0;
+            if (window.scrollY > 0) ids.forEach((id, i) => {
+                const heading = document.getElementById(id);
+                if (heading && (atEnd || heading.getBoundingClientRect().top <= line)) index = i;
+            });
+            select(index);
+        };
+        const onScroll = () => { frame ||= requestAnimationFrame(update); };
+        const release = () => { chosen = false; };
+        const choose = (hash) => {
+            const index = ids.indexOf(fragment(hash));
+            if (index < 0) return;
+            chosen = true;
+            select(index);
+        };
+        const onHash = () => choose(window.location.hash);
+        const close = () => { if (bar) bar.open = false; };
+        const onClick = (event) => {
+            const link = event.target.closest?.('[data-docs-toc] a');
+            if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+                choose(link.hash);
+                close();
+            } else if (bar?.open && !bar.contains(event.target)) close();
+        };
+        const onKey = (event) => {
+            release();
+            if (event.key !== 'Escape' || !bar?.open) return;
+            close();
+            bar.querySelector('summary').focus();
+        };
+        update();
+        onHash();
+        window.addEventListener('scroll', onScroll, {passive: true});
+        window.addEventListener('hashchange', onHash);
+        window.addEventListener('wheel', release, {passive: true});
+        window.addEventListener('touchmove', release, {passive: true});
+        window.addEventListener('pointerdown', release);
+        window.addEventListener('keydown', onKey);
+        document.addEventListener('click', onClick);
+        return () => {
+            cancelAnimationFrame(frame);
+            window.removeEventListener('scroll', onScroll);
+            window.removeEventListener('hashchange', onHash);
+            window.removeEventListener('wheel', release);
+            window.removeEventListener('touchmove', release);
+            window.removeEventListener('pointerdown', release);
+            window.removeEventListener('keydown', onKey);
+            document.removeEventListener('click', onClick);
+        };
+    }"""
+)
+
+
+def _heading_links(toc: Sequence[tuple[int, str]], path: str, **props) -> rx.Component:
+    """List links to a page's headings.
+
+    Args:
+        toc: Heading levels and labels.
+        path: The page route the fragments belong to.
+        **props: Extra props for the list.
+
+    Returns:
+        The list of heading links.
+    """
+    return rx.el.ul(
+        *(
+            rx.el.li(
+                rx.el.a(
+                    text,
+                    # The heading's own anchor is slugged the same way.
+                    href=f"{path}#{text.lower().replace(' ', '-')}",
+                ),
+                class_name="docs-toc-nested" if level > 2 else "",
+            )
+            for level, text in toc
+        ),
+        custom_attrs={"data-docs-toc": ""},
+        **props,
+    )
+
+
+def docs_toc(toc: Sequence[tuple[int, str]], path: str) -> rx.Component:
+    """Render the desktop column that lists the page's headings.
+
+    Args:
+        toc: Heading levels and labels.
+        path: The page route.
+
+    Returns:
+        The sticky "On this page" column.
+    """
+    return rx.el.nav(
+        rx.el.p("On this page"),
+        _heading_links(toc, path, id="toc-navigation"),
+        docs_feedback_button_toc(),
+        aria_label="On this page",
+        class_name="docs-toc sticky",
+    )
+
+
+def docs_page_bar(toc: Sequence[tuple[int, str]], path: str) -> rx.Component:
+    """Render the sticky disclosure that lists headings on narrow screens.
+
+    Args:
+        toc: Heading levels and labels.
+        path: The page route.
+
+    Returns:
+        The page bar, naming the heading being read.
+    """
+    from reflex_docs.templates.docpage.sidebar.sidebar import outline_icon
+
+    # Chrome skips a disclosure that is itself an item of a reading-flow
+    # container, so the landmark around it is the grid item.
+    return rx.el.nav(
+        rx.el.details(
+            rx.el.summary(
+                rx.el.span("On this page"),
+                rx.el.span(toc[0][1], custom_attrs={"data-docs-toc-current": ""}),
+                outline_icon("M6 9L12 15L18 9", 18),
+            ),
+            _heading_links(toc, path),
+            class_name="docs-page-bar",
+        ),
+        aria_label="On this page",
+        class_name="docs-page-nav",
+    )
 
 
 DOCS_PROD_BASE = "https://reflex.dev/docs"
 
 
 @rx.memo
-def docpage_footer(path: rx.Var[str], edit_href: rx.Var[str]) -> rx.Component:
-    """Render the shared official footer for a Reflex docs route.
+def docpage_feedback(path: rx.Var[str], edit_href: rx.Var[str]) -> rx.Component:
+    """Render the feedback row for a Reflex docs route.
 
     Args:
         path: The route of the current page, without a trailing slash.
         edit_href: GitHub edit URL of the page's source file.
 
     Returns:
-        The footer component.
+        The feedback row.
     """
-    return docs_page_footer(
+    return docs_page_feedback(
         issue_href=(
             f"{GITHUB_REPO_URL}/issues/new"
             "?template=documentation.md"
@@ -263,86 +420,48 @@ def breadcrumb(
     nav_sidebar: rx.Component,
     doc_content: str | None = None,
     names: Sequence[str] = (),
-):
+) -> rx.Component:
+    """Render the row above a title: section navigation, trail and page actions.
+
+    Args:
+        path: The app-relative documentation path.
+        nav_sidebar: Sidebar shown in the drawer on narrow screens.
+        doc_content: The page's Markdown, when it can be copied.
+        names: The current page's display names (see ``_breadcrumb_items``).
+
+    Returns:
+        The breadcrumb row.
+    """
     from reflex_docs.components.docpage.navbar.buttons.sidebar import (
         docs_sidebar_drawer,
     )
+    from reflex_docs.templates.docpage.sidebar.sidebar import outline_icon
 
-    # Initialize an empty list to store the breadcrumbs and their separators
-    breadcrumbs = []
-
-    items = _breadcrumb_items(path, names)
-    for i, (label, href) in enumerate(items):
-        base_class = ui.cn(
-            "min-h-8 flex items-center text-sm font-[525] text-foreground last:text-muted-foreground",
-            "truncate" if i == len(items) - 1 else "",
+    # Category segments (e.g. /ai, /hosting) often have no page of their own, so
+    # they stay plain text instead of linking to a 404.
+    crumbs = [
+        rx.el.li(
+            rx.el.span(label) if href is None else rx.el.a(label, href=href),
         )
-
-        # Category segments (e.g. /ai, /hosting) often have no page of their own.
-        # Render those as plain text so the breadcrumb doesn't link to a 404.
-        if href is None:
-            breadcrumbs.append(rx.el.span(label, class_name=base_class))
-        else:
-            breadcrumbs.append(
-                rx.el.a(
-                    label,
-                    class_name=ui.cn(
-                        base_class,
-                        "hover:text-primary-hover dark:hover:text-primary",
-                    ),
-                    underline="none",
-                    href=href,
-                )
-            )
-
-        # If it's not the last segment, add a separator
-        if i < len(items) - 1:
-            breadcrumbs.append(
-                ui.icon(
-                    "ArrowRight01Icon",
-                    class_name="lg:flex hidden text-muted-foreground size-4",
-                ),
-            )
-            breadcrumbs.append(
-                rx.text(
-                    "/",
-                    class_name="font-sm text-muted-foreground lg:hidden flex",
-                )
-            )
-
-    # Return the list of breadcrumb items with separators
-    return rx.box(
+        for label, href in _breadcrumb_items(path, names)
+    ]
+    return rx.el.div(
         docs_sidebar_drawer(
             nav_sidebar,
             trigger=rx.el.button(
+                outline_icon("M4 7H20M4 12H20M4 17H13", 18),
                 type="button",
                 aria_label="Open documentation navigation",
-                class_name="absolute inset-0 bg-transparent z-[1] lg:hidden flex focus-visible:outline-2 focus-visible:outline-primary",
+                class_name="docs-nav-trigger",
             ),
         ),
-        rx.el.nav(
-            *breadcrumbs,
-            aria_label="Breadcrumb",
-            class_name="flex flex-row items-center gap-[5px] lg:gap-4 overflow-hidden",
-        ),
-        rx.box(
-            docs_page_actions(
-                markdown_url=f"{DOCS_PROD_BASE}{path.rstrip('/')}.md",
-                llms_full_txt_url=LLMS_FULL_TXT_PATH,
-            )
-            if doc_content
-            else rx.fragment(),
-            ui.icon(
-                "ArrowDown01Icon",
-                size=14,
-                class_name="!text-subtle-foreground lg:hidden flex",
-            ),
-            class_name="flex flex-row items-center gap-2 lg:p-0 p-[0.563rem]",
-        ),
-        class_name=ui.cn(
-            "relative z-10 flex flex-row justify-between items-center gap-4 lg:gap-0 border-border-subtle lg:p-0 border-b lg:border-none w-full max-lg:py-2",
-            "mt-[var(--docs-header-height)] lg:mt-[calc(var(--docs-header-height)+2rem)]",
-        ),
+        rx.el.nav(rx.el.ol(*crumbs), aria_label="Breadcrumb"),
+        docs_page_actions(
+            markdown_url=f"{DOCS_PROD_BASE}{path.rstrip('/')}.md",
+            llms_full_txt_url=LLMS_FULL_TXT_PATH,
+        )
+        if doc_content
+        else rx.fragment(),
     )
 
 
@@ -357,23 +476,14 @@ def page_navigation_link(title: str, href: str, *, forward: bool) -> rx.Componen
     Returns:
         Padded link containing the direction and destination title.
     """
-    arrow = get_icon(
-        icon="arrow_right", transform="none" if forward else "rotate(180deg)"
-    )
-    label = rx.el.span("Next" if forward else "Back")
+    arrow = rx.el.span("→" if forward else "←", aria_hidden="true")
     return rx.el.a(
-        rx.el.span(
-            *([label, arrow] if forward else [arrow, label]),
-            class_name="flex items-center gap-2 font-small text-subtle-foreground group-hover:text-foreground",
-        ),
-        rx.el.span(
-            title,
-            class_name="text-base font-[500] leading-6 tracking-[-0.015rem] text-foreground",
-        ),
+        rx.el.span("Next" if forward else "Back"),
+        rx.el.span(*([title, " ", arrow] if forward else [arrow, " ", title])),
         href=href,
         class_name=(
-            "group flex min-w-0 flex-col gap-1 rounded-lg p-3 no-underline "
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring "
+            "-m-3 flex min-w-0 flex-col gap-1 rounded-lg p-3 no-underline "
+            "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring "
             + (
                 "col-start-2 items-end text-right"
                 if forward
@@ -404,7 +514,8 @@ def docpage(
         t: The title to set for the page.
         right_sidebar: Whether to show the right sidebar.
         page_title: The full title to set for the page. If None, defaults to `{title} · Reflex Docs`.
-        pseudo_right_bar: Whether to show a pseudo right sidebar (empty space).
+        pseudo_right_bar: Whether to give the article the width of the headings
+            column. Narrow screens still list the headings in the page bar.
         description: The meta description for the page. If None, a descriptive
             fallback derived from the page title is used so the page always has
             a non-empty, page-specific meta description.
@@ -466,7 +577,7 @@ def docpage(
 
             sidebar = sb(url=path)
 
-            nav_sidebar = sb(url=path, mobile=True)
+            nav_sidebar = sb(url=path, container_id="drawer-sidebar-container")
 
             prev, next = get_prev_next(path)
             links = []
@@ -505,24 +616,18 @@ def docpage(
                     # Legacy format: (toc, comp)
                     toc, comp = first, second
 
-            show_right_sidebar = right_sidebar and len(toc) >= 2
+            has_headings = right_sidebar and len(toc) >= 2
+            show_toc = has_headings and not pseudo_right_bar
             return docs_layout_shell(
-                docs_navbar(active_tab=navbar_tab(path)),
-                rx.el.main(
-                    docs_left_sidebar(sidebar),
-                    # Precedes the reading column in the DOM (docs-theme.css restores the
-                    # visual order) so a page painted mid-parse already reserves its width.
-                    docs_right_sidebar(
-                        toc,
-                        path=path,
-                        feedback=feedback_button_toc(),
-                    )
-                    if show_right_sidebar and not pseudo_right_bar
-                    else rx.box(
-                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
-                    ),
-                    rx.box(
-                        rx.box(
+                docs_navbar(
+                    sb(url=path, mobile=True),
+                    active_tab=navbar_tab(path),
+                ),
+                # The article comes first so that server HTML opens with it; the grid
+                # places the columns and reading-order keeps their keyboard order.
+                rx.el.div(
+                    rx.el.div(
+                        rx.el.div(
                             breadcrumb(
                                 path=path if show_breadcrumb else "",
                                 nav_sidebar=nav_sidebar,
@@ -533,12 +638,10 @@ def docpage(
                                     if name is not None
                                 ],
                             ),
-                            class_name=(
-                                "docs-breadcrumb px-0 pt-0 mb-4"
-                                + ("" if show_breadcrumb else " lg:hidden")
-                            ),
+                            class_name="docs-breadcrumb"
+                            + ("" if show_breadcrumb else " lg:hidden"),
                         ),
-                        rx.box(
+                        rx.el.main(
                             rx.el.article(
                                 comp,
                                 # A demo's own wrapper (data-docs-demo) takes
@@ -554,30 +657,17 @@ def docpage(
                                     else ""
                                 ),
                             ),
-                            rx.el.nav(
-                                *links,
-                                aria_label="Adjacent documentation pages",
-                                class_name="docs-page-navigation grid grid-cols-2 gap-2 mt-8 lg:mt-10 mb-6",
-                            ),
-                            docpage_footer(path=path.rstrip("/"), edit_href=edit_href),
-                            class_name="lg:mt-0 h-auto"
-                            + (
-                                ""
-                                if show_breadcrumb
-                                else " lg:pt-[calc(var(--docs-header-height)+2rem)]"
-                            ),
                         ),
+                        rx.el.nav(
+                            *links,
+                            aria_label="Adjacent documentation pages",
+                            class_name="docs-page-navigation",
+                        )
+                        if links
+                        else rx.fragment(),
+                        docpage_feedback(path=path.rstrip("/"), edit_href=edit_href),
                         class_name=ui.cn(
-                            "docs-reading-column flex-1 min-w-0 h-auto mx-auto lg:max-w-[56rem] px-4 lg:px-8 xl:px-12 overflow-y-auto",
-                            "lg:max-w-[68rem]" if not show_right_sidebar else "",
-                            "docs-guide"
-                            if docs_section(path) == FRAMEWORK
-                            or (
-                                path.startswith(("/platform/", "/ai/", "/hosting/"))
-                                and not path.startswith("/hosting/cli/")
-                                and path != "/ai/integrations/overview/"
-                            )
-                            else "",
+                            "docs-reading-column min-w-0",
                             "docs-onboarding"
                             if framework_onboarding
                             or path
@@ -590,12 +680,20 @@ def docpage(
                             else "",
                         ),
                     ),
-                    class_name="docs-reading-layout flex justify-center mx-auto mt-0 max-w-[108rem] h-full min-h-screen w-full",
-                    custom_attrs={
-                        "ref": rx.vars.FunctionStringVar.create(
-                            right_sidebar_item_highlight()
-                        )
-                    },
+                    rx.el.nav(
+                        sidebar,
+                        aria_label="Documentation",
+                        class_name="docs-sidebar sticky left-0 hidden lg:block",
+                    ),
+                    docs_page_bar(toc, path) if has_headings else rx.fragment(),
+                    docs_toc(toc, path) if show_toc else rx.fragment(),
+                    docs_site_footer(),
+                    class_name=ui.cn(
+                        "docs-reading-layout",
+                        "docs-with-toc" if show_toc else "",
+                        "docs-with-page-bar" if has_headings else "",
+                    ),
+                    custom_attrs={"ref": _TRACK_HEADINGS},
                 ),
             )
 

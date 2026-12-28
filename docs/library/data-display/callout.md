@@ -145,12 +145,12 @@ rx.flex(
     rx.callout(
         "You will need admin privileges to install and access this application.",
         icon="info",
-        color_scheme="blue",
+        color_scheme="indigo",
     ),
     rx.callout(
         "You will need admin privileges to install and access this application.",
         icon="info",
-        color_scheme="green",
+        color_scheme="grass",
     ),
     rx.callout(
         "You will need admin privileges to install and access this application.",
@@ -166,7 +166,7 @@ rx.flex(
 def test_callout_colors(demo):
     callouts = demo.locator(".rt-CalloutRoot")
     expect(callouts).to_have_count(3)
-    for i, color in enumerate(["blue", "green", "red"]):
+    for i, color in enumerate(["indigo", "grass", "red"]):
         expect(callouts.nth(i)).to_have_attribute("data-accent-color", color)
         expect(callouts.nth(i)).to_have_text(
             "You will need admin privileges to install and access this application."

@@ -2,31 +2,31 @@
 
 This example demonstrates a simple flow diagram with three nodes and two edges, showing how nodes can be connected and how edges can be animated.
 
-### Nodes
+## Nodes
 
 - Input Node – starting point
 - Default Node – standard content node
 - Output Node – endpoint of the flow
 
-### Edges
+## Edges
 
 - Input → Default (animated)
 - Default → Output
 
-### Interactivity
+## Interactivity
 
 - Nodes can be moved
 - Edges update dynamically
 - Users can drag from handles to create new edges
 - Zoom, pan, and mini-map controls are available
 
-### Visual Layout
+## Visual Layout
 
 - Flow fits viewport automatically
 - Background grid for orientation
 - Light and dark color modes supported
 
-### Example Flow
+## Example Flow
 
 ```python demo exec
 import reflex as rx

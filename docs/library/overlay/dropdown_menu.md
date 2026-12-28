@@ -378,7 +378,7 @@ def settings_dialog():
 def menu_call_dialog() -> rx.Component:
     return rx.vstack(
         rx.menu.root(
-            rx.menu.trigger(rx.icon("menu")),
+            rx.menu.trigger(rx.el.button(rx.icon("menu"), aria_label="Open menu")),
             rx.menu.content(
                 rx.menu.item(
                     "Delete",

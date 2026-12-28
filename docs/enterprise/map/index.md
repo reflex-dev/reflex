@@ -553,7 +553,7 @@ def advanced_example():
                     AdvancedMapState.remove_constraints,
                     AdvancedMapState.setup_map_constraints,
                 ),
-                color_scheme="blue",
+                color_scheme="indigo",
             ),
             rx.button(
                 rx.cond(
@@ -562,7 +562,7 @@ def advanced_example():
                     "Enable Location",
                 ),
                 on_click=AdvancedMapState.toggle_location_tracking,
-                color_scheme="green",
+                color_scheme="plum",
             ),
             spacing="3",
         ),

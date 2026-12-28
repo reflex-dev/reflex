@@ -62,13 +62,21 @@ def consent_head(*trackers: rx.Component) -> list[rx.Component]:
                 msg = "Unsupported external tracker attributes"
                 raise ValueError(msg)
             # Even an inert script with a src risks a speculative download.
+            # The download is large, so it waits until the page has its own files.
             code = (
+                "const load = () => {\n"
+                "if (window.__reflexCookieConsent.mode !== 'all') return;\n"
                 "const script = document.createElement('script');\n"
                 "script.async = true;\n"
                 f"script.src = {json.dumps(src)};\n"
                 f"for (const [k,v] of Object.entries({json.dumps(source.custom_attrs)})) "
                 "script.setAttribute(k,v);\n"
-                "document.head.appendChild(script);"
+                "document.head.appendChild(script);\n"
+                "};\n"
+                "const later = () => setTimeout(() => window.requestIdleCallback "
+                "? requestIdleCallback(load, { timeout: 2000 }) : load(), 1000);\n"
+                "if (document.readyState === 'complete') later();\n"
+                "else window.addEventListener('load', later, { once: true });"
             )
         elif source.tag == "script" and len(source.children) == 1:
             code = getattr(

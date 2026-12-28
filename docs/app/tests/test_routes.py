@@ -285,13 +285,14 @@ def test_docs_route_descriptions_fit_search_snippet_length(routes_fixture):
 
 
 def test_docpage_footer_keeps_page_actions_and_utilities():
-    """The article footer keeps page actions without duplicating site navigation."""
-    from reflex_docs.templates.docpage.docpage import docpage_footer
+    """The page footers keep page actions without duplicating site navigation."""
+    from reflex_docs.components.docpage.footer import docs_site_footer
+    from reflex_docs.templates.docpage.docpage import docpage_feedback
 
-    footer = docpage_footer.__wrapped__(
+    feedback = docpage_feedback.__wrapped__(
         rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
     )
-    pending: list[BaseComponent] = [footer]
+    pending: list[BaseComponent] = [docs_site_footer(), feedback]
     links = []
     cookie_buttons = []
     mode_buttons = []
@@ -325,11 +326,8 @@ def test_docpage_footer_keeps_page_actions_and_utilities():
         ("https://status.reflex.dev", []),
     ]
     assert cookie_buttons == ["Cookie Preferences"]
-    assert mode_buttons == [
-        "Toggle system color mode",
-        "Toggle light color mode",
-        "Toggle dark color mode",
-    ]
+    # The color theme switch lives in the docs header.
+    assert mode_buttons == []
 
 
 @pytest.mark.parametrize(
@@ -597,10 +595,10 @@ def test_python_block_links_resolve_to_real_routes(routes_fixture):
 
 def test_docpage_footer_issue_link_names_the_public_docs_url():
     """The `Report an issue` link must report the real page URL, not the app path."""
-    from reflex_docs.templates.docpage.docpage import DOCS_PROD_BASE, docpage_footer
+    from reflex_docs.templates.docpage.docpage import DOCS_PROD_BASE, docpage_feedback
 
     rendered = str(
-        docpage_footer.__wrapped__(
+        docpage_feedback.__wrapped__(
             rx.Var.create("/vars/base-vars/"), rx.Var.create("https://example.com")
         ).render()
     )
@@ -758,3 +756,25 @@ def test_api_reference_route_titles(routes_fixture, path, expected):
     """API reference titles lead with the public name users type into search."""
     titles = {route.path: route.seo_title or route.title for route in routes_fixture}
     assert titles[path] == expected
+
+
+def test_api_reference_index_links_every_page(routes_fixture):
+    """The API reference index describes each page of the section exactly once."""
+    from reflex_docs.pages.docs.api_reference_index import API_REFERENCE_GROUPS
+    from reflex_docs.pages.docs.apiref import section_order
+
+    slugs = [slug for pages in API_REFERENCE_GROUPS.values() for slug in pages]
+    assert sorted(slugs) == sorted(section_order)
+    assert all(all(pages.values()) for pages in API_REFERENCE_GROUPS.values())
+
+    routes = {route.path: route for route in routes_fixture}
+    index = routes["/api-reference/"]
+    assert index.title == "Python API Reference · Reflex Docs"
+    (toc, _), body = index.component.__wrapped__()
+    rendered = str(body)
+    assert [text for _, text in toc[1:]] == [*API_REFERENCE_GROUPS, "Changelog"]
+    links = re.findall(r'to:"([^"]+)"', rendered)
+    assert set(links) <= set(routes)
+    assert {f"/api-reference/{slug}/" for slug in slugs} <= set(links)
+    assert "/changelog/" in links
+    assert any(link.startswith("/changelog/upgrading/") for link in links)

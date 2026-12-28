@@ -2,9 +2,14 @@
 
 import reflex as rx
 
-from .algolia import algolia_search
+from .algolia import docs_search
 
 
 @rx.memo
 def search_bar() -> rx.Component:
-    return algolia_search()
+    """Render the navbar search control.
+
+    Returns:
+        The docs search button and dialog.
+    """
+    return docs_search()

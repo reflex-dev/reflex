@@ -1,0 +1,1 @@
+Rendered Markdown keeps nested lists and code blocks inside their list item, and a collapsible callout's title no longer counts as a page heading, so screen readers announce lists and headings correctly.

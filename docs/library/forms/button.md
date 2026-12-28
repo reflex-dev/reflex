@@ -35,16 +35,18 @@ def counter():
     return rx.flex(
         rx.button(
             "Decrement",
-            color_scheme="red",
+            variant="outline",
+            size="3",
             on_click=CountState.decrement,
         ),
-        rx.heading(CountState.count, as_="h2"),
+        rx.heading(CountState.count, as_="h2", size="8", weight="regular"),
         rx.button(
             "Increment",
-            color_scheme="grass",
+            size="3",
             on_click=CountState.increment,
         ),
-        spacing="3",
+        spacing="5",
+        align="center",
     )
 ```
 
@@ -59,18 +61,18 @@ def test_button_counter(demo):
     expect(count).to_have_text("1")
 ```
 
-### Loading and Disabled
+## Loading and Disabled
 
-The `loading` prop is used to indicate that the action triggered by the button is currently in progress. When set to `True`, the button displays a loading spinner, providing visual feedback to the user that the action is being processed. This also prevents multiple clicks while the button is in the loading state. By default, `loading` is set to `False`.
-
-The `disabled` prop also prevents the button from being but does not provide a spinner.
+Set `loading` to `True` while the button's action is in progress. The button shows a spinner and ignores further clicks. `disabled` also prevents clicks, but doesn't show a spinner.
 
 ```python demo
 rx.flex(
-    rx.button("Regular"),
-    rx.button("Loading", loading=True),
-    rx.button("Disabled", disabled=True),
-    spacing="2",
+    rx.button("Regular", size="3"),
+    rx.button("Loading", loading=True, size="3"),
+    rx.button("Disabled", disabled=True, size="3"),
+    spacing="3",
+    wrap="wrap",
+    justify="center",
 )
 ```
 

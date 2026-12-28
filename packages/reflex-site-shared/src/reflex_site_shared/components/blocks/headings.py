@@ -1,10 +1,19 @@
 # pyright: reportArgumentType=false, reportReturnType=false, reportOperatorIssue=false
 """Template for documentation pages."""
 
+from pathlib import Path
 from typing import ClassVar
+from urllib.parse import urlsplit
+
+from PIL import ExifTags, Image
 
 import reflex as rx
+from reflex import constants
+from reflex.config import get_config
 from reflex_site_shared.views.hosting_banner import HostingBannerState
+
+_IMAGE_CLASS = "rounded-lg border border-border-subtle mb-2"
+_SIZED_IMAGES = {".gif", ".jpeg", ".jpg", ".png", ".webp"}
 
 icon_margins = {
     "h1": "10px",
@@ -166,8 +175,7 @@ class HeadingLink(rx.link.__self__):
             rx.icon(
                 tag="link",
                 size=18,
-                class_name="!text-foreground invisible transition-[visibility_0.075s_ease-out] group-hover:visible mt-"
-                + mt,
+                class_name="!text-foreground invisible group-hover:visible mt-" + mt,
             ),
             underline="none",
             href=href,
@@ -289,5 +297,56 @@ def img_comp_xd(src: rx.Var[str]) -> rx.Component:
     return rx.image(
         src=src,
         alt="Documentation image",
-        class_name="rounded-lg border border-border-subtle mb-2",
+        class_name=_IMAGE_CLASS,
+    )
+
+
+def _image_size(path: Path) -> dict[str, int]:
+    """Read the size at which browsers show an image.
+
+    Args:
+        path: The image file.
+
+    Returns:
+        The width and height, or nothing when the file cannot be read as an image.
+    """
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+            # Metadata that follows the pixels is left out rather than decoded.
+            sideways = "exif" in image.info and image.getexif().get(
+                ExifTags.Base.Orientation, 1
+            ) in {5, 6, 7, 8}
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return {}
+    if sideways:
+        width, height = height, width
+    return {"width": width, "height": height}
+
+
+def doc_image(src: str) -> rx.Component:
+    """Render a Markdown image, reserving its space when the file is a local asset.
+
+    Args:
+        src: The public image address, which starts with a slash for a local asset.
+
+    Returns:
+        The image, with its intrinsic size when it is known.
+    """
+    size = {}
+    # An address that starts with two slashes names another host.
+    if src.startswith("/") and not src.startswith("//"):
+        asset = (
+            urlsplit(src)
+            .path.removeprefix(get_config().prepend_frontend_path("/"))
+            .lstrip("/")
+        )
+        path = Path.cwd() / constants.Dirs.APP_ASSETS / asset
+        if path.suffix in _SIZED_IMAGES and path.is_file():
+            size = _image_size(path)
+    return rx.el.img(
+        src=src,
+        alt="Documentation image",
+        custom_attrs=size,
+        class_name=_IMAGE_CLASS,
     )

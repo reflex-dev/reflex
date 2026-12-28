@@ -1,6 +1,9 @@
 """Tests for agent-facing static file generation."""
 
 import re
+import textwrap
+from dataclasses import dataclass
+from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -17,6 +20,7 @@ from agent_files._plugin import (
     generate_llms_full_txt,
     generate_llms_txt,
     generate_markdown_file_content,
+    generate_markdown_file_parts,
     markdown_path_for_trailing_slash_url,
 )
 
@@ -127,6 +131,15 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
+        "## Tools for Coding Agents\n\n"
+        "- [Agent Toolkit]"
+        "(https://reflex.dev/docs/ai/integrations/agent-toolkit.md): "
+        "Set up a coding assistant for Reflex development.\n"
+        "- [Agent Skills](https://reflex.dev/docs/ai/integrations/skills.md): "
+        "Install `SKILL.md` guidance for building, running, and debugging Reflex "
+        "apps.\n"
+        "- [MCP Server](https://reflex.dev/docs/ai/integrations/mcp-overview.md): "
+        "Let an assistant search the Reflex docs through tool calls.\n\n"
         "## Large App Architecture\n\n"
         "For multi-page apps or apps with substantial state, read these guides "
         "before choosing module and State boundaries:\n\n"
@@ -184,18 +197,17 @@ def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize(
-    ("deploy_url", "frontend_path", "asset_base"),
+    ("deploy_url", "frontend_path", "base"),
     [
         ("https://example.org", "/guide", "https://example.org/guide"),
         ("", "/docs", "https://reflex.dev/docs"),
     ],
 )
 def test_integration_screenshots_use_public_assets_in_both_exports(
-    monkeypatch, tmp_path, deploy_url, frontend_path, asset_base
+    monkeypatch, tmp_path, deploy_url, frontend_path, base
 ):
     """Individual and combined Markdown exports load packaged integration images."""
     _patch_config(monkeypatch, deploy_url=deploy_url, frontend_path=frontend_path)
-    base = deploy_url + frontend_path
     source = tmp_path / "google.md"
     source.write_text(
         "# Google\n\n![Clients](https://raw.githubusercontent.com/reflex-dev/"
@@ -208,7 +220,7 @@ def test_integration_screenshots_use_public_assets_in_both_exports(
         title="Google",
         section="Platform",
     )
-    image = f"![Clients]({asset_base}/external/integrations_docs/docs/google_1.webp)\n"
+    image = f"![Clients]({base}/external/integrations_docs/docs/google_1.webp)\n"
     assert generate_markdown_file_content(entry) == (
         AGENT_DIRECTIVE.format(base=base) + f"# Google\n\n{image}"
     )
@@ -258,8 +270,8 @@ def test_generate_markdown_file_content_appends_component_props_table(
     assert "#### Props" in content
     assert "#### Event Triggers" in content
     assert (
-        "Base event triggers: https://reflex.dev/docs/api-reference/event-triggers/"
-        in content
+        "[Read the event triggers reference]"
+        "(https://reflex.dev/docs/api-reference/event-triggers.md)." in content
     )
     props_table = content.split("#### Props\n\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
@@ -528,7 +540,7 @@ def test_cloud_cli_markdown_matches_published_commands():
     for name, source in modules.items():
         path = Path(f"hosting/cli/{name}.md")
         assert path in files
-        assert source.strip() in files[path]
+        assert unescape(source).strip() in files[path]
         assert f"/docs/{path}" in files[Path("llms.txt")]
 
 
@@ -659,3 +671,281 @@ def test_select_reference_keeps_defaults_separate_from_usage_notes():
     assert {event.name: event.label for event in reference.events}[
         "on_change"
     ] == "(str)"
+
+
+@pytest.mark.parametrize("deploy_url", ["https://reflex.dev", ""])
+def test_page_links_are_absolute_and_prefer_markdown(monkeypatch, tmp_path, deploy_url):
+    """Agents can follow every link of a page without knowing the site's origin."""
+    _patch_config(monkeypatch, deploy_url=deploy_url)
+    source = tmp_path / "links.md"
+    source.write_text(
+        "# Links\n\n"
+        "[Scaling](/docs/state-structure/scaling-state/#pick-a-boundary), "
+        "[Low](/docs/library/forms/form/low), [XY](/docs/xy/), "
+        "[Config](https://reflex.dev/docs/api-reference/config/), "
+        "[Pricing](/pricing), [Here](#links), [Mail](mailto:a@example.com), "
+        "[Old](/docs/overview/)\n\n"
+        '![Shot](/docs/shot.png?v=1 "Title")\n\n'
+        "[next]: </docs/xy/>\n\n"
+        "`[Code](/docs/xy/)`\n\n"
+        "- Item:\n\n  ```md\n  [Fenced](/docs/xy/)\n  ```\n",
+        encoding="utf-8",
+    )
+    entry = MarkdownFileEntry(
+        url_path=Path("getting-started/links.md"),
+        source_path=source,
+        title="Links",
+        section="Getting Started",
+    )
+    assert generate_markdown_file_content(entry) == (
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Links\n\n"
+        "[Scaling](https://reflex.dev/docs/state-structure/scaling-state.md"
+        "#pick-a-boundary), "
+        "[Low](https://reflex.dev/docs/library/forms/form/low.md), "
+        "[XY](https://reflex.dev/docs/xy/), "
+        "[Config](https://reflex.dev/docs/api-reference/config.md), "
+        "[Pricing](https://reflex.dev/pricing), [Here](#links), "
+        "[Mail](mailto:a@example.com), "
+        "[Old](https://reflex.dev/docs/overview.md)\n\n"
+        '![Shot](https://reflex.dev/docs/shot.png?v=1 "Title")\n\n'
+        "[next]: <https://reflex.dev/docs/xy/>\n\n"
+        "`[Code](/docs/xy/)`\n\n"
+        "- Item:\n\n  ```md\n  [Fenced](/docs/xy/)\n  ```\n"
+    )
+
+
+def test_long_changelog_continues_in_linked_files(monkeypatch, tmp_path):
+    """A changelog too long for one request says where its older releases are."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+    note = f"- {'x' * 29_990}\n\n"
+    source = tmp_path / "CHANGELOG.md"
+    source.write_text(
+        "".join(f"## v{version} (2026-01-01)\n\n{note}" for version in (4, 3, 2))
+        + "## v1 (2025-01-01)\n\n- First.\n",
+        encoding="utf-8",
+    )
+    entry = MarkdownFileEntry(
+        url_path=Path("changelog/reflex-base.md"),
+        source_path=source,
+        title="reflex-base Changelog",
+        section="Changelog",
+    )
+    directive = AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+    url = "https://reflex.dev/docs/changelog/reflex-base"
+    parts = generate_markdown_file_parts(entry)
+    assert parts == (
+        (
+            Path("changelog/reflex-base.md"),
+            f"{directive}# reflex-base Changelog\n\n"
+            "> This page covers v4. Older releases continue in "
+            f"[v3]({url}-older.md), [v2 to v1]({url}-older-2.md).\n\n"
+            f"## v4 (2026-01-01)\n\n{note.strip()}\n",
+        ),
+        (
+            Path("changelog/reflex-base-older.md"),
+            f"{directive}# reflex-base Changelog: v3\n\n"
+            "> This page covers v3. Older releases continue in "
+            f"[v2 to v1]({url}-older-2.md). Newer releases are in [v4]({url}.md).\n\n"
+            f"## v3 (2026-01-01)\n\n{note.strip()}\n",
+        ),
+        (
+            Path("changelog/reflex-base-older-2.md"),
+            f"{directive}# reflex-base Changelog: v2 to v1\n\n"
+            "> This page covers v2 to v1. Newer releases are in "
+            f"[v4]({url}.md), [v3]({url}-older.md).\n\n"
+            f"## v2 (2026-01-01)\n\n{note}## v1 (2025-01-01)\n\n- First.\n",
+        ),
+    )
+
+
+def test_upgrade_guide_is_not_a_changelog(monkeypatch, tmp_path):
+    """Upgrade guides sit below the changelogs but keep their own title."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+    source = tmp_path / "upgrading.md"
+    source.write_text("---\ntitle: Upgrading\n---\n# Upgrading\n\nSteps.\n")
+    path = Path("changelog/upgrading/upgrading-to-0-12.md")
+    assert generate_markdown_file_parts(
+        MarkdownFileEntry(path, source, "Upgrading", "Changelog")
+    ) == (
+        (
+            path,
+            AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+            + "# Upgrading\n\nSteps.\n",
+        ),
+    )
+
+
+def test_long_page_drops_the_source_of_running_demos(monkeypatch, tmp_path):
+    """A page that is too long keeps every sample that its readers see."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+    source = tmp_path / "tutorial.md"
+    entry = MarkdownFileEntry(
+        url_path=Path("getting-started/tutorial.md"),
+        source_path=source,
+        title="Tutorial",
+        section="Getting Started",
+    )
+    directive = AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+    shown = "```python\nshown()\n```"
+
+    def page(preview: str) -> str:
+        source.write_text(
+            f"# Tutorial\n\n```python eval\n{preview}\n```\n\n{shown}\n",
+            encoding="utf-8",
+        )
+        return generate_markdown_file_content(entry)
+
+    assert page("preview()") == (
+        f"{directive}# Tutorial\n\n**Preview code**\n\n"
+        f"```python\npreview()\n```\n\n{shown}\n"
+    )
+    assert page(f"preview({'x' * 50_000})") == (
+        f"{directive}# Tutorial\n\n\n\n{shown}\n"
+    )
+
+
+def test_llms_txt_shortens_summaries_to_stay_readable(monkeypatch):
+    """The index keeps every page and trims the summaries as the docs grow."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+
+    def lines(count: int) -> list[str]:
+        _, content = generate_llms_txt([
+            MarkdownIndexEntry(
+                url_path=Path(f"{section}/page-{index}.md"),
+                title=f"Page {index}",
+                section="Docs",
+                description=(
+                    "New in v1. Declare tables in a Reflex app, then run "
+                    f"their migrations. Second sentence {index}."
+                ),
+            )
+            for section in ("database", "library")
+            for index in range(count)
+        ])
+        assert len(content) < 50_000
+        return content.partition("### Docs\n\n")[2].splitlines()
+
+    url = "https://reflex.dev/docs"
+    assert lines(1) == [
+        f"- [Page 0]({url}/database/page-0.md): "
+        "Declare tables in a Reflex app, then run their migrations",
+        f"- [Page 0]({url}/library/page-0.md)",
+    ]
+    many = lines(350)
+    assert len(many) == 700
+    assert many[0] == f"- [Page 0]({url}/database/page-0.md): Declare tables…"
+    # Links alone can outgrow the limit; every page stays listed.
+    monkeypatch.setattr("agent_files._plugin.MAX_LLMS_TXT_CHARS", 0)
+    assert lines(1) == [
+        f"- [Page 0]({url}/database/page-0.md)",
+        f"- [Page 0]({url}/library/page-0.md)",
+    ]
+
+
+def test_generated_files_fit_in_one_agent_request(monkeypatch):
+    """No generated page is cut off by a client that reads 50,000 characters."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+    assert {
+        path.as_posix(): len(content)
+        for path, content in generate_agent_files()
+        if path != Path("llms-full.txt") and len(content) > 50_000
+    } == {}
+
+
+def test_class_reference_documents_defaults_and_method_details(monkeypatch):
+    """Class pages say what each parameter, result and error means."""
+    from agent_files._plugin import generate_class_api_reference_markdown
+
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+
+    @dataclass
+    class Cache:
+        """A cache.
+
+        Attributes:
+            size: The most entries to keep.
+            folder: Where entries are stored.
+        """
+
+        size: int = 10
+        folder: Path = Path("/build/machine")
+
+        def get(self, key: str) -> int:
+            """Read an entry.
+
+            Reading keeps it fresh.
+
+            Args:
+                key: The entry's
+                    name.
+
+            Returns:
+                The entry.
+
+            Raises:
+                KeyError: If the entry is missing.
+            """
+            raise KeyError(key)
+
+        def clear(self) -> None:
+            """Remove every entry."""
+
+    path = Path("api-reference/cache.md")
+    assert generate_class_api_reference_markdown(
+        url_path=path, title="Cache", cls=Cache
+    ) == (
+        path,
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Cache\n\n"
+        f"`{Cache.__module__}.{Cache.__qualname__}`\n\nA cache.\n\n"
+        f"```python\nfrom {Cache.__module__} import Cache\n```\n\n"
+        "## Fields\n\n| Prop | Description |\n| --- | --- |\n"
+        "| `size: int = 10` | The most entries to keep. |\n"
+        "| `folder: Path` | Where entries are stored. |\n\n"
+        "## Methods\n\n| Signature | Description |\n| --- | --- |\n"
+        "| `get(key: str) -> int` | Read an entry. |\n"
+        "| `clear() -> None` | Remove every entry. |\n\n"
+        "### get\n\n```python\nget(key) -> int\n```\n\nReading keeps it fresh.\n\n"
+        "**Parameters**\n\n- `key`: The entry's name.\n\n"
+        "**Returns**\n\n- The entry.\n\n"
+        "**Raises**\n\n- `KeyError`: If the entry is missing.\n\n"
+        "### clear\n\n```python\nclear()\n```\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("preview", "expected"),
+    [
+        ("", 'rx.spinner(\n    "Preview",\n    size="3",\n    loading=True,\n)'),
+        (
+            "lambda **props: rx.hstack(\n"
+            "    rx.spinner(**props),\n"
+            '    rx.text("Loading", **props),\n'
+            ")",
+            "rx.hstack(\n"
+            "    rx.spinner(\n"
+            '        size="3",\n'
+            "        loading=True,\n"
+            "    ),\n"
+            "    rx.text(\n"
+            '        "Loading",\n'
+            '        size="3",\n'
+            "        loading=True,\n"
+            "    ),\n"
+            ")",
+        ),
+    ],
+)
+def test_component_markdown_includes_the_preview_code(tmp_path, preview, expected):
+    """The Markdown has the sample that the page writes under its preview."""
+    from agent_files._plugin import _component_api_reference_markdown
+
+    frontmatter = "components:\n  - rx.spinner\n"
+    if preview:
+        frontmatter += "\nSpinner: |\n" + textwrap.indent(preview, "  ") + "\n"
+    source = tmp_path / "spinner.md"
+    source.write_text(f"---\n{frontmatter}---\n\n# Spinner\n", encoding="utf-8")
+
+    reference = _component_api_reference_markdown(source)
+    before_props = reference.partition("#### Props")[0]
+    sample = before_props.partition("```python\n")[2].partition("\n```")[0]
+    assert sample == expected

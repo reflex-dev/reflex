@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 0 334 267" width="278" height="222">
+<g class="dl-art-frame">
+<path d="M178 32 90 83 90 185 178 236 266 185 266 83ZM90 185 178 134 266 185M178 32V134" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+<path d="M164 40 178 32 192 40M178 32v16M90 99V83L104 75M90 83l14 8M266 99V83L252 75M266 83l-14 8M90 169V185L104 193M90 185l14-8M266 169V185L252 193M266 185l-14-8M164 228 178 236 192 228M178 236v-16" fill="none" stroke="var(--dl-art-line)" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<ellipse cx="178" cy="134" rx="43" ry="43" fill="var(--dl-art-fill)" stroke="var(--dl-art-line)" stroke-width="1.2"/>
+<path d="M135 134a43 22.36 0 0 0 86 0" fill="none" stroke="var(--dl-art-soft)" stroke-linecap="round"/>
+<path class="dl-art-meridian" d="M178 91a22.36 43 0 0 1 0 86" fill="none" stroke="var(--dl-art-soft)" stroke-linecap="round"/>
+<path class="dl-art-frame" d="M105 91.7 178 134 251 91.7M178 134V218" fill="none" stroke="var(--dl-art-dot)" stroke-width="1.16" stroke-linecap="round" stroke-dasharray="0.7 3.4"/>
+</svg>

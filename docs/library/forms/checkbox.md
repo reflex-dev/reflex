@@ -29,7 +29,7 @@ class CheckboxState(rx.State):
 def checkbox_example():
     return rx.vstack(
         rx.heading(CheckboxState.checked, as_="h2"),
-        rx.checkbox(on_change=CheckboxState.set_checked),
+        rx.checkbox(on_change=CheckboxState.set_checked, aria_label="Example checkbox"),
     )
 ```
 
@@ -62,10 +62,7 @@ def form_checkbox_example():
             rx.heading("Example Form", as_="h2"),
             rx.form.root(
                 rx.hstack(
-                    rx.checkbox(
-                        name="checkbox",
-                        label="Accept terms and conditions",
-                    ),
+                    rx.checkbox("Accept terms and conditions", name="checkbox"),
                     rx.button("Submit", type="submit"),
                     width="100%",
                 ),
@@ -94,15 +91,8 @@ def test_checkbox_form_submit(demo):
     expect(demo.get_by_role("checkbox")).not_to_be_checked()
 
 
-@pytest.mark.xfail(
-    raises=KnownDemoError, strict=True, reason="rx.checkbox drops the label prop"
-)
 def test_checkbox_form_label(demo):
-    box = demo.get_by_role("checkbox")
-    expect(box).to_be_visible()
-    if demo.get_by_role("checkbox", name="", exact=True).count():
-        raise KnownDemoError("Checkbox has no accessible name")
     expect(
-        demo.get_by_role("checkbox", name="Accept terms and conditions")
-    ).to_be_visible(timeout=3000)
+        demo.get_by_role("checkbox", name="Accept terms and conditions", exact=True)
+    ).to_be_visible()
 ```

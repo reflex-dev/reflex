@@ -124,7 +124,7 @@ def test_children_inherit_inline_color(demo):
         "color", "rgb(255, 0, 0)"
     )
     default = demo.get_by_role("button", name="Default Button")
-    if default.evaluate("el => getComputedStyle(el).color") == "rgb(255, 255, 255)":
+    if default.evaluate("el => getComputedStyle(el).color") == "rgb(253, 252, 252)":
         raise KnownDemoError("Default button stays white")
     expect(default).to_have_css("color", "rgb(0, 0, 255)")
 ```
@@ -177,7 +177,7 @@ style1 = {
     "color": "green",
     "font_family": "Comic Sans MS",
     "border_radius": "10px",
-    "background_color": "rgb(107,99,246)",
+    "background_color": "rgb(100,92,240)",
 }
 style2 = {
     "color": "white",
@@ -191,7 +191,7 @@ style1 = {
     "color": "green",
     "font_family": "Comic Sans MS",
     "border_radius": "10px",
-    "background_color": "rgb(107,99,246)",
+    "background_color": "rgb(100,92,240)",
 }
 style2 = {
     "color": "white",
@@ -211,7 +211,7 @@ rx.box(
 def test_later_style_overrides_earlier(demo):
     box = demo.get_by_text("Multiple Styles")
     expect(box).to_have_css("color", "rgb(255, 255, 255)")
-    expect(box).to_have_css("background-color", "rgb(107, 99, 246)")
+    expect(box).to_have_css("background-color", "rgb(100, 92, 240)")
     expect(box).to_have_css("border-radius", "10px")
     expect(box).to_have_css("border", "5px solid rgb(238, 117, 106)")
     expect(box).to_have_css("padding", "10px")

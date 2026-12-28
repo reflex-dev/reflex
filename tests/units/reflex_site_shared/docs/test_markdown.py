@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from reflex_base.components.component import BaseComponent
 from reflex_docgen.markdown import parse_document
-from reflex_site_shared.components.blocks.demo import DeferredDemo
+from reflex_site_shared.components.blocks.demo import DeferredDemo, docdemobox
 from reflex_site_shared.docs.markdown import (
     DEMO_TEST_ATTR,
     get_docgen_toc,
@@ -168,6 +168,36 @@ def test_render_markdown_renders_alert_directives() -> None:
     assert "Details inside." in collapsible
     assert "Just a note." in text_only
     assert "All good" in title_only
+
+
+def test_collapsible_alert_title_is_not_a_heading() -> None:
+    """A callout title must not add a level to the page's heading outline."""
+    document = render_markdown(
+        "```md alert warning\n# Watch out\n\nDetails inside.\n```\n"
+    )
+    item = document.children[0].children[0].children[0]
+    header = item.children[0]
+
+    assert header.tag == "Header"
+    assert "asChild:true" in header.render()["props"]
+    assert [(type(child).__name__, child.tag) for child in header.children] == [
+        ("Div", "div")
+    ]
+    assert [child.tag for child in header.children[0].children] == ["Trigger"]
+
+
+def test_list_item_keeps_nested_blocks_inside_it() -> None:
+    """A list may only have items as children, so nested lists live in an item."""
+    document = render_markdown("- Plain\n- Parent\n  - Child\n")
+    items = document.children[0].children
+    text, block = items[1].children
+    nested = block.children[0]
+
+    assert len(items) == 2
+    assert items[1].tag == "li"
+    assert (str(text), block.tag) == ('"Parent"', "div")
+    assert nested.tag == "ul"
+    assert len(nested.children) == 1
 
 
 def test_title_only_alert_wraps_unbroken_inline_code() -> None:
@@ -661,3 +691,48 @@ def test_strip_doc_tests_preserves_literal_examples(language: str) -> None:
     """Ordinary code blocks can document the test syntax."""
     source = f"````{language}\n```python test\nassert False\n```\n````\n"
     assert strip_doc_tests(source) == source
+
+
+_DEMO = """```python demo
+rx.text("Example")
+```"""
+
+
+@pytest.mark.parametrize(
+    ("source", "grouped"),
+    [
+        (f"## Title\n\n{_DEMO}", [2]),
+        (f"### Title\n\nOne.\n\nTwo.\n\n{_DEMO}\n\nAfter.", [4, None]),
+        (f"## Title\n\nOne.\n\nTwo.\n\nThree.\n\n{_DEMO}", [None] * 5),
+        (f"# Title\n\n{_DEMO}", [None, None]),
+        (f"## Title\n\n```python exec hidden\nx = 1\n```\n\n{_DEMO}", [3]),
+        (f"## Title\n\n- Item\n\n{_DEMO}", [None] * 3),
+        ('## Title\n\n```python demo box\nrx.text("Example")\n```', [None, None]),
+        ('## Title\n\n```python demo id=here\nrx.text("Example")\n```', [None, None]),
+        ("## Title\n\nText.", [None, None]),
+    ],
+)
+def test_demo_joins_the_heading_that_introduces_it(
+    source: str, grouped: list[int | None]
+) -> None:
+    """A heading, up to two paragraphs and a demo render as one section."""
+    text = f"```python exec\nimport reflex as rx\n```\n\n{source}"
+    _, *blocks = render_markdown(
+        text, virtual_filepath="tests/demo-section.md"
+    ).children
+
+    assert [
+        len(block.children)
+        if "docs-demo-section" in str(getattr(block, "class_name", ""))
+        else None
+        for block in blocks
+    ] == grouped
+
+
+def test_running_demo_is_skipped_by_markdown_comparison_only() -> None:
+    """A demo's output is not in the Markdown, but screen readers still need it."""
+    hidden = rx.el.div(aria_hidden=True, data_markdown_ignore="")
+    preview = docdemobox(rx.text("Hello"))
+
+    assert preview.custom_attrs == {"data-markdown-ignore": ""}
+    assert hidden.custom_attrs == {"aria-hidden": True, "data-markdown-ignore": ""}

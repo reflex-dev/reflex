@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" width="240" height="180">
+<path d="M106.1 43.3L223.9 105.3L133.9 152.7L16.1 90.7Z" fill="none" stroke="var(--dl-art-dot)" stroke-linecap="round" stroke-dasharray="0.6 3"/>
+<path d="M31.7 83.6L132.1 136.5L132.1 144.5L31.7 91.6Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M208.3 96.4L132.1 136.5L132.1 144.5L208.3 104.4Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M107.9 43.5L208.3 96.4L132.1 136.5L31.7 83.6Z" fill="var(--dl-block-fill)" stroke="var(--dl-block-line)" stroke-linejoin="round"/>
+<path d="M80.2 69L159.8 111M149.4 74.5L90.6 105.5" fill="none" stroke="var(--dl-mark-seam)"/>
+<path d="M68 52L120 79.4L120 117.4L68 90Z" fill="var(--dl-mark-left)" stroke="var(--dl-mark-edge)" stroke-linejoin="round"/>
+<path d="M172 52L120 79.4L120 117.4L172 90Z" fill="var(--dl-mark-right)" stroke="var(--dl-mark-edge)" stroke-linejoin="round"/>
+<path d="M120 24.6L172 52L120 79.4L68 52Z" fill="var(--dl-mark-top)" stroke="var(--dl-mark-edge)" stroke-linejoin="round"/>
+<path d="M122.3 36.4L149.7 50.8L136 58L129.1 54.4L136 50.8L122.3 43.6L115.4 47.2L129.1 54.4L122.3 58L108.6 50.8L97.1 56.8L90.3 53.2ZM122.3 58L129.1 61.6L117.7 67.6L110.9 64Z" fill="var(--dl-mark-glyph)"/>
+</svg>

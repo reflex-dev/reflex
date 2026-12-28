@@ -408,7 +408,7 @@ rx.flex(
         ),
         collapsible=True,
         width="300px",
-        color_scheme="grass",
+        color_scheme="indigo",
     ),
     rx.accordion.root(
         rx.accordion.item(
@@ -423,7 +423,7 @@ rx.flex(
         ),
         collapsible=True,
         width="300px",
-        color_scheme="green",
+        color_scheme="plum",
     ),
     direction="row",
     spacing="2",
@@ -434,8 +434,8 @@ rx.flex(
 def test_accordion_color_schemes(demo):
     roots = demo.locator("[data-accent-color]:has(> .AccordionItem)")
     expect(roots).to_have_count(2)
-    expect(roots.first).to_have_attribute("data-accent-color", "grass")
-    expect(roots.nth(1)).to_have_attribute("data-accent-color", "green")
+    expect(roots.first).to_have_attribute("data-accent-color", "indigo")
+    expect(roots.nth(1)).to_have_attribute("data-accent-color", "plum")
 ```
 
 ### Value
@@ -558,7 +558,7 @@ rx.accordion.root(
     ),
     collapsible=True,
     width="300px",
-    color_scheme="blue",
+    color_scheme="indigo",
 )
 ```
 

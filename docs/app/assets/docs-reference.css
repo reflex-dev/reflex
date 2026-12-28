@@ -1,0 +1,286 @@
+/* Component reference pages: playground, props and event triggers. */
+
+/* High Level / Low Level sits on the page title's line, or above it on a phone,
+   where a long title needs the whole width. */
+.docs-level-switch { align-self: flex-end; }
+@media (min-width: 640px) {
+  .docs-article > .rt-Box > .docs-segment.docs-level-switch { z-index: 1; margin-block: 8px -42px; }
+}
+@media (max-width: 639px) {
+  .docs-article > .rt-Box > .docs-segment.docs-level-switch { margin-bottom: 16px; }
+}
+
+.docs-reference {
+  margin-top: 56px;
+  padding-top: 48px;
+  border-top: 1px solid var(--border);
+  color: var(--secondary-text);
+  font: 400 15px/22px var(--font-sans);
+  letter-spacing: -.01em;
+}
+.docs-reference > a:first-child,
+.docs-component-reference > a:first-child { margin: 0; }
+.docs-reading-column .docs-reference h2.docs-heading { margin: 0; }
+.docs-reading-column .docs-reference h3.docs-heading {
+  margin: 0;
+  font: 400 18px/26px var(--font-jetbrains);
+  letter-spacing: normal;
+}
+.docs-reading-column .docs-shared-reference h3.docs-heading {
+  font: 450 20px/26px var(--font-heading);
+  letter-spacing: -.015em;
+}
+.docs-reference .docs-heading + svg { margin: 0; }
+.docs-reading-column .docs-reference h4.docs-reference-title {
+  margin: 40px 0 0;
+  color: var(--foreground);
+  font: 450 20px/26px var(--font-heading);
+  letter-spacing: -.015em;
+}
+.docs-component-reference { padding-top: 28px; }
+.docs-component-reference ~ .docs-component-reference { padding-top: 64px; }
+.docs-reference :is(.docs-reference-description, .docs-reference-note) { margin-top: 16px; }
+.docs-reference .docs-reference-description :is(p, li).docs-prose {
+  margin-bottom: 0;
+  color: var(--secondary-text);
+  font: 400 16px/26px var(--font-sans);
+  letter-spacing: -.01em;
+}
+.docs-reference-description > * + * { margin-top: 12px; }
+.docs-reference-section > .docs-reference-title + *,
+.docs-reference-note + .docs-disclosure { margin-top: 16px; }
+.docs-reference-empty { padding-block: 14px 15px; border-bottom: 1px solid var(--border); }
+
+/* Live preview, its options and the Python they produce. */
+.docs-playground,
+.docs-playground-code { min-width: 0; margin-top: 16px; overflow: clip; }
+.docs-playground-stage { box-shadow: none; }
+/* The grain reads heavier behind small previews in dark mode. */
+:is(.dark, .dark-theme) .docs-playground-stage::before { opacity: .5; }
+.docs-playground-row {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--border);
+}
+.docs-playground-row > code {
+  flex-shrink: 0;
+  width: 136px;
+  color: var(--foreground);
+  font: 400 13px/20px var(--font-jetbrains);
+  letter-spacing: normal;
+}
+.docs-playground-options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.docs-playground-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font: 400 14px/20px var(--font-sans);
+  letter-spacing: -.006em;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.docs-playground-option:is([aria-pressed='true'], [data-selected='true']) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.docs-playground-menu {
+  padding: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--docs-menu-shadow);
+}
+.docs-playground-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-inline: 10px 12px;
+  border-radius: 999px;
+  color: var(--foreground);
+  font: 400 13px/20px var(--font-sans);
+  cursor: pointer;
+}
+.docs-playground-color[aria-pressed='true'] { background: var(--segment); }
+:is(.docs-playground-option, .docs-playground-color, .docs-playground-file button, .docs-playground-code pre,
+  .docs-level-switch a, .docs-reference-type, .docs-disclosure-link, .docs-reference summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.docs-playground-code pre:focus-visible { outline-offset: -2px; }
+.docs-playground-code { border-radius: 12px; }
+.docs-playground-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--secondary-text);
+  font: 400 13px/20px var(--font-sans);
+  letter-spacing: normal;
+}
+.docs-playground-file button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-right: -10px;
+  padding-inline: 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.docs-playground-file button[data-copy-state] { color: var(--foreground); }
+.docs-playground-file button:not([data-copy-state]) svg:not([data-copy-icon='idle']),
+.docs-playground-file [data-copy-state='copied'] svg:not([data-copy-icon='copied']),
+.docs-playground-file [data-copy-state='failed'] svg:not([data-copy-icon='failed']) { display: none; }
+.docs-playground-file [data-copy-icon='copied'] { color: var(--status-success); }
+.docs-playground-file [data-copy-icon='failed'] { color: var(--status-error); }
+.docs-playground-code pre {
+  padding: 18px 20px;
+  overflow-x: auto;
+  color: var(--code-text);
+  font: 400 14px/24px var(--font-jetbrains);
+  letter-spacing: normal;
+  white-space: pre;
+}
+.docs-playground-code pre code { font: inherit; }
+
+/* Props and events as open rows. */
+.docs-reference-table {
+  width: 100%;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--border);
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.docs-reference-table :is(th, td) { vertical-align: top; font-weight: 400; }
+.docs-reference-table thead th {
+  padding: 0 16px 10px 0;
+  color: var(--subtle-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: normal;
+}
+.docs-reference-table thead th:first-child { width: var(--docs-name-width); }
+.docs-reference-table thead th:nth-child(2):not(:last-child) { width: var(--docs-type-width); }
+.docs-reference-table tbody tr { border-top: 1px solid var(--border); }
+.docs-reference-table tbody :is(th, td) { padding: 15px 16px 15px 0; }
+.docs-reference-table :is(th, td):last-child { padding-right: 0; }
+.docs-reference-table tbody th > code {
+  color: var(--foreground);
+  font: 400 13px/22px var(--font-jetbrains);
+  letter-spacing: normal;
+}
+.docs-reference-type {
+  color: var(--code-type);
+  font: 400 13px/22px var(--font-jetbrains);
+  letter-spacing: normal;
+  text-align: left;
+}
+button.docs-reference-type { cursor: help; }
+.docs-reference-default {
+  display: block;
+  color: var(--subtle-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: normal;
+}
+.docs-reference-default code { font: 400 13px/20px var(--font-jetbrains); }
+.docs-reference-detail { margin-top: 2px; font-size: 13px; line-height: 20px; letter-spacing: normal; }
+.docs-reference-detail summary { width: fit-content; color: var(--subtle-foreground); cursor: pointer; list-style: none; }
+.docs-reference-detail summary::after { content: ' +'; content: ' +' / ''; }
+.docs-reference-detail[open] summary::after { content: ' −'; content: ' −' / ''; }
+.docs-reference-detail code { font: 400 13px/20px var(--font-jetbrains); }
+.docs-reference-detail > code { display: block; margin-top: 4px; white-space: normal; }
+.docs-reference-detail pre {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--muted);
+  color: var(--code-text);
+  white-space: pre-wrap;
+}
+
+/* Collapsed rows. A preceding table already draws the hairline above them. */
+.docs-disclosure { border-bottom: 1px solid var(--border); }
+:is(p, h4) + .docs-disclosure:not(.docs-reference-empty + *) { border-top: 1px solid var(--border); }
+.docs-disclosure > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 15px;
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
+}
+.docs-reference summary::-webkit-details-marker { display: none; }
+.docs-disclosure > summary::after { content: '+'; content: '+' / ''; }
+.docs-disclosure[open] > summary::after { content: '−'; content: '−' / ''; }
+.docs-disclosure > .docs-reference-table { margin-top: 5px; border-bottom: 0; }
+.docs-default-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  color: var(--foreground);
+}
+.docs-default-events :is(div, code) { font: 400 13px/22px var(--font-jetbrains); letter-spacing: normal; }
+.docs-disclosure-link {
+  display: inline-block;
+  margin-block: 12px 18px;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-playground-option:not([aria-pressed='true'], [data-selected='true']):hover {
+    background: var(--accent-hover);
+    color: var(--foreground);
+  }
+  .docs-playground-color:hover { background: var(--accent-hover); }
+  .docs-playground-file button:hover { color: var(--foreground); }
+  .docs-disclosure > summary:hover::after,
+  .docs-reference-detail > summary:hover { color: var(--foreground); }
+  button.docs-reference-type:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .docs-disclosure-link:hover { text-decoration-color: currentColor; }
+}
+@media (any-pointer: coarse) {
+  .docs-playground-option::before { content: ''; position: absolute; inset: -7px -2px; }
+  .docs-playground-options { row-gap: 14px; }
+  .docs-playground-file button { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .docs-playground-option { transition: none; }
+}
+@media (max-width: 639px) {
+  .docs-reference { padding-bottom: 0; }
+  /* Options that do not fit beside their name wrap below it. */
+  .docs-playground-row { flex-wrap: wrap; justify-content: space-between; gap: 8px 0; }
+  .docs-playground-options { row-gap: 14px; }
+  .docs-playground-code pre { font-size: 13px; }
+  .docs-reference-table { margin-top: 14px; }
+  .docs-reference-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .docs-reference-table :is(tbody, tr, td) { display: block; }
+  .docs-reference-table tbody tr { padding-block: 14px; }
+  .docs-reference-table tbody :is(th, td) { padding: 0; }
+  .docs-reference-table tbody th {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 12px;
+    margin-bottom: 4px;
+  }
+  .docs-reference-table tbody th > code { font-size: 14px; }
+  .docs-reference-table .docs-reference-type-cell { display: none; }
+}

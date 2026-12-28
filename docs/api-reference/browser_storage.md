@@ -252,9 +252,10 @@ class ComplexLocalStorageState(rx.State):
         self.settings_open = False
 
     @rx.event
-    def open_settings(self):
-        self.data = AppSettings.model_validate_json(self.data_raw)
-        self.settings_open = True
+    def open_settings(self, is_open: bool):
+        self.settings_open = is_open
+        if is_open:
+            self.data = AppSettings.model_validate_json(self.data_raw)
 
     @rx.event
     def set_field(self, field, value):
@@ -305,13 +306,12 @@ def app_settings():
 
 def app_settings_example():
     return rx.dialog.root(
-        rx.dialog.trigger(
-            rx.button("App Settings", on_click=ComplexLocalStorageState.open_settings),
-        ),
+        rx.dialog.trigger(rx.button("App Settings")),
         rx.dialog.content(
             rx.dialog.title("App Settings"),
             app_settings(),
         ),
+        on_open_change=ComplexLocalStorageState.open_settings,
     )
 ```
 

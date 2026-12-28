@@ -7,9 +7,6 @@ import reflex_components_internal as ui
 from reflex.vars.base import VarData
 
 _Item = tuple[str, str, rx.Component]
-_FOCUS = (
-    "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-)
 
 
 def _selection(
@@ -95,13 +92,16 @@ useEffect(() => {{
     }
 
 
-def tabs(*items: _Item, label: str, heading_aliases: bool = True) -> rx.Component:
+def tabs(
+    *items: _Item, label: str, heading_aliases: bool = True, class_name: str = ""
+) -> rx.Component:
     """Show one panel at a time, with arrow-key navigation and scrollable labels.
 
     Args:
         items: Triples of page-unique anchor slug, tab title and content.
         label: Accessible name of the tab list.
         heading_aliases: Preserve links to former Markdown headings.
+        class_name: Extra classes for a variant of the group.
 
     Returns:
         A tab group with its first panel initially selected.
@@ -114,23 +114,14 @@ def tabs(*items: _Item, label: str, heading_aliases: bool = True) -> rx.Componen
                     id=slug,
                     value=slug,
                     unstyled=True,
-                    class_name=(
-                        "min-h-11 shrink-0 cursor-pointer scroll-mt-28 border-b-2 "
-                        "border-transparent py-2 text-sm font-medium whitespace-nowrap "
-                        "text-muted-foreground hover:text-foreground "
-                        "aria-selected:border-foreground aria-selected:text-foreground "
-                        + _FOCUS
-                    ),
+                    class_name="docs-tab",
                 )
                 for slug, title, _ in items
             ),
             aria_label=label,
             activate_on_focus=True,
             unstyled=True,
-            class_name=(
-                "flex min-w-0 gap-5 overflow-x-auto border-b border-border "
-                "sm:gap-6 [scrollbar-width:thin]"
-            ),
+            class_name="docs-tab-list",
         ),
         *(
             ui.tabs.panel(
@@ -139,12 +130,12 @@ def tabs(*items: _Item, label: str, heading_aliases: bool = True) -> rx.Componen
                 keep_mounted=True,
                 custom_attrs={"data-guide-panel": slug},
                 unstyled=True,
-                class_name="min-w-0 pt-4 " + _FOCUS,
+                class_name="docs-tab-panel",
             )
             for slug, _, content in items
         ),
         unstyled=True,
-        class_name="docs-tabs my-4 w-full min-w-0",
+        class_name=f"docs-tabs {class_name}".strip(),
         **_selection(items, multiple=False, heading_aliases=heading_aliases),
     )
 
@@ -168,25 +159,15 @@ def accordion(*items: _Item) -> rx.Component:
                             "chevron-down",
                             size=16,
                             aria_hidden=True,
-                            class_name=(
-                                "shrink-0 text-muted-foreground "
-                                "group-aria-expanded:rotate-180"
-                            ),
                         ),
                         id=slug,
                         unstyled=True,
-                        class_name=(
-                            "group flex w-full cursor-pointer scroll-mt-28 items-center "
-                            "justify-between gap-4 py-3.5 text-left text-base "
-                            "font-medium leading-6 text-foreground "
-                            "hover:[&_svg]:text-foreground " + _FOCUS
-                        ),
+                        class_name="docs-question",
                     ),
                     unstyled=True,
-                    class_name="m-0",
                 ),
                 ui.accordion.panel(
-                    rx.el.div(content, class_name="min-w-0 pb-4"),
+                    rx.el.div(content, class_name="docs-answer"),
                     custom_attrs={"data-guide-panel": slug},
                     unstyled=True,
                 ),
@@ -199,6 +180,6 @@ def accordion(*items: _Item) -> rx.Component:
         hidden_until_found=True,
         keep_mounted=True,
         unstyled=True,
-        class_name="docs-accordion my-4 w-full min-w-0 divide-y divide-border border-y border-border",
+        class_name="docs-accordion",
         **_selection(items, multiple=True),
     )

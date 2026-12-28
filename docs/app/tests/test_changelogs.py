@@ -1,16 +1,22 @@
 """Tests for package changelog discovery and normalization."""
 
+import re
 from pathlib import Path, PurePosixPath
+
+import pytest
 
 from reflex_docs.changelogs import (
     ENTERPRISE_PACKAGE,
     TOWNCRIER_MARKER,
     UNPUBLISHED_CHANGELOGS,
+    ReleaseGroup,
     changelog_page_title,
     discover_changelogs,
     discover_repo_changelogs,
     find_distribution_changelog,
     normalize_changelog,
+    older_releases_name,
+    split_changelog,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -220,3 +226,132 @@ def test_normalize_changelog_marker_only_preamble():
         normalize_changelog(source, "reflex-base Changelog")
         == "# reflex-base Changelog\n"
     )
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_normalize_changelog_closes_code_sample_before_issue_link(fence: str):
+    """An issue link appended to a closing fence must not leave it open."""
+    source = (
+        f"## v0.9.4 (2026-08-14)\n\n- A change:\n\n  {fence}python\n  go()\n"
+        f"  {fence} ([#239](https://example.com/239))\n- Another.\n"
+    )
+
+    assert normalize_changelog(source, "reflex-enterprise Changelog") == (
+        "# reflex-enterprise Changelog\n\n## v0.9.4 (2026-08-14)\n\n- A change:\n\n"
+        f"  {fence}python\n  go()\n  {fence}\n\n  ([#239](https://example.com/239))\n"
+        "- Another.\n"
+    )
+
+
+def test_split_changelog_groups_whole_releases():
+    """Pages hold as many whole releases as fit, and older pages say which."""
+    v3, v2, v1 = (f"## [v{version}] (2026-01-01)\n\n- A.\n\n" for version in (3, 2, 1))
+    source = f"# Reflex Changelog\n\n{v3}{v2}{v1}"
+
+    assert split_changelog(source, len(v2 + v1)) == [
+        ReleaseGroup("Reflex Changelog", "v3 to v2", v3 + v2),
+        ReleaseGroup("Reflex Changelog: v1", "v1", v1),
+    ]
+    assert split_changelog(source) == [
+        ReleaseGroup("Reflex Changelog", "v3 to v1", v3 + v2 + v1)
+    ]
+    assert split_changelog("# Reflex Changelog\n") == []
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_split_changelog_ignores_headings_in_code_samples(fence: str):
+    """A comment in a sample is not a release, even after a shorter fence."""
+    release = (
+        f"## v1 (2026-01-01)\n\n{fence}python\n## Run\ngo()\n{fence}\n\n"
+        f"{fence}{fence[0]}md\n{fence}\n## Run\n{fence}\n## Stop\n{fence}{fence[0]}\n\n- A.\n"
+    )
+    assert split_changelog(f"# Reflex Changelog\n\n{release}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v1", release)
+    ]
+
+
+@pytest.mark.parametrize("marker", ["- ", "* ", "1. ", "> ", "- > "])
+def test_split_changelog_reads_samples_that_open_on_a_list_marker(marker: str):
+    """The closing fence of such a sample does not open another one."""
+    indent = "> " if marker == "> " else " " * len(marker)
+    v2 = f"## v2\n\n{marker}```python\n{indent}go()\n{indent}```\n\n"
+    v1 = "## v1\n\n- A.\n"
+    assert split_changelog(f"# Reflex Changelog\n\n{v2}{v1}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v2", v2),
+        ReleaseGroup("Reflex Changelog: v1", "v1", v1),
+    ]
+
+
+def test_split_changelog_ignores_a_heading_without_a_version():
+    """An empty heading names no release."""
+    release = "## v1 (2026-01-01)\n\n- A.\n\n## \n\n- B.\n"
+    assert split_changelog(f"# Reflex Changelog\n\n{release}", 1) == [
+        ReleaseGroup("Reflex Changelog", "v1", release)
+    ]
+
+
+def test_split_changelog_keeps_the_preamble_out_of_titles():
+    """Only the heading names a page, whatever prose follows it."""
+    v2, v1 = (f"## [{version}] (2026-01-01)\n\n- A.\n\n" for version in (2, 1))
+    source = f"# reflex-enterprise Changelog\n\nAll changes are listed.\n\n{v2}{v1}"
+    assert split_changelog(source, 1) == [
+        ReleaseGroup("reflex-enterprise Changelog", "2", v2),
+        ReleaseGroup("reflex-enterprise Changelog: 1", "1", v1),
+    ]
+
+
+def test_older_releases_name():
+    """Continuation pages sit beside the package changelogs."""
+    assert [
+        older_releases_name(package, index)
+        for package in ("reflex", "reflex-base")
+        for index in (1, 2)
+    ] == ["older", "older-2", "reflex-base-older", "reflex-base-older-2"]
+
+
+def test_older_releases_have_their_own_pages():
+    """Every group of a long changelog has a page, titled by its versions."""
+    from reflex_docs.pages.docs import _docs_dir, doc_routes
+
+    pages = {route.path: route for route in doc_routes}
+    for package, path in discover_changelogs(_docs_dir.parent).items():
+        title = changelog_page_title(package)
+        _, *older = split_changelog(normalize_changelog(path.read_text(), title))
+        for index, group in enumerate(older, 1):
+            route = f"/changelog/{older_releases_name(package, index)}/"
+            assert pages[route].title == f"{group.title} · Changelog · Reflex Docs"
+            assert pages[route].description == (
+                f"Read the {package} release notes for {group.span}, including new "
+                "features, bug fixes, and breaking changes."
+            )
+
+
+def test_changelog_pages_link_to_each_other():
+    """Every page of a long changelog links to the served route of the others."""
+    from reflex_docs.pages.docs import _docs_dir, doc_routes
+
+    pages = {route.path: route for route in doc_routes}
+    for package, path in discover_changelogs(_docs_dir.parent).items():
+        title = changelog_page_title(package)
+        groups = split_changelog(normalize_changelog(path.read_text(), title))
+        if len(groups) < 2:
+            continue
+        main = "/changelog/" if package == "reflex" else f"/changelog/{package}/"
+        routes = [
+            main,
+            *(
+                f"/changelog/{older_releases_name(package, index)}/"
+                for index in range(1, len(groups))
+            ),
+        ]
+        links = [
+            (f"/docs{route}", group.span)
+            for route, group in zip(routes, groups, strict=True)
+        ]
+        spans = "|".join(re.escape(group.span) for group in groups)
+        for index, route in enumerate(routes):
+            rendered = str(pages[route].component())
+            assert re.findall(rf'href:"([^"]*)"\}},"({spans})"\)', rendered) == [
+                *links[:index],
+                *links[index + 1 :],
+            ]

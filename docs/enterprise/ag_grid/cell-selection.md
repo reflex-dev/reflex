@@ -246,11 +246,13 @@ def fill_handle_example():
             rx.vstack(
                 rx.foreach(
                     FillHandleState.change_log,
-                    lambda change: rx.text(change, size="1", color="gray"),
+                    lambda change: rx.text(
+                        change, size="1", color=rx.color("gray", 11)
+                    ),
                 ),
                 spacing="1",
             ),
-            rx.text("No changes yet", size="2", color="gray"),
+            rx.text("No changes yet", size="2", color=rx.color("gray", 11)),
         ),
         on_mount=FillHandleState.load_data,
         width="100%",

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 64" width="92" height="64">
+<rect x="4" y="3" width="84" height="58" rx="6" fill="var(--dl-thumb-fill)" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M4 16H88M28 16V61" fill="none" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M10 26H21M10 34H19M10 42H21M36 27H60M36 37H56M36 47H60" fill="none" stroke="var(--dl-thumb-soft)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="66" y="23" width="15" height="8" rx="4" fill="var(--dl-good-fill)" stroke="var(--dl-good-line)" stroke-width="1.1"/>
+<rect x="66" y="33" width="15" height="8" rx="4" fill="var(--dl-good-fill)" stroke="var(--dl-good-line)" stroke-width="1.1"/>
+<rect class="dl-art-pending" x="66" y="43" width="15" height="8" rx="4" fill="var(--dl-warm-fill)" stroke="var(--dl-warm-line)" stroke-width="1.1"/>
+</svg>

@@ -93,6 +93,59 @@ curl example
     )
 
 
+def test_article_blocks():
+    """Render the file card, timeline, detail and link rows an article uses."""
+    from reflex_docgen.markdown import parse_document
+
+    from reflex_docs.components.docpage.guides.renderer import GuideTransformer
+
+    source = "\n".join(f"line_{index} = {index}" for index in range(30))
+    body = GuideTransformer().transform(
+        parse_document(f"""````md guide-code counter.py
+```python
+{source}
+```
+````
+
+```md guide-meta
+About 5 minutes
+```
+
+```md guide-timeline
+1. Click
+2. Update
+```
+
+```md guide-links
+[Installation](/docs/getting-started/installation/)
+
+Set up Reflex.
+
+[Basics](/docs/getting-started/basics/)
+
+Learn the parts.
+```
+""")
+    )
+    file_card, meta, timeline, links = body.children
+    assert (file_card.tag, str(file_card.children[0].children[0].contents)) == (
+        "figure",
+        '"counter.py"',
+    )
+    # A whole file is shown in full, however long it is.
+    (code,) = file_card.children[1].children
+    assert str(code.tag).partition("_")[0] == "PlainCodeBlock"
+    assert (meta.tag, str(meta.children[0].children[0].contents)) == (
+        "p",
+        '"About 5 minutes"',
+    )
+    assert [child.tag for child in timeline.children] == ["ol"]
+    assert re.findall(r'"?(?:href|to)"?:"([^"]+)"', str(links)) == [
+        "/getting-started/installation/",
+        "/getting-started/basics/",
+    ]
+
+
 def test_code_group_and_api_example():
     """Match the labelled tabs to their panels and check API example order."""
     from reflex_docs.components.docpage.guides import api_example, code_group
@@ -226,3 +279,21 @@ def test_panel_fragment_destinations():
             "docs",
             "setup",
         ]
+
+
+def test_tab_headings_follow_the_section_above_the_tabs():
+    """Tab titles are not headings, so the ones below them move up a level."""
+    from reflex_docgen.markdown import HeadingBlock, TextSpan, parse_document
+
+    from reflex_docs.components.docpage.guides.renderer import GuideTransformer
+
+    transformer = GuideTransformer()
+    page = transformer.transform(
+        parse_document(
+            "````md guide-tabs Tools\n### One\n\n#### Setup\n\nRun it.\n````\n"
+        )
+    )
+    heading = transformer.heading(
+        HeadingBlock(level=3, children=(TextSpan(text="Setup"),))
+    )
+    assert str(heading) in str(page)

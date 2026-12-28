@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 64" width="92" height="64">
+<path d="M4 60H88" fill="none" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect class="dl-art-bar" x="10" y="38" width="12" height="22" fill="var(--dl-thumb-fill)" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect class="dl-art-bar" x="28" y="28" width="12" height="32" fill="var(--dl-thumb-fill)" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect class="dl-art-bar" x="46" y="33" width="12" height="27" fill="var(--dl-thumb-fill)" stroke="var(--dl-thumb-line)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect class="dl-art-bar" x="64" y="14" width="12" height="46" fill="#fd6841" stroke="#b8422e" stroke-width="1.1" stroke-linejoin="round"/>
+</svg>

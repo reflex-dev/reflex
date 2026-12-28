@@ -104,3 +104,83 @@ def test_cached_prop_types_keep_declared_literal_and_union_order():
         assert get_args(prop_value_type(component, reordered)) == expected
         # The web and Markdown reference tables print the same declared order.
         assert prop_entry(reordered, component).label == label
+
+
+def test_every_playground_sample_is_valid_python():
+    """Selected options are added without breaking the preview's own code."""
+    from pathlib import Path
+
+    from reflex_docgen.markdown import parse_document
+
+    from reflex_docs.playground import playground_lines
+
+    library = Path(__file__).parents[2] / "library"
+    previews = {
+        (path.name, preview.name): preview.source
+        for path in library.rglob("*.md")
+        if (meta := parse_document(path.read_text(encoding="utf-8")).frontmatter)
+        for preview in meta.component_previews
+    }
+    assert ("heading.md", "Heading") in previews
+    for name, preview in previews.items():
+        sample = "\n".join(
+            line if isinstance(line, str) else f'{line.indent}{line.name}="1",'
+            for line in playground_lines("rx.x", preview, ["size", "variant"])
+        )
+        compile(sample, str(name), "exec")
+
+
+def test_every_playground_sample_runs():
+    """The code readers copy creates the preview, without the page's own names."""
+    from pathlib import Path
+
+    import reflex as rx
+    from reflex_docgen import generate_documentation
+    from reflex_docgen.markdown import parse_document
+
+    from agent_files._plugin import _component_from_frontmatter_ref
+    from reflex_docs.playground import playground_code
+
+    library = Path(__file__).parents[2] / "library"
+    samples = {}
+    for path in library.rglob("*.md"):
+        meta = parse_document(path.read_text(encoding="utf-8")).frontmatter
+        if meta is None:
+            continue
+        preview_meta = meta
+        if path.name.endswith("-ll.md"):
+            # A low-level page shows the previews that its main page defines.
+            main = path.with_name(path.name.removesuffix("-ll.md") + ".md")
+            preview_meta = parse_document(main.read_text(encoding="utf-8")).frontmatter
+        previews = {
+            preview.name: preview.source
+            for preview in (preview_meta.component_previews if preview_meta else ())
+        }
+        for name in meta.components:
+            component = _component_from_frontmatter_ref(name)
+            if isinstance(component, tuple):
+                component = component[0]
+            samples[path.name, name] = playground_code(
+                name,
+                component,
+                generate_documentation(component).props,
+                previews.get(component.__name__, ""),
+            )
+    for sample in filter(None, samples.values()):
+        assert isinstance(eval(sample, {"rx": rx}), rx.Component), sample
+    assert samples["code.md", "rx.code"].startswith('rx.code(\n    "Preview",\n')
+
+
+def test_a_stack_opens_in_its_own_direction():
+    """A preview starts from the component's default, not from the first option."""
+    import reflex as rx
+    from reflex_docgen import generate_documentation
+
+    from reflex_docs.playground import playground_props
+
+    assert [
+        playground_props(stack, generate_documentation(stack).props)[
+            "direction"
+        ].opening
+        for stack in (type(rx.vstack()), type(rx.hstack()))
+    ] == ["column", "row"]

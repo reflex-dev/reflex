@@ -79,8 +79,8 @@ The `color_scheme` prop sets a specific color, ignoring the global theme.
 ```python demo
 rx.flex(
     rx.badge("New", color_scheme="indigo"),
-    rx.badge("New", color_scheme="cyan"),
-    rx.badge("New", color_scheme="orange"),
+    rx.badge("New", color_scheme="sky"),
+    rx.badge("New", color_scheme="bronze"),
     rx.badge("New", color_scheme="crimson"),
     spacing="2",
 )
@@ -90,7 +90,7 @@ rx.flex(
 def test_badge_color_schemes(demo):
     badges = demo.locator(".rt-Badge")
     expect(badges).to_have_count(4)
-    for i, color in enumerate(["indigo", "cyan", "orange", "crimson"]):
+    for i, color in enumerate(["indigo", "sky", "bronze", "crimson"]):
         expect(badges.nth(i)).to_have_attribute("data-accent-color", color)
 ```
 

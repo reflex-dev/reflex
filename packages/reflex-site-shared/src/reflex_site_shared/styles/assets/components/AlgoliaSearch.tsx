@@ -257,7 +257,16 @@ function ResultIcon({ section }: { section: ResultSection }) {
   );
 }
 
-export function AlgoliaSearch() {
+interface AlgoliaSearchProps {
+  /** Text and accessible name of the search button; replaces the site-wide default. */
+  label?: string;
+  /** Hint shown in the empty search field; replaces the site-wide default. */
+  hint?: string;
+  /** Next steps offered below the no-results message. */
+  children?: React.ReactNode;
+}
+
+export function AlgoliaSearch({ label, hint, children }: AlgoliaSearchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -539,7 +548,7 @@ export function AlgoliaSearch() {
       <button
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        aria-label="Search Reflex"
+        aria-label={label ?? "Search Reflex"}
         className="ReflexSearch-button"
         onClick={openSearch}
         ref={buttonRef}
@@ -551,7 +560,7 @@ export function AlgoliaSearch() {
           size={16}
           strokeWidth={1.5}
         />
-        <span className="ReflexSearch-buttonText">Search</span>
+        <span className="ReflexSearch-buttonText">{label ?? "Search"}</span>
         <kbd className="ReflexSearch-shortcut">
           <span>{modifierKey}</span>K
         </kbd>
@@ -618,6 +627,7 @@ export function AlgoliaSearch() {
                     }}
                     onKeyDown={handleInputKeyDown}
                     placeholder="What are you searching for?"
+                    {...(hint ? { placeholder: hint } : {})}
                     ref={inputRef}
                     role="combobox"
                     spellCheck={false}
@@ -675,6 +685,7 @@ export function AlgoliaSearch() {
                           data-tone="neutral"
                         >
                           <strong>No results for “{query.trim()}”</strong>
+                          {children}
                         </div>
                       ) : (
                         <ul

@@ -223,8 +223,8 @@ def tailwind_demo():
                 "px-4 py-2 text-white rounded-md",
                 rx.cond(
                     TailwindState.active,
-                    "bg-red-500",
-                    "bg-blue-500",
+                    "bg-red-600",
+                    "bg-blue-600",
                 ),
             ),
         ),
@@ -234,10 +234,10 @@ def tailwind_demo():
 ```python test
 def test_conditional_tailwind_class(demo):
     button = demo.get_by_role("button", name="Click me")
-    expect(button).to_have_class("px-4 py-2 text-white rounded-md bg-blue-500")
+    expect(button).to_have_class("px-4 py-2 text-white rounded-md bg-blue-600")
     blue = button.evaluate("el => getComputedStyle(el).backgroundColor")
     button.click()
-    expect(button).to_have_class("px-4 py-2 text-white rounded-md bg-red-500")
+    expect(button).to_have_class("px-4 py-2 text-white rounded-md bg-red-600")
     expect(button).not_to_have_css("background-color", blue)
     button.click()
     expect(button).to_have_css("background-color", blue)

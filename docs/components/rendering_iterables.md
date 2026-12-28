@@ -11,7 +11,7 @@ For dynamic content that should automatically scroll to show the newest items, c
 ```python demo exec
 class IterState(rx.State):
     color: list[str] = [
-        "red",
+        "crimson",
         "green",
         "blue",
     ]
@@ -29,9 +29,9 @@ def dynamic_buttons():
 
 ```python test
 def test_foreach_renders_state_colors(demo):
-    expect(demo.get_by_role("button")).to_have_text(["red", "green", "blue"])
-    expect(demo.get_by_role("button", name="red")).to_have_css(
-        "background-color", "rgb(255, 0, 0)"
+    expect(demo.get_by_role("button")).to_have_text(["crimson", "green", "blue"])
+    expect(demo.get_by_role("button", name="crimson")).to_have_css(
+        "background-color", "rgb(220, 20, 60)"
     )
 ```
 
@@ -74,7 +74,7 @@ The first argument of the `rx.foreach` function is the state var that you want t
 The above example could have been written using a regular Python `for` loop, since the data is constant.
 
 ```python demo exec
-colors = ["red", "green", "blue"]
+colors = ["crimson", "green", "blue"]
 
 
 def dynamic_buttons_for():
@@ -85,7 +85,7 @@ def dynamic_buttons_for():
 
 ```python test
 def test_list_comprehension_renders_buttons(demo):
-    expect(demo.get_by_role("button")).to_have_text(["red", "green", "blue"])
+    expect(demo.get_by_role("button")).to_have_text(["crimson", "green", "blue"])
 ```
 
 However, as soon as you need the data to be dynamic, you must use `rx.foreach`.
@@ -93,7 +93,7 @@ However, as soon as you need the data to be dynamic, you must use `rx.foreach`.
 ```python demo exec
 class DynamicIterState(rx.State):
     color: list[str] = [
-        "red",
+        "crimson",
         "green",
         "blue",
     ]
@@ -118,7 +118,7 @@ def test_foreach_updates_when_color_added(demo):
     demo.get_by_placeholder("Add a color").fill("purple")
     demo.get_by_role("button", name="Add").click()
     expect(demo.get_by_role("button")).to_have_text([
-        "red",
+        "crimson",
         "green",
         "blue",
         "purple",
@@ -133,7 +133,7 @@ The function to render each item can be defined either as a separate function or
 ```python demo exec
 class IterState2(rx.State):
     color: list[str] = [
-        "red",
+        "crimson",
         "green",
         "blue",
     ]
@@ -152,7 +152,7 @@ def dynamic_buttons2():
 ```python test
 def test_foreach_with_typed_var_renders_buttons(demo):
     buttons = demo.get_by_role("button")
-    expect(buttons).to_have_text(["red", "green", "blue"])
+    expect(buttons).to_have_text(["crimson", "green", "blue"])
 ```
 
 Notice that the type annotation for the `color` parameter in the `colored_box` function is `rx.Var[str]` (rather than just `str`). This is because the `rx.foreach` function passes the item as a `Var` object, which is a wrapper around the actual value. This is what allows us to compile the frontend without knowing the actual value of the state var (which is only known at runtime).
@@ -164,7 +164,7 @@ The function can also take an index as a second argument, meaning that we can en
 ```python demo exec
 class IterIndexState(rx.State):
     color: list[str] = [
-        "red",
+        "crimson",
         "green",
         "blue",
     ]
@@ -185,7 +185,11 @@ def enumerate_foreach():
 
 ```python test
 def test_foreach_index_numbers_buttons(demo):
-    expect(demo.get_by_role("button")).to_have_text(["1. red", "2. green", "3. blue"])
+    expect(demo.get_by_role("button")).to_have_text([
+        "1. crimson",
+        "2. green",
+        "3. blue",
+    ])
 ```
 
 Here's the same example using a lambda function.
@@ -201,20 +205,20 @@ def enumerate_foreach():
 
 ## Iterating Dictionaries
 
-We can iterate through a `dict` using a `foreach`. When the dict is passed through to the function that renders each item, it is presented as a list of key-value pairs `[("sky", "blue"), ("balloon", "red"), ("grass", "green")]`.
+We can iterate through a `dict` using a `foreach`. When the dict is passed through to the function that renders each item, it is presented as a list of key-value pairs `[("sky", "blue"), ("balloon", "crimson"), ("grass", "green")]`.
 
 ```python demo exec
 class SimpleDictIterState(rx.State):
     color_chart: dict[str, str] = {
         "sky": "blue",
-        "balloon": "red",
+        "balloon": "crimson",
         "grass": "green",
     }
 
 
 def display_color(color: list):
-    # color is presented as a list key-value pairs [("sky", "blue"), ("balloon", "red"), ("grass", "green")]
-    return rx.box(rx.text(color[0]), bg=color[1], padding_x="1.5em")
+    # color is presented as a list key-value pairs [("sky", "blue"), ("balloon", "crimson"), ("grass", "green")]
+    return rx.box(rx.text(color[0], color="white"), bg=color[1], padding_x="1.5em")
 
 
 def dict_foreach():
@@ -260,7 +264,7 @@ class NestedStateFE(rx.State):
 
 
 def get_badge(technology: rx.Var[str]) -> rx.Component:
-    return rx.badge(technology, variant="soft", color_scheme="green")
+    return rx.badge(technology, variant="soft", color_scheme="grass")
 
 
 def project_item(project: rx.Var[dict[str, list]]) -> rx.Component:
@@ -296,15 +300,15 @@ Here is a further example of how to use `foreach` with a nested data structure.
 ```python demo exec
 class NestedDictIterState(rx.State):
     color_chart: dict[str, list[str]] = {
-        "purple": ["red", "blue"],
+        "purple": ["red", "skyblue"],
         "orange": ["yellow", "red"],
-        "green": ["blue", "yellow"],
+        "green": ["skyblue", "yellow"],
     }
 
 
 def display_colors(color: rx.Var[tuple[str, list[str]]]):
     return rx.vstack(
-        rx.text(color[0], color=color[0]),
+        rx.text(color[0]),
         rx.hstack(
             rx.foreach(
                 color[1],
@@ -329,12 +333,12 @@ def test_nested_dict_foreach(demo):
     expect(demo.locator("p")).to_have_text([
         "purple",
         "red",
-        "blue",
+        "skyblue",
         "orange",
         "yellow",
         "red",
         "green",
-        "blue",
+        "skyblue",
         "yellow",
     ])
 ```

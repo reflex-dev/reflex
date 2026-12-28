@@ -8,11 +8,11 @@ from reflex_site_shared.components.blocks.code import code_block
 from reflex_docs.components.docpage.guides.disclosure import tabs
 
 
-def _example(source: str, language: str) -> rx.Component:
+def _example(source: str, language: str, *, fold: bool = True) -> rx.Component:
     """Keep horizontal scrolling inside the example on narrow screens."""
     return rx.el.div(
-        code_block(code=source, language=language),
-        class_name="min-w-0 max-w-full [&_pre]:overflow-x-auto",
+        code_block(code=source, language=language, fold=fold),
+        class_name="docs-code-example",
     )
 
 
@@ -40,6 +40,28 @@ def code_group(*items: tuple[str, str, str], label: str) -> rx.Component:
         ),
         label=label,
         heading_aliases=False,
+        class_name="docs-code-group",
+    )
+
+
+def code_sample(
+    source: str, language: str, title: str, *, fold: bool = True
+) -> rx.Component:
+    """Show a whole file in one card headed by its name.
+
+    Args:
+        source: The file's code.
+        language: The syntax highlighting language.
+        title: The file name.
+        fold: Whether a long file starts collapsed.
+
+    Returns:
+        The captioned code block.
+    """
+    return rx.el.figure(
+        rx.el.figcaption(title),
+        _example(source, language, fold=fold),
+        class_name="docs-code-titled",
     )
 
 
@@ -56,21 +78,11 @@ def api_example(request: str, response: str, language: str = "bash") -> rx.Compo
     """
     return rx.el.div(
         *(
-            rx.el.figure(
-                rx.el.figcaption(
-                    caption,
-                    class_name="mb-2 text-sm font-medium text-foreground",
-                ),
-                _example(source, syntax),
-                class_name="m-0 min-w-0",
-            )
+            code_sample(source, syntax, caption)
             for caption, source, syntax in (
                 ("Request", request, language),
                 ("Response", response, "json"),
             )
         ),
-        class_name=(
-            "docs-api-example my-4 grid min-w-0 gap-x-4 "
-            "grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]"
-        ),
+        class_name="docs-api-example",
     )

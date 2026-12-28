@@ -62,7 +62,9 @@ def navbar() -> rx.Component:
                     align_items="center",
                 ),
                 rx.menu.root(
-                    rx.menu.trigger(rx.icon("menu", size=30)),
+                    rx.menu.trigger(
+                        rx.el.button(rx.icon("menu", size=30), aria_label="Open menu")
+                    ),
                     rx.menu.content(
                         rx.menu.item("Home"),
                         rx.menu.item("About"),
@@ -167,7 +169,9 @@ def navbar_dropdown() -> rx.Component:
                     align_items="center",
                 ),
                 rx.menu.root(
-                    rx.menu.trigger(rx.icon("menu", size=30)),
+                    rx.menu.trigger(
+                        rx.el.button(rx.icon("menu", size=30), aria_label="Open menu")
+                    ),
                     rx.menu.content(
                         rx.menu.item("Home"),
                         rx.menu.sub(
@@ -335,7 +339,9 @@ def navbar_icons() -> rx.Component:
                     align_items="center",
                 ),
                 rx.menu.root(
-                    rx.menu.trigger(rx.icon("menu", size=30)),
+                    rx.menu.trigger(
+                        rx.el.button(rx.icon("menu", size=30), aria_label="Open menu")
+                    ),
                     rx.menu.content(
                         navbar_icons_menu_item("Home", "home", "/#"),
                         navbar_icons_menu_item("Pricing", "coins", "/#"),
@@ -418,7 +424,9 @@ def navbar_buttons() -> rx.Component:
                     align_items="center",
                 ),
                 rx.menu.root(
-                    rx.menu.trigger(rx.icon("menu", size=30)),
+                    rx.menu.trigger(
+                        rx.el.button(rx.icon("menu", size=30), aria_label="Open menu")
+                    ),
                     rx.menu.content(
                         rx.menu.item("Home"),
                         rx.menu.item("About"),
@@ -485,7 +493,12 @@ def navbar_user() -> rx.Component:
                 ),
                 rx.menu.root(
                     rx.menu.trigger(
-                        rx.icon_button(rx.icon("user"), size="2", radius="full")
+                        rx.icon_button(
+                            rx.icon("user"),
+                            size="2",
+                            radius="full",
+                            aria_label="Open account menu",
+                        )
                     ),
                     rx.menu.content(
                         rx.menu.item("Settings"),
@@ -514,7 +527,12 @@ def navbar_user() -> rx.Component:
                 ),
                 rx.menu.root(
                     rx.menu.trigger(
-                        rx.icon_button(rx.icon("user"), size="2", radius="full")
+                        rx.icon_button(
+                            rx.icon("user"),
+                            size="2",
+                            radius="full",
+                            aria_label="Open account menu",
+                        )
                     ),
                     rx.menu.content(
                         rx.menu.item("Settings"),

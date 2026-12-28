@@ -10,9 +10,11 @@ from typing import Any, TypedDict, cast
 import click
 import reflex as rx
 from reflex.reflex import cli
+from reflex_site_shared.docs.markdown import get_markdown_toc
 
-from reflex_docs.docgen_pipeline import render_markdown_with_toc
 from reflex_docs.templates.docpage import docpage, h1_comp
+
+from .api_reference_layout import reference_page, render_reference
 
 
 @dataclasses.dataclass(frozen=True)
@@ -456,10 +458,10 @@ def generate_docs(
     Returns:
         The ``(toc, source)`` pair the docpage template reads, and the page body.
     """
-    toc, body = render_markdown_with_toc(source)
+    toc = [(1, title), *get_markdown_toc(source)]
     # Emit a single page-level <h1> (mirrors the API-reference generator) so the
     # per-command sections stay <h2> and the page has exactly one <h1> for SEO.
-    return (toc, source), rx.box(h1_comp(text=title), body)
+    return (toc, source), reference_page(h1_comp(text=title), render_reference(source))
 
 
 def command_source_path(name: str) -> str | None:

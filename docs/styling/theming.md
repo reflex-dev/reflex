@@ -2,7 +2,6 @@
 import reflex as rx
 
 cell_style = {
-    "font_family": "Instrument Sans",
     "font_style": "normal",
     "font_weight": "500",
     "font_size": "14px",
@@ -266,11 +265,11 @@ You can also specify the `color_scheme` prop.
 rx.flex(
     rx.button(
         "Hello World",
-        color_scheme="tomato",
+        color_scheme="indigo",
     ),
     rx.button(
         "Hello World",
-        color_scheme="teal",
+        color_scheme="plum",
     ),
     spacing="2",
 )
@@ -280,8 +279,8 @@ rx.flex(
 def test_color_scheme_buttons(demo):
     buttons = demo.get_by_role("button", name="Hello World")
     expect(buttons).to_have_count(2)
-    expect(buttons.first).to_have_attribute("data-accent-color", "tomato")
-    expect(buttons.last).to_have_attribute("data-accent-color", "teal")
+    expect(buttons.first).to_have_attribute("data-accent-color", "indigo")
+    expect(buttons.last).to_have_attribute("data-accent-color", "plum")
     expect(buttons.first).not_to_have_css(
         "background-color",
         buttons.last.evaluate("el => getComputedStyle(el).backgroundColor"),
@@ -299,7 +298,7 @@ rx.flex(
     rx.button(
         "Hello World",
         color=rx.color("grass", 1),
-        background_color=rx.color("grass", 7),
+        background_color=rx.color("grass", 11),
         border_color=f"1px solid {rx.color('grass', 1)}",
     ),
     spacing="2",
@@ -310,7 +309,7 @@ rx.flex(
 def test_radix_color_button(demo):
     button = demo.get_by_role("button", name="Hello World")
     expect(button).to_have_css("color", "rgb(251, 254, 251)")
-    expect(button).to_have_css("background-color", "rgb(148, 206, 154)")
+    expect(button).to_have_css("background-color", "rgb(42, 126, 59)")
 ```
 
 ```python eval notest
@@ -430,7 +429,7 @@ rx.flex(
     rx.button(
         "Hello World",
         color="white",
-        background_color="#87CEFA",
+        background_color="#4169E1",
         border="1px solid rgb(176,196,222)",
     ),
     spacing="2",
@@ -441,7 +440,7 @@ rx.flex(
 def test_css_color_button(demo):
     button = demo.get_by_role("button", name="Hello World")
     expect(button).to_have_css("color", "rgb(255, 255, 255)")
-    expect(button).to_have_css("background-color", "rgb(135, 206, 250)")
+    expect(button).to_have_css("background-color", "rgb(65, 105, 225)")
     expect(button).to_have_css("border", "1px solid rgb(176, 196, 222)")
 ```
 

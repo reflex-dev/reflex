@@ -35,6 +35,7 @@ def test_apps_page_toc_lists_common_options_then_each_command():
     """Each command is one TOC entry; shared options are not repeated per command."""
     toc, _ = generate_docs(modules["apps"], "Apps")[0]
     assert toc == [
+        (1, "Apps"),
         (2, "Common options"),
         (2, "reflex cloud apps scale"),
         (2, "reflex cloud apps status"),

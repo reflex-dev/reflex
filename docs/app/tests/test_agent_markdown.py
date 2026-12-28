@@ -1,5 +1,7 @@
 """Check agent-facing guide content independently of the docs renderer."""
 
+import pytest
+
 from agent_files._markdown import readable_markdown
 
 
@@ -119,4 +121,20 @@ def test_notest_preserves_render_helper_page():
     source = (
         "```python exec\nimport demo\n```\n\n```python eval notest\ndemo.page()\n```"
     )
+    assert readable_markdown(source) == source
+
+
+def test_faq_schema_markers_are_not_published():
+    """The comments that delimit structured data mean nothing in Markdown."""
+    source = (
+        "# Page\n\n<!-- faqs-start -->\n<!-- faqs-visible -->\n\n## FAQ\n\nYes.\n\n"
+        "<!-- faqs-end -->\n"
+    )
+    assert readable_markdown(source) == "# Page\n\n## FAQ\n\nYes."
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_faq_schema_markers_stay_in_code_samples(fence: str):
+    """A sample that shows the markers is exported as written."""
+    source = f"# Page\n\n{fence}html\n<!-- faqs-start -->\n<p>Hi</p>\n{fence}"
     assert readable_markdown(source) == source
