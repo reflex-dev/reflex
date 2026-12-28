@@ -202,6 +202,27 @@ def test_router_url_var_string_components():
         assert str(child) == f'{base}?.["{component}"]'
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("q=", {"q": ""}),
+        ("debug", {"debug": ""}),
+        ("q=&tab=comments&debug", {"q": "", "tab": "comments", "debug": ""}),
+        ("q=first&q=", {"q": ""}),
+    ],
+)
+def test_reflex_url_keeps_blank_query_parameters(query: str, expected: dict[str, str]):
+    """A parameter without a value is present as an empty string.
+
+    Args:
+        query: The query string of the URL.
+        expected: The parsed query parameters.
+    """
+    url = ReflexURL(f"https://example.com/posts?{query}")
+
+    assert dict(url.query_parameters) == expected
+
+
 def test_router_url_var_query_parameters_is_object():
     """query_parameters should be an ObjectVar over Mapping[str, str] so
     indexing and iteration produce correctly typed child Vars.
