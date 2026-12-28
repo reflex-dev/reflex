@@ -633,19 +633,28 @@ def hold() -> Iterator[Hold]:
         pytest.param(False, 1, id="older-redis-py"),
     ],
 )
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(create_cluster_client, id="async"),
+        pytest.param(create_cluster_client_sync, id="sync"),
+    ],
+)
 def test_cluster_client_warns_once_about_a_redis_py_that_misses_departed_nodes(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    factory: Callable[[str, dict[str, Any]], object],
     follows: bool,
     warnings: int,
 ):
     """A redis-py that does not follow replaced nodes is reported once per process."""
     monkeypatch.setattr(redis_cluster, "_REDIS_FOLLOWS_DEPARTED_NODES", follows)
+    monkeypatch.setattr(redis_cluster, "SyncRedisCluster", mock.Mock())
     redis_cluster._warn_redis_version.cache_clear()
 
     with caplog.at_level(logging.WARNING, logger=redis_cluster.logger.name):
-        create_cluster_client(EXAMPLE, {})
-        create_cluster_client(EXAMPLE, {})
+        factory(EXAMPLE, {})
+        factory(EXAMPLE, {})
 
     assert [
         record.getMessage()

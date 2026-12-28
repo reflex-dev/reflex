@@ -718,8 +718,7 @@ def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
         The client.
     """
     parsed = parse_cluster_url(url)
-    if not _REDIS_FOLLOWS_DEPARTED_NODES:
-        _warn_redis_version()
+    _warn_redis_version()
     return _RedisCluster(
         startup_nodes=[ClusterNode(host, port) for host, port in parsed.nodes],
         max_connections=_UNBOUNDED_CONNECTIONS,
@@ -729,7 +728,9 @@ def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
 
 @functools.cache
 def _warn_redis_version() -> None:
-    """Warn once that the installed redis-py does not follow replaced cluster nodes."""
+    """Warn once if the installed redis-py does not follow replaced cluster nodes."""
+    if _REDIS_FOLLOWS_DEPARTED_NODES:
+        return
     logger.warning(
         f"redis-py {redis.__version__} does not follow Redis Cluster nodes that "
         "are replaced, as in a rolling restart: a client that was idle meanwhile "
@@ -750,6 +751,7 @@ def create_cluster_client_sync(url: str, kwargs: dict[str, Any]) -> SyncRedisClu
         The client.
     """
     parsed = parse_cluster_url(url)
+    _warn_redis_version()
     return SyncRedisCluster(
         startup_nodes=[SyncClusterNode(host, port) for host, port in parsed.nodes],
         **_cluster_options(parsed, kwargs),
