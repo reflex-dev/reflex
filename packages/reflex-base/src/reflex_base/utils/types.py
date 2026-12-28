@@ -1804,6 +1804,24 @@ def safe_issubclass(cls: Any, cls_check: Any | tuple[Any, ...]):
         return False
 
 
+def _stands_for_dict(hint: Any) -> bool:
+    """Whether a type hint is a plain dict at runtime.
+
+    ``dict``, ``dict[...]`` and a dict subclass all describe a dict. A TypedDict
+    describes the same runtime value but is not one: two different TypedDicts
+    are not interchangeable, so it answers ``False`` for one.
+
+    Args:
+        hint: The type hint to check.
+
+    Returns:
+        Whether the hint is a dict or a dict subclass.
+    """
+    if is_typeddict(hint):
+        return False
+    return get_origin(hint) is dict or safe_issubclass(hint, dict)
+
+
 def _union_member_issubclass(
     possible_subclass: Any, possible_superclass: Any, **kwargs
 ) -> bool:
@@ -1821,14 +1839,19 @@ def _union_member_issubclass(
     Returns:
         Whether the member is satisfied.
     """
+    # A TypedDict stands for a dict at runtime, so a dict-shaped hint satisfies
+    # one, and the other way round. This is answered here rather than by
+    # ``typehint_issubclass``: it compares origins, and a TypedDict has none, so
+    # a ``dict[...]`` hint comes back as ``False`` instead of raising.
+    if is_typeddict(possible_superclass) and _stands_for_dict(possible_subclass):
+        return True
+    if is_typeddict(possible_subclass) and _stands_for_dict(possible_superclass):
+        return True
     try:
         return typehint_issubclass(possible_subclass, possible_superclass, **kwargs)
     except TypeError:
-        # ``issubclass`` refuses a TypedDict: the value it stands for is a dict.
-        if is_typeddict(possible_superclass):
-            return possible_subclass is dict
-        if is_typeddict(possible_subclass):
-            return possible_superclass is dict
+        # ``issubclass`` refuses a TypedDict; a member it cannot compare does
+        # not match.
         return False
 
 
