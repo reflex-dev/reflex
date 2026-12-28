@@ -567,23 +567,23 @@ def test_nested_foreach_item_wrapper_receives_outer_loop_var() -> None:
     assert "innerRxState:inner_rx_state_" in inner_loop
 
 
-def _wrapper_props(wrappers: str, foreach: str) -> tuple[str, str]:
-    """Get the props of the only item wrapper, with hashes replaced by a placeholder.
+def _comparable_code(code: str) -> str:
+    """Replace the parts of compiled code that a test cannot spell out.
 
     Args:
-        wrappers: The code of the memo wrappers of loop items.
-        foreach: The code of the Foreach memo body.
+        code: The compiled code.
 
     Returns:
-        The signature of the wrapper, and the props it gets where it is called.
+        The code on one line, with each hash replaced by its number in order of
+        appearance, so that different hashes stay different.
     """
-    signature = wrappers.partition("memo((")[2].partition(") => {")[0]
-    (call_props,) = re.findall(r"jsx\(Text_\w+,(\{[^{}]*\}),", foreach)
-    signature, call_props = (
-        re.sub(r"(index_?)[0-9A-Fa-f]{32}", r"\1<hash>", code)
-        for code in (signature, call_props)
+    numbers: dict[str, int] = {}
+    code = re.sub(
+        r"[0-9A-Fa-f]{32}",
+        lambda match: f"<{numbers.setdefault(match[0].lower(), len(numbers) + 1)}>",
+        code,
     )
-    return signature, call_props
+    return " ".join(code.split())
 
 
 def test_nested_foreach_item_wrapper_receives_both_loop_vars_of_same_name() -> None:
@@ -618,16 +618,41 @@ def test_nested_foreach_item_wrapper_receives_both_loop_vars_of_same_name() -> N
         lambda: rx.foreach(SpecialFormMemoState.items, lambda item: render_row(item))
     )
 
-    assert _wrapper_props(wrappers, foreach) == (
-        (
-            "{children, itemRxState:item_rx_state_, "
-            "innerItemRxState:inner_item_rx_state_, "
-            "index<hash>:index_<hash>, ...rest}"
-        ),
-        (
-            "{index<hash>:index_<hash>,innerItemRxState:inner_item_rx_state_,"
-            "itemRxState:item_rx_state_,key:index_<hash>}"
-        ),
+    assert _comparable_code(wrappers + foreach) == (
+        "Text_text_<1> = /*#__PURE__*/ (() => { const Text_text_<1> = "
+        "memo(({children, itemRxState:item_rx_state_, "
+        "innerItemRxState:inner_item_rx_state_, index<2>:index_<2>, "
+        "...rest}) => { useEffect(() => { ((...args) => "
+        '(addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() '
+        "=> "
+        '(console?.["log"]((item_rx_state_+"-"+inner_item_rx_state_)))), '
+        '["callback"] : null }), ({ })))], args, ({ }))))() return () => { '
+        "} }, []); return( jsx(RadixThemesText,{...mergeSlotProps(rest, ({ "
+        'as:"p", key:index_<2> }))},children) ) }); '
+        'Text_text_<1>.displayName = "Text"; return Text_text_<1>; })(); '
+        'import {isTrue} from "$/utils/state" import {useStateContext} '
+        'from "$/utils/context-registry" import {Fragment,memo,useEffect} '
+        'from "react" import {Text_text_<1>} from '
+        '"$/utils/components/Text_text_<1>" import {jsx} from '
+        '"@emotion/react" Foreach_comp_<3> = /*#__PURE__*/ (() => { const '
+        "Foreach_comp_<3> = memo(({children}) => { const "
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state = "
+        "useStateContext("
+        '"tests___units___compiler___test_memoize_plugin____special_form_me'
+        'mo_state", ["items_rx_state_"]) return( '
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((item_rx_state_,index_<4>)=>(jsx(Fragment,{key:index_<4>},"
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((inner_item_rx_state_,index_<2>)=>(jsx(Text_text_<1>,"
+        "{index<2>:index_<2>,innerItemRxState:inner_item_rx_state_,"
+        "itemRxState:item_rx_state_,key:index_<2>},"
+        "inner_item_rx_state_)))))))) ) }); Foreach_comp_<3>.displayName = "
+        '"Foreach"; return Foreach_comp_<3>; })();'
     )
 
 
@@ -652,17 +677,48 @@ def test_nested_foreach_item_wrapper_props_differ_from_camel_case_names() -> Non
         )
     )
 
-    assert _wrapper_props(wrappers, foreach) == (
-        (
-            "{children, innerItemRxState:innerItem_rx_state_, "
-            "innerInnerItemRxState:inner_inner_item_rx_state_, "
-            "index<hash>:index_<hash>, ...rest}"
-        ),
-        (
-            "{index<hash>:index_<hash>,"
-            "innerInnerItemRxState:inner_inner_item_rx_state_,"
-            "innerItemRxState:innerItem_rx_state_,key:index_<hash>}"
-        ),
+    assert _comparable_code(wrappers + foreach) == (
+        "Text_text_<1> = /*#__PURE__*/ (() => { const Text_text_<1> = "
+        "memo(({children, innerItemRxState:innerItem_rx_state_, "
+        "innerInnerItemRxState:inner_inner_item_rx_state_, "
+        "index<2>:index_<2>, ...rest}) => { useEffect(() => { ((...args) "
+        '=> (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(() => "
+        '(console?.["log"](('
+        'innerItem_rx_state_+"-"+inner_inner_item_rx_state_)))), '
+        '["callback"] : null }), ({ })))], args, ({ }))))() return () => { '
+        "} }, []); return( jsx(RadixThemesText,{...mergeSlotProps(rest, ({ "
+        'as:"p", key:index_<2> }))},children) ) }); '
+        'Text_text_<1>.displayName = "Text"; return Text_text_<1>; })(); '
+        'import {isTrue} from "$/utils/state" import {useStateContext} '
+        'from "$/utils/context-registry" import {Fragment,memo,useEffect} '
+        'from "react" import {Text_text_<1>} from '
+        '"$/utils/components/Text_text_<1>" import {jsx} from '
+        '"@emotion/react" Foreach_comp_<3> = /*#__PURE__*/ (() => { const '
+        "Foreach_comp_<3> = memo(({children}) => { const "
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state = "
+        "useStateContext("
+        '"tests___units___compiler___test_memoize_plugin____special_form_me'
+        'mo_state", ["items_rx_state_"]) return( '
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((item_rx_state_,index_<4>)=>(jsx(Fragment,{key:index_<4>},"
+        "Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((innerItem_rx_state_,index_<5>)=>(jsx(Fragment,"
+        "{key:index_<5>},Array.prototype.map.call("
+        "tests___units___compiler___test_memoize_plugin____special_form_mem"
+        "o_state.items_rx_state_ ?? "
+        "[],((inner_inner_item_rx_state_,index_<2>)=>(jsx(Text_text_<1>,"
+        "{index<2>:index_<2>,"
+        "innerInnerItemRxState:inner_inner_item_rx_state_,"
+        "innerItemRxState:innerItem_rx_state_,key:index_<2>},"
+        "inner_inner_item_rx_state_)))))))))))) ) }); "
+        'Foreach_comp_<3>.displayName = "Foreach"; return '
+        "Foreach_comp_<3>; })();"
     )
 
 
