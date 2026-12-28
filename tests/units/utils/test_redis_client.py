@@ -8,6 +8,7 @@ from unittest import mock
 
 import pytest
 from redis.asyncio.connection import BlockingConnectionPool
+from redis.asyncio.sentinel import SentinelConnectionPool
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoPermissionError, ResponseError
 from redis.sentinel import MasterNotFoundError
@@ -476,7 +477,11 @@ async def test_sentinel_connection_reconnects_to_the_current_master(
 async def test_sentinel_pool_release_closes_connections_to_an_old_master(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A connection returned after the master moved is closed, so it reconnects."""
+    """A connection returned after the master moved is closed, so it reconnects.
+
+    redis-py 8.2 and later close it on release as well, so their release is
+    left out here.
+    """
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
     monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
@@ -491,14 +496,15 @@ async def test_sentinel_pool_release_closes_connections_to_an_old_master(
         disconnects[connection] = mock.AsyncMock()
         monkeypatch.setattr(connection, "disconnect", disconnects[connection])
     pool.master_address = ("new-master", 6380)
+    release = mock.AsyncMock()
+    monkeypatch.setattr(SentinelConnectionPool, "release", release)
 
     await pool.release(old)
     await pool.release(current)
 
-    # redis-py 8.2 and later close it on release as well.
-    disconnects[old].assert_awaited_with()
+    disconnects[old].assert_awaited_once_with()
     disconnects[current].assert_not_awaited()
-    assert pool._available_connections == [old, current]
+    assert release.await_args_list == [mock.call(old), mock.call(current)]
 
 
 async def _awaited(awaitable_mock: mock.AsyncMock, count: int) -> None:
