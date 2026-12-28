@@ -180,7 +180,7 @@ For dynamic path segments such as `[id]` or `[[...splat]]`, see [Dynamic Routes]
 
 ## Migrating from `router.page`
 
-The `self.router.page` namespace is deprecated as of Reflex 0.8.1 and will be removed in 1.0. Its functionality is now provided by `self.router.url` together with `self.router.route_id`. Use the table below to update existing code:
+The `self.router.page` namespace is deprecated as of Reflex 0.8.1 and will be removed in 1.0. When replacing `self.router.page.params`, check where each value comes from. For the example above, `123` comes from the dynamic path segment `[id]`, while `comments` comes from the query string `?tab=comments`.
 
 | Deprecated                          | Replacement                                                   | Notes                                                                 |
 | :---------------------------------- | :------------------------------------------------------------ | :-------------------------------------------------------------------- |
@@ -189,7 +189,8 @@ The `self.router.page` namespace is deprecated as of Reflex 0.8.1 and will be re
 | `self.router.page.full_path`        | `f"{self.router.url.origin}{self.router.route_id}"`           | Origin prefixed onto the route pattern. Rarely needed.                |
 | `self.router.page.full_raw_path`    | `self.router.url`                                             | `router.url` is itself the full URL as a string.                      |
 | `self.router.page.host`             | `self.router.url.origin`                                      | Full origin including scheme (e.g. `"http://localhost:3000"`). Use `self.router.url.netloc` for just `host:port`. |
-| `self.router.page.params`           | `self.router.url.query_parameters`                            | Now a frozen mapping rather than a plain dict.                        |
+| `self.router.page.params["id"]`     | `self.id`                                                     | Dynamic path segment. Use `rx.State.id` in a component.               |
+| `self.router.page.params["tab"]`    | `self.router.url.query_parameters["tab"]`                     | Query string parameter. The mapping is immutable.                     |
 
 ### Example Values on this Page
 
