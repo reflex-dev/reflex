@@ -615,6 +615,9 @@ def parse_redis_url() -> str | None:
 # The long-lived redis client shared by health checks, closed on app shutdown.
 _health_redis: Redis | None = None
 
+# Successful health checks so far, which tells one redis outage from the next.
+_health_redis_successes = 0
+
 
 def _get_health_redis() -> Redis | None:
     """Get the long-lived redis client used by health checks.
@@ -651,6 +654,9 @@ async def get_redis_status() -> dict[str, bool | None]:
     Returns:
         The status of the Redis connection.
     """
+    global _health_redis_successes
+    # Read before the ping: another check can succeed before this one fails.
+    previous_successes = _health_redis_successes
     try:
         status = True
         redis_client = _get_health_redis()
@@ -658,13 +664,23 @@ async def get_redis_status() -> dict[str, bool | None]:
             ping_command = redis_client.ping()
             if inspect.isawaitable(ping_command):
                 await ping_command
+            _health_redis_successes += 1
         else:
             status = None
     except Exception as exc:
         status = False
-        logger.error(
-            f"Redis health check failed: {exc} (subsequent errors will not be logged)",
-            extra={"dedupe": True},
+        # Trackers group by message text, so the error is exc_info, not part of it.
+        # The dedupe key carries it instead, or the first error would hide all others.
+        logger.exception(
+            "Redis health check failed (repeats are not logged until it recovers)",
+            extra={
+                "dedupe_key": (
+                    "redis_health",
+                    previous_successes,
+                    type(exc),
+                    str(exc),
+                )
+            },
         )
 
     return {"redis": status}

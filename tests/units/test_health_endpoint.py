@@ -1,4 +1,6 @@
+import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -7,7 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
-from redis.exceptions import RedisError
+from redis.exceptions import AuthenticationError, RedisError, TimeoutError
+from reflex_base.utils.log import DedupeFilter
 
 from reflex.app import health
 from reflex.model import get_db_status
@@ -63,6 +66,86 @@ async def test_get_redis_status(
     # Verify the result
     assert status == expected_status
     mock_get_redis.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_get_redis_status_logs_one_message(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """Every failed check logs the same message, with the error attached."""
+    errors = [RedisError("refused"), RedisError("timeout")]
+    client = Mock(ping=AsyncMock(side_effect=errors))
+    mocker.patch("reflex.utils.prerequisites.get_redis", return_value=client)
+
+    with caplog.at_level(logging.ERROR, logger=prerequisites.logger.name):
+        for _ in errors:
+            assert await get_redis_status() == {"redis": False}
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Redis health check failed (repeats are not logged until it recovers)"
+    ] * 2
+    assert [record.exc_info and record.exc_info[1] for record in caplog.records] == (
+        errors
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_redis_status_dedupes_per_error_and_outage(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A deduplicating handler shows each error once per outage."""
+    timeouts = [TimeoutError("Timeout connecting to server") for _ in range(3)]
+    read_timeout = TimeoutError("Timeout reading from server")
+    denials = [AuthenticationError("invalid password") for _ in range(3)]
+    pings = [
+        *(timeouts[0], timeouts[1], read_timeout, True),
+        *(denials[0], denials[1], timeouts[2], True),
+        denials[2],
+    ]
+    client = Mock(ping=AsyncMock(side_effect=pings))
+    mocker.patch("reflex.utils.prerequisites.get_redis", return_value=client)
+
+    with (
+        caplog.at_level(logging.ERROR, logger=prerequisites.logger.name),
+        caplog.filtering(DedupeFilter()),
+    ):
+        for ping in pings:
+            assert await get_redis_status() == {"redis": ping is True}
+
+    assert [record.exc_info and record.exc_info[1] for record in caplog.records] == [
+        timeouts[0],
+        read_timeout,
+        denials[0],
+        timeouts[2],
+        denials[2],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_redis_status_late_failure_keeps_the_next_outage_visible(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A check that fails after a later one succeeded does not hide the next outage."""
+    slow_ping = asyncio.get_running_loop().create_future()
+    late, following = (TimeoutError("Timeout reading from server") for _ in range(2))
+    client = Mock(ping=Mock(side_effect=[slow_ping, True, following]))
+    mocker.patch("reflex.utils.prerequisites.get_redis", return_value=client)
+
+    with (
+        caplog.at_level(logging.ERROR, logger=prerequisites.logger.name),
+        caplog.filtering(DedupeFilter()),
+    ):
+        slow_check = asyncio.create_task(get_redis_status())
+        await asyncio.sleep(0)
+        assert await get_redis_status() == {"redis": True}
+        slow_ping.set_exception(late)
+        assert await slow_check == {"redis": False}
+        assert await get_redis_status() == {"redis": False}
+
+    assert [record.exc_info and record.exc_info[1] for record in caplog.records] == [
+        late,
+        following,
+    ]
 
 
 @pytest.mark.asyncio
