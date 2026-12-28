@@ -403,6 +403,80 @@ async def _counting_superseding_handler(tick: int = 0, limit: int = 3):
 _counting_superseding_handler._reflex_supersedes = True  # type: ignore[attr-defined]
 
 
+async def _wait_for_release(value: str, chain: str) -> None:
+    """Chain a background event, signal the gate named ``value`` and wait for ``release``.
+
+    Logs ``value`` once released, or ``<value>_cancelled`` when cancelled.
+
+    Args:
+        value: The value to log; also names the gate to signal.
+        chain: The value of a background waiting event to chain first, if any.
+    """
+    if chain:
+        await EventContext.get().enqueue(
+            Event.from_event_type(background_waiting_event(chain))[0]
+        )
+    _GATES[value].set()
+    try:
+        await _GATES["release"].wait()
+    except asyncio.CancelledError:
+        _CALL_LOG.append({"value": f"{value}_cancelled"})
+        raise
+    _CALL_LOG.append({"value": value})
+
+
+async def _waiting_handler(value: str = "default", chain: str = ""):
+    """Wait for release, see ``_wait_for_release``.
+
+    Args:
+        value: The value to log; also names the gate to signal.
+        chain: The value of a background waiting event to chain first, if any.
+    """
+    await _wait_for_release(value, chain)
+
+
+async def _background_waiting_handler(value: str = "default", chain: str = ""):
+    """Wait for release in the background, see ``_wait_for_release``.
+
+    Args:
+        value: The value to log; also names the gate to signal.
+        chain: The value of a background waiting event to chain first, if any.
+    """
+    await _wait_for_release(value, chain)
+
+
+_background_waiting_handler._reflex_background_task = True  # type: ignore[attr-defined]
+
+
+async def _disconnect_waiting_handler(value: str = "default", chain: str = ""):
+    """Wait for release unless the client disconnects, see ``_wait_for_release``.
+
+    Args:
+        value: The value to log; also names the gate to signal.
+        chain: The value of a background waiting event to chain first, if any.
+    """
+    await _wait_for_release(value, chain)
+
+
+_disconnect_waiting_handler._reflex_cancel_on_disconnect = True  # type: ignore[attr-defined]
+
+
+async def _background_disconnect_waiting_handler(
+    value: str = "default", chain: str = ""
+):
+    """Wait for release in the background unless the client disconnects.
+
+    Args:
+        value: The value to log; also names the gate to signal.
+        chain: The value of a background waiting event to chain first, if any.
+    """
+    await _wait_for_release(value, chain)
+
+
+_background_disconnect_waiting_handler._reflex_background_task = True  # type: ignore[attr-defined]
+_background_disconnect_waiting_handler._reflex_cancel_on_disconnect = True  # type: ignore[attr-defined]
+
+
 noop_event = EventHandler(fn=_noop_handler)
 slow_event = EventHandler(fn=_slow_handler)
 blocking_sync_event = EventHandler(fn=_blocking_sync_handler)
@@ -434,6 +508,12 @@ lingering_refresh_event = EventHandler(fn=_lingering_refresh_handler)
 counting_superseding_event = EventHandler(fn=_counting_superseding_handler)
 polling_event = EventHandler(fn=_polling_handler)
 superseding_poll_root_event = EventHandler(fn=_superseding_poll_root_handler)
+waiting_event = EventHandler(fn=_waiting_handler)
+background_waiting_event = EventHandler(fn=_background_waiting_handler)
+disconnect_waiting_event = EventHandler(fn=_disconnect_waiting_handler)
+background_disconnect_waiting_event = EventHandler(
+    fn=_background_disconnect_waiting_handler
+)
 
 
 @pytest.fixture(autouse=True)
@@ -477,6 +557,10 @@ def _register_handlers(forked_registration_context: RegistrationContext):
         counting_superseding_event,
         polling_event,
         superseding_poll_root_event,
+        waiting_event,
+        background_waiting_event,
+        disconnect_waiting_event,
+        background_disconnect_waiting_event,
     ):
         RegistrationContext.register_event_handler(handler)
 
@@ -2413,3 +2497,137 @@ async def test_call_frontend_sends_the_event_and_awaits_its_result(
         await namespace.next_rid()
     with pytest.raises(asyncio.CancelledError):
         await pending
+
+
+async def _drain_disconnect_cancelled(ep: EventProcessor) -> None:
+    """Wait for done callbacks to clean the tracking of cancel_on_disconnect events.
+
+    Args:
+        ep: The event processor to wait on.
+
+    Raises:
+        AssertionError: If the tracking dict is not cleaned up in time.
+    """
+    for _ in range(100):
+        if not ep._disconnect_cancelled:
+            return
+        await asyncio.sleep(0)
+    msg = f"disconnect tracking was not cleaned up: {ep._disconnect_cancelled}"
+    raise AssertionError(msg)
+
+
+@pytest.mark.parametrize("with_namespace", [False, True])
+async def test_disconnect_cancels_the_clients_cancel_on_disconnect_events(
+    processor: EventProcessor,
+    with_namespace: bool,
+):
+    """A disconnect cancels the client's running cancel_on_disconnect events and their chains.
+
+    Unmarked events of the client and marked events of other clients keep
+    running. Without an event namespace no client is reported as not
+    connected, so the marked events start, and the disconnect cancels them.
+
+    Args:
+        processor: The event processor fixture.
+        with_namespace: Whether the processor is configured with an event namespace.
+    """
+    started = ("bg", "bg_child", "fg", "plain", "other")
+    for name in (*started, "release"):
+        _GATES[name] = asyncio.Event()
+    namespace = _FakeEventNamespace(tok="p1", other="p2")
+    processor.configure(
+        event_namespace=namespace if with_namespace else None  # pyright: ignore[reportArgumentType]
+    )
+    async with processor as ep:
+        futures = {
+            name: await ep.enqueue(token, Event.from_event_type(handler)[0])
+            for name, token, handler in (
+                (
+                    "bg",
+                    "tok",
+                    background_disconnect_waiting_event("bg", chain="bg_child"),
+                ),
+                ("fg", "tok", disconnect_waiting_event("fg")),
+                ("plain", "tok", background_waiting_event("plain")),
+                ("other", "other", background_disconnect_waiting_event("other")),
+            )
+        }
+        await asyncio.wait_for(
+            asyncio.gather(*(_GATES[name].wait() for name in started)), timeout=5
+        )
+        assert {
+            token: set(tracked) for token, tracked in ep._disconnect_cancelled.items()
+        } == {
+            "tok": {futures["bg"].txid, futures["fg"].txid},
+            "other": {futures["other"].txid},
+        }
+
+        # The namespace forgets the socket's page before it reports the disconnect.
+        del namespace.pages["tok"]
+        ep._on_disconnect("tok")
+        assert {name for name, future in futures.items() if future.cancelled()} == {
+            "bg",
+            "fg",
+        }
+        assert set(ep._disconnect_cancelled) == {"other"}
+
+        _GATES["release"].set()
+        await asyncio.wait_for(
+            asyncio.gather(futures["plain"].wait_all(), futures["other"].wait_all()),
+            timeout=5,
+        )
+        await _drain_disconnect_cancelled(ep)
+    assert sorted(entry["value"] for entry in _CALL_LOG) == [
+        "bg_cancelled",
+        "bg_child_cancelled",
+        "fg_cancelled",
+        "other",
+        "plain",
+    ]
+
+
+async def test_cancel_on_disconnect_event_of_a_disconnected_client_never_starts(
+    processor: EventProcessor,
+):
+    """A cancel_on_disconnect event is cancelled before it starts while its client is not connected.
+
+    That includes one queued behind another event of its client while the
+    client disconnected; the events queued after it still run.
+
+    Args:
+        processor: The event processor fixture.
+    """
+    _GATES["running"] = asyncio.Event()
+    _GATES["release"] = asyncio.Event()
+    namespace = _FakeEventNamespace(tok="p1")
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+    async with processor as ep:
+        never_connected = [
+            await ep.enqueue("gone", Event.from_event_type(handler)[0])
+            for handler in (
+                background_disconnect_waiting_event("gone_bg"),
+                disconnect_waiting_event("gone_fg"),
+            )
+        ]
+        running = await ep.enqueue(
+            "tok", Event.from_event_type(waiting_event("running"))[0]
+        )
+        queued = await ep.enqueue(
+            "tok", Event.from_event_type(disconnect_waiting_event("queued"))[0]
+        )
+        after = await ep.enqueue(
+            "tok", Event.from_event_type(logging_event("after"))[0]
+        )
+        await asyncio.wait_for(_GATES["running"].wait(), timeout=5)
+        assert all(future.cancelled() for future in never_connected)
+
+        del namespace.pages["tok"]
+        ep._on_disconnect("tok")
+        assert not queued.done()
+        _GATES["release"].set()
+        await asyncio.wait_for(
+            asyncio.gather(running.wait_all(), after.wait_all()), timeout=5
+        )
+        assert queued.cancelled()
+        assert not ep._disconnect_cancelled
+    assert _CALL_LOG == [{"value": "running"}, {"value": "after"}]

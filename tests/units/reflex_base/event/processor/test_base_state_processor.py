@@ -4238,6 +4238,68 @@ async def test_disconnect_preserves_independent_events(
     assert not loads
 
 
+async def test_disconnect_cancels_cancel_on_disconnect_background_task(
+    wired_app: App,
+    namespace: EventNamespace,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """A socket's disconnect cancels the polling background task its client started.
+
+    The state keeps the changes the task made before, and the client's next
+    event runs as usual.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        namespace: The connected event namespace.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+    """
+    polled = asyncio.Event()
+    stopped = asyncio.Event()
+    never = asyncio.Event()
+    reports = []
+
+    class PollState(State):
+        polls: int = 0
+
+        @event(background=True, cancel_on_disconnect=True)
+        async def poll(self):
+            """Count a poll, then wait for a next one that never comes."""
+            try:
+                while True:
+                    async with self:
+                        self.polls += 1
+                    polled.set()
+                    await never.wait()
+            except asyncio.CancelledError:
+                stopped.set()
+                raise
+
+        @event
+        def report(self):
+            """Record the number of polls."""
+            reports.append(self.polls)
+
+    wired_app._event_processor = real_base_state_processor
+    async with real_base_state_processor as processor:
+        poll = await processor.enqueue(
+            token, Event.from_event_type(PollState.poll())[0]
+        )
+        await asyncio.wait_for(polled.wait(), timeout=5)
+        cleanup = namespace.on_disconnect("sid")
+        assert cleanup is not None
+        await cleanup
+        assert poll.cancelled()
+        await asyncio.wait_for(stopped.wait(), timeout=5)
+        report = await processor.enqueue(
+            token, Event.from_event_type(PollState.report())[0]
+        )
+        await asyncio.wait_for(report.wait_all(), timeout=5)
+        assert not processor._disconnect_cancelled
+    assert reports == [1]
+
+
 @pytest.mark.parametrize("storage", [rx.LocalStorage, rx.SessionStorage, rx.Cookie])
 @pytest.mark.parametrize("assignment", ["before", "after", "after_output"])
 @pytest.mark.parametrize("with_load", [True, False])

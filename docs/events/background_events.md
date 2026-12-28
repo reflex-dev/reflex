@@ -164,11 +164,48 @@ retrieve the current list item again while holding the state lock instead.
 
 ## Stopping background tasks on disconnect
 
-A background task can outlive the WebSocket that started it. Use
-`rx.get_token_manager().when_token_disconnects(client_token)` to stop work
-when the token disconnects. To watch a single socket instead, use
-`when_session_disconnects(sid)`. Both methods return an `asyncio.Event` that
-is already set if the client is offline.
+A background task can outlive the WebSocket that started it. To stop it when
+its client goes away, pass `cancel_on_disconnect=True`:
+
+```python
+import asyncio
+import reflex as rx
+
+
+class StatusState(rx.State):
+    status: str = ""
+
+    @rx.event(background=True, cancel_on_disconnect=True)
+    async def poll_status(self):
+        while True:
+            status = await fetch_status()
+            async with self:
+                self.status = status
+            await asyncio.sleep(2)
+```
+
+The task is cancelled as soon as the tab's current connection to the backend
+closes, together with the events it chained that are still unfinished. If the
+tab has already reconnected when its old connection's disconnect arrives, the
+task keeps running. An invocation that is about to start while its tab is not
+connected is cancelled instead of started. Cancellation raises `asyncio.CancelledError` at the task's next
+`await`: use `try`/`finally` to release resources, and do not suppress the
+error. A task that never awaits is not interrupted.
+
+A tab that reloads or loses its connection for a moment reconnects with the
+same client token, but a cancelled task does not start again by itself. Start
+it again from the page, for example in an `on_load` handler, if it is still
+needed.
+
+```md alert info
+# A backend instance only sees the connections of its own clients.
+With several backend instances sharing Redis, a task is cancelled when its tab's connection to the instance that runs it closes, and an invocation enqueued on an instance its tab is not connected to never starts.
+```
+
+To run cleanup after the client is gone, or to decide yourself when to stop,
+use `rx.get_token_manager().when_token_disconnects(client_token)`. To watch a
+single socket instead, use `when_session_disconnects(sid)`. Both methods return
+an `asyncio.Event` that is already set if the client is offline.
 
 A temporary network loss can disconnect the socket and stop the task.
 Reconnecting with the same token does not reset an existing event. In this
