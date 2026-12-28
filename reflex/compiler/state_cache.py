@@ -11,10 +11,9 @@ from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.client_state import _compile_declarations
-from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils.format import json_dumps
+from reflex_base.utils.format import json_dumps, var_key_order
 
 from reflex.compiler import page_cache
 
@@ -220,11 +219,13 @@ def _take_members(
     from reflex.compiler import utils as compiler_utils
 
     initial, storage, schema = snapshot
+    states = RegistrationContext.ensure_context().base_states
     values: dict[str, dict[str, Any]] = {}
     stored: dict[str, dict[str, Any]] = {}
     items: dict[str, list[list[Any]]] = {}
     for state, (var_names, handlers, _) in members.items():
-        keys = [name + FIELD_MARKER for name in var_names]
+        var_keys = states[state]._var_keys
+        keys = [var_keys[name] for name in var_names if name in var_keys]
         if state in initial:
             remaining = initial[state] = dict(initial[state])
             if taken := {key: remaining.pop(key) for key in keys if key in remaining}:
@@ -304,11 +305,11 @@ def _put_members(
     """
     initial, storage, schema = snapshot
     for state, values in members["initial_state"].items():
-        # ``BaseState.dict`` orders a state's values by var name.
+        # In the order ``BaseState.dict`` gives a state's values.
         initial[state] = dict(
             sorted(
                 {**values, **initial.get(state, {})}.items(),
-                key=lambda item: item[0].removesuffix(FIELD_MARKER),
+                key=lambda item: var_key_order(item[0]),
             )
         )
     for kind, entries in members["client_storage"].items():

@@ -51,7 +51,9 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
       const exports =
         specifier === "$/env.json"
           ? { default: { UPLOAD: "/upload" } }
-          : { parseJson: JSON.parse };
+          : specifier === "$/utils/context-registry"
+            ? { app: {} }
+            : { parseJson: JSON.parse };
       dependency = new SyntheticModule(
         Object.keys(exports),
         function () {

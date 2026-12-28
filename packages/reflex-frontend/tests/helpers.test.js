@@ -239,6 +239,7 @@ describe("uploadFiles", () => {
       headers: [
         ["Reflex-Client-Token", "client-token"],
         ["Reflex-Event-Handler", "state.upload_handler"],
+        ["Reflex-Scheme", ""],
         ["Reflex-Backend-Url", "https://app.example.com/api/"],
       ],
     });

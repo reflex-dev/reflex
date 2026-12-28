@@ -279,7 +279,7 @@ def test_deps_override_is_respected_by_state_analysis():
     # re-run when vars are added rather than skip this computed var.
     assert rebindable is None
     assert StateWithRedirectedDeps._var_dependencies["values"] == {
-        (StateWithRedirectedDeps.get_full_name(), "chart")
+        (StateWithRedirectedDeps, "chart")
     }
 
     state = StateWithRedirectedDeps()
@@ -314,5 +314,5 @@ def test_deps_override_delegating_to_super_does_not_recurse():
     assert deps == {StateWithDelegatingDeps.get_full_name(): {"values"}}
     assert rebindable is None
     assert StateWithDelegatingDeps._var_dependencies["values"] == {
-        (StateWithDelegatingDeps.get_full_name(), "doubled")
+        (StateWithDelegatingDeps, "doubled")
     }
