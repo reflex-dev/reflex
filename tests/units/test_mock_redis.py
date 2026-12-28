@@ -28,3 +28,35 @@ async def test_pubsub_listen_yields_pmessage_for_pattern_without_handler():
         "channel": b"__keyspace@1__:foo1",
         "data": b"set",
     }
+
+
+async def test_publish_reaches_the_pubsubs_subscribed_to_the_channel():
+    """A published message is delivered to, and counted for, each open matching pubsub."""
+    redis = mock_redis()
+    async with redis.pubsub() as first, redis.pubsub() as second:
+        listeners = []
+        for pubsub in (first, second):
+            await pubsub.psubscribe("channel:foo")
+            listeners.append(pubsub.listen())
+            assert (await anext(listeners[-1]))["type"] == "psubscribe"
+        assert await redis.publish("channel:bar", b"other") == 0
+        assert await redis.publish("channel:foo", b"hello") == 2
+        for messages in listeners:
+            assert await asyncio.wait_for(anext(messages), timeout=1) == {
+                "type": "pmessage",
+                "pattern": b"channel:foo",
+                "channel": b"channel:foo",
+                "data": b"hello",
+            }
+    assert await redis.publish("channel:foo", b"late") == 0
+
+
+async def test_exists_counts_the_stored_keys():
+    """Exists counts the given keys that are stored and have not expired."""
+    redis = mock_redis()
+    await redis.set("a", b"1")
+    await redis.set("b", b"1")
+    await redis.set("gone", b"1", px=1)
+    await asyncio.sleep(0.01)
+    assert await redis.exists("a", "b", "gone", "never") == 2
+    assert await redis.exists("gone") == 0

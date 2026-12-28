@@ -2708,6 +2708,7 @@ class EventNamespace(AsyncNamespace):
 
         # Use TokenManager for distributed duplicate tab prevention
         self._token_manager = TokenManager.create()
+        self._token_manager._on_token_claimed = self._release_client
 
         # Number of client_error reports logged per SID, for rate limiting.
         self._client_error_counts: dict[str, int] = {}
@@ -3000,9 +3001,8 @@ class EventNamespace(AsyncNamespace):
                 socket_record is not None
                 and socket_record.sid == sid
                 and socket_record.instance_id == self._token_manager.instance_id
-                and (processor := self.app._event_processor) is not None
             ):
-                processor._on_disconnect(disconnect_token)
+                self._release_client(disconnect_token)
             # Use async cleanup through token manager
             task = asyncio.create_task(
                 self._token_manager.disconnect_token(disconnect_token, sid),
@@ -3017,6 +3017,18 @@ class EventNamespace(AsyncNamespace):
             )
             return task
         return None
+
+    def _release_client(self, token: str) -> None:
+        """End the event processor's work that waits for a client no longer connected here.
+
+        Runs when the client's socket disconnects, or when another instance
+        claims its token before that.
+
+        Args:
+            token: The client token.
+        """
+        if (processor := self.app._event_processor) is not None:
+            processor._on_disconnect(token)
 
     def _page_of(self, token: ClientToken) -> PageId | None:
         """Get the page load of a client's tab, while it is connected to this worker.

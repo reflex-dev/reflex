@@ -33,6 +33,8 @@ def mock_redis() -> Redis:
     event_log: list[dict[str, bytes]] = []
     event_log_new_events = asyncio.Event()
     event_log_on_update = asyncio.Event()
+    # The patterns each open pubsub is subscribed to.
+    subscriptions: list[dict[str, Any]] = []
 
     def _event_log_append_notify(event: dict[str, bytes]) -> None:
         event_log.append(event)
@@ -149,6 +151,10 @@ def mock_redis() -> Redis:
             return 1
         return 0
 
+    async def mock_exists(*names: KeyT) -> int:  # noqa: RUF029
+        _expire_keys()
+        return sum(_key_bytes(name) in keys for name in names)
+
     async def mock_getdel(key: KeyT) -> Any:
         value = await redis_mock.get(key)
         await redis_mock.delete(key)
@@ -253,9 +259,18 @@ def mock_redis() -> Redis:
             * 1000
         )
 
+    async def mock_publish(channel: str, message: bytes) -> int:  # noqa: RUF029
+        _event_log_append_notify({"channel": channel.encode(), "data": message})
+        return sum(
+            fnmatch.fnmatch(channel, pattern)
+            for patterns in subscriptions
+            for pattern in patterns
+        )
+
     @contextlib.asynccontextmanager
     async def pubsub():
         watch_patterns = {}
+        subscriptions.append(watch_patterns)
         event_log_pointer = 0
         # Subscribe confirmations not yet delivered by listen().
         pending_confirmations: list[dict[str, Any]] = []
@@ -264,7 +279,7 @@ def mock_redis() -> Redis:
             *patterns: str,
             **handlers: Callable[[dict[str, bytes]], None],
         ):
-            nonlocal event_log_pointer, watch_patterns
+            nonlocal event_log_pointer
             event_log_pointer = len(event_log) - 1
 
             for pattern, handler in (
@@ -313,13 +328,18 @@ def mock_redis() -> Redis:
         pubsub_mock = AsyncMock()
         pubsub_mock.psubscribe = psubscribe
         pubsub_mock.listen = listen
-        yield pubsub_mock
+        try:
+            yield pubsub_mock
+        finally:
+            # By identity: two pubsubs subscribed to the same patterns are equal.
+            subscriptions[:] = [s for s in subscriptions if s is not watch_patterns]
 
     redis_mock = AsyncMock(spec=Redis)
     redis_mock.get = mock_get
     redis_mock.mget = mock_mget
     redis_mock.set = mock_set
     redis_mock.delete = mock_delete
+    redis_mock.exists = mock_exists
     redis_mock.getdel = mock_getdel
     redis_mock.sadd = mock_sadd
     redis_mock.srem = mock_srem
@@ -328,6 +348,7 @@ def mock_redis() -> Redis:
     redis_mock.pipeline = pipeline
     redis_mock.eval = mock_eval
     redis_mock.pttl = pttl
+    redis_mock.publish = mock_publish
     redis_mock.pubsub = pubsub
     redis_mock.config_set = AsyncMock()
     redis_mock.get_connection_kwargs = Mock(return_value={"db": 1})

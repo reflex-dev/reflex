@@ -1,0 +1,1 @@
+With several backend workers, a client that reconnected to another worker before its old connection was noticed as gone no longer leaves its page load running and its awaited browser calls waiting on the old worker.
