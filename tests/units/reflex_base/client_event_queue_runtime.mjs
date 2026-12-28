@@ -7,6 +7,10 @@ const REAL_MODULES = {
     "../../../packages/reflex-frontend/src/utils/event_results.js",
     import.meta.url,
   ),
+  "$/utils/helpers/leaving_page": new URL(
+    "../../../packages/reflex-frontend/src/utils/helpers/leaving_page.js",
+    import.meta.url,
+  ),
 };
 
 /** Evaluate the complete frontend module with isolated dependency stubs. */
@@ -43,7 +47,7 @@ export async function createQueueRuntime(
   const dependencies = {
     "test:browser": {
       window: {
-        location: { host: "localhost", pathname: "/", search: "", hash: "" },
+        location: new URL("http://localhost/"),
       },
       document: {},
       localStorage: { clear() {}, removeItem() {} },

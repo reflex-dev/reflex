@@ -1,4 +1,4 @@
-"""Regressions for navigation while the initial websocket is connecting."""
+"""Regressions for navigation while the websocket is disconnected."""
 
 from collections.abc import Generator
 
@@ -14,6 +14,12 @@ def NavigationBeforeConnectApp():
 
     class NavigationState(rx.State):
         loads: list[str] = []
+        count: int = 0
+
+        @rx.event
+        def increment(self):
+            """Count each delivered click."""
+            self.count += 1
 
         @rx.event
         def slow_load(self):
@@ -35,6 +41,14 @@ def NavigationBeforeConnectApp():
     app.add_page(page_content, route="/slow", on_load=NavigationState.slow_load)
     app.add_page(page_content, route="/other", on_load=NavigationState.other_load)
     app.add_page(page_content, route="/hijack")
+    app.add_page(
+        lambda: rx.vstack(
+            rx.button("Go", on_click=rx.redirect("https://example.com/")),
+            rx.button("Count", on_click=NavigationState.increment),
+            rx.text(NavigationState.count, id="count"),
+        ),
+        route="/no-content",
+    )
 
 
 @pytest.fixture(scope="module")
@@ -89,3 +103,32 @@ def test_navigation_before_socket_connect_uses_current_route(
     expect(page.get_by_text("other", exact=True)).to_have_count(1)
     expect(page).to_have_url(f"{frontend_url}/other")
     expect(page.locator("body")).not_to_contain_text("slow")
+
+
+def test_next_click_after_no_content_redirect(
+    navigation_before_connect_app: AppHarness, page: Page
+):
+    """A visible document that survives a 204 delivers the next click once."""
+    assert navigation_before_connect_app.frontend_url is not None
+    url = navigation_before_connect_app.frontend_url.rstrip("/") + "/no-content"
+    page.route("https://example.com/**", lambda route: route.fulfill(status=204))
+    page.goto(url)
+    original_url = page.url
+    button = page.get_by_role("button", name="Count")
+    count = page.locator("#count")
+    button.click()
+    expect(count).to_have_text("1")
+    box = button.bounding_box()
+    assert box is not None
+    with page.expect_response("https://example.com/") as response:
+        page.get_by_role("button", name="Go").click(no_wait_after=True)
+    assert response.value.status == 204
+    assert page.url == original_url
+    # Locator actions can wait for the aborted navigation before clicking.
+    for expected in ("2", "3"):
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function(
+            "n => document.getElementById('count').textContent === n",
+            arg=expected,
+            timeout=5000,
+        )
