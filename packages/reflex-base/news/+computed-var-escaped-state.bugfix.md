@@ -1,0 +1,1 @@
+A cached computed var no longer keeps a stale value when it reads its state through `super()`, `getattr()`, or a function that `self` is passed to. It now recomputes whenever anything in that state changes; pass `deps=[...]` with `auto_deps=False` to `@rx.var` to narrow that down.

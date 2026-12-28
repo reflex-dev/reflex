@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 from reflex_base.utils.exceptions import VarValueError
 from reflex_base.vars.dep_tracking import (
@@ -621,3 +623,104 @@ def test_dependencies_with_computed_var():
     # Should track the computed var, not its dependencies
     expected_deps = {StateWithComputedVar.get_full_name(): {"computed_value"}}
     assert tracker.dependencies == expected_deps
+
+
+def _consume(*args: object) -> int:
+    """Take a state as a plain value.
+
+    Args:
+        args: The values to take.
+
+    Returns:
+        How many values there were.
+    """
+    return len(args)
+
+
+def test_escaped_states():
+    """A state used as a value, rather than for an attribute, is reported."""
+
+    async def passes_other(self: DependencyTestState):
+        other = await self.get_state(AnotherTestState)
+        return _consume(self.count, other)
+
+    async def passes_other_inline(self: DependencyTestState):
+        return _consume(self.count, await self.get_state(AnotherTestState))
+
+    async def passes_both(self: DependencyTestState):
+        return _consume(await self.get_state(AnotherTestState), self)
+
+    def passes_self(self: DependencyTestState):
+        return _consume(self, self.count)
+
+    def passes_self_first(self: DependencyTestState, factor: int = 2):
+        return _consume(self, factor)
+
+    def compares_self(self: DependencyTestState):
+        return self.count if self == 1 else 0
+
+    def casts_a_call(self: DependencyTestState):
+        return cast(DependencyTestState, _consume(1, self))
+
+    for func, escaped in (
+        (passes_other, {AnotherTestState}),
+        (passes_other_inline, {AnotherTestState}),
+        (passes_both, {AnotherTestState, DependencyTestState}),
+        (passes_self, {DependencyTestState}),
+        (passes_self_first, {DependencyTestState}),
+        (compares_self, {DependencyTestState}),
+        (casts_a_call, {DependencyTestState}),
+    ):
+        assert DependencyTracker(func, DependencyTestState).escaped == escaped, func
+
+
+def test_followed_reads_do_not_escape():
+    """Every read the tracker can follow keeps its exact dependencies."""
+
+    def cast_inline(self: object):
+        return cast(DependencyTestState, self).count
+
+    def cast_to_name(self: object):
+        return cast("DependencyTestState", self).count
+
+    def in_closures(self: DependencyTestState):
+        return [(lambda: self.count + item) for item in range(3)]  # noqa: B023
+
+    def in_generator(self: DependencyTestState):
+        return sum(self.count for _ in range(3))
+
+    def assigns(self: DependencyTestState):
+        self.name = "written"
+        self.count += 1
+
+    def compares(self: DependencyTestState):
+        return self.count == 1 or self.count in {1, self.count}
+
+    def passes_module(self: DependencyTestState):
+        import tests.units.states.upload
+
+        return _consume(tests, self.count)
+
+    async def reads_both(self: DependencyTestState):
+        other = await self.get_state(AnotherTestState)
+        return other.value + self.count + (await self.get_state(AnotherTestState)).value
+
+    # Past 255 names, loading an attribute takes an extra instruction.
+    namespace = {}
+    names = ", ".join(f"name_{index}" for index in range(300))
+    exec(f"def reads_after_many(self): return ({names}, self.count)", namespace)
+
+    own = {DependencyTestState.get_full_name(): {"count"}}
+    for func, dependencies in (
+        (cast_inline, own),
+        (cast_to_name, own),
+        (in_closures, own),
+        (in_generator, own),
+        (assigns, own),
+        (compares, own),
+        (passes_module, own),
+        (namespace["reads_after_many"], own),
+        (reads_both, {**own, AnotherTestState.get_full_name(): {"value"}}),
+    ):
+        tracker = DependencyTracker(func, DependencyTestState)
+        assert (tracker.dependencies, tracker.escaped) == (dependencies, set()), func
