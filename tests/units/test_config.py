@@ -68,6 +68,26 @@ def test_frozen_lockfile_default(base_config_values):
     assert config.frozen_lockfile is True
 
 
+def test_app_directories(base_config_values, monkeypatch: pytest.MonkeyPatch):
+    """The assets and lockfile directories default to the app root's and take strings.
+
+    Args:
+        base_config_values: Config values.
+        monkeypatch: Fixture for setting environment variables.
+    """
+    config = rx.Config(**base_config_values)
+    assert (config.assets_dir, config.lockfile_dir) == (
+        Path("assets"),
+        Path("reflex.lock"),
+    )
+
+    config = rx.Config(**base_config_values, assets_dir="site/assets")  # pyright: ignore[reportArgumentType]
+    assert config.assets_dir == Path("site/assets")
+
+    monkeypatch.setenv("REFLEX_LOCKFILE_DIR", "site/reflex.lock")
+    assert rx.Config(**base_config_values).lockfile_dir == Path("site/reflex.lock")
+
+
 def test_frontend_css_minifier(base_config_values, monkeypatch: pytest.MonkeyPatch):
     """Lightning CSS minifies by default; esbuild can be chosen in code or the environment.
 

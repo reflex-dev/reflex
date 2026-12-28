@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from reflex_base import constants
+from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.utils import log
 
@@ -366,7 +367,7 @@ class _WatchState:
     @property
     def assets(self) -> Path | None:
         """The assets directory, when the project has one."""
-        assets = self.root / constants.Dirs.APP_ASSETS
+        assets = self.root / get_config().assets_dir
         return assets if assets.is_dir() else None
 
     def targets(self) -> list[Path]:
