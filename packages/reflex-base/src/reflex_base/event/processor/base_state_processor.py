@@ -41,6 +41,7 @@ from reflex_base.event.processor.event_processor import (
 )
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.state import patch
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
@@ -645,8 +646,7 @@ async def _resolve_delta(
             seen, written := _written_snapshot(root_state)
         ):
             seen = written
-            for name, late in (await root_state._get_resolved_delta()).items():
-                delta[name] = {**delta.get(name, {}), **late}
+            patch.merge_late(delta, await root_state._get_resolved_delta())
     finally:
         root_state._clean()
     return delta

@@ -1,0 +1,1 @@
+`rx.foreach` reuses the items that did not change, so updating one row of a long list no longer renders every row. Give items a stable `key` to get the same after insertions and removals. Every item still renders again when another var the loop reads changes, and a loop inside another one renders all of its items when the outer item changes.

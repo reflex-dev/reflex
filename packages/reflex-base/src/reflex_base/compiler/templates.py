@@ -8,6 +8,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from reflex_base import constants
+from reflex_base.compiler import foreach_cache
+from reflex_base.environment import environment
 from reflex_base.utils import memo_paths
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import VarData
@@ -103,7 +105,13 @@ class _RenderUtils:
         children_rendered = "".join([
             _RenderUtils.render(child) for child in component.get("children", [])
         ])
-        return f"Array.prototype.map.call({component['iterable_state']} ?? [],(({component['arg_name']},{component['arg_index']})=>({children_rendered})))"
+        return foreach_cache.render_loop(
+            component["iterable_state"],
+            component["arg_name"],
+            component["arg_index"],
+            children_rendered,
+            component.get("loop_scope"),
+        )
 
     @staticmethod
     def render_match_tag(component: Any) -> str:
@@ -361,12 +369,19 @@ def context_template(
     initial_state = initial_state or {}
     if initial_state_json is None:
         initial_state_json = json_dumps(initial_state)
+    patches_payload = (
+        f"    payload[{json.dumps(constants.CompileVars.PAYLOAD_PATCHES)}] = true;\n"
+        if environment.REFLEX_STATE_PATCHES.get()
+        else ""
+    )
     state_str = (
         rf"""
 export const state_name = "{state_name}"
 export const on_load_internal_event = '{state_name}.{constants.CompileVars.ON_LOAD_INTERNAL}'
 
 export const exception_state_name = "{constants.CompileVars.FRONTEND_EXCEPTION_STATE_FULL}"
+
+const resend_vars_event = '{state_name}.{constants.CompileVars.RESEND_VARS}'
 
 // Tracked cookie and local storage vars set in the browser, or undefined if none.
 const clientStorageVars = () => {{
@@ -413,7 +428,7 @@ export const initialEvents = (first = false) => {{
     if (first) {{
         payload["{constants.CompileVars.PAYLOAD_HASHES}"] = initialStateHashes;
     }}
-    return [ReflexEvent('{state_name}.{constants.CompileVars.HYDRATE_AND_LOAD}', payload)];
+{patches_payload}    return [ReflexEvent('{state_name}.{constants.CompileVars.HYDRATE_AND_LOAD}', payload)];
 }}
     """
         if state_name
@@ -422,6 +437,8 @@ export const state_name = undefined
 export const on_load_internal_event = undefined
 
 export const exception_state_name = undefined
+
+const resend_vars_event = undefined
 
 export const onLoadInternalEvent = () => []
 
@@ -483,6 +500,7 @@ registerApp({{
   on_load_internal_event,
   stateSchema,
   exception_state_name,
+  resend_vars_event,
   onLoadInternalEvent,
   initialEvents,
   isDevMode,
@@ -1125,17 +1143,22 @@ def _render_memo_component(component: dict[str, Any]) -> str:
     Returns:
         Rendered component export as string.
     """
+    hooks = component.get("hooks", {})
+    name = component["name"]
+    scope = foreach_cache.loop_scope(component["signature"], hooks, name)
+    # Rendered first: it determines the hooks its loops need.
+    body = _RenderUtils.render(foreach_cache.cache_loops(component["render"], scope))
     function_expr = f"""(({component["signature"]}) => {{
-    {_render_hooks(component.get("hooks", {}))}
+    {_render_hooks(hooks)}{foreach_cache.render_loop_hooks(scope)}
     return(
-        {_RenderUtils.render(component["render"])}
+        {body}
     )
 }})"""
     wrapper = component.get("wrapper")
     if wrapper:
         wrapper = memo_wrapper_callee(wrapper)
     export_expr = f"{wrapper}{function_expr}" if wrapper else function_expr
-    name = component["name"]
+    functions = "".join(scope.functions)
     # ``display_name`` is resolved by the caller (``compile_experimental_component_memo``),
     # which is the layer that knows the memo's clean export name — the JS symbol
     # here carries a module hash and would make a poor label.
@@ -1144,7 +1167,7 @@ def _render_memo_component(component: dict[str, Any]) -> str:
         # Keep the label assignment inside the pure initializer, so bundlers
         # can remove the entire unused export from a shared component module.
         return (
-            f"\nexport const {name} = /*#__PURE__*/ (() => {{\n"
+            f"\nexport const {name} = /*#__PURE__*/ (() => {{{functions}\n"
             f"const {name} = {export_expr};\n"
             f"{name}.displayName = {display_name};\n"
             f"return {name};\n"
@@ -1152,8 +1175,20 @@ def _render_memo_component(component: dict[str, Any]) -> str:
         )
     return (
         f"\nexport const {name} = {export_expr};\n"
-        f"{name}.displayName = {display_name};\n"
+        f"{name}.displayName = {display_name};\n{functions}"
     )
+
+
+def _loop_import(code: str) -> str:
+    """Get the import line that the loops of rendered components need.
+
+    Args:
+        code: The rendered components.
+
+    Returns:
+        The line, or an empty string if no loop uses the hook.
+    """
+    return f"\n{foreach_cache.IMPORT}" if " = useForeach()" in code else ""
 
 
 def memo_components_template(
@@ -1180,6 +1215,7 @@ def memo_components_template(
     custom_code_str = "\n".join(custom_codes)
 
     components_code = "".join(map(_render_memo_component, components))
+    imports_str += _loop_import(components_code)
 
     functions_code = ""
     for function in functions:
@@ -1221,6 +1257,7 @@ def memo_single_component_template(
     custom_code_str = "\n".join(custom_codes)
 
     component_code = _render_memo_component(component)
+    imports_str += _loop_import(component_code)
 
     return f"""
 {imports_str}

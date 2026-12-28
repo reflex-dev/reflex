@@ -36,6 +36,7 @@ from typing import (
 
 import wrapt
 
+from reflex_base.state.patch import record_change, record_moved
 from reflex_base.utils.exceptions import ImmutableStateError
 from reflex_base.utils.serializers import (
     _dataclass_serializer,
@@ -655,11 +656,16 @@ class MutableProxy(wrapt.ObjectProxy):
         """
         state = self._self_state
         _check_writable(state)
+        record_change(self)
         type(state).__fields__[self._self_field_name]._mark_dirty(state)
         state._note_in_place_change()
-        if wrapped is not None:
-            return wrapped(*args, **(kwargs or {}))
-        return None
+        if wrapped is None:
+            return None
+        kwargs = kwargs or {}
+        result = wrapped(*args, **kwargs)
+        if state._patch_bases:
+            record_moved(self, (*args, *kwargs.values(), result))
+        return result
 
     @staticmethod
     def _is_called_from_dataclasses_internal() -> bool:

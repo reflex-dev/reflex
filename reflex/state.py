@@ -44,6 +44,7 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state import patch
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
@@ -519,6 +520,10 @@ class BaseState(StateNode, state_root=True):
         # How many in-place changes its mutable values took; a flush that
         # suspended compares it, since such a change keeps the value's identity.
         _mutations: int = field(default=0, is_var=False)
+        # What the browser holds of the values changed since they were sent.
+        _patch_bases: builtins.dict[str, patch.PatchBase] = field(
+            default_factory=builtins.dict, is_var=False
+        )
 
     # The routing path that triggered the state
     router_data: builtins.dict[str, Any] = field(
@@ -2132,6 +2137,7 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+        patch.restart(self, from_browser=ctx.parent_txid is None)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2150,6 +2156,7 @@ class State(BaseState):
         self,
         vars: dict[str, Any] | None = None,
         hashes: list[str] | None = None,
+        patches: bool = False,
     ) -> list[Event | EventSpec | event.EventCallback] | None:
         """Hydrate the frontend and queue the current page's on_load handlers.
 
@@ -2179,6 +2186,7 @@ class State(BaseState):
                 state name order. States whose hash matches the backend's
                 default snapshot only get the vars that differ from it;
                 everything else is sent in full.
+            patches: Whether the frontend applies patches of large vars.
 
         Returns:
             The events the backend exception handler returned for a computed var
@@ -2190,6 +2198,7 @@ class State(BaseState):
         self._reset_client_storage()
         applied = await _apply_client_storage_vars(self, vars) if vars else []
         self._clean()
+        patch.set_enabled(self, patches)
         # The snapshot must carry is_hydrated=False: the frontend skips
         # writing client storage for a delta that is not yet hydrated, and
         # the reset defaults above must not be written back to the browser.
@@ -2206,6 +2215,8 @@ class State(BaseState):
                 # Include the guard and values changed while resolving the snapshot.
                 for state_name, changes in (await self._get_resolved_delta()).items():
                     delta.setdefault(state_name, {}).update(changes)
+                if patches:
+                    patch.track_snapshot(self, delta)
                 await ctx.emit_delta(delta=delta)
                 # Follow-up corrections must be allowed to write browser storage.
                 self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
@@ -2277,6 +2288,25 @@ async def _get_client_storage_delta(
     # Mark delivery only: unchanged caches still hold the snapshot's values.
     for state, name in applied:
         state._mark_dirty_computed_vars((name,), invalidate=False)
+    try:
+        return await _get_replay_delta(root, applied)
+    finally:
+        root._clean()
+
+
+async def _get_replay_delta(
+    root: BaseState, vars: list[tuple[BaseState, str]]
+) -> Delta:
+    """Get a delta that sends vars again, without treating them as changed.
+
+    Args:
+        root: The root state.
+        vars: The vars, each with its state.
+
+    Returns:
+        The delta. The computed vars that depend on the vars are left alone.
+    """
+    for state, name in vars:
         state.dirty_vars.add(name)
         state._mark_ancestors_dirty()
     token = _replay_client_storage.set(True)
@@ -2284,7 +2314,85 @@ async def _get_client_storage_delta(
         return await root._get_resolved_delta()
     finally:
         _replay_client_storage.reset(token)
-        root._clean()
+
+
+def _dirty_states(root: BaseState) -> Iterator[BaseState]:
+    """Iterate over the states of a tree that a delta visits.
+
+    Args:
+        root: The root state.
+
+    Yields:
+        The root, and the states below it that may have changes.
+    """
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        yield state
+        pending += [
+            state.substates[name]
+            for name in state.dirty_substates
+            if name in state.substates
+        ]
+
+
+async def _get_missed_delta(
+    root: BaseState, missed: list[tuple[BaseState, str]]
+) -> Delta:
+    """Get a delta of only the vars that the browser missed.
+
+    Changes made before, or by a ``get_delta`` override on the way, are left to
+    the delta of the running event.
+
+    Args:
+        root: The root state.
+        missed: The vars, each with its state.
+
+    Returns:
+        The delta.
+    """
+    earlier = [
+        (
+            state,
+            state.dirty_vars,
+            state.dirty_substates,
+            state._patch_bases.copy(),
+        )
+        for state in _dirty_states(root)
+    ]
+    for state, *_ in earlier:
+        state.dirty_vars, state.dirty_substates = set(), set()
+        state._patch_bases.clear()
+    delta: Delta = {}
+    try:
+        delta = await _get_replay_delta(root, missed)
+    finally:
+        changed = [state.dirty_vars.copy() for state, *_ in earlier]
+        # Substates first, to tell which of them still have changes.
+        for state in reversed(list(_dirty_states(root))):
+            for key in delta.get(state.get_full_name(), ()):
+                name = key.removesuffix(FIELD_MARKER)
+                state.dirty_vars.discard(name)
+                state._patch_bases.pop(name, None)
+            state.dirty_substates = {
+                name
+                for name in state.dirty_substates
+                if name in state.substates
+                and (
+                    state.substates[name].dirty_vars
+                    or state.substates[name].dirty_substates
+                )
+            }
+        for (state, dirty_vars, dirty_substates, bases), since in zip(
+            earlier, changed, strict=True
+        ):
+            state.dirty_vars |= dirty_vars
+            state.dirty_substates |= dirty_substates
+            for name, base in bases.items():
+                # The base of a var that changed or was sent since is outdated.
+                if name not in since:
+                    state._patch_bases[name] = base
+    return delta
 
 
 T = TypeVar("T", bound=BaseState)
@@ -2641,6 +2749,35 @@ class UpdateVarsInternalState(State):
         """
         await _apply_client_storage_vars(self, vars)
 
+    async def resend_vars(self, vars: list[str]) -> None:
+        """Send vars whole to a frontend that missed an update of them.
+
+        Args:
+            vars: The fully qualified var names.
+        """
+        missed: list[tuple[BaseState, str]] = []
+        for var in vars:
+            state_name, _, var_name = var.rpartition(".")
+            var_name = var_name.removesuffix(FIELD_MARKER)
+            try:
+                state_cls = State.get_class_substate(state_name)
+            except ValueError:
+                logger.warning(f"Cannot send {var!r}, which no state has.")
+                continue
+            # Vars in browser storage are never sent as patches.
+            if var_name in state_cls.base_vars and not state_cls._is_client_storage(
+                var_name
+            ):
+                state = await self.get_state(state_cls)
+                patch.forget(state, var_name)
+                missed.append((state, var_name))
+        ctx = EventContext.get()
+        if missed and ctx.emit_delta_impl is not None:
+            # Sent apart from other changes, and without computing the vars that
+            # depend on these again: one that raises would keep them from the page.
+            delta = await _get_missed_delta(self._get_root_state(), missed)
+            await ctx.emit_delta(delta=delta)
+
 
 class OnLoadInternalState(State):
     """Substate for handling on_load event enumeration.
@@ -2837,7 +2974,13 @@ def serialize_state_update(update: StateUpdate) -> dict:
     # twice as fast as looping over them with getattr.
     serialized = {}
     if update.delta:
-        serialized["delta"] = update.delta
+        delta, patches, revisions = patch.split_patches(update.delta)
+        if delta:
+            serialized["delta"] = delta
+        if patches:
+            serialized["patches"] = patches
+        if revisions:
+            serialized["revisions"] = revisions
     if update.events:
         serialized["events"] = update.events
     if update.final:

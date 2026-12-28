@@ -9,7 +9,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
 vi.mock("socket.io-client", () => ({ default: io }));
@@ -546,4 +546,240 @@ test.each([
   } finally {
     Object.defineProperty(window, "location", location);
   }
+});
+
+describe("patches of large vars", () => {
+  /**
+   * Mount an event loop over one substate, and read what it holds.
+   * @param {Record<string, any>} values The vars the page starts with.
+   */
+  const mountState = async (values) => {
+    await loadApp({ ...appConfig, resend_vars_event: "resend_vars" });
+    const held = { current: values };
+    const socketRef = { current: null };
+    const dispatch = {
+      other: (delta) => {
+        held.current = state.applyDelta(held.current, delta);
+      },
+    };
+    registry.eventLoop.dispatch = dispatch;
+    await state.connect(
+      socketRef,
+      dispatch,
+      ["websocket"],
+      () => {},
+      {},
+      navigate,
+      params,
+    );
+    looseSockets.push(socketRef);
+    const socket = socketRef.current;
+    socket.connected = true;
+    const receive = async (update) => {
+      socket.trigger("event", update);
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+    const resends = () =>
+      socket.emit.mock.calls
+        .filter(([, event]) => event.name === "resend_vars")
+        .map(([, event]) => event.payload);
+    return { dispatch, held, receive, resends, socket };
+  };
+
+  const rows = [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }];
+  const whole = (value, revision) => ({
+    delta: { other: { rows: value } },
+    revisions: { other: { rows: revision } },
+  });
+  const patchOf = (...patch) => ({ patches: { other: { rows: patch } } });
+
+  test("a patch changes the items it names and keeps the others", async () => {
+    const { held, receive } = await mountState({ rows: [], n: 1 });
+    await receive(whole(rows, 7));
+    await receive({
+      delta: { other: { n: 2 } },
+      ...patchOf(7, 8, [1, 1, [{ id: "x" }, { id: "y" }]], { 4: { id: "z" } }),
+    });
+    expect(held.current).toEqual({
+      n: 2,
+      rows: [{ id: 0 }, { id: "x" }, { id: "y" }, { id: 2 }, { id: "z" }],
+    });
+    expect(held.current.rows[0]).toBe(rows[0]);
+    expect(held.current.rows[3]).toBe(rows[2]);
+    await receive(patchOf(8, 9, null, { 0: { id: "w" } }));
+    expect(held.current.rows[0]).toEqual({ id: "w" });
+    expect(held.current.rows[3]).toBe(rows[2]);
+  });
+
+  test("a patch of an object keeps its key order", async () => {
+    const { held, receive } = await mountState({ rows: {} });
+    await receive(whole({ a: { id: 1 }, b: 2, c: 3 }, 1));
+    const { a } = held.current.rows;
+    const changed = JSON.parse('{"c": 4, "__proto__": 5}');
+    await receive(patchOf(1, 2, ["b"], changed));
+    expect(JSON.stringify(held.current.rows)).toBe(
+      '{"a":{"id":1},"c":4,"__proto__":5}',
+    );
+    expect(held.current.rows.a).toBe(a);
+  });
+
+  test("a patch for another value is not applied, and the var asked for once", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(patchOf(2, 3, null, { 0: 9 }));
+    await receive(patchOf(3, 4, null, { 1: 9 }));
+    expect(held.current.rows).toEqual(rows);
+    expect(resends()).toEqual([{ vars: ["other.rows"] }]);
+    await receive(whole([1, 2], 5));
+    await receive(patchOf(5, 6, null, { 0: 3 }));
+    expect(held.current.rows).toEqual([3, 2]);
+    expect(resends()).toHaveLength(1);
+  });
+
+  test("a var that does not arrive is asked for again after a while", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    const now = vi.spyOn(Date, "now");
+    try {
+      await receive(whole(rows, 1));
+      now.mockReturnValue(1000);
+      await receive(patchOf(2, 3, null, { 0: 9 }));
+      now.mockReturnValue(5000);
+      await receive(patchOf(3, 4, null, { 0: 9 }));
+      expect(resends()).toHaveLength(1);
+      now.mockReturnValue(6001);
+      await receive(patchOf(4, 5, null, { 0: 9 }));
+      expect(resends()).toHaveLength(2);
+      expect(held.current.rows).toEqual(rows);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a value of a substate the page lacks is not taken for held", async () => {
+    const { dispatch, held, receive, resends } = await mountState({ rows: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { other } = dispatch;
+    delete dispatch.other;
+    // A patch reports the mismatch as well.
+    await receive(patchOf(0, 1, null, { 0: 9 }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    await receive(whole(rows, 1));
+    await receive(patchOf(1, 2, null, { 0: 9 }));
+    expect(resends()).toEqual([]);
+    // A hot reload adds it, with its default values.
+    dispatch.other = other;
+    await receive(patchOf(2, 3, null, { 0: 9 }));
+    expect(held.current.rows).toEqual([]);
+    expect(resends()).toEqual([{ vars: ["other.rows"] }]);
+  });
+
+  test("a value sent without a revision takes no patch", async () => {
+    const { held, receive, socket } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive({ delta: { other: { rows: [1] } } });
+    await receive(patchOf(1, 2, null, { 0: 9 }));
+    expect(held.current.rows).toEqual([1]);
+    expect(sent(socket)).toContain("resend_vars");
+  });
+
+  const speculate = (value) => ({
+    events: [
+      {
+        name: "_dispatch_value",
+        payload: { state: "other", delta: { rows: value } },
+      },
+    ],
+  });
+
+  test("a patch replaces a value set in the browser", async () => {
+    const { held, receive, resends } = await mountState({ rows: [], n: 1 });
+    await receive(whole(rows, 1));
+    await receive(speculate([5]));
+    expect(held.current.rows).toEqual([5]);
+    // An update of another var leaves it on show.
+    await receive({ delta: { other: { n: 2 } } });
+    await receive(speculate([6]));
+    expect(held.current.rows).toEqual([6]);
+    // What follows an update, such as the result of its event, finds it applied.
+    await receive(patchOf(1, 2, null, { 0: 9 }));
+    expect(held.current.n).toBe(2);
+    expect(held.current.rows).toEqual([9, ...rows.slice(1)]);
+    expect(held.current.rows[1]).toBe(rows[1]);
+    await receive(patchOf(2, 3, null, { 1: 8 }));
+    expect(held.current.rows).toEqual([9, 8, ...rows.slice(2)]);
+    expect(resends()).toEqual([]);
+  });
+
+  test("a value set in the browser that proves right does not render again", async () => {
+    const { held, receive } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(speculate([{ id: "x" }, ...rows.slice(1)]));
+    const shown = held.current;
+    await receive(patchOf(1, 2, null, { 0: { id: "x" } }));
+    expect(held.current).toBe(shown);
+    await receive(patchOf(2, 3, null, { 1: { id: "y" } }));
+    expect(held.current.rows).toEqual([
+      { id: "x" },
+      { id: "y" },
+      ...rows.slice(2),
+    ]);
+  });
+
+  test("a whole value ends one set in the browser", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(speculate([5]));
+    await receive(whole([1, 2], 2));
+    await receive(patchOf(2, 3, null, { 0: 9 }));
+    expect(held.current.rows).toEqual([9, 2]);
+    expect(resends()).toEqual([]);
+  });
+
+  test("a value that a patch overtook is asked for again", async () => {
+    const { held, receive, resends } = await mountState({ rows: [] });
+    await receive(whole(rows, 1));
+    await receive(patchOf(8, 9, null, { 0: 9 }));
+    // Made for the value asked for, which another app instance sends.
+    await receive(patchOf(10, 11, null, { 0: 9 }));
+    expect(resends()).toHaveLength(1);
+    await receive(whole([1, 2], 10));
+    expect(resends()).toEqual([
+      { vars: ["other.rows"] },
+      { vars: ["other.rows"] },
+    ]);
+    await receive(whole([9, 2], 12));
+    await receive(patchOf(12, 13, null, { 1: 9 }));
+    expect(held.current.rows).toEqual([9, 9]);
+    expect(resends()).toHaveLength(2);
+  });
+
+  test("a new store holds nothing of the one before", async () => {
+    const { receive } = await mountState({ rows: [] });
+    await receive(whole(rows, 12345));
+    const held = { current: { rows: [] } };
+    const dispatch = {
+      other: (delta) => {
+        held.current = state.applyDelta(held.current, delta);
+      },
+    };
+    registry.eventLoop.dispatch = dispatch;
+    const socketRef = { current: null };
+    await state.connect(
+      socketRef,
+      dispatch,
+      ["websocket"],
+      () => {},
+      {},
+      navigate,
+      params,
+    );
+    looseSockets.push(socketRef);
+    const socket = socketRef.current;
+    socket.connected = true;
+    socket.trigger("event", patchOf(12345, 12346, null, { 3: 9 }));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(held.current.rows).toEqual([]);
+    expect(sent(socket)).toEqual(["resend_vars"]);
+  });
 });

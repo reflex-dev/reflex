@@ -53,6 +53,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import Hooks
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _on_env_var_set, environment
+from reflex_base.state.patch import REVISIONS_KEY, forget
 from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
@@ -4944,6 +4945,8 @@ class Field(Generic[FIELD_TYPE]):
             )
         state.__dict__[self._name] = value
         if self._tracked:
+            if REVISIONS_KEY in state.__dict__:
+                forget(state, self._name)
             self._mark_dirty(state)
 
     def _mark_dirty(self, state: Any) -> None:

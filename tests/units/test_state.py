@@ -9081,7 +9081,8 @@ def test_state_update_serializes_results_only_when_present():
 def test_state_update_serializes_every_field():
     """The serializer names each field, so a field added to StateUpdate must be added there too."""
     fields: dict[str, Any] = {
-        field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
+        field.name: {field.name: {field.name: 1}}
+        for field in dataclasses.fields(StateUpdate)
     }
     assert json.loads(json_dumps(StateUpdate(**fields))) == fields
 

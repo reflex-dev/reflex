@@ -650,22 +650,201 @@ const replaceEqualDeep = (prev, next) => {
 };
 
 /**
+ * The changed items of a large list or object, sent in place of the whole value.
+ */
+class ValuePatch {
+  /**
+   * @param {any} removed For a list, the replaced range as `[start, removed,
+   * inserted]` or null; for an object, the removed keys.
+   * @param {Record<string, any>} changed The other changed items, by their index
+   * or key in the new value.
+   */
+  constructor(removed, changed) {
+    this.removed = removed;
+    this.changed = changed;
+  }
+
+  /**
+   * Apply the patch, keeping the identity of the items it does not name.
+   * @param {any} value The value the patch was made for.
+   * @returns {any} The new value.
+   */
+  apply(value) {
+    if (Array.isArray(value)) {
+      const [start, removed, inserted] = this.removed ?? [0, 0, []];
+      const next =
+        this.removed === null
+          ? value.slice()
+          : value
+              .slice(0, start)
+              .concat(inserted, value.slice(start + removed));
+      for (const index in this.changed) {
+        next[index] = replaceEqualDeep(next[index], this.changed[index]);
+      }
+      return next;
+    }
+    const entries = new Map(Object.entries(value));
+    for (const key of this.removed) {
+      entries.delete(key);
+    }
+    for (const [key, item] of Object.entries(this.changed)) {
+      entries.set(key, replaceEqualDeep(entries.get(key), item));
+    }
+    // fromEntries defines a "__proto__" key as an own property, like JSON.parse.
+    return Object.fromEntries(entries);
+  }
+}
+
+/**
+ * A value set in the browser, shown until the backend sends the var.
+ */
+class SpeculativeValue {
+  /** @param {any} value The value. */
+  constructor(value) {
+    this.value = value;
+  }
+}
+
+// The key, in a state, of the values the backend sent for the vars that show a
+// speculative one. The next patch is made for those. No var has a symbol name.
+const CONFIRMED = Symbol("confirmed");
+
+/**
+ * What a store holds of the large vars, by their full names.
+ * @typedef {object} HeldVars
+ * @property {Map<string, number>} revisions The revision of each.
+ * @property {Map<string, {asked: number, skipped: Set<number>}>} requests When
+ * the whole value of a var was last asked for, until it arrives, and the
+ * revisions that patches skipped since were made for.
+ */
+
+// By the dispatchers of the store, as a new store starts with nothing.
+/** @type {WeakMap<object, HeldVars>} */
+const heldVars = new WeakMap();
+
+/**
+ * Get what a store holds of the large vars.
+ * @param {object} dispatch The dispatchers of the store.
+ * @returns {HeldVars} The record, to be updated in place.
+ */
+const heldVarsOf = (dispatch) => {
+  let held = heldVars.get(dispatch);
+  if (held === undefined) {
+    held = { revisions: new Map(), requests: new Map() };
+    heldVars.set(dispatch, held);
+  }
+  return held;
+};
+
+// Ask again if a value has not arrived after this many milliseconds, as when the
+// backend failed to answer. Its later patches are of no use without it.
+const RESEND_AFTER = 5000;
+
+/**
+ * Add the patches of an update to its delta.
+ * @param {any} update The update from the backend.
+ * @param {Record<string, any>} dispatch The dispatchers of the page's store, by
+ * substate. Others are left out of the state, so nothing is held of them.
+ * @returns {[Record<string, any> | undefined, string[]]} The delta to apply,
+ * and the vars to ask for, as their patch was made for a value this page does
+ * not hold.
+ */
+const readDelta = (update, dispatch) => {
+  let { delta } = update;
+  const { revisions, requests } = heldVarsOf(dispatch);
+  /** @type {string[]} */
+  const missed = [];
+  const ask = (name) => {
+    requests.set(name, { asked: Date.now(), skipped: new Set() });
+    missed.push(name);
+  };
+  if (revisions.size > 0 || requests.size > 0) {
+    for (const substate in delta) {
+      for (const key in delta[substate]) {
+        const name = `${substate}.${key}`;
+        const request = requests.get(name);
+        revisions.delete(name);
+        requests.delete(name);
+        // Its patch came first, as another app instance may have sent it.
+        if (request?.skipped.has(update.revisions?.[substate]?.[key])) {
+          ask(name);
+        }
+      }
+    }
+  }
+  for (const substate in update.revisions) {
+    if (typeof dispatch[substate] !== "function") continue;
+    for (const key in update.revisions[substate]) {
+      revisions.set(`${substate}.${key}`, update.revisions[substate][key]);
+    }
+  }
+  if (update.patches === undefined) {
+    return [delta, missed];
+  }
+  delta = { ...delta };
+  for (const substate in update.patches) {
+    if (typeof dispatch[substate] !== "function") {
+      // Kept without values, for the caller to report.
+      delta[substate] ??= {};
+      continue;
+    }
+    const values = { ...delta[substate] };
+    for (const key in update.patches[substate]) {
+      const name = `${substate}.${key}`;
+      const [base, revision, removed, changed] = update.patches[substate][key];
+      if (revisions.get(name) === base) {
+        revisions.set(name, revision);
+        values[key] = new ValuePatch(removed, changed);
+        continue;
+      }
+      revisions.delete(name);
+      const request = requests.get(name);
+      if (request === undefined || Date.now() - request.asked > RESEND_AFTER) {
+        ask(name);
+      }
+      requests.get(name)?.skipped.add(base);
+    }
+    if (Object.keys(values).length > 0) {
+      delta[substate] = values;
+    }
+  }
+  return [delta, missed];
+};
+
+/**
  * Apply a delta to the state.
  *
  * Unchanged values keep their previous identity, and a delta that changes
- * nothing returns the same state object so useReducer skips the render.
+ * nothing returns the same state object so its readers skip the render.
  * @param state The state to apply the delta to.
  * @param delta The delta to apply.
  * @returns The new state, or state itself if nothing changed.
  */
 export const applyDelta = (state, delta) => {
   let out;
+  /** @type {Map<string, any> | undefined} */
+  const confirmed = state[CONFIRMED];
   for (const key in delta) {
     const own = Object.hasOwn(state, key);
-    const value = own ? replaceEqualDeep(state[key], delta[key]) : delta[key];
+    const change = delta[key];
+    const speculative = change instanceof SpeculativeValue;
+    const replaced = !speculative && confirmed?.has(key);
+    let value = speculative ? change.value : change;
+    if (change instanceof ValuePatch) {
+      value = change.apply(replaced ? confirmed?.get(key) : state[key]);
+    }
+    if (own && (replaced || !(change instanceof ValuePatch))) {
+      value = replaceEqualDeep(state[key], value);
+    }
+    if (replaced) {
+      confirmed?.delete(key);
+    }
     if (!own || !Object.is(value, state[key])) {
       out ??= { ...state };
       out[key] = value;
+      if (speculative && !confirmed?.has(key)) {
+        out[CONFIRMED] = new Map(out[CONFIRMED]).set(key, state[key]);
+      }
     }
   }
   return out ?? state;
@@ -1303,7 +1482,15 @@ export const applyEvent = async (event, socket, navigate, params) => {
         `No state ${event.payload.state} is mounted to dispatch a value to.`,
       );
     } else {
-      dispatchSubstate(event.payload.delta);
+      const { revisions } = heldVarsOf(eventLoop.dispatch);
+      const delta = { ...event.payload.delta };
+      for (const key in delta) {
+        // The next patch is made for the value this one hides.
+        if (revisions.has(`${event.payload.state}.${key}`)) {
+          delta[key] = new SpeculativeValue(delta[key]);
+        }
+      }
+      dispatchSubstate(delta);
     }
     return;
   }
@@ -2094,8 +2281,18 @@ export const connect = async (
 
   // On each received message, queue the updates and events.
   socket.current.on("event", (update) => {
+    const [received, missed] = readDelta(update, dispatch);
+    if (missed.length > 0) {
+      queueEvents(
+        [ReflexEvent(app.resend_vars_event, { vars: missed })],
+        socket,
+        false,
+        navigate,
+        params,
+      ).catch(reportStateUpdateError);
+    }
     // Skip unknown substates in both reducer and client-storage updates.
-    const delta = withoutUnknownSubstates(update.delta);
+    const delta = withoutUnknownSubstates(received);
     try {
       if (delta) {
         for (const substate in delta) {
