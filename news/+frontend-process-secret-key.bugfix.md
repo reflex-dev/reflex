@@ -1,0 +1,1 @@
+The Vite and React Router processes that `reflex run` and the production frontend build start no longer inherit `REFLEX_SECRET_KEY`, or the temporary key Reflex generates when it is not set, from Reflex's own environment.

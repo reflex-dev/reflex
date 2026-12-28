@@ -991,7 +991,7 @@ def record_process(*args, **kwargs):
 processes.new_process = record_process
 exec_mod.get_web_dir = lambda: Path.cwd()
 exec_mod.get_package_json_and_hash = lambda *args: ({}, "unchanged")
-exec_mod.frontend_env = lambda *args: {}
+exec_mod.frontend_env = dict
 exec_mod.path_ops.get_node_bin_path = lambda: None
 
 def frontend(*args):
@@ -1057,7 +1057,7 @@ from reflex.utils import build, exec as exec_mod, processes, telemetry
 
 exec_mod.get_web_dir = lambda: Path.cwd()
 exec_mod.get_package_json_and_hash = lambda *args: ({}, "unchanged")
-exec_mod.frontend_env = lambda *args: {}
+exec_mod.frontend_env = dict
 exec_mod.path_ops.get_node_bin_path = lambda: None
 original_new_process = processes.new_process
 def record_process(*args, **kwargs):
@@ -1132,7 +1132,7 @@ code = "import subprocess,sys,time\\n" + \
     "print(p.pid,flush=True);time.sleep(60)\\n"
 exec_mod.get_web_dir=lambda:Path.cwd()
 exec_mod.get_package_json_and_hash=lambda *args:({}, "unchanged")
-exec_mod.frontend_env=lambda *args:{}
+exec_mod.frontend_env=dict
 exec_mod.path_ops.get_node_bin_path=lambda:None
 original_new_process=processes.new_process
 def record_process(*args,**kwargs):
