@@ -1859,10 +1859,10 @@ export const connect = async (
   socket.current.reconnect = async () => {
     if (
       socket.current &&
+      !hydrateTooLarge &&
       !socket.current.connected &&
       !socket.current.wait_connect &&
-      !socket.current.leavingPage &&
-      !hydrateTooLarge
+      !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
       // A navigation away holds the attempt as it holds a connected socket.
