@@ -160,6 +160,46 @@ def test_get_router_single_segment_requires_a_value(
 
 
 @pytest.mark.parametrize(
+    ("routes", "path", "expected"),
+    [
+        # A static segment beats a dynamic one, even when the rest is optional.
+        (["blog/[[slug]]", "[section]"], "/blog", "blog/[[slug]]"),
+        (["blog/[[slug]]", "[section]"], "/news", "[section]"),
+        (["docs/[[...splat]]", "[page]"], "/docs", "docs/[[...splat]]"),
+        (["docs/[[...splat]]", "[page]"], "/about", "[page]"),
+        (["[org]/settings", "docs/[[...splat]]"], "/docs/settings", "[org]/settings"),
+        # An optional segment that is left out does not count against the route.
+        (["[[lang]]", "[[lang]]/about"], "/about", "[[lang]]/about"),
+        (["[[lang]]", "[[lang]]/about"], "/en", "[[lang]]"),
+        # Equal scores fall back to the longest route file name, then the name.
+        (["[org]/new", "posts/[id]"], "/posts/new", "posts/[id]"),
+        (["[a]/new", "new/[a]"], "/new/new", "[a]/new"),
+        # The catch-all comes last.
+        (["posts/[[...splat]]", "posts/[id]"], "/posts/1", "posts/[id]"),
+        (["index", "[[...splat]]"], "/", "index"),
+    ],
+)
+def test_get_router_ranks_routes_like_react_router(
+    routes: list[str], path: str, expected: str
+):
+    # The expected routes are the ones React Router renders. The order in which
+    # the pages were added must not matter.
+    assert get_router(routes)(path) == expected
+    assert get_router(routes[::-1])(path) == expected
+
+
+def test_get_load_events_runs_for_the_rendered_page():
+    app = App()
+    app._unevaluated_pages = dict.fromkeys(["blog/[[slug]]", "[section]"])  # pyright: ignore[reportAttributeAccessIssue]
+    app._load_events = {  # pyright: ignore[reportAttributeAccessIssue]
+        "blog/[[slug]]": ["load_blog"],
+        "[section]": ["load_section"],
+    }
+    assert app.get_load_events("/blog") == ["load_blog"]
+    assert app.get_load_events("/news") == ["load_section"]
+
+
+@pytest.mark.parametrize(
     ("path", "expected"),
     [
         ("/About", "about"),

@@ -1,0 +1,1 @@
+When two pages match the same URL, such as `blog/[[slug]]` and `[section]` at `/blog`, the backend now picks the page the browser shows. Before, it could run the other page's `on_load` events and report that page's route in `router`.
