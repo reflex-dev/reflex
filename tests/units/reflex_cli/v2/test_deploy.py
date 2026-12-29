@@ -189,6 +189,28 @@ def test_deploy_interactive_follows_the_terminal(
     assert driven.call_args.kwargs["interactive"] is expected
 
 
+@pytest.mark.parametrize(
+    ("argv", "app_name", "from_option"),
+    [([], "app", False), (["--app-name", "other"], "other", True)],
+)
+def test_deploy_says_where_the_app_name_came_from(
+    driven: mock.MagicMock, argv: list[str], app_name: str, from_option: bool
+):
+    """Only a name given with --app-name may win over the config file's app.
+
+    Args:
+        driven: The stubbed hosting CLI deploy.
+        argv: The arguments passed on the command line.
+        app_name: The app name the deploy should receive.
+        from_option: Whether the deploy should treat the name as the user's.
+    """
+    result = click.testing.CliRunner().invoke(deploy, argv)
+
+    assert result.exit_code == 0, result.output
+    assert driven.call_args.kwargs["app_name"] == app_name
+    assert driven.call_args.kwargs["app_name_from_option"] is from_option
+
+
 @pytest.mark.usefixtures("driven")
 def test_deploy_off_a_terminal_does_not_check_requirements(mocker: MockFixture):
     """The requirements check prompts, so it goes with the prompts.
