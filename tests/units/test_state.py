@@ -49,10 +49,12 @@ from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
 from reflex_base.utils.exceptions import (
+    DynamicRouteArgNotFoundError,
     EventHandlerValueError,
     InvalidLockWarningThresholdError,
     LockExpiredError,
     ReflexRuntimeError,
+    RouteValueError,
     SetUndefinedStateVarError,
     StateSchemaMismatchError,
     StateSerializationError,
@@ -62,6 +64,7 @@ from reflex_base.utils.exceptions import (
 )
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import ComputedVar, Field, Var, computed_var, field
+from reflex_base.vars.sequence import ArrayVar, StringVar
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -78,6 +81,7 @@ from reflex.istate.manager import StateManager
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
+from reflex.route import get_route_args
 from reflex.state import (
     BaseState,
     ImmutableStateError,
@@ -4777,6 +4781,183 @@ def test_router_field_names_are_reserved(name):
             (State,),
             {"__module__": __name__, "__annotations__": {name: int}, name: 1},
         )
+
+
+@pytest.fixture
+def route_arg_root(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+) -> type[BaseState]:
+    """A fresh root state for `rx.route_arg` and `rx.route_catch_all` to resolve against.
+
+    Route args installed on `rx.State` would stay for the rest of the session,
+    and one root cannot hold both a regular `[splat]` and the catch-all.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        forked_registration_context: Keeps the test's states out of other tests.
+
+    Returns:
+        The root state the accessors resolve against.
+    """
+
+    class RouteArgRoot(BaseState):
+        """Root state standing in for `rx.State`."""
+
+    monkeypatch.setattr("reflex.state.State", RouteArgRoot)
+    return RouteArgRoot
+
+
+def test_route_arg(route_arg_root: type[BaseState]):
+    """`rx.route_arg` returns the var a page installed for a regular or optional arg.
+
+    Args:
+        route_arg_root: The root state the accessors resolve against.
+    """
+
+    class RouteArgSubState(route_arg_root):
+        """A substate, which reads the route args of its root."""
+
+    route_arg_root.setup_dynamic_args(get_route_args("/post/[pid]/[[lang]]"))
+
+    for name in ("pid", "lang"):
+        var = rx.route_arg(name)
+        assert isinstance(var, StringVar)
+        assert var.equals(getattr(route_arg_root, name))
+        assert var.equals(getattr(RouteArgSubState, name))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("/docs/[[...splat]]", "/post/[pid]/[splat]"),
+        ("/post/[splat]", "/docs/[pid]/[[...splat]]"),
+        ("/post/[[splat]]", "/docs/[pid]/[[...splat]]"),
+    ],
+)
+def test_mixed_splat_kinds_rejected_before_page_commit(
+    route_arg_root: type[BaseState], first: str, second: str
+):
+    """A conflicting page cannot install its other args or change the first page.
+
+    Args:
+        route_arg_root: Isolated root for the app.
+        first: Route that establishes the type.
+        second: Route asking for the opposite type.
+    """
+    app = App(_state=route_arg_root)
+    app.add_page(lambda: rx.text("first"), route=first)
+    pages = app._unevaluated_pages.copy()
+    events = app._load_events.copy()
+    with pytest.raises(RouteValueError) as exc:
+        app.add_page(lambda: rx.text("second"), route=second)
+
+    assert str(exc.value) == (
+        "Dynamic route argument `splat` cannot be both a regular argument "
+        "`[splat]` and a catch-all `[[...splat]]`. Rename the regular argument "
+        "so each has its own state variable."
+    )
+    assert app._unevaluated_pages == pages
+    assert app._load_events == events
+    assert "pid" not in route_arg_root.vars
+    if "..." in first:
+        assert isinstance(rx.route_catch_all(), ArrayVar)
+    else:
+        assert isinstance(rx.route_arg("splat"), StringVar)
+
+
+@pytest.mark.parametrize("pattern", ["[splat]", "[[...splat]]"])
+def test_repeated_splat_kind_reuses_var(route_arg_root: type[BaseState], pattern: str):
+    """Pages sharing the same kind reuse one root variable.
+
+    Args:
+        route_arg_root: Isolated root for the app.
+        pattern: Regular or catch-all route segment.
+    """
+    app = App(_state=route_arg_root)
+    app.add_page(lambda: rx.text("first"), route=f"/one/{pattern}")
+    installed = route_arg_root.computed_vars["splat"]
+    app.add_page(lambda: rx.text("second"), route=f"/two/{pattern}")
+    assert route_arg_root.computed_vars["splat"] is installed
+
+
+def test_route_catch_all(route_arg_root: type[BaseState]):
+    """`rx.route_catch_all` returns the var a page installed for `[[...splat]]`.
+
+    Args:
+        route_arg_root: The root state the accessors resolve against.
+    """
+    route_arg_root.setup_dynamic_args(get_route_args("/docs/[[...splat]]"))
+
+    splat = rx.route_catch_all()
+    assert isinstance(splat, ArrayVar)
+    assert splat.equals(getattr(route_arg_root, "splat"))  # noqa: B009
+
+    with pytest.raises(DynamicRouteArgNotFoundError) as err:
+        rx.route_arg("splat")
+    assert str(err.value) == (
+        "`splat` is installed as the catch-all `[[...splat]]`; use "
+        "`rx.route_catch_all()` for it."
+    )
+
+
+def test_route_catch_all_of_a_regular_arg(route_arg_root: type[BaseState]):
+    """A regular arg named `splat` is no catch-all.
+
+    Args:
+        route_arg_root: The root state the accessors resolve against.
+    """
+    route_arg_root.setup_dynamic_args(get_route_args("/post/[splat]"))
+
+    assert rx.route_arg("splat").equals(getattr(route_arg_root, "splat"))  # noqa: B009
+    with pytest.raises(DynamicRouteArgNotFoundError) as err:
+        rx.route_catch_all()
+    assert str(err.value) == (
+        "`splat` is installed as the regular dynamic route arg `[splat]`; use "
+        '`rx.route_arg("splat")` for it.'
+    )
+
+
+def test_route_arg_not_installed(route_arg_root: type[BaseState]):
+    """The accessors raise for an arg no page added so far has.
+
+    Args:
+        route_arg_root: The root state the accessors resolve against.
+    """
+    with pytest.raises(DynamicRouteArgNotFoundError) as err:
+        rx.route_arg("pid")
+    assert str(err.value) == (
+        "No dynamic route arg `pid` is installed: no page added so far has "
+        "`[pid]` in its route."
+    )
+    with pytest.raises(DynamicRouteArgNotFoundError) as err:
+        rx.route_catch_all()
+    assert str(err.value) == (
+        "No catch-all route arg is installed: no page added so far has "
+        "`[[...splat]]` in its route."
+    )
+
+
+def test_route_accessor_names_are_not_reserved(route_arg_root: type[BaseState]):
+    """A state var, event handler or route arg can be named like the accessors.
+
+    Args:
+        route_arg_root: The root state the accessors resolve against.
+    """
+
+    class RouteAccessorNamesState(BaseState):
+        """A state declaring the names of the accessors."""
+
+        route_arg: str = ""
+
+        def route_catch_all(self):
+            """An event handler named like `rx.route_catch_all`."""
+
+    assert "route_arg" in RouteAccessorNamesState.get_fields()
+    assert "route_catch_all" in RouteAccessorNamesState.event_handlers
+
+    route_arg_root.setup_dynamic_args(get_route_args("/x/[route_arg]"))
+    assert rx.route_arg("route_arg").equals(getattr(route_arg_root, "route_arg"))  # noqa: B009
 
 
 @pytest.mark.usefixtures("forked_registration_context")
