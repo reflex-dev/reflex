@@ -1,5 +1,6 @@
 import pytest
 from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var
 from reflex_components_core.core.html import Html
 
 from reflex.state import State
@@ -123,3 +124,9 @@ def test_html_state_var_create():
         + " })},)"
     )
     assert html._get_all_imports() == {**_DOMPURIFY_IMPORT, **_STATE_CONTEXT_IMPORT}
+
+
+def test_html_class_name_var():
+    """A Var is added to the default class name."""
+    html = Html.create("<p>Hi</p>", class_name=Var(_js_expr="cls", _var_type=str))
+    assert str(html.class_name) == '["rx-Html", cls].join(" ")'

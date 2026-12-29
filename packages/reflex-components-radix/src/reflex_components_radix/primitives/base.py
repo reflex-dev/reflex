@@ -20,11 +20,12 @@ class RadixPrimitiveComponentWithClassName(RadixPrimitiveComponent):
     """Basic component for radix Primitives with a class name prop."""
 
     def _render(self) -> CommonTag:
+        class_name = "" if self.class_name is None else self.class_name
         return (
             super()
             ._render()
             .add_props(
-                class_name=f"{format.to_title_case(self.tag or '')} {self.class_name or ''}"
+                class_name=f"{format.to_title_case(self.tag or '')} {class_name}"
             )
         )
 

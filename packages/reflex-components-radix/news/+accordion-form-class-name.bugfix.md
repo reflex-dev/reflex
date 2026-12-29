@@ -1,0 +1,1 @@
+`rx.accordion` parts accept a list or a state var as `class_name`, and `rx.form` and its parts accept a state var, such as `class_name=rx.cond(...)`. On the accordion a list was rendered as its Python text, and a var raised a `VarTypeError` on both.
