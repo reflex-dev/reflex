@@ -4,6 +4,7 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import datetime
 import functools
 import gc
 import importlib.abc
@@ -18,6 +19,7 @@ import unittest.mock
 import warnings
 import weakref
 from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any, TypedDict, cast
@@ -72,6 +74,7 @@ from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
+from tests.units.token_manager_helpers import managed_tokens
 
 # Class-level registries on State that registering a substate, or installing a
 # dynamic route arg, writes into with no removal path.
@@ -2380,6 +2383,99 @@ def test_transform_event_arg_collections(value: Any, hint: Any, expected: Any):
     assert type(result) is type(expected)
 
 
+@pytest.mark.parametrize(
+    ("value", "hint", "expected"),
+    [
+        (19.9, Decimal, Decimal("19.9")),
+        (0.1, Decimal, Decimal("0.1")),
+        (-2.5, Decimal, Decimal("-2.5")),
+        (1e-7, Decimal, Decimal("1E-7")),
+        (3, Decimal, Decimal(3)),
+        (2**70, Decimal, Decimal(2**70)),
+        ("19.90", Decimal, Decimal("19.90")),
+        (19.9, Decimal | None, Decimal("19.9")),
+        (None, Decimal | None, None),
+        (True, Decimal, True),
+        (19.9, float, 19.9),
+        ("2:00:00", datetime.timedelta, datetime.timedelta(hours=2)),
+        ("0:00:00", datetime.timedelta, datetime.timedelta()),
+        (
+            "1 day, 2:03:04.000005",
+            datetime.timedelta,
+            datetime.timedelta(days=1, hours=2, minutes=3, seconds=4, microseconds=5),
+        ),
+        (
+            "-1 day, 23:59:59.500000",
+            datetime.timedelta,
+            datetime.timedelta(seconds=-0.5),
+        ),
+        (str(datetime.timedelta.max), datetime.timedelta, datetime.timedelta.max),
+        (str(datetime.timedelta.min), datetime.timedelta, datetime.timedelta.min),
+        (
+            "2:00:00",
+            datetime.timedelta | None,
+            datetime.timedelta(hours=2),
+        ),
+        ("2:00:00", str, "2:00:00"),
+        ("data/report.csv", Path, Path("data/report.csv")),
+    ],
+)
+def test_transform_event_arg_serialized_scalars(value: Any, hint: Any, expected: Any):
+    """A serialized Decimal, timedelta or Path becomes the annotated type again.
+
+    A Decimal is sent to the browser as a number, a timedelta and a Path as
+    strings; values of other types are left alone.
+
+    Args:
+        value: The received argument.
+        hint: The handler's annotation for the argument.
+        expected: The transformed argument.
+    """
+    result = _transform_event_arg(value, hint)
+    assert result == expected
+    assert type(result) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "hint", "message"),
+    [
+        (
+            "abc",
+            Decimal,
+            "Received a string value (abc) but expected a <class 'decimal.Decimal'>",
+        ),
+        (
+            "2 hours",
+            datetime.timedelta,
+            "Received a string value (2 hours) but expected a <class 'datetime.timedelta'>",
+        ),
+        (
+            "1000000000 days, 0:00:00",
+            datetime.timedelta,
+            "Received a string value (1000000000 days, 0:00:00) but expected a <class 'datetime.timedelta'>",
+        ),
+        (
+            "2:00:00 ",
+            datetime.timedelta,
+            "Received a string value (2:00:00 ) but expected a <class 'datetime.timedelta'>",
+        ),
+    ],
+)
+def test_transform_event_arg_invalid_serialized_scalar(
+    value: str, hint: Any, message: str
+):
+    """A string that is not the serialized form of its annotation is rejected.
+
+    Args:
+        value: The received argument.
+        hint: The handler's annotation for the argument.
+        message: The complete error message.
+    """
+    with pytest.raises(ValueError) as exc_info:
+        _transform_event_arg(value, hint)
+    assert str(exc_info.value) == message
+
+
 def test_transform_event_payload_unhashable_set_keeps_other_args():
     """An array that cannot become a set leaves the other arguments coerced."""
     payload = _transform_event_payload(
@@ -3859,12 +3955,9 @@ async def namespace(wired_app: App, token: str):
         The connected event namespace.
     """
     namespace = EventNamespace("/_event", wired_app)
-    try:
+    async with managed_tokens(namespace._token_manager):
         await namespace._token_manager.link_token_to_sid(token, "sid")
         yield namespace
-    finally:
-        await namespace._token_manager.disconnect_all()
-        await namespace._token_manager.close()
 
 
 @pytest.mark.parametrize(
