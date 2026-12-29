@@ -35,6 +35,7 @@ export async function createQueueRuntime(
       },
     ],
     initialState,
+    stateUpdateDecoders: [],
     isDevMode,
     onLoadInternalEvent: unused,
     state_name: "test_state",
