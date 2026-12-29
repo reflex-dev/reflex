@@ -743,6 +743,18 @@ def _record_pre_serve(mocker: MockerFixture, calls: list[str]) -> None:
     mocker.patch.object(get_config(), "plugins", [Plugin(), RecordingPlugin()])
 
 
+def _fake_server_process(mocker: MockerFixture, calls: list[str]) -> None:
+    """Replace the uvicorn or gunicorn subprocess with one that exits cleanly."""
+    process = mocker.MagicMock()
+    process.wait.return_value = 0
+
+    def start(*_args, **_kwargs):
+        calls.append("serve")
+        return process
+
+    mocker.patch.object(processes, "new_process", side_effect=start)
+
+
 def test_run_granian_backend_prod_preloads_app_before_forking(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
@@ -876,9 +888,7 @@ def test_run_uvicorn_backend_prod_runs_pre_serve_before_the_server(
     _record_pre_serve(mocker, calls)
     mocker.patch.object(exec_utils, "get_app_instance", return_value="app:app")
     mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
-    mocker.patch.object(
-        processes, "new_process", side_effect=lambda *_a, **_k: calls.append("serve")
-    )
+    _fake_server_process(mocker, calls)
 
     exec_utils.run_uvicorn_backend_prod("0.0.0.0", 8000, exec_utils.LogLevel.INFO)
 
@@ -897,9 +907,7 @@ def test_run_frontend_prod_runs_no_pre_serve(
     calls: list[str] = []
     _fake_granian_prod(mocker, calls)
     mocker.patch.object(exec_utils, "should_use_granian", return_value=use_granian)
-    mocker.patch.object(
-        processes, "new_process", side_effect=lambda *_a, **_k: calls.append("serve")
-    )
+    _fake_server_process(mocker, calls)
 
     exec_utils.run_frontend_prod("0.0.0.0", 8000)
 
