@@ -1,0 +1,1 @@
+The package installs and the bun installer that Reflex starts no longer inherit `REFLEX_SECRET_KEY`, or the temporary key Reflex generates when it is not set. An install script that reads one of these keys no longer finds it; every other variable is still passed on.

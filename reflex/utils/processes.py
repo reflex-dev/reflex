@@ -192,6 +192,8 @@ def new_process(
     args: str | list[str] | list[str | None] | list[str | Path | None],
     run: Literal[False] = False,
     show_logs: bool = False,
+    *,
+    inherit_env: bool = True,
     **kwargs,
 ) -> subprocess.Popen[str]: ...
 
@@ -201,6 +203,8 @@ def new_process(
     args: str | list[str] | list[str | None] | list[str | Path | None],
     run: Literal[True],
     show_logs: bool = False,
+    *,
+    inherit_env: bool = True,
     **kwargs,
 ) -> subprocess.CompletedProcess[str]: ...
 
@@ -209,6 +213,8 @@ def new_process(
     args: str | list[str] | list[str | None] | list[str | Path | None],
     run: bool = False,
     show_logs: bool = False,
+    *,
+    inherit_env: bool = True,
     **kwargs,
 ) -> subprocess.CompletedProcess[str] | subprocess.Popen[str]:
     """Wrapper over subprocess.Popen to unify the launch of child processes.
@@ -217,6 +223,9 @@ def new_process(
         args: A string, or a sequence of program arguments.
         run: Whether to run the process to completion.
         show_logs: Whether to show the logs of the process.
+        inherit_env: Whether the process also gets this process's environment
+            variables that ``env`` does not set. When False, ``env`` is the whole
+            environment, apart from a PATH added if it has none.
         **kwargs: Kwargs to override default wrap values to pass to subprocess.Popen as arguments.
 
     Returns:
@@ -240,7 +249,7 @@ def new_process(
             path_env = os.pathsep.join([str(node_bin_path), path_env])
 
     env: dict[str, str] = {
-        **os.environ,
+        **(os.environ if inherit_env else {}),
         "PATH": path_env,
         **kwargs.pop("env", {}),
     }

@@ -278,6 +278,33 @@ def _patch_build(
     return static_dir
 
 
+def test_production_build_does_not_receive_backend_secret_keys(
+    dump_env_command: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The build process gets the parent's environment without the session keys."""
+    monkeypatch.setenv("REFLEX_SECRET_KEY", "a" * 64)
+    monkeypatch.setenv("__REFLEX_GENERATED_SECRET_KEY", "b" * 64)
+    monkeypatch.setenv("APP_RELEASE", "1.2.3")
+
+    build._build_frontend(tmp_path, dump_env_command)
+
+    child_env = json.loads((tmp_path / "child-env.json").read_text())
+    assert {
+        name: child_env.get(name)
+        for name in (
+            "REFLEX_SECRET_KEY",
+            "__REFLEX_GENERATED_SECRET_KEY",
+            "APP_RELEASE",
+            "NO_COLOR",
+        )
+    } == {
+        "REFLEX_SECRET_KEY": None,
+        "__REFLEX_GENERATED_SECRET_KEY": None,
+        "APP_RELEASE": "1.2.3",
+        "NO_COLOR": "1",
+    }
+
+
 def test_build_compresses_after_post_build(tmp_path: Path, mocker: MockerFixture):
     """Compression must run after plugin.post_build so mutated files get fresh sidecars."""
     calls: list[str] = []
