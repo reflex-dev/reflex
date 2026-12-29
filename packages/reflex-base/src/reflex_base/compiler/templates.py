@@ -274,6 +274,7 @@ import {{ defaultColorMode }} from "$/utils/context";
 import {{ ThemeProvider }} from '$/utils/react-theme';
 import {{ Layout as AppLayout }} from './_document';
 import {{ Outlet }} from 'react-router';
+import {{ usePageRendered }} from "$/utils/state";
 {import_window_libraries}
 {lazy_imports_setup}
 
@@ -305,6 +306,7 @@ export function EmbedLayout({{children}}) {{
 }}
 
 export default function App() {{
+  usePageRendered();
   return jsx(Outlet, {{}});
 }}
 {hydrate_fallback_str}

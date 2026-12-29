@@ -111,6 +111,7 @@ async function createConnection(
       react: {
         useCallback: (callback) => callback,
         useEffect: () => {},
+        useLayoutEffect: () => {},
         useRef: (value) => {
           const ref = { current: value };
           refs.push(ref);
@@ -126,6 +127,7 @@ async function createConnection(
           createElement: element,
           getElementById: (id) =>
             body.children.find((node) => node.id === id) ?? null,
+          documentElement: { setAttribute() {}, removeAttribute() {} },
         },
         localStorage,
         sessionStorage,

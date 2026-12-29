@@ -8,7 +8,13 @@
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  Outlet,
+  RouterProvider,
+  useNavigate,
+} from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
@@ -127,6 +133,7 @@ afterEach(() => {
   vi.doUnmock("$/env.json");
   vi.restoreAllMocks();
   document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-reflex-loaded-route");
 });
 
 /** Connect a socket the way the mounted event loop does. */
@@ -145,28 +152,80 @@ const connectSocket = async () => {
   return socketRef;
 };
 
-/** Mount a component running the event loop, as the app's root layout does. */
-const mountEventLoop = async () => {
+// The root route's component, which React Router renders once the route's
+// module loaded.
+const Page = () => {
+  state.usePageRendered();
+  return null;
+};
+
+// The root route's component of an app with child routes.
+const RootRoute = () => {
+  state.usePageRendered();
+  return createElement(Outlet);
+};
+
+/**
+ * Mount a component running the event loop, as the app's root layout does.
+ * @param dispatch The reducers of the app's states, by state name. One object
+ *   for the life of the loop, as the app's dispatch context is: the loop
+ *   reloads the route when it changes.
+ * @param options.page Whether the route's page is rendered from the start.
+ * @param options.lazyRoute A route module for "/lazy", loaded on the first
+ *   navigation there, as React Router's framework mode loads a page's module:
+ *   with it, a data router renders the root route's component around "/".
+ */
+const mountEventLoop = async (
+  dispatch = {},
+  { page = true, lazyRoute } = {},
+) => {
   const mounted = {};
-  // One object for the life of the loop, as the app's dispatch context is: the
-  // loop reloads the route when it changes.
-  const dispatch = {};
+  let pageShown = page;
   const Probe = () => {
     [mounted.addEvents, mounted.connectErrors] = state.useEventLoop(dispatch);
-    return null;
+    mounted.navigate = useNavigate();
+    if (lazyRoute !== undefined) {
+      return createElement(RootRoute);
+    }
+    return pageShown ? createElement(Page) : null;
   };
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
+  const router =
+    lazyRoute &&
+    createMemoryRouter([
+      {
+        path: "/",
+        Component: Probe,
+        children: [
+          { index: true, Component: () => null },
+          // Framework mode's per-property form, as createClientRoutes builds it.
+          {
+            path: "lazy",
+            lazy: { Component: async () => (await lazyRoute).Component },
+          },
+        ],
+      },
+    ]);
   const render = () =>
     act(async () => {
-      root.render(createElement(MemoryRouter, null, createElement(Probe)));
+      root.render(
+        router
+          ? createElement(RouterProvider, { router })
+          : createElement(MemoryRouter, null, createElement(Probe)),
+      );
     });
   await render();
   return {
     addEvents: (...args) => mounted.addEvents(...args),
     connectErrors: () => mounted.connectErrors,
+    navigate: (...args) => mounted.navigate(...args),
     socket: io.mock.results[0]?.value,
     render,
+    showPage: (shown) => {
+      pageShown = shown;
+      return render();
+    },
     unmount: () => act(async () => root.unmount()),
   };
 };
@@ -516,6 +575,284 @@ test("every connect of a page load sends its page id, and a reload sends a new o
       backend_url: "http://localhost:8000/",
     }),
   );
+});
+const MAIN_STATE = "reflex___state____state";
+// A state's event, as in an app: the queue holds it while the socket is down.
+const ON_LOAD_INTERNAL = `${MAIN_STATE}.on_load_internal`;
+const loadedRoute = () =>
+  document.documentElement.getAttribute("data-reflex-loaded-route");
+
+/**
+ * Mount an event loop on "/" and connect it, without the hydrate's answer.
+ * The helpers send backend updates, each rendered before they return.
+ * @param options Passed on to mountEventLoop.
+ */
+const connectLoop = async (options) => {
+  registry.registerApp({
+    ...appConfig,
+    on_load_internal_event: ON_LOAD_INTERNAL,
+    initialEvents: () => [{ name: `${MAIN_STATE}.hydrate_and_load` }],
+    onLoadInternalEvent: () => [{ name: ON_LOAD_INTERNAL }],
+  });
+  const loop = await mountEventLoop({ [MAIN_STATE]: () => {} }, options);
+  const { socket } = loop;
+  const update = (value) => socket.trigger("event", { delta: {}, ...value });
+  const send = (value) => act(async () => update(value));
+  const hydrated = (value) =>
+    update({ delta: { [MAIN_STATE]: { is_hydrated_rx_state_: value } } });
+  const connect = async () => {
+    await new Promise((resolve) => socket.auth(resolve));
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+  };
+  await connect();
+  return {
+    loop,
+    socket,
+    connect,
+    send,
+    hydrated,
+    sendHydrated: (value) => act(async () => hydrated(value)),
+    redirect: (path) =>
+      update({ events: [{ name: "_redirect", payload: { path } }] }),
+    // The backend's answer to the newest on_load_internal request.
+    answerOnLoad: (record = {}) =>
+      send({
+        results: [
+          {
+            id: socket.emit.mock.calls.findLast(
+              ([name, event]) =>
+                name === "event" && event.name === ON_LOAD_INTERNAL,
+            )[1].id,
+            done: true,
+            ...record,
+          },
+        ],
+      }),
+  };
+};
+
+/**
+ * Mount an event loop whose page loaded "/".
+ * @param options Passed on to mountEventLoop.
+ */
+const loadRoot = async (options) => {
+  const loop = await connectLoop(options);
+  await loop.sendHydrated(false);
+  await loop.sendHydrated(true);
+  expect(loadedRoute()).toBe("/");
+  return loop;
+};
+
+test("the root element names the route once the connect's hydrate set is_hydrated", async () => {
+  const { loop, sendHydrated } = await connectLoop();
+  const seen = [loadedRoute()];
+  // The previous connection's chain can still finish before the snapshot.
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  await sendHydrated(false);
+  seen.push(loadedRoute());
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, null, null, "/"]);
+  await loop.unmount();
+});
+
+test("the route shows once React rendered the update that set is_hydrated", async () => {
+  const { loop, sendHydrated, hydrated } = await connectLoop();
+  await sendHydrated(false);
+  let beforeRender;
+  await act(async () => {
+    hydrated(true);
+    beforeRender = loadedRoute();
+  });
+  expect([beforeRender, loadedRoute()]).toEqual([null, "/"]);
+  await loop.unmount();
+});
+
+test("the route waits for its page, which React Router renders once the route's module loaded", async () => {
+  const { loop, sendHydrated } = await connectLoop({ page: false });
+  await sendHydrated(false);
+  await sendHydrated(true);
+  const seen = [loadedRoute()];
+  await loop.showPage(true);
+  seen.push(loadedRoute());
+  await loop.showPage(false);
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, "/", null]);
+  await loop.unmount();
+});
+
+test("a redirect clears the route before the next page shows, the next chain counts once the backend answered it", async () => {
+  const { loop, redirect, hydrated, sendHydrated, send, answerOnLoad } =
+    await loadRoot();
+  const seen = [];
+  // The chain that redirected still sets is_hydrated as it finishes.
+  await act(async () => {
+    redirect("/next");
+    seen.push(loadedRoute());
+    hydrated(true);
+  });
+  seen.push(loadedRoute());
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  await send({ delta: { [MAIN_STATE]: { is_hydrated_rx_state_: false } } });
+  await answerOnLoad();
+  seen.push(loadedRoute());
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, null, null, null, "/next"]);
+  await loop.unmount();
+});
+
+test.each([
+  ["no path", null],
+  ["a blocked url", "javascript:alert(1)"],
+  ["an email", "mailto:someone@example.com"],
+  ["a phone number", "tel:+4930123456"],
+  ["an ftp url, which browsers hand to another app", "ftp://files.example/a"],
+  ["a custom url handler", "zoommtg://zoom.us/join?confno=1"],
+])("a redirect to %s keeps the route", async (_, path) => {
+  const { loop, redirect } = await loadRoot();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // jsdom's location.assign is unforgeable, so swap the whole location.
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  const { host, href, origin, pathname } = window.location;
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { host, href, origin, pathname, assign: vi.fn() },
+  });
+  try {
+    await act(async () => redirect(path));
+  } finally {
+    Object.defineProperty(window, "location", location);
+  }
+  expect(loadedRoute()).toBe("/");
+  await loop.unmount();
+});
+
+test.each([
+  "https://idp.example/login",
+  "file:///srv/page.html",
+  "about:blank",
+])("a redirect off the app to %s clears the route", async (path) => {
+  const { loop, redirect } = await loadRoot();
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  const { host, href, origin, pathname } = window.location;
+  const assign = vi.fn();
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { host, href, origin, pathname, assign },
+  });
+  try {
+    await act(async () => redirect(path));
+  } finally {
+    Object.defineProperty(window, "location", location);
+  }
+  expect([assign.mock.calls, loadedRoute()]).toEqual([[[path]], null]);
+  await loop.unmount();
+});
+
+test("a cancelled on_load_internal counts: the hydrate that superseded it sets is_hydrated", async () => {
+  const { loop, redirect, sendHydrated, answerOnLoad } = await loadRoot();
+  await act(async () => redirect("/next"));
+  await answerOnLoad({ cancelled: true });
+  await sendHydrated(true);
+  expect(loadedRoute()).toBe("/next");
+  await loop.unmount();
+});
+
+test("a redirect to an anchor keeps the route, a link leaves it", async () => {
+  const { loop, socket, redirect, sendHydrated } = await loadRoot();
+  const seen = [];
+  await act(async () => {
+    redirect("/#part");
+    seen.push(loadedRoute());
+  });
+  seen.push(loadedRoute());
+  // The next page's on_load_internal waits for the socket to reconnect.
+  socket.connected = false;
+  await act(async () => loop.navigate("/other"));
+  seen.push(loadedRoute());
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  // An anchor of the next page does not bring back the previous route.
+  await act(async () => loop.navigate("/other#part"));
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, "/", null, null, null]);
+  await loop.unmount();
+});
+
+test("a link to a page whose module still loads keeps the route until that page rendered", async () => {
+  const lazyRoute = deferred();
+  const { loop, socket, sendHydrated, answerOnLoad } = await loadRoot({
+    lazyRoute: lazyRoute.promise,
+  });
+  const onLoads = () =>
+    sent(socket).filter((name) => name === ON_LOAD_INTERNAL);
+  const before = onLoads().length;
+  const lazyPage = () => document.getElementById("lazy-page");
+  const seen = [];
+  // The data router's navigate settles only once the module loaded.
+  await act(async () => {
+    loop.navigate("/lazy");
+  });
+  // React Router keeps the location and the page until the module loaded.
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  await act(async () =>
+    lazyRoute.resolve({
+      Component: () => createElement("p", { id: "lazy-page" }),
+    }),
+  );
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  await answerOnLoad();
+  await sendHydrated(true);
+  seen.push([loadedRoute(), lazyPage() !== null, onLoads().length - before]);
+  expect(seen).toEqual([
+    ["/", false, 0],
+    [null, true, 1],
+    ["/lazy", true, 1],
+  ]);
+  await loop.unmount();
+});
+
+test("a page hidden for the back-forward cache drops its route", async () => {
+  const { loop } = await loadRoot();
+  window.dispatchEvent(
+    new PageTransitionEvent("pagehide", { persisted: true }),
+  );
+  expect(loadedRoute()).toBe(null);
+  await loop.unmount();
+});
+
+test("a reconnect names the route again once its hydrate set is_hydrated", async () => {
+  const { loop, socket, connect, sendHydrated } = await loadRoot();
+  socket.connected = false;
+  await act(async () => socket.trigger("disconnect", "transport close"));
+  await connect();
+  const seen = [loadedRoute()];
+  // The previous connection's chain can still finish before the snapshot.
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  await sendHydrated(false);
+  seen.push(loadedRoute());
+  await sendHydrated(true);
+  seen.push(loadedRoute());
+  expect(seen).toEqual([null, null, null, "/"]);
+  await loop.unmount();
+});
+
+test("an app embedded in another page leaves the host's root element alone", async () => {
+  vi.doMock("$/env.json", async (importOriginal) => {
+    const { default: env } = await importOriginal();
+    return { default: { ...env, MOUNT_TARGET: "#widget" } };
+  });
+  await loadApp();
+  const { loop, sendHydrated } = await connectLoop();
+  await sendHydrated(false);
+  await sendHydrated(true);
+  expect(loadedRoute()).toBe(null);
+  await loop.unmount();
 });
 
 test.each([

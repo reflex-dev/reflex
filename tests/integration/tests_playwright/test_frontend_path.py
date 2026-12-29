@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Generator
+from urllib.parse import urlsplit
 
 import httpx2
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Request, Route, expect
 
 from reflex.testing import AppHarness
 
@@ -338,6 +339,75 @@ def test_link_to_static_page(frontend_path_app: AppHarness, page: Page):
     expect(page.locator("#on-load-log")).to_contain_text("static")
 
 
+def _is_static_page_module(url: str) -> bool:
+    """Whether a request loads the route module of ``/static-page``.
+
+    Args:
+        url: The URL of the request.
+
+    Returns:
+        True for the module's chunk (prod) or source file (dev).
+    """
+    path = urlsplit(url).path
+    return "static-page" in path and path.endswith((".js", ".jsx"))
+
+
+def test_link_to_a_page_whose_module_still_loads(
+    frontend_path_app: AppHarness, page: Page
+):
+    """A link names its route as loaded only once the route's page rendered.
+
+    React Router loads a page's module on the first navigation to it and keeps
+    the location and the page until then, so the on_load chain starts with the
+    page in place.
+    """
+    _navigate(frontend_path_app, page)
+    html = page.locator("html")
+    expect(html).to_have_attribute("data-reflex-loaded-route", "/")
+    page.evaluate(
+        """() => {
+            window.loadedRoutes = [];
+            new MutationObserver(() => window.loadedRoutes.push([
+                document.documentElement.getAttribute("data-reflex-loaded-route"),
+                document.getElementById("page-id")?.textContent,
+            ])).observe(document.documentElement, {
+                attributeFilter: ["data-reflex-loaded-route"],
+            });
+        }"""
+    )
+    held: list[Route] = []
+    released = False
+
+    def _hold(route: Route) -> None:
+        # The module can import more of the page's modules, which must not wait.
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route(_is_static_page_module, _hold)
+
+    def _loads_static_page_module(request: Request) -> bool:
+        return _is_static_page_module(request.url)
+
+    with page.expect_request(_loads_static_page_module):
+        page.click("#link-static")
+    expect(page.locator("#page-id")).to_have_text("index page")
+    released = True
+    for route in held:
+        route.continue_()
+
+    expect(page.locator("#page-id")).to_have_text("static page")
+    expect(html).to_have_attribute("data-reflex-loaded-route", "/static-page")
+    loaded = [
+        text
+        for route, text in page.evaluate("window.loadedRoutes")
+        if route == "/static-page"
+    ]
+    assert loaded
+    assert set(loaded) == {"static page"}
+
+
 def test_link_to_dynamic_page(frontend_path_app: AppHarness, page: Page):
     """Client-side link navigates to a dynamic route and on_load fires."""
     base = _navigate(frontend_path_app, page)
@@ -385,6 +455,10 @@ def test_on_load_redirect_static(frontend_path_app: AppHarness, page: Page):
     base = _navigate(frontend_path_app, page, "/bouncer-static")
     expect(page.locator("#page-id")).to_have_text("static page")
     expect(page).to_have_url(f"{base}/static-page")
+    # the route the redirect reached ran its on_load chain, below frontend_path
+    expect(page.locator("html")).to_have_attribute(
+        "data-reflex-loaded-route", "/static-page"
+    )
 
 
 def test_on_load_redirect_dynamic(frontend_path_app: AppHarness, page: Page):
@@ -392,6 +466,10 @@ def test_on_load_redirect_dynamic(frontend_path_app: AppHarness, page: Page):
     base = _navigate(frontend_path_app, page, "/bouncer-dynamic")
     expect(page.locator("#page-id")).to_contain_text("dynamic page")
     expect(page).to_have_url(f"{base}/dynamic/99")
+    # the route the redirect reached ran its on_load chain, below frontend_path
+    expect(page.locator("html")).to_have_attribute(
+        "data-reflex-loaded-route", "/dynamic/99"
+    )
 
 
 def test_asset_image_loads(frontend_path_app: AppHarness, page: Page):

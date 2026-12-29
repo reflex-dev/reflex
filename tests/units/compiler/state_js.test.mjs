@@ -46,7 +46,13 @@ async function setup({
   eventUrl = "ws://localhost:8000/_event",
   firstPayload = {},
   reconnectPayload,
-  react = { useCallback() {}, useEffect() {}, useRef() {}, useState() {} },
+  react = {
+    useCallback() {},
+    useEffect() {},
+    useLayoutEffect() {},
+    useRef() {},
+    useState() {},
+  },
 } = {}) {
   const sockets = [];
   const microtasks = [];
@@ -83,6 +89,7 @@ async function setup({
   const document = new EventTarget();
   document.cookie = disabled ? "backend-enabled=false" : "";
   document.visibilityState = hidden ? "hidden" : "visible";
+  document.documentElement = { setAttribute() {}, removeAttribute() {} };
   let dispose;
   const context = vm.createContext({
     console: { ...console, error: (...args) => consoleErrors.push(args) },
@@ -795,6 +802,7 @@ async function mountEventLoop(clientStorage = {}, initialState) {
     react: {
       useCallback: (fn) => fn,
       useEffect: (fn) => effects.push(fn),
+      useLayoutEffect: () => {},
       // The first ref is the socket; hand it a connected stand-in.
       useRef: (initial) => ({ current: refs++ === 0 ? emitted : initial }),
       useState: (initial) => [initial, () => {}],

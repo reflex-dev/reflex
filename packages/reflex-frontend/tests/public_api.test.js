@@ -62,6 +62,7 @@ const PUBLIC_API = {
     "setClientState",
     "spreadArraysOrObjects",
     "useEventLoop",
+    "usePageRendered",
     "useRegisteredRef",
     "waitForSession",
   ],

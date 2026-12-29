@@ -49,10 +49,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   token, the id of the page load (sent on every connect, so the backend tells
   a reconnect from a reload), the socket warmed up before React mounts, the
   record of sent localStorage values, the in-memory stand-ins used when the
-  browser denies the page localStorage or sessionStorage, and the flag that
+  browser denies the page localStorage or sessionStorage, the flag that
   limits the dev warning about a cross-site session cookie to one per page
-  load. Every mounted event
-  loop and every drain shares them.
+  load, and the newest on_load chain with the `is_hydrated` it last got.
+  Every mounted event loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
@@ -79,6 +79,17 @@ without it appearing in its arguments. What there is, and where it is pinned:
   importing it keeps working. TypeScript takes that assignment as declaring a
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
+- **The loaded route on the root element**: `data-reflex-loaded-route` on
+  `<html>` names the route (path and query, below `frontend_path`) once the
+  newest on_load chain set `is_hydrated` and React rendered the state up to
+  it and the route's page: the root route's component reports the page with
+  `usePageRendered`, as React Router renders it only once the route's module
+  loaded. The page's on_load handlers ran by then, except background ones;
+  events they return or yield can still run after it. The attribute is absent while
+  the page leaves the route (a redirect, a link, pagehide) or a new chain
+  runs, and an app embedded in another page (`MOUNT_TARGET`) does not set it.
+  Browser tests wait for it instead of the load event, which fires before
+  on_load runs.
 - **Component refs**: `useRegisteredRef` creates a ref per instance.
   `getRegisteredRef` caches a read-only handle per id for the life of the module.
   Its `current` getter reads the existing registry each time.
