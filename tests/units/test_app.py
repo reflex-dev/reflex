@@ -6545,7 +6545,9 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 @pytest.mark.parametrize("hydrated_first", [False, True])
 async def test_client_claimed_by_another_worker_gets_its_held_events_run(
-    monkeypatch: pytest.MonkeyPatch, hydrated_first: bool
+    clean_registration_context: RegistrationContext,
+    monkeypatch: pytest.MonkeyPatch,
+    hydrated_first: bool,
 ):
     """An event held for its client's hydrate runs once another worker claimed the client's token.
 
@@ -6556,11 +6558,14 @@ async def test_client_claimed_by_another_worker_gets_its_held_events_run(
     worker it moved to.
 
     Args:
+        clean_registration_context: Keeps other tests' states, some of which
+            cannot be saved to redis, out of the workers' state tree.
         monkeypatch: The pytest monkeypatch fixture.
         hydrated_first: Whether the client hydrates on the other worker before
             this one learns of the claim.
     """
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
+    clean_registration_context.register_base_state(OnLoadInternalState)
 
     class ClaimedState(State):
         stored: str = LocalStorage("default")
