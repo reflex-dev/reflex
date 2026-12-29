@@ -1,0 +1,1 @@
+Multiplying an integer or boolean `NumberVar` with a `str` or `StringVar` (such as `State.count * "a"`, `"a" * State.count`, or `State.count * State.text`) now repeats the string instead of raising `VarTypeError`.

@@ -39,7 +39,7 @@ NUMBER_T = TypeVarExt(
 )
 
 if TYPE_CHECKING:
-    from .sequence import ArrayVar
+    from .sequence import ArrayVar, StringVar
     from .set import SetVar
 
 
@@ -136,22 +136,30 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
     @overload
     def __mul__(self, other: list | tuple | set | ArrayVar | SetVar) -> ArrayVar: ...
 
+    @overload
+    def __mul__(self, other: str | StringVar[Any]) -> StringVar: ...
+
     def __mul__(self, other: Any):
-        """Multiply two numbers.
+        """Multiply two numbers, or repeat a sequence or string.
 
         Args:
-            other: The other number.
+            other: The other number, sequence, or string.
 
         Returns:
-            The number multiplication operation.
+            The multiplication or repetition operation.
         """
-        from .sequence import ArrayVar, LiteralArrayVar
+        from .sequence import ArrayVar, LiteralArrayVar, LiteralStringVar, StringVar
         from .set import SetVar
 
         if isinstance(other, (list, tuple, ArrayVar, SetVar)):
             if isinstance(other, (ArrayVar, SetVar)):
                 return other * self
             return LiteralArrayVar.create(other) * self
+
+        if isinstance(other, (str, StringVar)):
+            if isinstance(other, StringVar):
+                return other.__rmul__(self)
+            return LiteralStringVar.create(other).__rmul__(self)
 
         if not isinstance(other, NUMBER_TYPES):
             raise_unsupported_operand_types("*", (type(self), type(other)))
@@ -164,22 +172,30 @@ class NumberVar(Var[NUMBER_T], python_types=(int, float, decimal.Decimal)):
     @overload
     def __rmul__(self, other: list | tuple | set | ArrayVar | SetVar) -> ArrayVar: ...
 
+    @overload
+    def __rmul__(self, other: str | StringVar[Any]) -> StringVar: ...
+
     def __rmul__(self, other: Any):
-        """Multiply two numbers.
+        """Multiply two numbers, or repeat a sequence or string.
 
         Args:
-            other: The other number.
+            other: The other number, sequence, or string.
 
         Returns:
-            The number multiplication operation.
+            The multiplication or repetition operation.
         """
-        from .sequence import ArrayVar, LiteralArrayVar
+        from .sequence import ArrayVar, LiteralArrayVar, LiteralStringVar, StringVar
         from .set import SetVar
 
         if isinstance(other, (list, tuple, ArrayVar, SetVar)):
             if isinstance(other, (ArrayVar, SetVar)):
                 return other * self
             return LiteralArrayVar.create(other) * self
+
+        if isinstance(other, (str, StringVar)):
+            if isinstance(other, StringVar):
+                return other * self
+            return LiteralStringVar.create(other) * self
 
         if not isinstance(other, NUMBER_TYPES):
             raise_unsupported_operand_types("*", (type(other), type(self)))
