@@ -548,7 +548,9 @@ def test_partition_pages_detects_changed_source(tmp_path):
         },
     )
     assert invalidation.partition_pages(pages, m, _validator(m), None) == []
-    y.write_text("Y = 2\n")
+    # Another size: a write in the clock tick of the recorded one keeps its
+    # mtime and ctime, and an equal stat key is trusted without hashing.
+    y.write_text("Y = 22\n")
     miss = invalidation.partition_pages(pages, m, _validator(m), None)
     assert {p.route for p in miss} == {"/b"}
     # With the watcher's changed set, pages depending on none of the changed

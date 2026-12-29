@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from reflex_base import constants
 
 from reflex.compiler import compiler, disk_cache, publication
 from reflex.compiler import rebuild as incremental
@@ -22,7 +23,13 @@ def test_modifier_removal_restores_reused_source(tmp_path, monkeypatch):
         )
         == {}
     )
-    assert outputs == {page: "old", fresh: "new"}
+    assert outputs == {
+        page: "old",
+        fresh: "new",
+        tmp_path / constants.Dirs.POSTCSS_JS: (
+            constants.Templates.Dirs.WEB_TEMPLATE / constants.Dirs.POSTCSS_JS
+        ).read_text(encoding="utf-8"),
+    }
 
 
 @pytest.mark.parametrize("change", ["delete", "replace", "edit"])
