@@ -59,6 +59,17 @@ import {
  * @property {Blob} blob The image.
  * @property {Record<string, unknown> & {text: string, filename: string}} record
  *   What is reported about it.
+ * @property {PagePicture} [page] What the comment's note is painted on when no
+ *   frame was taken that shows it. An earlier version's recordings have none.
+ */
+
+/**
+ * The page as it was when a comment's box was drawn or moved.
+ * @typedef {object} PagePicture
+ * @property {Blob} blob
+ * @property {number} timeMs When it was taken, from the start of the recording.
+ * @property {{x: number, y: number, width: number, height: number} | null} box
+ *   Where the comment's box is in the picture, unless that is not known.
  */
 
 /**
@@ -79,7 +90,9 @@ import {
  * @property {string} placed The transform last written, to skip identical writes.
  * @property {string} placement Whether the note belongs above or below the box.
  * @property {Frame | null} frame The latest frame captured for the comment.
- * @property {string | null} capturedText The text when the frame was captured.
+ * @property {Frame | null} keptFrame The frame last given to the browser to keep.
+ * @property {string | null} capturedText The text when the user last finished
+ *   the note.
  * @property {Promise<void>} capturing Settles once the latest capture is encoded.
  */
 
@@ -219,10 +232,18 @@ const FRAME_MAX_WIDTH = 1280;
 const FRAME_TYPES = ["image/webp", "image/jpeg"];
 const FRAME_QUALITY = 0.75;
 const FRAME_EXTENSIONS = { "image/webp": "webp", "image/jpeg": "jpg" };
+// The page's picture is encoded while the user waits, which JPEG does fastest.
+const PAGE_TYPE = "image/jpeg";
 // A frame is taken from the first video frame after FRAME_SETTLE_MS, or at
 // FRAME_WAIT_MS when the tab delivers none.
 const FRAME_SETTLE_MS = 100;
 const FRAME_WAIT_MS = 300;
+// How a note is painted on its page's picture, in the picture's pixels.
+const NOTE_COLORS = { box: "#0088ff", card: "#1c1c1e", text: "#ffffff" };
+const NOTE_FONT = "16px system-ui, sans-serif";
+const NOTE_LINE_HEIGHT = 22;
+const NOTE_WIDTH = 264;
+const NOTE_PADDING = 12;
 
 // The tab's sessionStorage names the recording it is making, which IndexedDB
 // holds: both outlive a reload, and the name is the tab's own.
@@ -611,17 +632,8 @@ export async function sendFeedback() {
 async function stopRecording(s) {
   s.stopping = true;
   clearTimeout(s.limitTimer);
-  for (const comment of s.comments) {
-    // A note still being edited has not had its frame taken, nor has one a
-    // reload cut short: on another page, a frame would not show it.
-    if (
-      s.capture &&
-      s.pausedAt === null &&
-      comment.url === location.href &&
-      comment.text !== comment.capturedText
-    )
-      captureFrame(s, comment);
-  }
+  // A note may still be being written.
+  for (const comment of s.comments) finishNote(s, comment);
   publish({
     status: "finishing",
     drawing: false,
@@ -631,6 +643,9 @@ async function stopRecording(s) {
   });
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
+  await Promise.all(
+    s.comments.map((comment) => paintNote(comment, comment.text)),
+  );
   void save(s);
 }
 
@@ -831,7 +846,10 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
       // Not in the page, so the comment finds its anchor by its selector.
       anchor: document.createElement("div"),
       frame,
-      capturedText: frame?.record.text ?? null,
+      keptFrame: frame,
+      // The reload ended the note's editing. A frame taken now would not show
+      // it, so it is painted on the page's picture instead, if there is one.
+      capturedText: frame?.page ? comment.text : (frame?.record.text ?? null),
     });
   }
   session = s;
@@ -1312,6 +1330,7 @@ const newComment = {
   placed: "",
   placement: "",
   frame: null,
+  keptFrame: null,
   capturedText: null,
   capturing: Promise.resolve(),
 };
@@ -1361,7 +1380,8 @@ function addComment(s, rect) {
   const id = s.nextId++;
   const url = location.href;
   const { record, ...position } = commentPosition(rect);
-  s.comments.push({
+  /** @type {Comment} */
+  const comment = {
     ...newComment,
     ...position,
     drawn: true,
@@ -1369,7 +1389,9 @@ function addComment(s, rect) {
     url,
     size: { width: rect.width, height: rect.height },
     record: { id, time_ms: elapsed(s), url, ...record },
-  });
+  };
+  s.comments.push(comment);
+  picturePage(s, comment, rect);
   publish({ comments: shownComments(s) });
   void save(s);
 }
@@ -1406,12 +1428,25 @@ export function editFeedbackComment(id, text) {
  */
 function finishComment(id) {
   const found = editable(id);
+  if (found) finishNote(found.s, found.comment);
+}
+
+/**
+ * Take a comment's frame, if its note changed since the last one.
+ * @param {Session} s
+ * @param {Comment} comment
+ */
+function finishNote(s, comment) {
   if (
-    found &&
-    found.s.pausedAt === null &&
-    found.comment.text !== found.comment.capturedText
+    !s.capture ||
+    s.pausedAt !== null ||
+    comment.text === comment.capturedText
   )
-    captureFrame(found.s, found.comment);
+    return;
+  if (comment.url === location.href) captureFrame(s, comment);
+  // Another page does not show the note: it is painted on its own page's
+  // picture, even if the user returns there.
+  else comment.capturedText = comment.text;
 }
 
 /**
@@ -1438,14 +1473,12 @@ export function moveFeedbackComment(id, dx, dy) {
   if (!found?.comment.el || state.paused) return;
   const { s, comment } = found;
   const box = comment.el.getBoundingClientRect();
-  const { record, ...position } = commentPosition({
-    left: box.left + dx,
-    top: box.top + dy,
-    ...comment.size,
-  });
+  const rect = { left: box.left + dx, top: box.top + dy, ...comment.size };
+  const { record, ...position } = commentPosition(rect);
   Object.assign(comment, position);
   Object.assign(comment.record, record);
   placeAll([comment]);
+  picturePage(s, comment, rect);
   captureFrame(s, comment);
   void save(s);
 }
@@ -1459,47 +1492,192 @@ export function moveFeedbackComment(id, dx, dy) {
  * @param {Comment} comment
  */
 function captureFrame(s, comment) {
-  const capture = /** @type {Capture} */ (s.capture);
-  const { preview } = capture;
+  const { preview } = /** @type {Capture} */ (s.capture);
+  // A recording an earlier version kept has no picture of the page.
+  if (!comment.frame?.page && comment.el)
+    picturePage(s, comment, comment.el.getBoundingClientRect());
+  const page = comment.frame?.page;
   const { pausedMs } = s;
   const { text } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
   comment.capturedText = text;
-  // The stream's frame now, kept for when the page changes before it catches
-  // up: leaving the note by following a link navigates during the wait.
-  const early = drawFrame(preview);
   const settled = streamCaughtUp(preview);
   // Chained, so an earlier capture that finishes later cannot win.
   comment.capturing = comment.capturing.then(async () => {
     await settled;
+    // Leaving the note by following a link changes the page during the wait.
     const canvas =
       location.href === url && s.pausedAt === null && s.pausedMs === pausedMs
-        ? (drawFrame(preview) ?? early)
-        : early;
+        ? drawFrame(preview)
+        : null;
     const image = canvas && (await encodeFrame(canvas));
-    if (!image) {
-      void save(s);
-      return;
-    }
-    const { blob, width, height } = image;
-    /** @type {Frame} */
-    const frame = {
-      blob,
-      record: {
-        time_ms: timeMs,
-        text,
-        width,
-        height,
-        mime_type: blob.type,
-        size: blob.size,
-        filename: `comment-${comment.id}.${FRAME_EXTENSIONS[blob.type]}`,
-      },
-    };
-    comment.frame = frame;
-    // With its record, so the two are kept or lost together.
-    void save(s, (stores) => stores[FRAMES].put(frame, [s.id, comment.id]));
+    // The user moved the box meanwhile, and the next capture shows where to.
+    if (comment.frame?.page !== page) return;
+    if (image) comment.frame = frameOf(comment.id, image, timeMs, text, page);
+    else await paintNote(comment, text);
+    void save(s);
   });
+}
+
+/**
+ * Take a picture of the page as a comment's frame, until one shows its note.
+ *
+ * Saving the session keeps the two together, so the picture is encoded here
+ * rather than in the background: however soon the page reloads, a comment that
+ * was kept has a picture for its note to be painted on.
+ * @param {Session} s
+ * @param {Comment} comment
+ * @param {{left: number, top: number, width: number, height: number}} rect
+ *   The comment's box in viewport coordinates.
+ */
+function picturePage(s, comment, rect) {
+  const { display, preview } = /** @type {Capture} */ (s.capture);
+  const canvas = drawFrame(preview);
+  if (!canvas) {
+    // The tab was only just shared, and its first frame is still to come.
+    preview.addEventListener(
+      "loadeddata",
+      () => {
+        if (!s.capture || comment.frame || comment.url !== location.href)
+          return;
+        picturePage(s, comment, rect);
+        void save(s);
+      },
+      { once: true },
+    );
+    return;
+  }
+  const { width, height } = canvas;
+  const [, encoded] = canvas.toDataURL(PAGE_TYPE, FRAME_QUALITY).split(",");
+  const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+  const blob = new Blob([bytes], { type: PAGE_TYPE });
+  const timeMs = elapsed(s);
+  const scale = width / window.innerWidth;
+  // A window or screen, which some browsers share instead of the tab, shows
+  // the page at a place that is not known.
+  const isTab =
+    display.getVideoTracks()[0].getSettings().displaySurface === "browser";
+  const box = isTab
+    ? {
+        x: rect.left * scale,
+        y: rect.top * scale,
+        width: rect.width * scale,
+        height: rect.height * scale,
+      }
+    : null;
+  const page = { blob, timeMs, box };
+  comment.frame = frameOf(
+    comment.id,
+    { blob, width, height },
+    timeMs,
+    "",
+    page,
+  );
+}
+
+/**
+ * Paint a comment's box and note on its page's picture, as its frame, unless
+ * its frame shows the note already.
+ * @param {Comment} comment
+ * @param {string} text The note.
+ */
+async function paintNote(comment, text) {
+  const { frame } = comment;
+  if (!frame?.page || frame.record.text === text) return;
+  const { blob, timeMs, box } = frame.page;
+  try {
+    const picture = await createImageBitmap(blob);
+    const { width, height } = picture;
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width, height });
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(picture, 0, 0);
+    if (box) {
+      context.strokeStyle = NOTE_COLORS.box;
+      context.lineWidth = 2;
+      context.strokeRect(box.x, box.y, box.width, box.height);
+    }
+    context.font = NOTE_FONT;
+    context.textBaseline = "middle";
+    const cardWidth = Math.min(NOTE_WIDTH, width);
+    const lines = wrapLines(context, text, cardWidth - 2 * NOTE_PADDING).slice(
+      0,
+      Math.floor((height - 2 * NOTE_PADDING) / NOTE_LINE_HEIGHT),
+    );
+    const cardHeight = lines.length * NOTE_LINE_HEIGHT + 2 * NOTE_PADDING;
+    // Below the box, or above it where there is no room.
+    const over = (box ? box.y : height) - NOTE_PADDING - cardHeight;
+    const under = box ? box.y + box.height + NOTE_PADDING : height;
+    const left = Math.max(0, Math.min(box?.x ?? 0, width - cardWidth));
+    const top = under + cardHeight <= height ? under : Math.max(0, over);
+    context.fillStyle = NOTE_COLORS.card;
+    context.fillRect(left, top, cardWidth, cardHeight);
+    context.fillStyle = NOTE_COLORS.text;
+    let middle = top + NOTE_PADDING + NOTE_LINE_HEIGHT / 2;
+    for (const line of lines) {
+      context.fillText(line, left + NOTE_PADDING, middle);
+      middle += NOTE_LINE_HEIGHT;
+    }
+    const image = await encodeFrame(canvas);
+    // Moving the box meanwhile replaced the picture.
+    if (image && comment.frame === frame)
+      comment.frame = frameOf(comment.id, image, timeMs, text, frame.page);
+  } catch (err) {
+    // The recording is still worth sending.
+    console.warn("A feedback note could not be painted on its page:", err);
+  }
+}
+
+/**
+ * Break a note into lines, at a space where there is one.
+ * @param {CanvasRenderingContext2D} context Measures the text in its font.
+ * @param {string} text
+ * @param {number} width The widest a line may be.
+ * @returns {string[]}
+ */
+function wrapLines(context, text, width) {
+  /** @type {string[]} */
+  const lines = [];
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    for (const char of paragraph) {
+      if (line && context.measureText(line + char).width > width) {
+        const end = line.lastIndexOf(" ") + 1 || line.length;
+        lines.push(line.slice(0, end));
+        line = line.slice(end);
+      }
+      line += char;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * @param {number} id The comment's id.
+ * @param {{blob: Blob, width: number, height: number}} image
+ * @param {number} timeMs When the image was taken, from the start of the
+ *   recording.
+ * @param {string} text The note the image shows.
+ * @param {PagePicture} [page]
+ * @returns {Frame} The image as the comment's frame.
+ */
+function frameOf(id, { blob, width, height }, timeMs, text, page) {
+  return {
+    blob,
+    record: {
+      time_ms: timeMs,
+      text,
+      width,
+      height,
+      mime_type: blob.type,
+      size: blob.size,
+      filename: `comment-${id}.${FRAME_EXTENSIONS[blob.type]}`,
+    },
+    page,
+  };
 }
 
 /**
@@ -1930,7 +2108,8 @@ function keysOf(id) {
 }
 
 /**
- * Keep a session's state, while it is the tab's and not yet sent.
+ * Keep a session's state, while it is the tab's and not yet sent. A comment's
+ * new frame is kept in the same transaction, so a kept comment always has one.
  * @param {Session} s
  * @param {(stores: Record<string, IDBObjectStore>) => void} [put] Keeps more
  *   in the same transaction, so it is kept only with the state.
@@ -1964,10 +2143,23 @@ async function save(s, put) {
         : (comment.el?.dataset.saved ?? comment.text),
     })),
   };
-  return transact("readwrite", (stores) => {
+  // Until a transaction with a frame is done, the next ones have it too: they
+  // may complete without that one.
+  const unkept = s.comments.filter(
+    ({ frame, keptFrame }) => frame !== keptFrame,
+  );
+  const frames = unkept.map(({ id, frame }) => ({ id, frame }));
+  const kept = await transact("readwrite", (stores) => {
     stores[RECORDINGS].put({ id: s.id, updatedAt: Date.now(), state });
+    for (const { id, frame } of frames) stores[FRAMES].put(frame, [s.id, id]);
     put?.(stores);
   });
+  if (!frames.length) return kept;
+  unkept.forEach((comment, i) => {
+    comment.keptFrame = frames[i].frame;
+  });
+  // Storage too full for the images may still have room for the rest.
+  return kept || save(s, put);
 }
 
 /**
