@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import collections
 import datetime
+import decimal
+import enum
 import os
 import re
 from collections.abc import AsyncIterator
@@ -16,7 +18,13 @@ import pytest
 import pytest_asyncio
 from psycopg.sql import Literal
 from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
     ForeignKey,
+    Numeric,
     String,
     TypeDecorator,
     delete,
@@ -944,3 +952,741 @@ async def test_runs_that_would_share_what_they_load_are_read_by_their_own_steps(
         )
     claimed = await claim(runtime, cls, 2)
     assert [taken.run is not None for taken in claimed] == [handed_over] * 2
+
+
+class ClaimRateBucket(Base):
+    """Rate bucket table local to this module, avoiding the global RateBucket check."""
+
+    __tablename__ = "wf_claim_rate_bucket"
+
+    key: Mapped[str] = mapped_column(String(model.BUCKET_KEY_LENGTH), primary_key=True)
+    tokens: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RateLimited(Base, Workflow):
+    """A workflow limited by rate per customer."""
+
+    __tablename__ = "wf_claim_rate_limited"
+    __workflow_limit__ = Limit(by="customer", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class CappedAndRated(Base, Workflow):
+    """A workflow limited by both concurrency and rate per customer."""
+
+    __tablename__ = "wf_claim_capped_and_rated"
+    __workflow_limit__ = Limit(
+        by="customer", at_most=1, rate=1, per=datetime.timedelta(hours=1)
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_rate_limited_group_out_of_quota_does_not_hide_another_group(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    long_customer = "x" * 300
+    hex_customer = "a" * 64
+    exhausted = [
+        *[f"exhausted-{i}" for i in range(claim_module.GROUPS_PER_PASS)],
+        long_customer,
+        hex_customer,
+    ]
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(RateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for offset, customer in enumerate(exhausted):
+            await session.execute(
+                insert(RateLimited).values(
+                    customer=customer,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=20 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(RateLimited, customer),
+                    tokens=0.0,
+                    updated_at=now,
+                )
+            )
+        await session.execute(
+            insert(RateLimited).values(
+                customer="fresh",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=2),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(RateLimited).values(
+                customer="refilled",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(RateLimited, "refilled"),
+                tokens=0.0,
+                updated_at=now - datetime.timedelta(hours=2),
+            )
+        )
+
+    spec = RateLimited.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        RateLimited,
+        spec,
+        RateLimited.customer,
+        2 * claim_module.GROUPS_PER_PASS,
+        None,
+    )
+    assert eligible == ["fresh", "refilled"]
+
+    claimed = await claim(runtime, RateLimited, 2)
+    async with runtime.session_factory() as session:
+        customers = list(
+            (
+                await session.execute(
+                    select(RateLimited.customer)
+                    .where(RateLimited.id.in_([taken.pk[0] for taken in claimed]))
+                    .order_by(RateLimited.wake_at)
+                )
+            ).scalars()
+        )
+    assert customers == ["fresh", "refilled"]
+
+
+async def test_waiting_groups_applies_both_at_most_and_rate_limits(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(CappedAndRated))
+        await session.execute(delete(ClaimRateBucket))
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="at-cap",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=10),
+                claimed_until=now + datetime.timedelta(minutes=5),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="at-cap",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=9),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="out-of-quota",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=8),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(CappedAndRated, "out-of-quota"),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+        await session.execute(
+            insert(CappedAndRated).values(
+                customer="ready",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+    spec = CappedAndRated.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime, CappedAndRated, spec, CappedAndRated.customer, 10, None
+    )
+    assert eligible == ["ready"]
+
+
+async def test_workflow_without_rate_limit_ignores_empty_rate_bucket(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Capped))
+        await session.execute(delete(ClaimRateBucket))
+        await session.execute(
+            insert(Capped).values(
+                customer="capped-only",
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(Capped, "capped-only"),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+
+    spec = Capped.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime, Capped, spec, Capped.customer, 10, None
+    )
+    assert eligible == ["capped-only"]
+
+
+class FlaggedRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Boolean column."""
+
+    __tablename__ = "wf_claim_flagged_rate_limited"
+    __workflow_limit__ = Limit(
+        by="is_priority", rate=1, per=datetime.timedelta(hours=1)
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    is_priority: Mapped[bool | None] = mapped_column(Boolean, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_boolean_rate_limited_group_out_of_quota_is_skipped(runtime, monkeypatch):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(FlaggedRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for flag, minutes_ago, tokens in (
+            (True, 10, 0.0),
+            (None, 5, 0.0),
+            (False, 1, 1.0),
+        ):
+            await session.execute(
+                insert(FlaggedRateLimited).values(
+                    is_priority=flag,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=minutes_ago),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(FlaggedRateLimited, flag),
+                    tokens=tokens,
+                    updated_at=now,
+                )
+            )
+
+    spec = FlaggedRateLimited.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        FlaggedRateLimited,
+        spec,
+        FlaggedRateLimited.is_priority,
+        10,
+        None,
+    )
+    assert eligible == [False]
+
+
+class Color(enum.Enum):
+    """Sample non-str enum whose Python ``str()`` differs from its SQL label."""
+
+    m0 = "m0"
+    m1 = "m1"
+    m2 = "m2"
+    m3 = "m3"
+    ready = "ready"
+
+
+class Tag:
+    """Unhashable wrapper whose ``str()`` differs from its stored SQL value."""
+
+    def __init__(self, code: str) -> None:
+        """Store the raw tag code.
+
+        Args:
+            code: Raw code persisted in the database.
+        """
+        self.code = code
+
+    def __str__(self) -> str:
+        """Return a prefixed representation distinct from the SQL text.
+
+        Returns:
+            Prefixed tag string.
+        """
+        return f"tag:{self.code}"
+
+    def __eq__(self, other: object) -> bool:
+        """Compare tags by code.
+
+        Args:
+            other: Object to compare against.
+
+        Returns:
+            Whether ``other`` is a ``Tag`` with the same code.
+        """
+        return isinstance(other, Tag) and self.code == other.code
+
+    def __repr__(self) -> str:
+        """Return a debug representation.
+
+        Returns:
+            Debug string for the tag.
+        """
+        return f"Tag({self.code!r})"
+
+
+class TagColumn(TypeDecorator[Tag]):
+    """Store :class:`Tag` values as their raw code string."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value: Tag | None, dialect) -> str | None:
+        """Convert a :class:`Tag` to its stored string.
+
+        Args:
+            value: Tag to store, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Raw code string, or None.
+        """
+        return value.code if value is not None else None
+
+    def process_result_value(self, value: str | None, dialect) -> Tag | None:
+        """Wrap a stored string back into a :class:`Tag`.
+
+        Args:
+            value: Raw code read from the database, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Wrapped tag, or None.
+        """
+        return Tag(value) if value is not None else None
+
+
+class TimestampRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable timezone-aware DateTime column."""
+
+    __tablename__ = "wf_claim_timestamp_rate_limited"
+    __workflow_limit__ = Limit(by="slot", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot: Mapped[datetime.datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class FloatRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Float column."""
+
+    __tablename__ = "wf_claim_float_rate_limited"
+    __workflow_limit__ = Limit(by="score", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    score: Mapped[float | None] = mapped_column(Float, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class ColoredRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Enum column."""
+
+    __tablename__ = "wf_claim_colored_rate_limited"
+    __workflow_limit__ = Limit(by="color", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    color: Mapped[Color | None] = mapped_column(
+        Enum(Color, name="wf_claim_color"), index=True
+    )
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class TaggedRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable custom TypeDecorator column."""
+
+    __tablename__ = "wf_claim_tagged_rate_limited"
+    __workflow_limit__ = Limit(by="tag", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag: Mapped[Tag | None] = mapped_column(TagColumn, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class DecimalRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Numeric column."""
+
+    __tablename__ = "wf_claim_decimal_rate_limited"
+    __workflow_limit__ = Limit(by="amount", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    amount: Mapped[decimal.Decimal | None] = mapped_column(Numeric, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class DateRateLimited(Base, Workflow):
+    """A workflow rate-limited by a nullable Date column."""
+
+    __tablename__ = "wf_claim_date_rate_limited"
+    __workflow_limit__ = Limit(by="day", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[datetime.date | None] = mapped_column(Date, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize(
+    ("cls", "column_name", "exhausted", "ready"),
+    [
+        pytest.param(
+            TimestampRateLimited,
+            "slot",
+            [
+                datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
+                datetime.datetime(2026, 1, 2, 3, 4, 5, 100000, tzinfo=datetime.UTC),
+                datetime.datetime(2026, 1, 2, 3, 4, 6, tzinfo=datetime.UTC),
+                datetime.datetime(2026, 1, 2, 3, 4, 7, tzinfo=datetime.UTC),
+                None,
+            ],
+            datetime.datetime(2026, 1, 2, 3, 5, 0, tzinfo=datetime.UTC),
+            id="datetime",
+        ),
+        pytest.param(
+            FloatRateLimited,
+            "score",
+            [0.0, 1.0, 1e15, float("nan"), None],
+            2.0,
+            id="float",
+        ),
+        pytest.param(
+            ColoredRateLimited,
+            "color",
+            [Color.m0, Color.m1, Color.m2, Color.m3, None],
+            Color.ready,
+            id="enum",
+        ),
+        pytest.param(
+            TaggedRateLimited,
+            "tag",
+            [Tag("g0"), Tag("g1"), Tag("g2"), Tag("g3"), None],
+            Tag("ready"),
+            id="type-decorator",
+        ),
+        pytest.param(
+            DecimalRateLimited,
+            "amount",
+            [
+                decimal.Decimal("1.20"),
+                decimal.Decimal("0.0000001"),
+                decimal.Decimal(0),
+                decimal.Decimal("NaN"),
+                None,
+            ],
+            decimal.Decimal("2.50"),
+            id="decimal",
+        ),
+        pytest.param(
+            DateRateLimited,
+            "day",
+            [
+                datetime.date(2026, 1, 1),
+                datetime.date(2026, 1, 2),
+                datetime.date(2026, 1, 3),
+                datetime.date(2026, 1, 4),
+                None,
+            ],
+            datetime.date(2026, 1, 5),
+            id="date",
+        ),
+    ],
+)
+async def test_typed_rate_limited_groups_out_of_quota_are_skipped(
+    runtime, monkeypatch, cls, column_name, exhausted, ready
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    column = getattr(cls, column_name)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(cls))
+        await session.execute(delete(ClaimRateBucket))
+        for offset, value in enumerate(exhausted):
+            await session.execute(
+                insert(cls).values(**{
+                    column_name: value,
+                    "next_step": "work",
+                    "wake_at": now - datetime.timedelta(minutes=20 - offset),
+                    "attempts": 0,
+                    "wf_version": 0,
+                })
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(cls, value),
+                    tokens=0.0,
+                    updated_at=now,
+                )
+            )
+        await session.execute(
+            insert(cls).values(**{
+                column_name: ready,
+                "next_step": "work",
+                "wake_at": now - datetime.timedelta(minutes=1),
+                "attempts": 0,
+                "wf_version": 0,
+            })
+        )
+
+    spec = cls.__workflow_limit__
+    assert spec is not None
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        cls,
+        spec,
+        column,
+        claim_module.GROUPS_PER_PASS,
+        None,
+    )
+    assert eligible == [ready]
+
+    claimed = await claim(runtime, cls, 1)
+    assert len(claimed) == 1
+    async with runtime.session_factory() as session:
+        values = list(
+            (
+                await session.execute(select(column).where(cls.id == claimed[0].pk[0]))
+            ).scalars()
+        )
+    assert values == [ready]
+
+
+class FoldedTagColumn(TypeDecorator[Tag]):
+    """Store raw strings that collapse to one :class:`Tag` when read back."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value: Tag | str | None, dialect) -> str | None:
+        """Persist raw strings or :class:`Tag` codes directly.
+
+        Args:
+            value: Raw string, tag, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Raw code string, or None.
+        """
+        if value is None:
+            return None
+        return value.code if isinstance(value, Tag) else value
+
+    def process_result_value(self, value: str | None, dialect) -> Tag | None:
+        """Collapse any ``dup*`` string onto ``Tag("dup")``.
+
+        Args:
+            value: Raw code read from the database, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Folded tag, or None.
+        """
+        if value is None:
+            return None
+        return Tag("dup") if value.startswith("dup") else Tag(value)
+
+
+class FoldedTagRateLimited(Base, Workflow):
+    """A workflow whose TypeDecorator can map distinct DB values to one bucket."""
+
+    __tablename__ = "wf_claim_folded_tag_rate_limited"
+    __workflow_limit__ = Limit(by="tag", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag: Mapped[Tag | None] = mapped_column(FoldedTagColumn, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_pick_eligible_groups_expands_past_colliding_keys_and_handles_all_exhausted(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(FoldedTagRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        # Four distinct DB strings fold to the same exhausted Tag("dup") bucket
+        # key, so initial page = most (2) + len(exhausted) (1) = 3 is too small
+        # and _pick_eligible_groups must expand its limit window to reach ready rows.
+        for raw in ("dup1", "dup2", "dup3", "dup4"):
+            await session.execute(
+                insert(FoldedTagRateLimited).values(
+                    tag=raw,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=10),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(FoldedTagRateLimited, Tag("dup")),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+
+    spec = FoldedTagRateLimited.__workflow_limit__
+    assert spec is not None
+    # All waiting groups exhausted returns an empty list cleanly.
+    assert (
+        await claim_module.waiting_groups(
+            runtime,
+            FoldedTagRateLimited,
+            spec,
+            FoldedTagRateLimited.tag,
+            2,
+            None,
+        )
+        == []
+    )
+
+    async with runtime.session_factory() as session, session.begin():
+        for offset, raw in enumerate(("r1", "r2")):
+            await session.execute(
+                insert(FoldedTagRateLimited).values(
+                    tag=raw,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=5 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        FoldedTagRateLimited,
+        spec,
+        FoldedTagRateLimited.tag,
+        2,
+        None,
+    )
+    assert eligible == [Tag("r1"), Tag("r2")]
+
+
+async def test_typed_rate_limited_groups_work_through_driver_store(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    exhausted = [Tag("g0"), Tag("g1"), Tag("g2"), Tag("g3"), None]
+    ready = Tag("ready")
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(TaggedRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for offset, value in enumerate(exhausted):
+            await session.execute(
+                insert(TaggedRateLimited).values(
+                    tag=value,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=20 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(TaggedRateLimited, value),
+                    tokens=0.0,
+                    updated_at=now,
+                )
+            )
+        await session.execute(
+            insert(TaggedRateLimited).values(
+                tag=ready,
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+    database = PsycopgDatabase(URL)
+    try:
+        driver_runtime = Runtime(database, asyncio.Event(), runtime.lease)
+        spec = TaggedRateLimited.__workflow_limit__
+        assert spec is not None
+        eligible = await claim_module.waiting_groups(
+            driver_runtime,
+            TaggedRateLimited,
+            spec,
+            TaggedRateLimited.tag,
+            claim_module.GROUPS_PER_PASS,
+            None,
+        )
+        assert eligible == [ready]
+    finally:
+        await database.close()
