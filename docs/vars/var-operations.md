@@ -196,6 +196,8 @@ All of the comparison operators are used as expected in python. These include `=
 
 There are operators to add two vars `+`, subtract two vars `-`, multiply two vars `*` and raise a var to a power `pow()`.
 
+Python's built-in `max()` and `min()` raise an error on vars, because they compare their arguments while the page is compiled. Use `MATH_MAX` and `MATH_MIN` from `reflex.vars.function` instead, for example `MATH_MAX(CompState.number_1, CompState.number_2, 0)`.
+
 ```python demo exec
 import random
 

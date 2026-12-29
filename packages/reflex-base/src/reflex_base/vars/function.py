@@ -598,6 +598,12 @@ ENCODE_URI_COMPONENT = FunctionStringVar.create(
 ARRAY_ISARRAY = FunctionStringVar.create(
     "Array.isArray", _var_type=ReflexCallable[[Any], bool]
 )
+MATH_MAX = FunctionStringVar.create(
+    "Math.max", _var_type=ReflexCallable[..., int | float]
+)
+MATH_MIN = FunctionStringVar.create(
+    "Math.min", _var_type=ReflexCallable[..., int | float]
+)
 PROTOTYPE_TO_STRING = FunctionStringVar.create(
     "((__to_string) => __to_string ? __to_string.toString() : '')",
     _var_type=ReflexCallable[[Any], str],
