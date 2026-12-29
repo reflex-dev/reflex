@@ -435,6 +435,8 @@ class _RedisCluster(RedisCluster):
         within an interval of the previous one's last check waits out the rest.
         """
         loop = asyncio.get_running_loop()
+        # A connection that was busy in an earlier watch may run another query by now.
+        self._busy_seed_connections.clear()
         while True:
             await asyncio.sleep(
                 self._primary_checked_at + PRIMARY_CHECK_INTERVAL - loop.time()
