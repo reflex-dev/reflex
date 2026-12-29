@@ -6456,9 +6456,11 @@ async def test_the_run_count_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
 
     monkeypatch.setattr(runner, "RESAMPLE_AFTER", datetime.timedelta(milliseconds=100))
     # Sleeps for a minute once idle: a gauge sampled only once per that would
-    # still read the burst mid-way when the wait below gives up.
+    # still read the burst mid-way when the wait below gives up. A runtime of
+    # its own, since the module's worker clears the wakes of the current one:
+    # losing the last step's leaves this worker asleep.
     worker = runner.Runner(
-        runtime.current(),
+        runtime.Runtime(runtime.current().database, asyncio.Event(), LEASE),
         [Counted],
         max_concurrency=4,
         poll_interval=datetime.timedelta(milliseconds=100),
