@@ -7,12 +7,15 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import timedelta
 from typing import Any, TypedDict, cast
 
 from redis import ResponseError
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ReadOnlyError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -312,6 +315,12 @@ class StateManagerRedis(StateManager):
     # Wakes a flushing lease's lock renewal when its cached state changes hands.
     _cached_state_handoffs: dict[str, asyncio.Event] = dataclasses.field(
         default_factory=dict, init=False
+    )
+    # Lock IDs whose acquisition failed because redis could not be reached or
+    # written. Their release and deregistration are skipped: they would most
+    # likely fail the same way, often after another round of retries.
+    _unreachable_lock_ids: set[bytes] = dataclasses.field(
+        default_factory=set, init=False
     )
     # This instance's member in the lock waiter sets. It registers the
     # instance as a contender for a lock while it has waiters.
@@ -1021,12 +1030,32 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-        return bool(
-            await acquire(
-                _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+        with self._note_unreachable(lock_id):
+            acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+            return bool(
+                await acquire(
+                    _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+                )
             )
-        )
+
+    @contextlib.contextmanager
+    def _note_unreachable(self, lock_id: bytes) -> Iterator[None]:
+        """Note a lock ID whose acquisition could not reach or write to redis.
+
+        Only wraps calls made while the lock is not held, so skipping its
+        release cannot leave a lock this caller knows it holds.
+
+        Args:
+            lock_id: The ID of the lock being acquired.
+
+        Yields:
+            Nothing.
+        """
+        try:
+            yield
+        except (RedisConnectionError, RedisTimeoutError, ReadOnlyError):
+            self._unreachable_lock_ids.add(lock_id)
+            raise
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.
@@ -1224,13 +1253,18 @@ class StateManagerRedis(StateManager):
 
         try:
             # A waiter cancelled while registering still counted for the others.
-            await self._register_lock_contender(lock_key)
+            with self._note_unreachable(lock_id):
+                await self._register_lock_contender(lock_key)
             yield  # Waiting for redis/oplock to be acquired.
         finally:
             # Waiters that leave while this one awaits count it as staying, so
             # deregister again once they are gone. A cancellation of this
-            # cleanup leaves the registration to expire with its pexpire.
-            while self._n_lock_waiters(lock_key) <= 1:
+            # cleanup, or redis being unreachable, leaves the registration to
+            # expire with its pexpire.
+            while (
+                self._n_lock_waiters(lock_key) <= 1
+                and lock_id not in self._unreachable_lock_ids
+            ):
                 await cast(
                     "Awaitable[int]",
                     self.redis.srem(lock_key + b"_waiters", self._instance_id),
@@ -1341,7 +1375,8 @@ class StateManagerRedis(StateManager):
                     if self._oplock_enabled:
                         # A lease can keep the lock past one expiration, which
                         # would outlast the registration as a contender.
-                        await self._register_lock_contender(lock_key)
+                        with self._note_unreachable(lock_id):
+                            await self._register_lock_contender(lock_key)
                     lock_released_event.set()  # to re-check the lock
             if self._debug_enabled:
                 logger.debug(
@@ -1374,9 +1409,17 @@ class StateManagerRedis(StateManager):
         except OplockFound:
             raise
         except BaseException:
-            # A cancelled acquisition can have set the lock without receiving
-            # the reply; release it rather than leave it until it expires.
-            await self._release_lock(lock_key, lock_id)
+            if lock_id in self._unreachable_lock_ids:
+                # The acquisition could not reach or write to redis, so a
+                # release would most likely fail the same way, often after
+                # another round of retries. A lock taken by an acquire whose
+                # reply was lost expires on its own.
+                self._unreachable_lock_ids.discard(lock_id)
+            else:
+                # A cancelled acquisition can have set the lock without
+                # receiving the reply; release it rather than leave it until
+                # it expires.
+                await self._release_lock(lock_key, lock_id)
             # It may also have taken the wakeup meant for the next waiter.
             self._notify_next_waiter(lock_key)
             raise

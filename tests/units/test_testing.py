@@ -1,6 +1,7 @@
 """Unit tests for the included testing tools."""
 
 import functools
+import os
 import subprocess
 import sys
 import threading
@@ -348,6 +349,42 @@ def harness_mocks(monkeypatch):
         config=fake_config,
         get_and_validate_app=get_and_validate_app,
     )
+
+
+@pytest.mark.parametrize("previous", [None, "outer"])
+@pytest.mark.parametrize("fail_start", [False, True])
+def test_app_harness_restores_flag(
+    tmp_path, harness_mocks, monkeypatch, previous, fail_start
+):
+    """A stopped harness must not affect subsequent ASGI launches.
+
+    Args:
+        tmp_path: Temporary app directory.
+        harness_mocks: Mocked app loader.
+        monkeypatch: Environment and startup overrides.
+        previous: Flag value before entering the harness.
+        fail_start: Whether loading the app fails.
+    """
+    flag = reflex.constants.APP_HARNESS_FLAG
+    if previous is None:
+        monkeypatch.delenv(flag, raising=False)
+    else:
+        monkeypatch.setenv(flag, previous)
+    monkeypatch.setattr(reflex_cli, "_init", lambda **kwargs: None)
+    harness = AppHarness.create(
+        root=tmp_path, app_source="import reflex as rx", app_name="flag_app"
+    )
+    harness.app_module_path.parent.mkdir(parents=True, exist_ok=True)
+    if fail_start:
+        harness_mocks.get_and_validate_app.side_effect = RuntimeError("failed to load")
+        with pytest.raises(RuntimeError, match=r"^failed to load$"):
+            harness.start()
+    else:
+        harness._initialize_app()
+        assert os.environ[flag] == "true"
+        harness.stop()
+    harness.stop()
+    assert os.environ.get(flag) == previous
 
 
 def test_app_harness_initialize_isolates_memo_registries(

@@ -37,7 +37,6 @@ artifacts = ["/src/**/*.pyi"]
 [tool.hatch.build.hooks.reflex-pyi]
 dependencies = [
     "ruff",
-    "reflex",
     "reflex-base",
     "reflex-components-code",
     "reflex-components-core",
@@ -53,6 +52,7 @@ dependencies = [
     "reflex-components-sonner",
     "reflex-hosting-cli",
 ]
+require-runtime-dependencies = true
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning", "hatch-reflex-pyi"]

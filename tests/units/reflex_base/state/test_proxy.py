@@ -8,6 +8,7 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
@@ -2131,6 +2132,49 @@ def test_mutable_proxy_inplace_dict_operations_mark_dirty() -> None:
             "mapping" + FIELD_MARKER: {"a": 1, "b": 2},
         },
     }
+
+
+class RecentFilesState(BaseState):
+    """A test state with a dict whose order is meaningful."""
+
+    recent: OrderedDict[str, int] = OrderedDict(a=1, b=2, c=3)
+
+
+def test_mutable_proxy_move_to_end_marks_dirty() -> None:
+    """Reordering a proxied OrderedDict marks the field dirty and sends the new order."""
+    state = RecentFilesState()
+    state._clean()
+
+    state.recent.move_to_end("a")
+    assert state.dirty_vars == {"recent"}
+    delta = state.get_delta()
+    assert delta == {
+        RecentFilesState.get_full_name(): {
+            "recent" + FIELD_MARKER: OrderedDict(b=2, c=3, a=1),
+        },
+    }
+
+    state._clean()
+    state.recent.move_to_end("a", last=False)
+    assert state.dirty_vars == {"recent"}
+    assert state.recent == OrderedDict(a=1, b=2, c=3)
+
+
+def test_mutable_proxy_move_to_end_raises_without_the_lock(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Reordering without the state's lock leaves the state untouched.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    state = _detached_state(RecentFilesState(), attached_mock_event_context)
+
+    with pytest.raises(ImmutableStateError):
+        state.recent.move_to_end("a")
+
+    assert state.recent == OrderedDict(a=1, b=2, c=3)
+    assert not state.dirty_vars
 
 
 def test_mutable_proxy_inplace_operations_raise_without_the_lock(
