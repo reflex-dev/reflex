@@ -31,6 +31,13 @@ import {
 } from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
+import {
+  EVENT_TOO_LARGE,
+  frameSize,
+  limitEventSize,
+  messageSize,
+} from "$/utils/helpers/message_size";
+import showError from "$/utils/helpers/show_error";
 import throttle from "$/utils/helpers/throttle";
 import { uploadFiles } from "$/utils/helpers/upload";
 
@@ -97,6 +104,21 @@ const cookies = new Cookies();
 // working; a module that binds its own `refs` shadows the global.
 export const refs = {};
 globalThis.refs = refs;
+
+const registeredRefHandles = Object.create(null);
+
+/**
+ * Read a registered ref even if its component mounts later.
+ * @param name The registry key, e.g. "ref_my_id".
+ * @returns The ref object.
+ */
+export const getRegisteredRef = (name) => {
+  return (registeredRefHandles[name] ??= {
+    get current() {
+      return refs[name]?.current ?? null;
+    },
+  });
+};
 
 /**
  * Create a ref and register it in `refs` under the given name.
@@ -422,8 +444,8 @@ export const isBackendDisabled = () => {
  * @param transports The configured transports.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports) =>
-  io(endpoint.href, {
+const createSocket = (endpoint, transports) => {
+  const socket = io(endpoint.href, {
     path: endpoint.pathname,
     transports,
     protocols: [env.REFLEX_VERSION],
@@ -432,20 +454,8 @@ const createSocket = (endpoint, transports) =>
     withCredentials: true,
     reconnection: false,
   });
-
-/**
- * Measure encoded text the way the Engine.IO server limits a frame.
- * @param frame The encoded text.
- * @param transport The transport that carries it.
- * @returns The code points for a websocket text frame, or the UTF-8 bytes for a polling body.
- */
-const frameSize = (frame, transport) => {
-  if (transport !== "websocket") {
-    return new TextEncoder().encode(frame).byteLength;
-  }
-  let size = 0;
-  for (const _ of frame) size++;
-  return size;
+  limitEventSize(socket);
+  return socket;
 };
 
 let warmSocket = null;
@@ -757,73 +767,6 @@ function isBlockedUrl(eventName, string) {
   return false;
 }
 
-// The source text a backend handler sends for an url built on
-// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
-// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
-const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
-const UPLOAD_URL_TOKEN =
-  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
-
-/**
- * Build the url of an uploaded file from the source text a backend handler sent.
- *
- * Parses the concatenation instead of evaluating it, so no payload runs as
- * code. Concatenation is associative, so the parentheses only need to balance.
- * The endpoint must be the first operand and appear once, which keeps the url
- * on the upload origin.
- * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
- *
- * @returns {string | undefined} The upload url, undefined when the source is
- * anything but such a concatenation.
- */
-function uploadUrlFrom(source) {
-  let depth = 0;
-  let afterOperand = false;
-  let hasEndpoint = false;
-  let suffix = "";
-  UPLOAD_URL_TOKEN.lastIndex = 0;
-  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
-    const token = UPLOAD_URL_TOKEN.exec(source);
-    if (!token) {
-      return undefined;
-    }
-    const [, endpoint, literal, punctuation] = token;
-    if (punctuation === ")") {
-      if (!afterOperand || --depth < 0) {
-        return undefined;
-      }
-    } else if (punctuation === "+") {
-      if (!afterOperand) {
-        return undefined;
-      }
-      afterOperand = false;
-    } else if (afterOperand) {
-      return undefined;
-    } else if (punctuation === "(") {
-      depth++;
-    } else if (endpoint) {
-      if (hasEndpoint) {
-        return undefined;
-      }
-      hasEndpoint = afterOperand = true;
-    } else {
-      if (!hasEndpoint) {
-        return undefined;
-      }
-      try {
-        suffix += JSON.parse(literal);
-      } catch {
-        return undefined;
-      }
-      afterOperand = true;
-    }
-  }
-  if (!afterOperand || depth !== 0) {
-    return undefined;
-  }
-  return `${getBackendURL(env.UPLOAD)}${suffix}`;
-}
-
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -1067,6 +1010,39 @@ const checkResultSize = (outcome, socket) => {
 };
 
 /**
+ * Report an event the socket did not send because it is too large.
+ *
+ * The server would drop the transport without a word to either side, and the
+ * event would be lost. It is logged, shown to the user and, unless it is such
+ * a report itself, reported to the backend instead.
+ * @param event The event as it was sent.
+ * @param size The size of its message, as messageSize measures it.
+ * @param unit The unit messageSize measured it in.
+ * @param max The limit the server announced.
+ * @returns The error to fail the send with.
+ */
+const reportEventTooLarge = (event, { size, unit, max }) => {
+  const error = new RangeError(
+    `The event ${event.name} is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+  );
+  console.error(error.message);
+  showError(
+    refs.__toast,
+    "The data is too large to send.",
+    app.isDevMode
+      ? error.message
+      : "Send less data at once, or contact the website administrator.",
+    "event_too_large",
+  );
+  // A report of this error that is itself too large would report itself
+  // again, forever.
+  if (event.name !== `${app.exception_state_name}.handle_frontend_exception`) {
+    window.onerror?.(error.message, null, null, null, error);
+  }
+  return error;
+};
+
+/**
  * Run a script the backend awaits and send its result, or its error, back.
  *
  * The script runs before this returns; its result is awaited and sent after,
@@ -1260,19 +1236,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_download") {
+    const url = event.payload.url;
+    // The backend resolves the upload urls it can; one it sends as source
+    // text depends on a frontend value, and that text is no url to click.
+    if (typeof url === "string" && url.includes("getBackendURL(env.")) {
+      console.error(
+        "Blocked _download of an upload url the backend could not resolve.",
+      );
+      return;
+    }
     const a = document.createElement("a");
     a.hidden = true;
-    let href = event.payload.url;
-    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
-      href = uploadUrlFrom(href);
-      if (href === undefined) {
-        console.error(
-          "Blocked _download of an upload url that is not a string concatenation.",
-        );
-        return;
-      }
-    }
-    a.href = href;
+    a.href = url;
     if (isBlockedUrl(event.name, a.href)) {
       return;
     }
@@ -1399,14 +1374,24 @@ export const applyEvent = async (event, socket, navigate, params) => {
         : event,
       params,
     );
-    recordSentStorageValues(routed_event);
     const stream = event[RESULT_STREAM];
     if (stream !== undefined) {
       routed_event.id = newRequestId();
     }
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(routed_event);
-    socket.emit("event", encodeFormDataArgs(routed_event));
+    const sent_event = encodeFormDataArgs(routed_event);
+    socket.emit("event", sent_event);
+    const tooLarge = sent_event[EVENT_TOO_LARGE];
+    if (tooLarge !== undefined) {
+      delete sent_event[EVENT_TOO_LARGE];
+      const error = reportEventTooLarge(sent_event, tooLarge);
+      window.__reflex_otel?.onEventRejected?.(routed_event, error);
+      stream?.fail(error);
+      return;
+    }
+    // Only values that left are echoed back.
+    recordSentStorageValues(routed_event);
     if (stream !== undefined) {
       // Sent: from here the backend's result records reach the stream by its
       // id. Registered only now (no record can arrive before), so a send that
@@ -1569,7 +1554,10 @@ export const queueEvents = async (
  */
 export const processEvent = async (socket, navigate, params) => {
   // A connected socket can dispatch without inspecting the queued event types.
-  if (!socket?.connected && isStateful()) {
+  if (
+    socket?.waitingForInitialSession ||
+    (!socket?.connected && isStateful())
+  ) {
     return;
   }
 
@@ -1707,16 +1695,21 @@ export const connect = async (
 
   // Get backend URL object from the endpoint.
   const endpoint = getBackendURL(EVENTURL);
+  // The root of the backend the socket reaches, as an http(s) url.
+  const backendRoot = new URL(".", endpoint);
+  backendRoot.protocol = backendRoot.protocol.replace("ws", "http");
   let bootRoute;
 
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
   // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA,
-  // CONNECT_AUTH_TOKEN and CONNECT_AUTH_PAGE; all go along on every
-  // (re)connect, since a reconnect can land on another backend version or
-  // follow a token change. The token rides here rather than in the URL to stay
-  // out of request logs.
+  // CONNECT_AUTH_TOKEN, CONNECT_AUTH_PAGE and CONNECT_AUTH_BACKEND_URL; all go
+  // along on every (re)connect, since a reconnect can land on another backend
+  // version or follow a token change. The token rides here rather than in the
+  // URL to stay out of request logs. The backend url is the root of the socket
+  // endpoint, which only the browser knows once getBackendURL has swapped in
+  // the page's host.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
@@ -1728,6 +1721,7 @@ export const connect = async (
       state_schema: app.stateSchema,
       token: getToken(),
       page: PAGE_ID,
+      backend_url: backendRoot.href,
     });
   };
 
@@ -1751,6 +1745,7 @@ export const connect = async (
   cancelWarmup();
   socket.current.wait_connect = false;
   let firstConnect = true;
+  let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
   let sessionTimer;
@@ -1830,10 +1825,8 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    // The Engine.IO message type ("4") prefixes the encoded packet.
-    const size = 1 + frameSize(encoded[0], transport);
+    const { size, unit } = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
-      const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
       const error = new Error(
         `Hydration payload (${size} ${unit}) exceeds the server limit (${engine._maxPayload} ${unit}). Reduce browser storage data and reload.`,
@@ -1949,11 +1942,13 @@ export const connect = async (
 
   // Once the socket is open, hydrate the page.
   socket.current.on("connect", async () => {
+    hasConnected = true;
     if (reconnectingSession) {
       reconnectingSession = false;
       if (!sessionController) finishSessionExchange();
     }
     if (!sessionController) {
+      currentSocket.waitingForInitialSession = false;
       releaseBootstrap();
       // The backend can trust this origin after a restart with new settings.
       sessionRejected = false;
@@ -2126,6 +2121,12 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // Socket.IO delivers the buffered credential before "connect". Without
+    // the cold-start lock, another tab may set the cookie before our exchange.
+    // Hold queued events until we know which socket will keep their state.
+    if (!hasConnected && !finishBootstrap && sessionCredential) {
+      currentSocket.waitingForInitialSession = true;
+    }
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
     // example a replica with another key or a clock about a minute or more
@@ -2222,6 +2223,14 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
+        // A retry after a timeout can still move the session. Drain on the
+        // accepted socket, or when the exchange gives up holding uploads.
+        if (currentSocket.waitingForInitialSession && !resolveSession) {
+          currentSocket.waitingForInitialSession = false;
+          await processEvent(currentSocket, navigate, params).catch((error) =>
+            console.error("Error dispatching events:", error),
+          );
+        }
       }
     }
   });
@@ -2818,6 +2827,60 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+/**
+ * Round a binary64 value to the nearest decimal multiple, breaking ties to even.
+ * @param {number} x
+ * @param {number} [ndigits]
+ * @returns {number}
+ */
+export const pyRound = (x, ndigits = 0) => {
+  if (!Number.isFinite(x) || x === 0) return x;
+  ndigits = Math.trunc(ndigits);
+  if (ndigits > 323 || (Number.isInteger(x) && ndigits >= 0)) return x;
+  if (ndigits < -308) return Math.sign(x) * 0;
+  if (ndigits === 0) {
+    const nearest = Math.round(x);
+    return nearest - x === 0.5 && nearest % 2 !== 0 ? nearest - 1 : nearest;
+  }
+
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+  const shift = (biasedExponent || 1) - 1023 - 52;
+  let numerator = bits & ((1n << 52n) - 1n);
+  if (biasedExponent !== 0) numerator |= 1n << 52n;
+  let denominator = 1n;
+  if (shift < 0) denominator <<= BigInt(-shift);
+  else numerator <<= BigInt(shift);
+  if (ndigits < 0) denominator *= 10n ** BigInt(-ndigits);
+  else numerator *= 10n ** BigInt(ndigits);
+
+  let quotient = numerator / denominator;
+  const twiceRemainder = 2n * (numerator % denominator);
+  if (
+    twiceRemainder > denominator ||
+    (twiceRemainder === denominator && quotient % 2n !== 0n)
+  ) {
+    quotient += 1n;
+  }
+  const result = Number(`${quotient}e${-ndigits}`);
+  if (!Number.isFinite(result)) {
+    throw new RangeError("rounded value too large to represent");
+  }
+  return Math.sign(x) * result;
+};
+
+// The characters Python's str.strip() removes when given no argument.
+// JavaScript's trim() differs in both directions: it keeps the file, group,
+// record and unit separators and NEL, and it removes the zero width no-break
+// space, which Python keeps.
+const PYTHON_WHITESPACE = new Set(
+  "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+    "\u2028\u2029\u202f\u205f\u3000",
+);
+
 /***
  * Python-semantics str.lstrip: remove leading characters in the given set.
  * @param {string} s The string to strip.
@@ -2825,8 +2888,7 @@ export const pyMod = (a, b, float = false) => {
  * @returns {string} The stripped string.
  */
 export const pyLstrip = (s, chars) => {
-  if (chars == null) return s.trimStart();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let start = 0;
   while (start < s.length) {
     const cp = String.fromCodePoint(s.codePointAt(start));
@@ -2843,8 +2905,7 @@ export const pyLstrip = (s, chars) => {
  * @returns {string} The stripped string.
  */
 export const pyRstrip = (s, chars) => {
-  if (chars == null) return s.trimEnd();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let end = s.length;
   while (end > 0) {
     // step back over a full code point (surrogate pairs are 2 units wide)
@@ -2865,8 +2926,7 @@ export const pyRstrip = (s, chars) => {
  * @param {string?} chars Characters to remove; null/undefined strips whitespace.
  * @returns {string} The stripped string.
  */
-export const pyStrip = (s, chars) =>
-  chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
+export const pyStrip = (s, chars) => pyRstrip(pyLstrip(s, chars), chars);
 
 const CASED_RE = /\p{Cased}/u;
 const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;

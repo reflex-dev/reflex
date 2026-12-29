@@ -134,10 +134,11 @@ def add_column_with_server_default(
     column can be added to a table that already holds data. A callable default
     is evaluated once, when the migration script is generated. A NOT NULL
     column is refused rather than added without a value when its default has no
-    SQL literal form, like a JSON list, or when its only default is a dataclass
-    ``default_factory``, which is not on the column. A nullable column whose
-    default has no SQL literal form is added without one, with a warning that
-    existing rows will hold NULL.
+    SQL literal form, like a JSON list, or raises when evaluated, like one that
+    reads the inserted row from the INSERT's context, or when its only default
+    is a dataclass ``default_factory``, which is not on the column. A nullable
+    column whose default gives no SQL literal is added without one, with a
+    warning that existing rows will hold NULL.
 
     Args:
         context: The migration context.
@@ -150,33 +151,42 @@ def add_column_with_server_default(
 
     Raises:
         CommandError: If the column is NOT NULL and its default has no SQL
-            literal form, or its only default is a dataclass ``default_factory``.
+            literal form or raises when evaluated, or its only default is a
+            dataclass ``default_factory``.
     """
     column = op.column
     if column.server_default is not None:
         return op
     default = column.default
     if default is not None:
-        value = default.arg(None) if default.is_callable else default.arg
-        # The column's type renders values like an Enum member as the column
-        # stores them; the untyped literal keeps working where the type rejects one.
-        for literal in (
-            sqlalchemy.literal(value, type_=column.type),
-            sqlalchemy.literal(value),
-        ):
-            try:
-                literal.compile(
-                    dialect=context.dialect, compile_kwargs={"literal_binds": True}
-                )
-            except sqlalchemy.exc.CompileError:
-                continue
-            column.server_default = sqlalchemy.DefaultClause(literal)
-            return op
+        try:
+            value = default.arg(None) if default.is_callable else default.arg
+        except Exception as err:
+            # A default that takes an argument, for example, gets None here instead
+            # of the INSERT's execution context, which it reads the inserted row from.
+            failure = f"{type(err).__name__}: {err}"
+            cause = f"with a default that raised when evaluated for the migration ({failure})"
+            reason = f"its default raised when evaluated for the migration ({failure})"
+        else:
+            # The column's type renders values like an Enum member as the column
+            # stores them; the untyped literal keeps working where the type rejects one.
+            for literal in (
+                sqlalchemy.literal(value, type_=column.type),
+                sqlalchemy.literal(value),
+            ):
+                try:
+                    literal.compile(
+                        dialect=context.dialect, compile_kwargs={"literal_binds": True}
+                    )
+                except sqlalchemy.exc.CompileError:
+                    continue
+                column.server_default = sqlalchemy.DefaultClause(literal)
+                return op
+            cause = f"with the default {value!r}, which has no SQL literal form"
+            reason = f"its default {value!r} has no SQL literal form"
         if not column.nullable:
             raise missing_value_error(
-                op,
-                f"with the default {value!r}, which has no SQL literal form",
-                "Set server_default=... or make the column nullable.",
+                op, cause, "Set server_default=... or make the column nullable."
             )
         # `reflex db makemigrations` runs `alembic check` first: warn once, when
         # the revision is written.
@@ -184,9 +194,8 @@ def add_column_with_server_default(
             name = ".".join(filter(None, (op.schema, op.table_name, column.name)))
             logger.warning(
                 f"The column {name!r} is added without a server default, since "
-                f"its default {value!r} has no SQL literal form: existing rows "
-                "will hold NULL. Review the revision before running reflex db "
-                "migrate."
+                f"{reason}: existing rows will hold NULL. Review the revision "
+                "before running reflex db migrate."
             )
     elif not column.nullable and has_default_factory(op):
         raise missing_value_error(

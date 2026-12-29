@@ -11,6 +11,7 @@ import warnings
 from collections.abc import Callable, Generator
 
 import pytest
+from opentelemetry import trace
 from opentelemetry._logs import LoggerProvider as APILoggerProvider
 from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
 from opentelemetry.sdk._logs import LoggerProvider
@@ -26,7 +27,9 @@ from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
 
 try:
-    from opentelemetry.sdk._logs import LoggingHandler
+    from opentelemetry.sdk._logs import (
+        LoggingHandler,  # pyright: ignore[reportAttributeAccessIssue]
+    )
 except ImportError:  # opentelemetry-sdk 1.46 removed the SDK's own handler.
     LoggingHandler = None
 
@@ -34,7 +37,7 @@ try:
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
     from opentelemetry.sdk._logs.export import (
-        InMemoryLogExporter as InMemoryLogRecordExporter,
+        InMemoryLogExporter as InMemoryLogRecordExporter,  # pyright: ignore[reportAttributeAccessIssue]
     )
 
 REFLEX_LOGGER = logging.getLogger("reflex")
@@ -555,6 +558,31 @@ def test_bridge_without_a_logger_provider_warns_when_none_is_set(
             )
         ]
     )
+
+
+@pytest.mark.usefixtures("managed")
+def test_bridge_warns_when_the_app_set_a_tracer_provider_but_no_logger_provider(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """An SDK the app set up is left alone, so OTEL_LOGS_EXPORTER alone sets up no logs."""
+    monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
+    tracer_provider = TracerProvider()
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: tracer_provider)
+    monkeypatch.setattr(instrumentor_module, "get_logger_provider", NoOpLoggerProvider)
+    with caplog.at_level(logging.WARNING, logger="reflex_otel.instrumentor"):
+        instrumentor.instrument()
+    assert len(_bridges()) == 1
+    assert [r.getMessage() for r in caplog.records] == [
+        (
+            "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider is; "
+            "Reflex log records are not exported until one is. instrument() "
+            "configures the SDK from OTEL_* only while no tracer provider is "
+            "set, and one already is: set the global logger provider where the "
+            "tracer provider is set up, or pass logger_provider=."
+        )
+    ]
 
 
 def test_the_api_default_logger_provider_counts_as_unset():

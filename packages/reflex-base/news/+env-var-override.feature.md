@@ -1,0 +1,1 @@
+Add `EnvVar.override(value)`, a context manager that sets an environment variable to a typed value for a `with` block and then restores the previous value (or unsets it again), e.g. `with environment.REFLEX_SOCKET_TIMEOUT.override(timedelta(seconds=5)): ...`.

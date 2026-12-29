@@ -125,7 +125,7 @@ def test_moment_provider_exports_named_component_and_shared_props():
     assert provider.add_imports() == {
         "": "moment/locale/fr",
         **MOMENT_IMPORT,
-        "moment-timezone@0.6.5": "",
+        "moment-timezone@0.6.6": "",
     }
     assert (
         ImportVar(tag="MomentProvider")

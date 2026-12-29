@@ -1,0 +1,1 @@
+Disable `@tailwindcss/postcss`'s Lightning CSS optimization pass (`optimize: false`) in `TailwindV4Plugin` when `frontend_css_minifier="esbuild"`, so CSS numeric precision (such as `8.33333333%`) is preserved through Vite's esbuild minifier instead of being rounded beforehand.

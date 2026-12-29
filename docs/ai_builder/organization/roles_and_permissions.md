@@ -10,7 +10,7 @@ Roles decide what each person can do. Reflex has two levels of roles:
 - **Organization roles** apply across the whole organization: creating projects, viewing audit activity, managing billing, and administering the organization.
 - **Project roles** apply within a single project: building apps, editing secrets, and approving protected actions. They can be assigned directly to a member or inherited through a team.
 
-The two are assigned separately. Organization roles govern running the organization; project roles govern the work done inside a project.
+For example, a team lead can be a **Manager** in the organization, an **Editor** on the project they maintain, and a **Viewer** on another project. Organization admins automatically receive Admin access to every project.
 
 ## Built-in organization roles
 
@@ -32,21 +32,29 @@ Every member has one organization role.
 - **Manager**: a member who can also create projects and view organization audit activity. Suited to team leads who don't manage people or billing.
 - **Admin**: manages members and billing, and is an admin of every project in the organization.
 
-Manage these roles from **Roles** in the organization sidebar.
+Manage these roles under **Organization settings → Roles**.
 
 ### Custom organization roles
 
-When the built-in roles grant too much or too little access, an organization admin can select **New role** and create a custom organization role. Each custom role starts with Member access and can add:
+In **Organization settings → Roles**, select **New role**. Choose **Member**, **Manager**, or **Admin** as the base access level. The role includes every permission that comes with its base. Pick the lowest level that fits and add permissions as needed.
 
-- **Create projects**
-- **Manage billing**
-- **View audit logs**
+| Group | Permissions you can add |
+| --- | --- |
+| Organization | Create projects, move projects between organizations, manage project defaults and quotas, manage organization context, manage cloud provider accounts, and re-own organization integrations |
+| Billing | Manage billing |
+| Activity | View audit logs and manage audit log retention and destinations |
 
-For example, a billing manager can manage billing without receiving Admin access to every project. Custom organization roles do not replace Admin for managing organization members or administering every project.
+For example, give a billing manager **Member** access and **Manage billing**. They can manage billing without receiving Admin access to every project. Choosing the **Admin** base grants full organization admin access.
 
 ## Project roles
 
 When you add a member or [team](/docs/ai/organization/teams/) to a project, you assign a **project role**. Reflex has three built-in roles, plus [custom roles](/docs/ai/organization/custom-roles/) for cases the built-ins don't cover.
+
+````md guide-frame
+![Project Roles lists Admin, Editor and Viewer with the access each role grants.](/docs/platform-guides/roles.png)
+
+Compare the built-in roles before granting access across the project.
+````
 
 Team assignments have additional role restrictions. See [Adding a team to a project](/docs/ai/organization/project-access/#adding-a-team-to-a-project).
 
@@ -54,13 +62,18 @@ Team assignments have additional role restrictions. See [Adding a team to a proj
 | --- | :---: | :---: | :---: |
 | View the project, its apps, and activity | ✓ | ✓ | ✓ |
 | Create apps | | ✓ | ✓ |
-| Create threads (Build chats) | | ✓ | ✓ |
-| See that secrets exist (view names) | | ✓ | ✓ |
-| Reveal secret values | | | ✓ |
-| Add and edit secrets | | | ✓ |
+| Create threads in Build | | ✓ | ✓ |
+| Edit code and app integrations | | ✓ | ✓ |
+| Deploy, start, stop, and delete apps | | ✓ | ✓ |
+| Manage app domains and change visibility | | ✓ | ✓ |
+| Push to the connected repository and resize the build sandbox | | ✓ | ✓ |
+| View project secret names | | ✓ | ✓ |
+| Reveal project secret values | | | ✓ |
+| Add and edit project secrets | | | ✓ |
 | Manage integrations | | | ✓ |
 | Approve deployments | | | ✓ |
 | Approve project changes | | | ✓ |
+| Set the approval policy | | | ✓ |
 | View the project audit log | | | ✓ |
 | Rename the project | | | ✓ |
 | Delete the project | | | ✓ |
@@ -73,7 +86,7 @@ Team assignments have additional role restrictions. See [Adding a team to a proj
 
 ## Service-account roles
 
-[Service accounts](/docs/ai/organization/service-accounts/) can have the organization Member or Manager role, but never organization Admin. Grant their project access separately from the service account's **Manage** dialog, where they can receive Viewer, Editor, or Admin.
+[Service accounts](/docs/ai/organization/service-accounts/) can have the organization Member or Manager role, but never organization Admin. Grant their project access separately from **Manage → Project access**, where they can receive Viewer, Editor, or Admin.
 
 Use the lowest organization and project roles required by the automation.
 
@@ -84,7 +97,7 @@ A person's effective access to a project can combine their organization role, te
 - **Organization admins** are admins of every project automatically; you don't add them.
 - **Managers and members** have no project access until they receive a direct project role or inherit one through a team. See [Managing project access](/docs/ai/organization/project-access/).
 - **Team assignments** grant the team's project role to every member of that team.
-- Changing someone's project role doesn't change their organization role, and the reverse is also true.
+- Changing a direct project role leaves the organization role unchanged. Promoting someone to organization Admin adds inherited access across all projects.
 
 For instructions on reviewing direct and inherited access, see [Viewing effective permissions](/docs/ai/organization/project-access/#viewing-effective-permissions).
 
@@ -97,12 +110,12 @@ Guidelines for most teams:
 - Keep most people as **Member** and control their access project by project.
 - Use a custom organization role when someone needs only project creation, billing management, or audit-log access.
 - Use [teams](/docs/ai/organization/teams/) when the same group needs consistent access, and reserve direct assignments for exceptions.
-- Within a project, make builders **Editors**, reserve **Admin** for project owners, and use **Viewer** for anyone who only needs to view.
+- Within a project, give **Editor** to people who create and publish apps. Reserve **Admin** for project owners and **Viewer** for people who only need to view.
 - When a built-in project role is close but not exact, create a [custom role](/docs/ai/organization/custom-roles/) rather than over-granting Admin.
 
 ## Custom permissions at each level
 
-Organization custom roles add selected organization permissions to Member access. Project custom roles start from a project access level and add selected project permissions. See [Custom project roles](/docs/ai/organization/custom-roles/) for the complete project permission list and setup steps.
+For an organization role, start with Member, Manager, or Admin. For a project role, start with Viewer, Editor, or Admin. Choose the lowest base level that covers the work, then add the individual permissions you need. See [Custom project roles](/docs/ai/organization/custom-roles/) for the complete project permission list and setup steps.
 
 ## Related
 

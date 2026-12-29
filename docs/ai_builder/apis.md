@@ -1,13 +1,15 @@
 ---
-tags: AI Builder
-description: Connect a Reflex Build app to an external HTTP API and handle credentials, responses, and failures safely.
+tags: Platform
+description: Connect a Reflex app to an external HTTP API and handle credentials, responses, and failures safely.
 ---
 
 # Call an External API
 
-Use a direct API call when the service you need has an HTTP API but no suitable built-in or custom integration.
+Open **Data & integrations** and choose **Explore**. If your deployment offers **HTTP API**, use it to test a publicly reachable HTTPS service or reuse its configuration across apps. [Test a request](/docs/ai/features/data-explorer/#test-an-http-api) before asking the agent to use the connection.
 
-Before building against it, find the service's current documentation and identify:
+For an app that calls the API directly from Python, give the agent the request details and store the credentials in the app's secrets.
+
+Check the service’s documentation for these details.
 
 - The base URL and required endpoints.
 - The authentication method.
@@ -16,9 +18,15 @@ Before building against it, find the service's current documentation and identif
 
 ## Store credentials
 
-Add API keys and tokens to [Secrets](/docs/ai/features/secrets/). Refer to each credential by its environment-variable name in the prompt; never include the value.
+````md guide-callout warning
+### Keep credentials out of prompts
 
-```text
+Add API keys and tokens to [Secrets](/docs/ai/features/secrets/). Refer to each credential by its environment-variable name in the prompt. Never include the value.
+````
+
+Replace the example URL and variable name with your own before sending.
+
+```text prompt
 Use the BILLING_API_TOKEN environment variable to authenticate server-side
 requests to https://api.example.com/v1. Do not expose or log the token.
 ```
@@ -27,10 +35,10 @@ OAuth flows usually require more than a static secret. Describe the provider's a
 
 ## Describe the request
 
-Give the agent the endpoint, trigger, inputs, expected result, and failure behavior:
+In the same thread, describe the trigger, inputs, expected result and failure behavior.
 
-```text
-When the user submits the form, POST the validated fields to /customers.
+```text prompt
+When the user submits the form, POST the validated fields to /customers. Show the new customer ID on success.
 Use a 10-second timeout. Show a useful error for authentication, rate-limit,
 validation, and server failures, and do not retry validation errors.
 ```

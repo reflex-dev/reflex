@@ -15,9 +15,20 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 from psycopg.sql import Literal
-from sqlalchemy import String, delete, event, func, insert, select, update
+from sqlalchemy import (
+    ForeignKey,
+    String,
+    TypeDecorator,
+    delete,
+    event,
+    func,
+    insert,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 URL = os.environ.get("REFLEX_TEST_POSTGRES", "")
 ASYNC_URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
@@ -29,12 +40,15 @@ pytestmark = [
     pytest.mark.asyncio(loop_scope="module"),
 ]
 
-from reflex_workflow import Limit, Workflow, step  # noqa: E402
+from reflex_workflow import Limit, Workflow, model, step  # noqa: E402
 from reflex_workflow.engine import claim as claim_module  # noqa: E402
 from reflex_workflow.engine.claim import claim  # noqa: E402
+from reflex_workflow.engine.execute import Lease, execute  # noqa: E402
 from reflex_workflow.engine.runtime import Runtime  # noqa: E402
 
 from tests.units.conftest import metric_points  # noqa: E402
+
+from .psycopg_database import PsycopgDatabase  # noqa: E402
 
 ROWS = 200
 
@@ -612,3 +626,321 @@ async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
     ]
     assert await names(await claim(runtime, Mixed, 8)) == ["timed-1m", "held-2m"]
     assert await claim(runtime, Mixed, 8) == []
+
+
+class Carried(Base, Workflow):
+    """A workflow whose claim hands its run to the step."""
+
+    __tablename__ = "wf_claim_carried"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Deferred, so only a load that asks for every column reads it.
+    note: Mapped[str] = mapped_column(String, deferred=True)
+
+    @step
+    async def work(self):
+        """Take a note and go straight on.
+
+        Returns:
+            The next step.
+        """
+        self.note = f"{self.note}, worked"
+        return Carried.finish
+
+    @step
+    async def finish(self):
+        """Stop."""
+
+
+async def one_carried(runtime: Runtime) -> None:
+    """Leave one due Carried row.
+
+    Args:
+        runtime: The runtime whose database to write.
+    """
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Carried))
+        await session.execute(
+            insert(Carried).values(
+                note="kept",
+                next_step="work",
+                wake_at=func.now(),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+
+async def test_a_claim_hands_over_the_run_it_took(runtime):
+    await one_carried(runtime)
+    # A factory left to expire what it commits, as one is unless told not to:
+    # the run has to be readable after the claim's own commit all the same.
+    expiring = Runtime(
+        async_sessionmaker(runtime.session_factory.kw["bind"]),
+        asyncio.Event(),
+        runtime.lease,
+    )
+    [taken] = await claim(expiring, Carried, 1)
+    run = taken.run
+    assert isinstance(run, Carried)
+    assert (run.id, run.note, run.next_step, run.wf_version, run.claimed_until) == (
+        taken.pk[0],
+        "kept",
+        "work",
+        taken.version,
+        taken.until,
+    )
+
+
+async def test_a_step_costs_one_statement_after_its_claim(runtime, monkeypatch):
+    await one_carried(runtime)
+    # No history table here, whatever another module's tests have mapped.
+    monkeypatch.setattr(model, "ATTEMPTS", None)
+    kinds: list[str] = []
+    sync_engine = runtime.session_factory.kw["bind"].sync_engine
+
+    def note_kind(_conn, _cursor, statement, *_rest) -> None:
+        """Record the word a statement starts with.
+
+        Args:
+            _conn: The connection it runs on.
+            _cursor: Its cursor.
+            statement: The statement.
+            *_rest: Its parameters and context.
+        """
+        kinds.append(statement.split(maxsplit=1)[0])
+
+    event.listen(sync_engine, "before_cursor_execute", note_kind)
+    try:
+        [taken] = await claim(runtime, Carried, 1)
+        # The lease, and the runs read back in the same transaction behind a
+        # savepoint that its commit releases.
+        assert kinds == ["WITH", "SAVEPOINT", "SELECT"]
+        kinds.clear()
+        outcome = await execute(
+            runtime,
+            Carried,
+            taken.pk,
+            taken.version,
+            Lease(taken.until),
+            row=taken.run,
+        )
+        # The step's commit, which also announces the step it left due.
+        assert (outcome, kinds) == ("ok", ["UPDATE"])
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", note_kind)
+    async with runtime.session_factory() as session:
+        left = (
+            await session.execute(
+                select(Carried.note, Carried.next_step, Carried.claimed_until)
+            )
+        ).all()
+    assert left == [("kept, worked", "finish", None)]
+
+
+class Legible(TypeDecorator[str]):
+    """A string column that cannot be read back once it says ``illegible``."""
+
+    impl = String
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        """Refuse the one value no reader can make sense of.
+
+        Args:
+            value: What the database holds.
+            dialect: The dialect reading it.
+
+        Returns:
+            The value.
+
+        Raises:
+            ValueError: If the value is ``illegible``.
+        """
+        if value == "illegible":
+            msg = "cannot read this note"
+            raise ValueError(msg)
+        return value
+
+
+class Smudged(Base, Workflow):
+    """A workflow one of whose runs cannot be loaded."""
+
+    __tablename__ = "wf_claim_smudged"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note: Mapped[str] = mapped_column(Legible)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_run_that_cannot_be_read_does_not_stop_the_claim_it_is_in(
+    runtime, caplog
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Smudged))
+        await session.execute(
+            insert(Smudged),
+            [
+                {
+                    "note": note,
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for note in ("illegible", "plain")
+            ],
+        )
+    claimed = await claim(runtime, Smudged, 2)
+    # Both are leased, and each step is left to read its own run: the one that
+    # cannot fails alone, where failing here would roll the whole claim back
+    # and every later claim would pick the same run and fail the same way.
+    assert [taken.run for taken in claimed] == [None, None]
+    async with runtime.session_factory() as session:
+        leased = await session.execute(
+            select(func.count()).where(Smudged.claimed_until.is_not(None))
+        )
+        assert leased.scalar_one() == 2
+    unread = (
+        "reflex_workflow could not read back the Smudged runs it claimed; "
+        "each step will read its own"
+    )
+    assert [record.getMessage() for record in caplog.records] == [unread]
+
+
+class Unmigrated(Base, Workflow):
+    """A workflow deployed before the migration that adds its newest column."""
+
+    __tablename__ = "wf_claim_unmigrated"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Dropped from the table by the test, so reading it fails in the database.
+    note: Mapped[str | None] = mapped_column(String)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize("on_database", [False, True], ids=["sessions", "database"])
+async def test_a_claim_the_database_cannot_read_back_still_leases_its_runs(
+    runtime, caplog, on_database
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            text(f"ALTER TABLE {Unmigrated.__tablename__} DROP COLUMN IF EXISTS note")
+        )
+        await session.execute(delete(Unmigrated))
+        await session.execute(
+            insert(Unmigrated),
+            [
+                {
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+            ]
+            * 2,
+        )
+    database = PsycopgDatabase(URL) if on_database else None
+    try:
+        claimed = await claim(
+            Runtime(database, asyncio.Event(), runtime.lease) if database else runtime,
+            Unmigrated,
+            2,
+        )
+    finally:
+        if database is not None:
+            await database.close()
+    # A failed statement aborts a Postgres transaction, so the read must not
+    # take the leases down with it: a claim that commits nothing while saying
+    # it took both would have every pass take them again at once.
+    assert [(taken.version, taken.run) for taken in claimed] == [(1, None)] * 2
+    async with runtime.session_factory() as session:
+        leased = await session.execute(
+            select(Unmigrated.wf_version, Unmigrated.claimed_until.is_not(None))
+        )
+        assert leased.all() == [(1, True)] * 2
+    unread = (
+        "reflex_workflow could not read back the Unmigrated runs it claimed; "
+        "each step will read its own"
+    )
+    assert [record.getMessage() for record in caplog.records] == [unread]
+
+
+class Account(Base):
+    """What several runs belong to."""
+
+    __tablename__ = "wf_claim_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+
+class Billed(Base, Workflow):
+    """A workflow that loads the account it belongs to along with each run."""
+
+    __tablename__ = "wf_claim_billed"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey(Account.id))
+    account: Mapped[Account] = relationship(lazy="joined")
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class Owned(Base, Workflow):
+    """A workflow whose account is only loaded when asked for."""
+
+    __tablename__ = "wf_claim_owned"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey(Account.id))
+    account: Mapped[Account] = relationship()
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize(
+    ("cls", "handed_over"),
+    [
+        # Read together, both runs would hold the same Account, and steps that
+        # run side by side would see what each other did to it.
+        pytest.param(Billed, False, id="loaded-with-the-run"),
+        pytest.param(Owned, True, id="loaded-when-asked"),
+    ],
+)
+async def test_runs_that_would_share_what_they_load_are_read_by_their_own_steps(
+    runtime, cls, handed_over
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(cls))
+        await session.execute(delete(Account).where(Account.name == cls.__name__))
+        account = (
+            await session.execute(
+                insert(Account).values(name=cls.__name__).returning(Account.id)
+            )
+        ).scalar_one()
+        await session.execute(
+            insert(cls),
+            [
+                {
+                    "account_id": account,
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+            ]
+            * 2,
+        )
+    claimed = await claim(runtime, cls, 2)
+    assert [taken.run is not None for taken in claimed] == [handed_over] * 2

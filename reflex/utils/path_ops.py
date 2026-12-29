@@ -28,7 +28,8 @@ else:
 
 logger = logging.getLogger(__name__)
 _LOCKS_DIR = "locks"
-# Resolved paths locked by the current thread, so nested locks reenter.
+# Resolved paths entered by the current thread, mapped to whether the OS lock
+# was acquired, so nested locks reenter and report the outer outcome.
 _held_locks = threading.local()
 # Open lock descriptors, closed in forked children that inherit them.
 _lock_descriptors: set[int] = set()
@@ -39,7 +40,7 @@ def _forget_inherited_locks() -> None:
     for descriptor in _lock_descriptors:
         os.close(descriptor)
     _lock_descriptors.clear()
-    _held_locks.paths = set()
+    _held_locks.paths = {}
 
 
 if sys.platform != "win32":
@@ -186,30 +187,6 @@ def ls(path: str | Path) -> list[Path]:
     return list(Path(path).iterdir())
 
 
-def ln(src: str | Path, dest: str | Path, overwrite: bool = False) -> bool:
-    """Create a symbolic link.
-
-    Args:
-        src: The path to the file or directory.
-        dest: The path to the destination.
-        overwrite: Whether to overwrite the destination.
-
-    Returns:
-        Whether the link was successful.
-    """
-    src, dest = Path(src), Path(dest)
-    if src == dest:
-        return False
-    if not overwrite and (dest.exists() or dest.is_symlink()):
-        return False
-    if src.is_dir():
-        rm(dest)
-        src.symlink_to(dest, target_is_directory=True)
-    else:
-        src.symlink_to(dest)
-    return True
-
-
 def which(program: str | Path) -> Path | None:
     """Find the path to an executable.
 
@@ -311,6 +288,97 @@ def _lock_descriptor(descriptor: int) -> None:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
 
 
+#: The errors with which a non-blocking lock reports another holder.
+_LOCK_CONTENTION_ERRNOS = frozenset({
+    errno.EACCES,
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    errno.EDEADLK,
+})
+
+
+def _try_lock_descriptor(descriptor: int) -> bool:
+    """Take the OS's exclusive lock on a lock file without waiting.
+
+    Args:
+        descriptor: The open lock file descriptor.
+
+    Returns:
+        Whether the lock was taken.
+
+    Raises:
+        OSError: When the file system cannot lock files.
+    """
+    try:
+        if sys.platform == "win32":
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        if error.errno in _LOCK_CONTENTION_ERRNOS:
+            return False
+        raise
+    return True
+
+
+def try_lock(path: Path) -> int | None:
+    """Take the OS's exclusive lock on ``path`` without waiting.
+
+    The OS releases the lock when its last descriptor closes, including when
+    the holder is killed, so a held lock always names a live owner. A pid file
+    cannot: its process may be gone, or its pid reused by another process.
+
+    Args:
+        path: The lock file, created if missing.
+
+    Returns:
+        The descriptor holding the lock (closing it releases the lock), or None
+        when another holder has it.
+
+    Raises:
+        OSError: When the file system cannot lock files.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        if _try_lock_descriptor(descriptor):
+            return descriptor
+    except OSError:
+        os.close(descriptor)
+        raise
+    os.close(descriptor)
+    return None
+
+
+def is_locked(path: Path) -> bool:
+    """Whether another descriptor holds the OS lock on ``path``.
+
+    Args:
+        path: The lock file.
+
+    Returns:
+        True while a holder has the lock; False when it is free, the file
+        does not exist, or the file system cannot lock files (so nothing can
+        hold it).
+    """
+    try:
+        descriptor = os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            if not _try_lock_descriptor(descriptor):
+                return True
+        except OSError:
+            return False
+        if sys.platform == "win32":
+            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        return False
+    finally:
+        # Closing releases a POSIX probe's lock.
+        os.close(descriptor)
+
+
 @contextlib.contextmanager
 def file_lock(path: str | Path) -> Iterator[Path]:
     """Lock a file or directory across processes, or proceed unlocked if unavailable.
@@ -325,12 +393,14 @@ def file_lock(path: str | Path) -> Iterator[Path]:
 
     Yields:
         The resolved target path. Callers must still write atomically because
-        read-only lock directories and unsupported locks use an unlocked fallback.
+        read-only lock directories and unsupported locks use an unlocked
+        fallback; work that needs exclusive access asks ``holds_lock`` and skips
+        itself without it.
     """
     target = Path(path).resolve()
-    held: set[Path] | None = getattr(_held_locks, "paths", None)
+    held: dict[Path, bool] | None = getattr(_held_locks, "paths", None)
     if held is None:
-        held = _held_locks.paths = set()
+        held = _held_locks.paths = {}
     if target in held:
         yield target
         return
@@ -347,13 +417,13 @@ def file_lock(path: str | Path) -> Iterator[Path]:
             locked = True
         except OSError as error:
             logger.debug(f"Cannot lock {target}; proceeding unlocked: {error}")
-        held.add(target)
+        held[target] = locked
         yield target
     finally:
         # A forked child leaving an inherited block owns neither the lock nor
         # the descriptor; its parent releases both.
         if os.getpid() == owner_pid:
-            held.discard(target)
+            held.pop(target, None)
             if lock_fd is not None:
                 _lock_descriptors.discard(lock_fd)
                 if locked and sys.platform == "win32":
@@ -393,6 +463,20 @@ def _write_json_file(file_path: Path, value: object) -> None:
         with contextlib.suppress(OSError):
             temp_path.unlink(missing_ok=True)
         raise
+
+
+def holds_lock(path: str | Path) -> bool:
+    """Whether the current thread holds the OS lock on ``path``.
+
+    Args:
+        path: The file or directory passed to ``file_lock``.
+
+    Returns:
+        True inside a ``file_lock`` block that took the lock, directly or through
+        an outer block; False outside one or when the lock fell back to unlocked.
+    """
+    held: dict[Path, bool] | None = getattr(_held_locks, "paths", None)
+    return bool(held) and held.get(Path(path).resolve(), False)
 
 
 def update_json_file(file_path: str | Path, update_dict: dict[str, object]) -> None:

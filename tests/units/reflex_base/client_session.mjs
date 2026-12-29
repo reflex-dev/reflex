@@ -197,52 +197,62 @@ async function browserSession({
   };
 }
 
-test("cold websocket hydrates before cookie exchange completes", async () => {
-  let finish;
-  const tab = await browserSession({
-    fetch: () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+for (const hasWebLock of [false, true]) {
+  const name = hasWebLock
+    ? "a cold websocket with a Web Lock hydrates and dispatches before the cookie exchange completes"
+    : "cold websocket hydrates before cookie exchange completes";
+  test(name, async () => {
+    let finish;
+    const tab = await browserSession({
+      webLocks: hasWebLock ? locks() : undefined,
+      fetch: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    assert.equal(tab.runtime.getToken(), "");
+    await tab.connect();
+    assert.deepEqual(tab.connections, [""]);
+    assert.equal(
+      tab.socket.current.sentAuth.event.name,
+      "reflex___state.test.hydrate_and_load",
+    );
+    assert.deepEqual(tab.socket.current.sentAuth.event.payload.hashes, {
+      test_state: "compiled-defaults",
+    });
+    assert.equal(tab.requests.length, 0);
+    const { exchange } = await tab.accept("bound-tab", "signed-credential");
+    assert.equal(tab.runtime.event_queue.length, 0);
+    tab.runtime.event_queue.push({ name: "reflex___state.test.after_hydrate" });
+    await tab.runtime.processEvent(tab.socket.current, () => {}, {
+      current: {},
+    });
+    assert.equal(tab.emitted.length, hasWebLock ? 1 : 0);
+    const [url, options] = tab.requests[0];
+    assert.equal(url, "http://localhost:8000/prefix/_reflex/session");
+    assert.equal(options.credentials, "include");
+    assert.equal(options.headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(options.body), {
+      session_token: "signed-credential",
+    });
+    assert.equal(tab.socket.current.io.opts.withCredentials, true);
+    finish({
+      ok: true,
+      json: async () => ({ client_token: "bound-tab", expires_in: 3600 }),
+    });
+    await exchange;
+    assert.equal(tab.emitted.length, 1);
+    assert.equal(tab.runtime.event_queue.length, 0);
+    assert.equal(tab.runtime.getToken(), "bound-tab");
+    assert.equal(tab.sessionStorage.getItem("token"), null);
+    for (const value of [
+      ...tab.sessionStorage.values.values(),
+      ...tab.localStorage.values.values(),
+    ]) {
+      assert.notEqual(value, "signed-credential");
+    }
   });
-  assert.equal(tab.runtime.getToken(), "");
-  await tab.connect();
-  assert.deepEqual(tab.connections, [""]);
-  assert.equal(
-    tab.socket.current.sentAuth.event.name,
-    "reflex___state.test.hydrate_and_load",
-  );
-  assert.deepEqual(tab.socket.current.sentAuth.event.payload.hashes, {
-    test_state: "compiled-defaults",
-  });
-  assert.equal(tab.requests.length, 0);
-  const { exchange } = await tab.accept("bound-tab", "signed-credential");
-  assert.equal(tab.runtime.event_queue.length, 0);
-  tab.runtime.event_queue.push({ name: "reflex___state.test.after_hydrate" });
-  await tab.runtime.processEvent(tab.socket.current, () => {}, { current: {} });
-  assert.equal(tab.emitted.length, 1);
-  const [url, options] = tab.requests[0];
-  assert.equal(url, "http://localhost:8000/prefix/_reflex/session");
-  assert.equal(options.credentials, "include");
-  assert.equal(options.headers["Content-Type"], "application/json");
-  assert.deepEqual(JSON.parse(options.body), {
-    session_token: "signed-credential",
-  });
-  assert.equal(tab.socket.current.io.opts.withCredentials, true);
-  finish({
-    ok: true,
-    json: async () => ({ client_token: "bound-tab", expires_in: 3600 }),
-  });
-  await exchange;
-  assert.equal(tab.runtime.getToken(), "bound-tab");
-  assert.equal(tab.sessionStorage.getItem("token"), null);
-  for (const value of [
-    ...tab.sessionStorage.values.values(),
-    ...tab.localStorage.values.values(),
-  ]) {
-    assert.notEqual(value, "signed-credential");
-  }
-});
+}
 
 test("a legacy token stays the tab token until the server replaces it", async () => {
   const sessionStorage = storage();
@@ -580,39 +590,95 @@ test("backend apps have independent token and freshness storage", async () => {
   assert.deepEqual(second.connections, [""]);
 });
 
-test("uploads wait for the cookie while following WebSocket events drain", async () => {
-  let finish;
+for (const hasWebLock of [false, true]) {
+  test(`uploads wait for the cookie during a cold exchange, Web Lock=${hasWebLock}`, async () => {
+    let finish;
+    const tab = await browserSession({
+      webLocks: hasWebLock ? locks() : undefined,
+      fetch: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await tab.connect();
+    const { exchange } = await tab.accept("first-tab", "credential");
+    await tab.runtime.queueEvents(
+      [
+        {
+          name: "reflex___state.test.upload",
+          handler: "uploadFiles",
+          payload: { files: [] },
+        },
+        { name: "reflex___state.test.ordinary" },
+      ],
+      tab.socket,
+      false,
+      () => {},
+      { current: {} },
+    );
+    assert.equal(tab.uploads.length, 0);
+    assert.equal(tab.emitted.length, hasWebLock ? 1 : 0);
+    finish({
+      ok: true,
+      json: async () => ({ client_token: "first-tab", expires_in: 3600 }),
+    });
+    await exchange;
+    await tick();
+    assert.equal(tab.uploads.length, 1);
+    assert.equal(tab.emitted.length, 1);
+  });
+}
+
+test("a timed-out exchange keeps mount events and uploads for the replacement session", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let retry = false;
   const tab = await browserSession({
-    fetch: () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+    fetch: (_url, { signal }) =>
+      retry
+        ? Promise.resolve({
+            ok: true,
+            json: async () => ({
+              client_token: "cookie-tab",
+              expires_in: 3600,
+            }),
+          })
+        : new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
   });
   await tab.connect();
+  const mount = "reflex___state.test.mount";
+  tab.runtime.event_queue.push({ name: mount });
   const { exchange } = await tab.accept("first-tab", "credential");
-  await tab.runtime.queueEvents(
-    [
-      {
-        name: "reflex___state.test.upload",
-        handler: "uploadFiles",
-        payload: { files: [] },
-      },
-      { name: "reflex___state.test.ordinary" },
-    ],
-    tab.socket,
-    false,
-    () => {},
-    { current: {} },
+  assert.deepEqual(tab.emitted, []);
+  await tab.runtime.applyRestEvent(
+    { name: "upload", handler: "uploadFiles", payload: { files: [] } },
+    tab.socket.current,
   );
-  assert.equal(tab.uploads.length, 0);
-  assert.equal(tab.emitted.length, 1);
-  finish({
-    ok: true,
-    json: async () => ({ client_token: "first-tab", expires_in: 3600 }),
-  });
+  const timer = [...tab.timeouts.keys()].find(
+    (id) => tab.delays.get(id) === 10000,
+  );
+  assert.ok(timer);
+  tab.timeouts.get(timer)();
   await exchange;
   await tick();
+  assert.deepEqual(tab.emitted, []);
+  assert.equal(tab.uploads.length, 0);
+  retry = true;
+  await tab.callbacks.get("session_token")("new-credential");
+  assert.equal(tab.socket.current.connected, false);
+  assert.deepEqual(tab.emitted, []);
+  assert.equal(tab.uploads.length, 0);
+  await tab.accept("cookie-tab");
+  await tick();
+  assert.equal(tab.runtime.getToken(), "cookie-tab");
   assert.equal(tab.uploads.length, 1);
+  assert.deepEqual(
+    tab.emitted.map(([event, data]) => [event, data.name]),
+    [["event", mount]],
+  );
 });
 
 test("failed initial exchange holds HTTP readiness until recovery or disconnect", async () => {
@@ -829,7 +895,7 @@ test("a tab that becomes visible does not repeat an exchange the backend denied"
   assert.equal(tab.emitted.length, emitted);
 });
 
-test("an exchange that keeps failing stops holding HTTP calls after three attempts", async (t) => {
+test("an exchange that keeps failing releases HTTP calls and socket events after three attempts", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   // A proxy that does not forward /_reflex/session answers 404 without end.
   let stall = false;
@@ -845,6 +911,8 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
         : Promise.resolve({ ok: false, status: 404 }),
   });
   await tab.connect();
+  const mount = "reflex___state.test.mount";
+  tab.runtime.event_queue.push({ name: mount });
   await (await tab.accept("first-tab", "credential")).exchange;
   let ready = false;
   const readiness = tab.runtime.waitForSession().then(() => {
@@ -853,11 +921,16 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
   readiness.catch(() => {});
   for (const attempt of [2, 3]) {
     await tick();
+    assert.deepEqual(tab.emitted, []);
     assert.equal(ready, false, `still waiting before attempt ${attempt}`);
     await tab.callbacks.get("session_token")("credential");
   }
   await readiness;
   assert.equal(tab.requests.length, 3);
+  assert.deepEqual(
+    tab.emitted.map(([event, data]) => [event, data.name]),
+    [["event", mount]],
+  );
   // The retry continues. The streak is logged once, and the page shows no
   // connection error.
   assert.equal(tab.timeouts.size, 1);

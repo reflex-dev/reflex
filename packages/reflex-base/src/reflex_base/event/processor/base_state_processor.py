@@ -6,24 +6,26 @@ import asyncio
 import dataclasses
 import functools
 import inspect
+import json
 import logging
 import sys
-import warnings
 from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
 from types import FunctionType, MethodType
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from reflex.utils import types
 from reflex_base import otel
 from reflex_base.config import get_config
-from reflex_base.constants import CompileVars
+from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
     Event,
+    EventCallback,
     EventHandler,
     EventSpec,
     _BrowserCallSpec,
@@ -38,13 +40,14 @@ from reflex_base.event.processor.event_processor import (
     _value_record,
 )
 from reflex_base.event.processor.future import EventFuture
-from reflex_base.registry import RegisteredEventHandler
+from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import Unset, is_non_string_sequence
+from reflex_base.vars import Var
 
 logger = logging.getLogger(__name__)
 
@@ -266,13 +269,11 @@ def _check_valid_yield(events: Any, handler_name: str = "unknown") -> Any:
     if not is_non_string_sequence(events):
         events = [events]
 
-    coroutines = [e for e in events if inspect.iscoroutine(e)]
-
-    for coroutine in coroutines:
-        coroutine_name = coroutine.__qualname__
-        warnings.filterwarnings(
-            "ignore", message=f"coroutine '{coroutine_name}' was never awaited"
-        )
+    for e in events:
+        if inspect.iscoroutine(e):
+            # Nothing awaits it after the TypeError below, which already names
+            # the mistake: closed, it does not also warn that it was never awaited.
+            e.close()
 
     msg = (
         f"Your handler {handler_name} must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references),"
@@ -323,6 +324,109 @@ def _transform_set_arg(
         return value
 
 
+def _is_event_callback_hint(hint: Any) -> bool:
+    """Check whether a payload annotation explicitly describes an event callback.
+
+    Args:
+        hint: The annotation, with any optional wrapper removed.
+
+    Returns:
+        Whether to treat the argument as a callback rather than ordinary data.
+    """
+    if types.is_union(hint):
+        return all(_is_event_callback_hint(arg) for arg in get_args(hint))
+    return (get_origin(hint) or hint) in (EventSpec, EventCallback)
+
+
+@dataclasses.dataclass(frozen=True, eq=False, kw_only=True)
+class _CallbackData(Var):
+    """Keep bound JSON available to Python when its JS expression uses JSON.parse."""
+
+    _value: dict | list
+
+    def _decode(self) -> dict | list:
+        """Return the bound data for a backend event.
+
+        Returns:
+            The original dictionary or list.
+        """
+        return self._value
+
+
+def _callback_arg(value: Any) -> Var:
+    """Bind browser data without interpreting object keys or Var markup.
+
+    Args:
+        value: A JSON value received from the browser.
+
+    Returns:
+        A value usable in backend events and generated browser callbacks.
+    """
+    encoded = json.dumps(value)
+    if isinstance(value, (dict, list)):
+        # JS object literals treat __proto__ as a prototype setter at any depth.
+        quoted = json.dumps(encoded).replace("<", "\\u003c")
+        return _CallbackData(_js_expr=f"JSON.parse({quoted})", _value=value)
+    return Var(_js_expr=encoded.replace("<", "\\u003c"))
+
+
+class _EventCallbackSpec(EventSpec):
+    """A browser callback that can bind its remaining arguments in stages."""
+
+    __call__ = EventSpec.add_args
+
+
+def _decode_event_callback(value: dict) -> _EventCallbackSpec:
+    """Restore a browser event object as a partially bound, registered state event.
+
+    Args:
+        value: The callback emitted by ReflexEvent in the browser.
+
+    Returns:
+        The registered state event with its supplied arguments.
+
+    Raises:
+        ValueError: If the callback or its bound arguments are invalid.
+    """
+    name = value.get("name")
+    if (
+        not isinstance(name, str)
+        or (registered := RegistrationContext.get().event_handlers.get(name)) is None
+        or registered.handler.state is None
+        or value.get("handler") is not None
+    ):
+        msg = (
+            "An event callback argument must refer to a registered state event handler."
+        )
+        raise ValueError(msg)
+
+    payload = value.get("payload", {})
+    actions = value.get("event_actions", {})
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(actions, dict)
+        or not all(isinstance(action, int) for action in actions.values())
+    ):
+        msg = f"Invalid payload or event actions for callback {name!r}."
+        raise ValueError(msg)
+
+    try:
+        # Bind by the registered handler's parameter names, never by forwarding
+        # arbitrary keys to the JavaScript callback generator.
+        spec = registered.handler(**{
+            key: _callback_arg(arg) for key, arg in payload.items()
+        })
+    except TypeError as exc:
+        msg = f"Invalid bound arguments for event callback {name!r}."
+        raise ValueError(msg) from exc
+    return _EventCallbackSpec(
+        handler=spec.handler,
+        args=spec.args,
+        client_handler_name=spec.client_handler_name,
+        event_actions=actions,
+    )
+
+
 def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
     """Transform an event argument based on its type hint.
 
@@ -343,6 +447,8 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
         if value is None:
             return value
         hinted_args = types.value_inside_optional(hinted_args)
+    if isinstance(value, dict) and _is_event_callback_hint(hinted_args):
+        return _decode_event_callback(value)
     if isinstance(value, dict) and isinstance(hinted_args, type):
         # No class subclasses rx.Model before reflex.model is loaded, so never
         # import it (and SQLAlchemy with it) here, inside the event.
@@ -369,13 +475,16 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
         except ValueError:
             msg = f"Received an invalid enum value ({value}) for type {hinted_args}"
             raise ValueError(msg) from None
+    if hinted_args is Decimal and type(value) in (int, float):
+        # A Decimal is serialized as a number; its repr avoids float artifacts.
+        return Decimal(repr(value))
     if (
         isinstance(value, str)
         and (deserializer := deserializers.get(hinted_args)) is not None
     ):
         try:
             return deserializer(value)
-        except ValueError:
+        except (ValueError, InvalidOperation):
             msg = f"Received a string value ({value}) but expected a {hinted_args}"
             raise ValueError(msg) from None
     return value
@@ -522,14 +631,14 @@ async def _resolve_delta(
     """
     try:
         # Resolving suspends on async computed vars. While inline runs
-        # exist (this one included), a gathered sibling can assign a
-        # field meanwhile, after the delta was snapshotted; the clean
-        # below would drop that value unsent, so pick late assignments
-        # up until none happened during the resolve. A plain event has
-        # no inline runs and skips this. The clean runs before the emit:
+        # exist (this one included) or tasks share the lock, a sibling
+        # can assign a field meanwhile, after the delta was snapshotted;
+        # the clean below would drop that value unsent, so pick late
+        # assignments up until none happened during the resolve. A plain
+        # event has neither and skips this. The clean runs before the emit:
         # a write during the emit's await re-dirties its field instead
         # of being cleaned, and the next flush sends it.
-        concurrent = bool(ctx.inline_tasks)
+        concurrent = bool(ctx.inline_tasks or ctx.state_locks.sharers)
         seen = _written_snapshot(root_state) if concurrent else {}
         delta = await root_state._get_resolved_delta()
         while concurrent and _written_since(
@@ -762,8 +871,6 @@ async def execute_event_inline(spec: EventSpec) -> Any:
             spec is a frontend-only or upload event, or a background handler
             is awaited while the state lock is held (which would deadlock).
     """
-    from reflex_base.registry import RegistrationContext
-
     ctx = _client_context(spec)
     event = spec._to_event(ctx.router_data)
     name = event.name
@@ -909,12 +1016,12 @@ async def process_event(
     # costs no message of its own: sent separately, it cut throughput by a
     # third under load. The request does not wait for the events it chains.
     ctx = EventContext.get()
-    # The inline runs the handler started still change the locked tree: the
-    # request completes once they are done, as the lock release would wait.
-    # Yield once first, so a run scheduled right before returning registers.
+    # The inline runs the handler started and the tasks sharing its lock still
+    # change the locked tree: the request completes once they are done, as the
+    # lock release would wait. Yield once first, so one scheduled right before
+    # returning registers.
     await asyncio.sleep(0)
-    if ctx.inline_tasks:
-        await ctx._finish_inline_tasks()
+    await ctx._finish_inline_tasks()
     await ctx.emit_result(
         _done_record(request_id, events if is_result else None),
         delta=await _resolve_delta(ctx, flush_root),
@@ -942,7 +1049,7 @@ class BaseStateEventProcessor(EventProcessor):
         """
         from reflex.state import State
 
-        routeless = not root_state.router_data
+        routeless = RouteVar.PATH not in root_state.router_data
         if routeless and root_state.is_hydrated:
             return
         await process_event(
@@ -980,9 +1087,10 @@ class BaseStateEventProcessor(EventProcessor):
         if type(root_state) is not State:
             return
 
-        # A backend-initiated event carries no route, so nothing sets
-        # router_data and every one of them would rehydrate again.
-        if not root_state.router_data:
+        # A backend-initiated event carries no route, nor does an upload's,
+        # which only reports the backend url: without a page to load, every
+        # one of them would rehydrate again.
+        if RouteVar.PATH not in root_state.router_data:
             await self._rehydrate_snapshot(root_state)
             return
 
@@ -1091,20 +1199,23 @@ class BaseStateEventProcessor(EventProcessor):
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
-        # Get the state for the session exclusively.
+        # Get the state for the session exclusively. A regular handler shares
+        # the lock with the tasks it starts, which it may be waiting for.
         async with ctx.modify_state(
             BaseStateToken(
                 ident=ctx.token,
                 cls=registered_handler.states[0],
             ),
+            shared=not registered_handler.handler.is_background,
             event=entry.event,
         ) as state:
             if otel.enabled:
                 otel.record_state_acquired(acquire_start, event)
             previous_router_data = state.router_data
             # Compatibility hack rehydrate the state before processing this event.
-            needs_to_rehydrate = bool(
-                not previous_router_data and event.name not in _hydrate_event_names()
+            needs_to_rehydrate = (
+                RouteVar.PATH not in previous_router_data
+                and event.name not in _hydrate_event_names()
             )
 
             # re-assign only when the value is set and different

@@ -8,7 +8,10 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, createElement, useLayoutEffect } from "react";
+import { createRoot } from "react-dom/client";
 
+import { app } from "$/utils/context-registry";
 import {
   applyDelta,
   applyEvent,
@@ -17,6 +20,7 @@ import {
   generateUUID,
   getBackendURL,
   getFormData,
+  getRegisteredRef,
   getRefValue,
   getRefValues,
   getToken,
@@ -33,6 +37,7 @@ import {
   pyLstrip,
   pyMod,
   pyOr,
+  pyRound,
   pyRstrip,
   pyStrAt,
   pyStrChars,
@@ -44,7 +49,10 @@ import {
   ReflexEvent,
   refs,
   spreadArraysOrObjects,
+  useRegisteredRef,
 } from "$/utils/state";
+
+import { connectedSocket, realSocket } from "./fixtures/sockets";
 
 const clearCookies = () => {
   for (const cookie of document.cookie.split("; ")) {
@@ -58,6 +66,44 @@ const clearCookies = () => {
 beforeEach(() => {
   localStorage.clear();
   clearCookies();
+});
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("a sibling can read a target ref in its first layout effect", async () => {
+  const name = "ref_target";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let observed;
+  function Reader() {
+    useLayoutEffect(() => {
+      observed = handle.current;
+    }, []);
+    return null;
+  }
+  function Example() {
+    const ref = useRegisteredRef(name);
+    return createElement(
+      "div",
+      null,
+      createElement("input", { ref }),
+      createElement(Reader),
+    );
+  }
+  try {
+    expect(handle.current).toBeNull();
+    await act(() => root.render(createElement(Example)));
+    expect(observed).toBe(container.querySelector("input"));
+    expect(getRegisteredRef(name)).toBe(handle);
+    expect(() => {
+      handle.current = null;
+    }).toThrow(TypeError);
+  } finally {
+    await act(() => root.unmount());
+    delete refs[name];
+  }
+  expect(handle.current).toBeNull();
 });
 
 describe("python truthiness", () => {
@@ -122,6 +168,39 @@ describe("python number operations", () => {
     expect(pyMod(6, -3, true)).toBe(-0);
     expect(pyMod(-6, 3, true)).toBe(0);
   });
+
+  test.each([
+    [2.5, 0, 2],
+    [3.5, 0, 4],
+    [-2.5, 0, -2],
+    [-3.5, 0, -4],
+    [0.5, 0, 0],
+    [0.125, 2, 0.12],
+    [2.675, 2, 2.67],
+    [125, -1, 120],
+    [135, -1, 140],
+    [-125, -1, -120],
+    [1234, -2, 1200],
+    [1234.5, -1, 1230],
+    [1.45, 1, 1.4],
+    [-0.04, 1, -0],
+    [-0, -1, -0],
+    [-0.5, 0, -0],
+    [Number.MIN_VALUE, 323, 0],
+    [Number.MIN_VALUE, 324, Number.MIN_VALUE],
+    [1e308, -308, 1e308],
+    [1.49e308, -308, 1e308],
+    [1e308, -309, 0],
+    [125, -1000000, 0],
+    [-125, -1000000, -0],
+  ])("pyRound(%d, %d) is %d, like Python's round", (x, ndigits, expected) => {
+    expect(pyRound(x, ndigits)).toBe(expected);
+  });
+
+  test("pyRound reports overflow when the rounded value is out of range", () => {
+    expect(() => pyRound(1.5e308, -308)).toThrow(RangeError);
+    expect(() => pyRound(-1.5e308, -308)).toThrow(RangeError);
+  });
 });
 
 describe("python string operations", () => {
@@ -129,6 +208,22 @@ describe("python string operations", () => {
     expect(pyStrip(" \t a b \n")).toBe("a b");
     expect(pyLstrip("  a  ")).toBe("a  ");
     expect(pyRstrip("  a  ")).toBe("  a");
+  });
+
+  test("strip uses Python's whitespace set, not JavaScript's", () => {
+    expect(pyStrip("\u001c\u001d\u001e\u001f\u0085a\u0085\u001f")).toBe("a");
+    expect(pyLstrip("\u0085a\u0085")).toBe("a\u0085");
+    expect(pyRstrip("\u0085a\u0085")).toBe("\u0085a");
+    expect(pyStrip("\ufeffa\ufeff")).toBe("\ufeffa\ufeff");
+    // Every character for which Python's str.isspace() is true.
+    const pythonWhitespace =
+      "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+      "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+      "\u2028\u2029\u202f\u205f\u3000";
+    expect(pyStrip(`${pythonWhitespace}a${pythonWhitespace}`)).toBe("a");
+    // Neither Python nor trim strips the zero width space or the Mongolian
+    // vowel separator.
+    expect(pyStrip("\u200ba\u180e")).toBe("\u200ba\u180e");
   });
 
   test("strip removes any of the given characters, from the ends only", () => {
@@ -803,6 +898,193 @@ describe("events", () => {
   });
 });
 
+describe("events too large for the backend", () => {
+  const MESSAGE_TOO_LARGE = (size, max, unit) =>
+    `The event state.handler is too large to send (${size} of the ${max} ${unit} the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`;
+  // An event with router data already set, so its message is the same on
+  // every run.
+  const event = (value) => ({
+    name: "state.handler",
+    payload: { value },
+    router_data: { pathname: "/" },
+  });
+  // The text frame the event's message is sent in, with its Engine.IO type.
+  const textFrame = (socket, value) => {
+    const [text] = socket.io.encoder.encode({
+      type: 2,
+      nsp: socket.nsp,
+      data: ["event", event(value)],
+    });
+    return `4${text}`;
+  };
+  const base64Length = (size) => 4 * Math.ceil(size / 3);
+  let onerror;
+  let alert;
+  beforeEach(() => {
+    onerror = window.onerror = vi.fn();
+    alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    refs.__toast = { error: vi.fn() };
+    app.isDevMode = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    window.onerror = null;
+    delete refs.__toast;
+    delete app.isDevMode;
+    vi.restoreAllMocks();
+  });
+
+  // Sends the event over the real socket and returns the frames the backend
+  // received (one, or two with a binary attachment), or the error the send
+  // rejected with.
+  const send = async (transport, maxPayload, value) => {
+    const { socket, received } = await realSocket(transport, maxPayload);
+    try {
+      await applyEvent(event(value), socket, null, null);
+      if (onerror.mock.calls.length) {
+        expect(received).toEqual([]);
+        return { error: onerror.mock.lastCall[4] };
+      }
+      const frames = typeof value === "string" ? 1 : 2;
+      await vi.waitFor(() => expect(received.length).toBe(frames));
+      return { received: [...received] };
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test.each([
+    ["websocket", "characters"],
+    ["polling", "bytes"],
+  ])("over %s, sends an event of text at the limit and rejects one a unit over it (%s)", async (transport, unit) => {
+    const frame = textFrame(connectedSocket(), "x".repeat(100));
+    const max = frame.length;
+    expect(await send(transport, max, "x".repeat(100))).toEqual({
+      received: [frame],
+    });
+    const { error } = await send(transport, max, "x".repeat(101));
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, unit));
+  });
+
+  test("over websocket, measures each binary attachment as its own frame", async () => {
+    // A form's file input sends its File as a binary attachment.
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    const max = text + 10;
+    const { received } = await send("websocket", max, new Uint8Array(max));
+    expect(received.map((frame) => frame.byteLength ?? frame.length)).toEqual([
+      text,
+      max,
+    ]);
+    const { error } = await send("websocket", max, new Uint8Array(max + 1));
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max, "bytes"));
+  });
+
+  test("over polling, measures the request body carrying the message and its base64 attachments", async () => {
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    // The separator, the marker and the base64 of 30 bytes follow the text.
+    const max = text + 2 + base64Length(30);
+    const { received } = await send("polling", max, new Uint8Array(30));
+    expect(received.join("\x1e").length).toBe(max);
+    const { error } = await send("polling", max, new Uint8Array(31));
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(text + 2 + base64Length(31), max, "bytes"),
+    );
+  });
+
+  // Sends the event over a real websocket that takes 10 characters a frame,
+  // and returns the error the send rejected with.
+  const sendTooLarge = async (sent = event("too long")) => {
+    const { socket, received } = await realSocket("websocket", 10);
+    try {
+      await applyEvent(sent, socket, null, null);
+      expect(received).toEqual([]);
+      return onerror.mock.lastCall?.[4];
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test("an event is encoded once, by the send that measures it", async () => {
+    const { socket, received } = await realSocket("websocket", 1_000_000);
+    try {
+      const encode = vi.spyOn(socket.io.encoder, "encode");
+      await applyEvent(event("x"), socket, null, null);
+      expect(encode).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(received).toHaveLength(1));
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  test("a rejected event is logged, shown, reported to the backend and traced as rejected", async () => {
+    const otel = {
+      onEventSend: vi.fn(),
+      onEventRejected: vi.fn(),
+    };
+    window.__reflex_otel = otel;
+    let error;
+    try {
+      error = await sendTooLarge();
+    } finally {
+      delete window.__reflex_otel;
+    }
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(
+        textFrame(connectedSocket(), "too long").length,
+        10,
+        "characters",
+      ),
+    );
+    expect(console.error.mock.calls).toEqual([[error.message]]);
+    expect(refs.__toast.error.mock.calls).toEqual([
+      [
+        "The data is too large to send.",
+        {
+          description: error.message,
+          position: "top-center",
+          id: "event_too_large",
+        },
+      ],
+    ]);
+    expect(alert).not.toHaveBeenCalled();
+    expect(onerror.mock.calls).toEqual([
+      [error.message, null, null, null, error],
+    ]);
+    // The span opened for the send learns, in the same task, that it failed.
+    const [[sent]] = otel.onEventSend.mock.calls;
+    expect(otel.onEventRejected.mock.calls).toEqual([[sent, error]]);
+  });
+
+  test("a frontend exception report too large to send is not reported again", async () => {
+    app.exception_state_name = "state.exception";
+    try {
+      await sendTooLarge({
+        name: "state.exception.handle_frontend_exception",
+        payload: { info: "too long" },
+        router_data: { pathname: "/" },
+      });
+    } finally {
+      delete app.exception_state_name;
+    }
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(refs.__toast.error).toHaveBeenCalledTimes(1);
+    expect(onerror).not.toHaveBeenCalled();
+  });
+
+  test("in production the toast leaves the backend setting out, and without a toast provider an alert shows it", async () => {
+    app.isDevMode = false;
+    delete refs.__toast;
+    expect(await sendTooLarge()).toBeInstanceOf(RangeError);
+    expect(alert.mock.calls).toEqual([
+      [
+        "The data is too large to send. Send less data at once, or contact the website administrator.",
+      ],
+    ]);
+  });
+});
+
 // Urls with a scheme that `new URL()` rejects even against a base, which
 // a scheme check reading the parsed url cannot see.
 const INVALID_URLS = [
@@ -946,54 +1228,21 @@ describe("_download urls", () => {
       null,
     );
 
-  test("builds an upload url a backend handler sent as source text", async () => {
-    // The payloads test_upload.py pins for urls built on `rx.get_upload_url`.
+  test("downloads the url a backend handler sent, evaluating none", async () => {
+    // The backend resolves `rx.get_upload_url` before sending; source text it
+    // could not resolve is refused, never run as code nor clicked.
     for (const url of [
-      '(getBackendURL(env.UPLOAD)+"/a.txt")',
-      '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
-      '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
-      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
-      '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
-      'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
-    ]) {
-      await download(url);
-    }
-    expect(clicked).toEqual([
-      "http://localhost:8000/_upload/a.txt",
-      "http://localhost:8000/_upload/dir/b%20c.txt",
-      "http://localhost:8000/_upload/%22+alert(1)+%22",
-      "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
-      "http://localhost:8000/_upload/a.txt?v=2",
-      "http://localhost:8000/_upload/a/b#c",
-    ]);
-    expect(errors).not.toHaveBeenCalled();
-  });
-
-  test("refuses an upload url that is not a string concatenation, evaluating none", async () => {
-    for (const url of [
-      "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
-      "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
+      "https://app.example.com/api/_upload/a.txt?v=2",
       '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
-      '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
-      '(getBackendURL(env.UPLOAD)+"/a.txt").toLowerCase()',
-      // The endpoint must come first, once, so the url stays on its origin.
-      '("https://evil.example"+getBackendURL(env.UPLOAD))',
-      "(getBackendURL(env.UPLOAD)+getBackendURL(env.UPLOAD))",
-      // Malformed concatenations.
-      '(getBackendURL(env.UPLOAD)+"/a"',
-      'getBackendURL(env.UPLOAD)+"/a")',
-      "getBackendURL(env.UPLOAD)+",
-      'getBackendURL(env.UPLOAD)"/a"',
-      'getBackendURL(env.UPLOAD)+"\\x41"',
-      `${"(".repeat(100000)}getBackendURL(env.UPLOAD)${")".repeat(100000)}x`,
+      '(getBackendURL(env.UPLOAD)+"/"+reflex___state____state.file_name)',
     ]) {
       await download(url);
     }
     expect(globalThis.pwned).toBeUndefined();
-    expect(clicked).toEqual([]);
+    expect(clicked).toEqual(["https://app.example.com/api/_upload/a.txt?v=2"]);
     expect(errors.mock.calls).toEqual(
-      Array(13).fill([
-        "Blocked _download of an upload url that is not a string concatenation.",
+      Array(2).fill([
+        "Blocked _download of an upload url the backend could not resolve.",
       ]),
     );
   });

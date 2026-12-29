@@ -29,10 +29,14 @@ dependencies = [
     "packaging >=24.2",
     "platformdirs >=3.10.0,<5.0",
     # The SDK is pre-1.0 and breaks its API only in a minor release, so cap at
-    # the next minor. The floor stays at the oldest release the CLI works with.
-    "reflex-build-sdk[httpx2] >=0.1.1,<0.2",
+    # the next minor. The floor stays at the oldest release the CLI works with:
+    # 0.1.8 gives `begin_login` the code `reflex login` prints.
+    "reflex-build-sdk[httpx2] >=0.1.8,<0.2",
     "rich >=13,<16",
 ]
+
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
 
 [tool.hatch.version]
 source = "uv-dynamic-versioning"

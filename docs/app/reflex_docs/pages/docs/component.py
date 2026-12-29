@@ -1,14 +1,14 @@
 """Utility functions for the component docs page."""
 
-import functools
 import hashlib
-import os
+import importlib
 import re
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
-from typing import Any, Literal, Union, _GenericAlias, get_args, get_origin
+from typing import Literal, Union, _GenericAlias, get_args, get_origin
 
 import reflex as rx
 import reflex_components_internal as ui
@@ -17,13 +17,22 @@ from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
 from reflex_components_core.el.elements.base import BaseHTML
-from reflex_docgen import (
-    EventHandlerDocumentation,
-    PropDocumentation,
-    generate_documentation,
-)
+from reflex_docgen import PropDocumentation
 from reflex_site_shared.components.docs_api import docs_api_cell, docs_api_table
 
+from reflex_docs.component_reference import (
+    Entry,
+    component_documentation,
+    component_reference,
+    is_plain_html_element,
+    prop_entry,
+    shared_html_props,
+)
+from reflex_docs.component_reference import display_name as component_display_name
+from reflex_docs.components.docpage.component_reference import (
+    event_table,
+    property_table,
+)
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
     render_docgen_document,
@@ -35,47 +44,36 @@ from reflex_docs.pages.docs.metadata import (
     truncate_meta_description,
 )
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
+from reflex_docs.utils.library import prop_value_type
 
 
-def get_code_style(color: str):
-    return {
-        "color": rx.color(color, 11),
-        "border_radius": "0.25rem",
-        "border": f"1px solid {rx.color(color, 5)}",
-        "background": rx.color(color, 3),
-    }
+def get_id(identity: str) -> str:
+    """Derive a stable state variable name from a property-control identity.
 
+    Args:
+        identity: Qualified component, property and control kind.
 
-# Mapping from types to colors.
-TYPE_COLORS = {
-    "int": "red",
-    "float": "orange",
-    "str": "yellow",
-    "bool": "teal",
-    "Component": "gray",
-    "List": "blue",
-    "Dict": "blue",
-    "Tuple": "blue",
-    "None": "gray",
-    "Figure": "green",
-    "Literal": "gray",
-    "Union": "gray",
-}
-
-count = 0
-
-
-def get_id(s):
-    global count
-    count += 1
-    s = str(count)
-    hash_object = hashlib.sha256(s.encode())
-    hex_dig = hash_object.hexdigest()
-    return "a_" + hex_dig[:8]
+    Returns:
+        A valid state variable name independent of page evaluation order.
+    """
+    return "a_" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 class PropDocsState(rx.State):
     """Container for dynamic vars used by the prop docs."""
+
+
+def _ensure_prop_var(name: str, type_: type, default: object) -> None:
+    """Register a property-control variable once, including its setter.
+
+    Args:
+        name: Stable state variable name.
+        type_: Control value type.
+        default: Initial control value.
+    """
+    if name not in PropDocsState.__fields__:
+        PropDocsState.add_var(name, type_, default)
+        PropDocsState._create_setter(name, getattr(PropDocsState, name))
 
 
 EXCLUDED_COMPONENTS = [
@@ -108,17 +106,7 @@ _PILL_BTN_CLASS = (
 _PILL_BTN_ACTIVE_CLASS = (
     f"{_PILL_BTN_BASE_CLASS} bg-primary text-primary-foreground hover:bg-primary-hover"
 )
-_PROPS_TABLE_COMPACT_CELL_CLASS = (
-    "cell-content max-h-[4.25rem] overflow-hidden "
-    "[mask-image:linear-gradient(to_bottom,black_82%,transparent)] "
-    "[-webkit-mask-image:linear-gradient(to_bottom,black_82%,transparent)]"
-)
-# A page documents each component several times over (shared props, plainness
-# and its own section), so generate each component's documentation once.
-component_documentation = functools.cache(generate_documentation)
-
 # Display names for components whose class name is a Python keyword.
-_COMPONENT_DISPLAY_NAMES = {"rx.el.Del": "rx.el.del"}
 
 _DEFAULT_EVENT_TRIGGERS_URL = "https://reflex.dev/docs/api-reference/event-triggers/"
 
@@ -127,11 +115,6 @@ OTHER_ELEMENTS_TITLE = "Other elements"
 _API_HEADING_CLASS = (
     "docs-heading font-heading text-lg font-medium leading-tight "
     "tracking-[-0.015em] text-foreground"
-)
-_API_LINK_CLASS = (
-    "docs-text-link text-sm font-normal leading-6 text-foreground "
-    "underline underline-offset-4 focus-visible:outline-2 "
-    "focus-visible:outline-offset-4 focus-visible:outline-ring"
 )
 
 
@@ -166,10 +149,9 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
-    try:
-        type_ = get_args(prop.type)[0]
-    except Exception:
+    if not safe_issubclass(get_origin(prop.type), rx.Var):
         return rx.fragment()
+    type_ = prop_value_type(component, prop)
 
     try:
         if issubclass(type_, bool) and prop.name not in [
@@ -179,11 +161,12 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
             "default_open",
             "default_checked",
         ]:
-            name = get_id(f"{component.__qualname__}_{prop.name}")
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
             default = prop.name == "loading" and component.__name__ == "Spinner"
-            PropDocsState.add_var(name, bool, default)
+            _ensure_prop_var(name, bool, default)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _bool_pills(var, setter)
@@ -212,20 +195,20 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
                 if str(lit_arg) != ""
             ]
             option = literal_values[0]
-            name = get_id(f"{component.__qualname__}_{prop.name}")
-            PropDocsState.add_var(name, str, option)
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
+            _ensure_prop_var(name, str, option)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _pill_row(literal_values, var, setter)
     # Get the first non-empty option.
     non_empty_args = [a for a in type_.__args__ if str(a) != ""]
     option = non_empty_args[0] if non_empty_args else type_.__args__[0]
-    name = get_id(f"{component.__qualname__}_{prop.name}")
-    PropDocsState.add_var(name, str, option)
+    name = get_id(f"{component.__module__}.{component.__qualname__}.{prop.name}")
+    _ensure_prop_var(name, str, option)
     var = getattr(PropDocsState, name)
-    PropDocsState._create_setter(name, var)
     setter = getattr(PropDocsState, f"set_{name}")
     prop_dict[prop.name] = var
 
@@ -273,20 +256,6 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
     return _pill_row(literal_values, var, setter)
 
 
-def hovercard(trigger: rx.Component, content: rx.Component) -> rx.Component:
-    return rx.hover_card.root(
-        rx.hover_card.trigger(
-            trigger,
-        ),
-        rx.hover_card.content(
-            content,
-            side="top",
-            align="center",
-            class_name="font-small text-muted-foreground",
-        ),
-    )
-
-
 def safe_issubclass(cls, class_or_tuple):
     try:
         return issubclass(cls, class_or_tuple)
@@ -294,253 +263,19 @@ def safe_issubclass(cls, class_or_tuple):
         return False
 
 
-def _type_label(type_: Any) -> str:
-    """Name a type the way a prop table shows it, without module paths.
-
-    Args:
-        type_: A class, union or parameterized generic.
-
-    Returns:
-        A short label, such as ``str | Var | Color``, ``dict[str, str]`` or
-        ``Literal["left", "right"]``.
-    """
-    origin = get_origin(type_)
-    if origin in (Union, UnionType):
-        return " | ".join(map(_type_label, get_args(type_)))
-    if origin is Literal:
-        values = ", ".join(
-            f'"{value}"' if isinstance(value, str) else str(value)
-            for value in get_args(type_)
-        )
-        return f"Literal[{values}]"
-    if args := get_args(type_):
-        return f"{_type_label(origin)}[{', '.join(map(_type_label, args))}]"
-    if type_ is type(None):
-        return "None"
-    return getattr(type_, "__name__", str(type_))
-
-
-def prop_docs(
-    prop: PropDocumentation,
-    component: type[Component],
-) -> tuple[list[rx.Component], bool, str | None, rx.Var | None]:
-    """Generate the docs for a prop."""
-    # Get the type of the prop.
-    type_ = prop.type
-    origin = get_origin(type_)
-    if safe_issubclass(origin, rx.Var):
-        # For vars, get the type of the var.
-        type_ = get_args(type_)[0]
-
-    origin = get_origin(type_)
-    args = get_args(type_)
-
-    literal_values = []  # Literal values of the prop
-    all_types = []  # List for all the prop types
-    max_prop_values = 2
-
-    short_type_name = None
-
-    common_types = {}  # Used to exclude common types from the max_prop_values
-    if origin in (Union, UnionType):
-        non_literal_types = []  # List for all the non-literal types
-
-        for arg in args:
-            all_types.append(arg.__name__)
-            if get_origin(arg) is Literal:
-                literal_values.extend(str(lit_arg) for lit_arg in arg.__args__)
-            elif arg.__name__ != "Breakpoints":  # Don't include Breakpoints
-                non_literal_types.append(arg.__name__)
-
-        if len(literal_values) < 10:
-            literal_str = " | ".join(f'"{value}"' for value in literal_values)
-            type_components = ([literal_str] if literal_str else []) + non_literal_types
-            type_name = (
-                " | ".join(type_components)
-                if len(type_components) == 1
-                else f"Union[{', '.join(type_components)}]"
-            )
-        else:
-            type_name = (
-                "Literal"
-                if not non_literal_types
-                else f"Union[Literal, {', '.join(non_literal_types)}]"
-            )
-
-        short_type_name = "Union"
-
-    elif origin is dict:
-        key_type = _type_label(args[0]) if args else "Any"
-        value_type = _type_label(args[1]) if len(args) > 1 else "Any"
-        type_name = f"Dict[{key_type}, {value_type}]"
-        short_type_name = "Dict"
-
-    elif origin is Literal:
-        literal_values = list(map(str, args))
-        if len(literal_values) > max_prop_values and prop.name not in common_types:
-            type_name = "Literal"
-        else:
-            type_name = " | ".join([f'"{value}"' for value in literal_values])
-        short_type_name = "Literal"
-
-    else:
-        type_name = type_.__name__
-        short_type_name = type_name
-
-    # Get the color of the prop.
-    color = TYPE_COLORS.get(short_type_name, "gray")
-
-    description = prop.description or ""
-    is_long_row = len(description) > 160 or (
-        literal_values and len(literal_values) > 8 and prop.name not in common_types
-    )
-
-    expanded_name = None
-    expanded = None
-    if is_long_row:
-        expanded_name = get_id(f"{component.__qualname__}_{prop.name}_expanded")
-        PropDocsState.add_var(expanded_name, bool, False)
-        expanded = getattr(PropDocsState, expanded_name)
-        PropDocsState._create_setter(expanded_name, expanded)
-
-    cell_content_class = (
-        rx.cond(expanded, "cell-content", _PROPS_TABLE_COMPACT_CELL_CLASS)
-        if expanded is not None
-        else "cell-content"
-    )
-
-    # Return the docs for the prop.
-    return (
-        [
-            docs_api_cell(
-                rx.box(
-                    rx.el.div(
-                        rx.code(
-                            prop.name,
-                            class_name="code-style text-nowrap leading-normal",
-                        ),
-                        rx.icon(
-                            "chevron-down",
-                            size=14,
-                            class_name=rx.cond(
-                                expanded,
-                                "row-expand-icon mt-0.5 shrink-0 rotate-180 text-subtle-foreground opacity-100 transition-[opacity,transform] motion-reduce:transition-none",
-                                "row-expand-icon mt-0.5 shrink-0 text-subtle-foreground opacity-0 transition-[opacity,transform] group-hover:opacity-100 motion-reduce:transition-none",
-                            ),
-                        )
-                        if expanded is not None
-                        else rx.fragment(),
-                        class_name="flex items-start gap-1.5",
-                    ),
-                    class_name=cell_content_class,
-                ),
-                "w-[20%]",
-            ),
-            docs_api_cell(
-                rx.box(
-                    rx.box(
-                        rx.box(
-                            *(
-                                [
-                                    rx.code(
-                                        f'"{v}"',
-                                        color_scheme=color,
-                                        variant="soft",
-                                        class_name="code-style leading-normal text-nowrap",
-                                    )
-                                    for v in literal_values
-                                ]
-                                if literal_values and prop.name not in common_types
-                                else [
-                                    rx.code(
-                                        type_name,
-                                        color_scheme=color,
-                                        variant="soft",
-                                        class_name="code-style leading-normal whitespace-normal break-words",
-                                    )
-                                ]
-                            ),
-                            class_name="flex flex-wrap gap-1",
-                        ),
-                        class_name=cell_content_class,
-                    ),
-                    rx.cond(
-                        (origin == Union)
-                        & (
-                            "Breakpoints" in all_types
-                        ),  # Display that the type is Union with Breakpoints
-                        hovercard(
-                            rx.icon(
-                                tag="info",
-                                size=15,
-                                class_name="!text-subtle-foreground shrink-0",
-                            ),
-                            rx.text(
-                                f"Union[{', '.join(all_types)}]",
-                                class_name="text-sm font-normal leading-6 text-muted-foreground",
-                            ),
-                        ),
-                    ),
-                    class_name="flex flex-row items-start gap-2",
-                ),
-                "w-[25%]",
-            ),
-            docs_api_cell(
-                rx.box(
-                    render_inline_markdown(
-                        description,
-                        class_name="text-sm font-normal text-muted-foreground whitespace-normal leading-6 break-words",
-                    ),
-                    class_name=cell_content_class,
-                ),
-                "w-[55%]",
-            ),
-        ],
-        is_long_row,
-        expanded_name,
-        expanded,
-    )
-
-
-def props_table(
-    props: Sequence[PropDocumentation], component: type[Component]
-) -> rx.Component:
-    """Render the reference table for a component's props.
-
-    Args:
-        props: The props to list, in display order.
-        component: The component the props belong to.
-
-    Returns:
-        The props table.
-    """
-    rows: list[rx.Component] = []
-    for prop in props:
-        cells, is_long_row, expanded_name, expanded = prop_docs(prop, component)
-        row_props = {
-            "class_name": ui.cn(
-                "border-b border-border-subtle last:border-b-0 transition-colors hover:bg-muted",
-                "group cursor-pointer" if is_long_row else "",
-            )
-        }
-        if is_long_row and expanded_name is not None and expanded is not None:
-            row_props["on_click"] = PropDocsState.setvar(expanded_name, ~expanded)
-        rows.append(rx.el.tr(*cells, **row_props))
-    return docs_api_table(*rows)
-
-
 def generate_props(
     props: tuple[PropDocumentation, ...],
     component: type[Component],
     previews: dict[str, str],
-    display_name: str | None = None,
+    display_name: str,
+    entries: tuple[Entry, ...],
 ) -> rx.Component:
     prop_list = list(props)
-    if len(prop_list) == 0:
+    if not entries:
         return rx.box(
             rx.heading("Props", as_="h4", class_name=_API_HEADING_CLASS),
             rx.text(
-                "No component specific props",
+                "No component-specific props",
                 class_name="text-sm font-normal leading-6 text-muted-foreground",
             ),
             class_name="flex flex-col overflow-x-auto justify-start py-2 w-full",
@@ -827,78 +562,9 @@ def generate_props(
             as_="h4",
             class_name=f"{_API_HEADING_CLASS} mt-4 mb-2 text-left self-start",
         ),
-        props_table(prop_list, component),
-    )
-
-
-def generate_event_triggers(
-    handlers: tuple[EventHandlerDocumentation, ...],
-) -> rx.Component:
-    custom_handlers = [h for h in handlers if not h.is_inherited]
-
-    if not custom_handlers:
-        return rx.box(
-            rx.heading("Event Triggers", as_="h4", class_name=_API_HEADING_CLASS),
-            rx.link(
-                "See the full list of default event triggers",
-                href=_DEFAULT_EVENT_TRIGGERS_URL,
-                class_name=_API_LINK_CLASS,
-                is_external=True,
-            ),
-            class_name="py-2 overflow-x-auto justify-start flex flex-col gap-4",
-        )
-    table_header_class_name = "w-auto justify-start px-4 py-3 text-left text-sm font-normal text-muted-foreground"
-    return rx.box(
-        rx.heading("Event Triggers", as_="h4", class_name=_API_HEADING_CLASS),
-        rx.link(
-            "See the full list of default event triggers",
-            href=_DEFAULT_EVENT_TRIGGERS_URL,
-            class_name=_API_LINK_CLASS,
-            is_external=True,
-        ),
-        rx.scroll_area(
-            rx.table.root(
-                rx.el.style(
-                    """
-                    .docs-event-triggers-table.rt-TableRoot:where(.rt-variant-surface) :where(.rt-TableRootTable) :where(.rt-TableHeader) {
-                        --table-row-background-color: transparent;
-                    }
-                """
-                ),
-                rx.table.header(
-                    rx.table.row(
-                        rx.table.column_header_cell(
-                            "Trigger", class_name=table_header_class_name
-                        ),
-                        rx.table.column_header_cell(
-                            "Description", class_name=table_header_class_name
-                        ),
-                    ),
-                    class_name="bg-muted",
-                ),
-                rx.table.body(
-                    *[
-                        rx.table.row(
-                            rx.table.cell(
-                                rx.code(handler.name, class_name="code-style"),
-                                class_name="justify-start p-4",
-                            ),
-                            rx.table.cell(
-                                handler.description or "",
-                                class_name="justify-start p-4 text-sm font-normal leading-6 text-muted-foreground",
-                            ),
-                        )
-                        for handler in custom_handlers
-                    ],
-                    class_name="bg-background",
-                ),
-                variant="surface",
-                size="1",
-                class_name="docs-event-triggers-table w-full rounded-[20px] border border-border-subtle bg-background !shadow-none",
-            ),
-            class_name="w-full justify-start overflow-hidden",
-        ),
-        class_name="pb-6 w-full justify-start flex flex-col gap-6 max-h-[40rem]",
+        property_table(f"{display_name} props", entries),
+        width="100%",
+        align="stretch",
     )
 
 
@@ -917,67 +583,7 @@ def generate_valid_children(comp: type[Component]) -> rx.Component:
     )
 
 
-def shared_html_props(
-    components: list[type[Component]],
-) -> tuple[PropDocumentation, ...]:
-    """Find inherited HTML props shared unchanged by at least two components."""
-    if len(components) < 2:
-        return ()
-    props_by_component = [
-        {prop.name: prop for prop in component_documentation(component).props}
-        for component in components
-    ]
-    return tuple(
-        prop
-        for prop in generate_documentation(BaseHTML).props
-        if sum(props.get(prop.name) == prop for props in props_by_component) >= 2
-    )
-
-
-def split_props(
-    component: type[Component], props: Sequence[PropDocumentation]
-) -> tuple[tuple[PropDocumentation, ...], tuple[PropDocumentation, ...]]:
-    """Order a component's own props first and set its global HTML attributes apart.
-
-    Each prop is ranked by the class in the component's MRO that declares it: the
-    component and its non-HTML ancestors come first, nearest first, followed by
-    attributes of the HTML element it renders. Global attributes that BaseHTML
-    declares and the component does not override are returned separately.
-
-    Args:
-        component: The documented component.
-        props: The component's props, in declaration order.
-
-    Returns:
-        The ordered own props and the inherited global HTML attributes.
-    """
-    mro = component.__mro__
-    owners: dict[str, int] = {}
-    for index, cls in enumerate(mro):
-        for name in vars(cls).get("_own_fields", ()):
-            owners.setdefault(name, index)
-
-    ranked: list[tuple[bool, int, PropDocumentation]] = []
-    global_props: list[PropDocumentation] = []
-    for prop in props:
-        index = owners[prop.name]
-        owner = mro[index]
-        if owner is BaseHTML:
-            global_props.append(prop)
-        else:
-            # HTML ancestors' attributes follow the nearest non-HTML declarations.
-            ranked.append((
-                owner is not component and issubclass(owner, BaseHTML),
-                index,
-                prop,
-            ))
-    ranked.sort(key=lambda entry: entry[:2])
-    return tuple(prop for _, _, prop in ranked), tuple(global_props)
-
-
-def html_attributes_disclosure(
-    label: str, props: Sequence[PropDocumentation]
-) -> rx.Component:
+def html_attributes_disclosure(label: str, props: tuple[Entry, ...]) -> rx.Component:
     """Collapse a table of HTML attributes behind a disclosure.
 
     The rows stay in the prerendered page, so they remain searchable.
@@ -1000,7 +606,7 @@ def html_attributes_disclosure(
                 "focus-visible:outline-ring"
             ),
         ),
-        props_table(props, BaseHTML),
+        property_table(label, props),
         class_name="docs-html-attributes mb-4 w-full",
     )
 
@@ -1021,22 +627,19 @@ def component_docs(
         The component's heading, description, props, children and triggers.
     """
     component = component_tuple[0]
-    doc = component_documentation(component)
-    comp_display_name = _COMPONENT_DISPLAY_NAMES.get(
-        component_tuple[1], component_tuple[1]
+    comp_display_name = component_display_name(component_tuple[1])
+    reference = component_reference(comp_display_name, component, shared_props)
+    props = generate_props(
+        reference.own_fields, component, previews, comp_display_name, reference.props
     )
-
-    own_props, global_props = split_props(component, doc.props)
-    inherited_props = tuple(prop for prop in global_props if prop not in shared_props)
-    props = generate_props(own_props, component, previews, comp_display_name)
-    triggers = generate_event_triggers(doc.event_handlers)
+    triggers = event_table(comp_display_name, reference.events)
     children = generate_valid_children(component)
 
     return rx.box(
         h3_comp(text=comp_display_name),
-        rx.box(render_markdown(doc.description or ""), class_name="pb-2"),
+        rx.box(render_markdown(reference.description), class_name="pb-2"),
         props,
-        html_attributes_disclosure("Global HTML attributes", inherited_props),
+        html_attributes_disclosure("Global HTML attributes", reference.attributes),
         rx.el.p(
             "Also accepts the ",
             rx.el.a(
@@ -1047,12 +650,24 @@ def component_docs(
             ".",
             class_name="mb-4 text-sm text-muted-foreground",
         )
-        if len(inherited_props) < len(global_props)
+        if reference.has_shared
         else rx.fragment(),
         children,
         triggers,
         class_name="pb-8 w-full text-left",
     )
+
+
+def low_level_route(route: str) -> str:
+    """Return the route of a component's low-level docs page.
+
+    Args:
+        route: The route of the component's high-level docs page.
+
+    Returns:
+        The low-level page route.
+    """
+    return route.rstrip("/") + "/low/"
 
 
 def api_reference_toc(
@@ -1083,31 +698,6 @@ def api_reference_toc(
     ]
 
 
-def is_plain_html_element(
-    component: type[Component], shared_props: tuple[PropDocumentation, ...]
-) -> bool:
-    """Whether an HTML element has nothing to document beyond its description.
-
-    Args:
-        component: The component class.
-        shared_props: HTML props documented once for the whole page.
-
-    Returns:
-        True for an HTML element with no props beyond the page's shared HTML
-        props, and no event triggers or valid-children rules of its own.
-    """
-    if not shared_props or not issubclass(component, BaseHTML):
-        return False
-    doc = component_documentation(component)
-    own_props, global_props = split_props(component, doc.props)
-    return (
-        not own_props
-        and not component._valid_children
-        and all(prop in shared_props for prop in global_props)
-        and all(handler.is_inherited for handler in doc.event_handlers)
-    )
-
-
 def other_elements_table(component_list: list) -> rx.Component:
     """List plain HTML elements in one table instead of a section apiece.
 
@@ -1123,7 +713,7 @@ def other_elements_table(component_list: list) -> rx.Component:
         return rx.fragment()
     rows = []
     for component, name in component_list:
-        display_name = _COMPONENT_DISPLAY_NAMES.get(name, name)
+        display_name = component_display_name(name)
         rows.append(
             rx.el.tr(
                 docs_api_cell(
@@ -1187,7 +777,9 @@ def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
             "component.",
             class_name="mb-2 text-sm leading-6 text-muted-foreground",
         ),
-        html_attributes_disclosure("Shared HTML attributes", props),
+        html_attributes_disclosure(
+            "Shared HTML attributes", tuple(prop_entry(p, BaseHTML) for p in props)
+        ),
     )
 
 
@@ -1214,7 +806,7 @@ def api_reference(
     for item in component_list:
         (plain if is_plain_html_element(item[0], shared) else detailed).append(item)
     toc = api_reference_toc(
-        [_COMPONENT_DISPLAY_NAMES.get(name, name) for _, name in detailed],
+        [component_display_name(name) for _, name in detailed],
         bool(shared),
         bool(plain),
     )
@@ -1229,23 +821,43 @@ def api_reference(
     ]
 
 
+@dataclass(frozen=True)
+class LibraryComponents:
+    """Keep documented classes out of registration and resolve them per page."""
+
+    path: str
+    names: tuple[str, ...]
+    resolve: Callable[[str], list]
+
+    def load(self) -> list:
+        """Resolve and track the documented components during page evaluation.
+
+        Returns:
+            The component and name pairs documented by this page.
+        """
+        items = self.resolve(self.path)
+        # A previous page may already have populated a lazy rx attribute.
+        # Importing the defining module records it even on a warm lookup.
+        for component, _ in items:
+            importlib.import_module(component.__module__)
+        return items
+
+
 def multi_docs(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     title: str,
     description: str | None = None,
     image: str | None = None,
-    ll_component_list: list | None = None,
+    ll_components: LibraryComponents | None = None,
     source: str | None = None,
 ):
-    api_toc, api_ref_section = api_reference(component_list[1:], previews)
+    actual_path = components.path
     ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_doc_exists = os.path.exists(ll_actual_path)
-    ll_list = ll_component_list if ll_component_list is not None else component_list
-    ll_api_toc, ll_api_ref_section = api_reference(ll_list[1:], previews)
+    ll_doc_exists = ll_components is not None
+    ll_list = ll_components if ll_components is not None else components
 
     active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
 
@@ -1308,9 +920,11 @@ def multi_docs(
         description=description,
         image=image,
         source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
+        component_name=component_title_name(components.names),
     )
     def out():
+        # Build prop docs during page eval so imports stay cheap.
+        api_toc, api_ref_section = api_reference(components.load(), previews)
         toc = get_docgen_toc(actual_path)
         # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
@@ -1341,14 +955,15 @@ def multi_docs(
     )
 
     @docpage(
-        set_path=path.rstrip("/") + "/low/",
+        set_path=low_level_route(path),
         t=title + " (Low Level)",
         description=ll_description,
         image=image,
         source_path=ll_actual_path,
-        component_name=component_title_name([c[1] for c in ll_list[1:]]),
+        component_name=component_title_name(ll_list.names),
     )
     def ll():
+        ll_api_toc, ll_api_ref_section = api_reference(ll_list.load(), previews)
         ll_virtual = virtual_path.replace(".md", "-ll.md")
         toc = get_docgen_toc(ll_actual_path)
         doc_content = Path(ll_actual_path).read_text(encoding="utf-8")

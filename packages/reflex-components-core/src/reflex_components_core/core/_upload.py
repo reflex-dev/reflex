@@ -18,15 +18,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Self, cast
 
 from python_multipart.multipart import MultipartParser, parse_options_header
+from reflex_base.constants import RouteVar
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import authorize
 from reflex_base.utils import exceptions
-from reflex_base.utils.format import json_dumps
+from reflex_base.utils.format import json_dumps, reported_backend_url
 from reflex_base.utils.streaming_response import DisconnectAwareStreamingResponse
 from starlette.datastructures import FormData, Headers
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException
-from starlette.formparsers import MultiPartException, _user_safe_decode
+from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
@@ -34,6 +35,23 @@ if TYPE_CHECKING:
     from reflex_base.utils.types import ASGIApp, Message, Receive, Scope, Send
 
     from reflex.app import App
+
+
+def _decode_form_text(src: bytes | bytearray, charset: str) -> str:
+    """Decode client-supplied multipart text without raising.
+
+    Args:
+        src: The raw bytes of a field value, field name, filename or header.
+        charset: The charset the request advertised.
+
+    Returns:
+        The text decoded as charset, or as latin-1 when charset is unknown or
+        the bytes are not valid in it.
+    """
+    try:
+        return src.decode(charset)
+    except (UnicodeDecodeError, LookupError):
+        return src.decode("latin-1")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -391,7 +409,7 @@ class _UploadChunkMultipartParser:
         if self._current_part.is_text_field:
             # Use the same charset-tolerant decode as the file/field-name parsing
             # so a bogus request charset falls back instead of raising LookupError.
-            self._extra_args_raw = _user_safe_decode(self._args_buffer, self._charset)
+            self._extra_args_raw = _decode_form_text(self._args_buffer, self._charset)
             return
         if (
             self._current_part.is_upload_chunk
@@ -438,7 +456,7 @@ class _UploadChunkMultipartParser:
             raise MultiPartException(msg)
 
         try:
-            field_name = _user_safe_decode(options[b"name"], self._charset)
+            field_name = _decode_form_text(options[b"name"], self._charset)
         except KeyError as err:
             msg = 'The Content-Disposition header field "name" must be provided.'
             raise MultiPartException(msg) from err
@@ -460,13 +478,13 @@ class _UploadChunkMultipartParser:
             msg = "Upload event args must be a text field, not a file."
             raise MultiPartException(msg)
         filename = _sanitize_upload_filename(
-            _user_safe_decode(options[b"filename"], self._charset)
+            _decode_form_text(options[b"filename"], self._charset)
         )
 
         content_type = ""
         for header_name, header_value in self._current_part.item_headers:
             if header_name == b"content-type":
-                content_type = _user_safe_decode(header_value, self._charset)
+                content_type = _decode_form_text(header_value, self._charset)
                 break
 
         self._current_part.field_name = field_name
@@ -567,6 +585,23 @@ def _require_upload_headers(request: Request) -> tuple[str, str]:
         )
 
     return token, handler
+
+
+def _upload_router_data(request: Request) -> dict[str, str]:
+    """Build the router data of an upload event from its request.
+
+    Uploads bypass the websocket, so the browser reports the backend url it
+    sent the upload to in a header, as it does in the socket's CONNECT packet.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        The reported backend url, or no router data when there is none.
+    """
+    if backend_url := reported_backend_url(request.headers.get("reflex-backend-url")):
+        return {RouteVar.BACKEND_URL: backend_url}
+    return {}
 
 
 # Multipart form field carrying the JSON-encoded extra bound handler args.
@@ -714,6 +749,7 @@ async def _upload_buffered_file(
 
         return Event(
             name=handler_name,
+            router_data=_upload_router_data(request),
             payload={**extra_args, handler_upload_param[0]: file_uploads},
         )
 
@@ -826,6 +862,7 @@ async def _upload_chunk_file(
         nonlocal task_future
         event = Event(
             name=handler_name,
+            router_data=_upload_router_data(request),
             payload={
                 **_decode_event_args(extra_args_raw),
                 handler_upload_param[0]: chunk_iter,

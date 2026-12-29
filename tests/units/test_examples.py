@@ -70,11 +70,16 @@ def _ruff_banned_imports(source: str, filename: Path) -> list[str]:
     return re.findall(r"`([\w.]+)` is banned", result.stdout)
 
 
+# Packages an app installs and imports by name, as it would a third-party
+# plugin, rather than parts Reflex is split into.
+ADDON_PACKAGES = {"reflex_feedback"}
+
+
 def test_examples_import_only_reflex():
     split_packages = sorted(
         module.name
         for module in REPO_ROOT.glob("packages/*/src/*")
-        if (module / "__init__.py").is_file()
+        if (module / "__init__.py").is_file() and module.name not in ADDON_PACKAGES
     )
     source = "import reflex as rx\n" + "".join(
         f"import {name}.submodule\n" for name in split_packages
