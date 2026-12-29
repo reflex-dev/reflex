@@ -1,0 +1,10 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.4.8/schema.json",
+  // The browser module follows reflex-frontend's lint rules. Biome lints only
+  // below its configuration, so reflex-frontend's `npm run lint` names this file
+  // for the module here.
+  "extends": ["../reflex-frontend/lint.biome.jsonc"],
+  "files": {
+    "includes": ["src/**/*.js"]
+  }
+}

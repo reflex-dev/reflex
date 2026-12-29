@@ -14,6 +14,7 @@ from reflex_build_sdk._base import path_segment
 from reflex_build_sdk._sync.resources.connections import Connections
 from reflex_build_sdk._sync.resources.databases import Database
 from reflex_build_sdk._sync.resources.environments import Environments
+from reflex_build_sdk._sync.resources.feedback import Feedback
 from reflex_build_sdk._sync.resources.sign_in import SignIn
 from reflex_build_sdk.types import (
     App,
@@ -295,6 +296,8 @@ class Apps:
     sign_in: SignIn
     # Call third-party services an app is connected to.
     connections: Connections
+    # Send the feedback an app's users record in it to the app's owner.
+    feedback: Feedback
 
     def __init__(self, client: ReflexBuild) -> None:
         """Bind the resource to a client.
@@ -309,6 +312,7 @@ class Apps:
         self.database = Database(client)
         self.sign_in = SignIn(client)
         self.connections = Connections(client)
+        self.feedback = Feedback(client)
 
     def list(
         self, *, project_id: uuid.UUID | str | None = None

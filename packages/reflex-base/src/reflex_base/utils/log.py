@@ -16,6 +16,9 @@ consumption (``REFLEX_LOG_JSON`` / ``--json``), and an optional file handler
 (``REFLEX_ENABLE_FULL_LOGGING`` / ``REFLEX_LOG_FILE``). Outside the CLI no
 handler is attached at all: records propagate to the root logger and the
 application's own logging configuration (or ``logging.lastResort``) applies.
+Only the rich console sink renders markup, so until the sinks attach, a record
+that opted into it (``extra={"rich": True}``) gives its message as plain text
+(:class:`_ReflexLogRecord`).
 """
 
 from __future__ import annotations
@@ -29,13 +32,15 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Generator
+import zipimport
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import FrameType, ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
+from rich.markup import escape
 from rich.text import Text
 
 from reflex_base import otel
@@ -164,6 +169,9 @@ def _style_for(record: logging.LogRecord) -> tuple[str, str]:
 def strip_markup(msg: str) -> str:
     """Remove rich markup tags from a message.
 
+    Emoji codes are left as written: in plain text ``user:id:5`` is far more
+    often a key than an emoji.
+
     Args:
         msg: The message, possibly containing rich markup.
 
@@ -173,9 +181,69 @@ def strip_markup(msg: str) -> str:
     if "[" not in msg:
         return msg
     try:
-        return Text.from_markup(msg).plain
+        return Text.from_markup(msg, emoji=False).plain
     except MarkupError:
         return msg
+
+
+class _ReflexLogRecord(logging.LogRecord):
+    """A record of one of Reflex's loggers, plain text until the sinks attach.
+
+    Only the rich console sink renders markup. Any other handler, the
+    application's own or ``logging.lastResort``, would print the tags and the
+    backslash escapes of a record that opted into markup
+    (``extra={"rich": True}``) literally. A record that did not opt in is never
+    touched: nothing says its brackets were escaped, so they are data.
+    """
+
+    def getMessage(self) -> str:  # noqa: N802
+        """Format the message, without its markup when nothing will render it.
+
+        Returns:
+            The message.
+        """
+        message = super().getMessage()
+        if self.__dict__.get("rich") and not _configured:
+            # Rewritten in place with the opt-in cleared, so a copy of the
+            # formatted record (a QueueHandler makes one) is not stripped again.
+            self.msg = message = strip_markup(message)
+            self.args = None
+            self.__dict__["rich"] = False
+        return message
+
+
+class _RecordFactory:
+    """Make the records of Reflex's loggers :class:`_ReflexLogRecord` instances.
+
+    Stripping in the record covers every handler the application has, wherever
+    and whenever it was attached, and leaves the ``reflex`` logger without a
+    handler of its own outside the CLI.
+    """
+
+    def __init__(self, previous: Callable[..., logging.LogRecord]):
+        """Wrap the factory that was installed before this one.
+
+        Args:
+            previous: The factory that creates each record.
+        """
+        self.reflex_previous = previous
+
+    def __call__(self, name: str | None, *args: Any, **kwargs: Any):
+        """Create a record.
+
+        Args:
+            name: The logger's name, None from ``logging.makeLogRecord``.
+            *args: The other positional arguments of ``logging.LogRecord``.
+            **kwargs: The keyword arguments of ``logging.LogRecord``.
+
+        Returns:
+            The record the previous factory created. A record of a custom class
+            is returned as it is.
+        """
+        record = self.reflex_previous(name, *args, **kwargs)
+        if type(record) is logging.LogRecord and name and is_reflex_logger(name):
+            record.__class__ = _ReflexLogRecord
+        return record
 
 
 class DedupeFilter(logging.Filter):
@@ -696,8 +764,14 @@ def bootstrap():
     (and with it the component tree), which is not safe to import from
     within this module's own import. Managed processes attach them through
     :func:`enable_managed_logging` (the CLI) or :func:`ensure_configured`
-    (workers, from ``get_config``).
+    (workers, from ``get_config``). Until then :class:`_ReflexLogRecord`,
+    installed here, keeps rich markup out of the application's handlers.
     """
+    factory = logging.getLogRecordFactory()
+    # Wrap what an earlier run of this function wrapped, not its wrapper.
+    logging.setLogRecordFactory(
+        _RecordFactory(getattr(factory, "reflex_previous", factory))
+    )
     for name in PACKAGE_LOGGER_NAMES:
         child = logging.getLogger(name)
         child.parent = _REFLEX_LOGGER
@@ -863,10 +937,38 @@ def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
         logger.debug("[timing] %s: %.2fs", msg, time.time() - start)
 
 
+def _component_package_names() -> list[str]:
+    """List the component packages split out of reflex, e.g. reflex_components_core, on sys.path.
+
+    Returns:
+        The package names, each once.
+    """
+    import pkgutil
+
+    prefix = "reflex_components_"
+    names: dict[str, None] = {}
+    for entry in sys.path:
+        importer = pkgutil.get_importer(entry)
+        if isinstance(importer, zipimport.zipimporter):
+            # From Python 3.13, importlib.invalidate_caches() drops the archive's
+            # cached directory, which pkgutil reads without refilling; a lookup
+            # through the importer refills it.
+            importer.find_spec(prefix)
+        try:
+            names.update(
+                (info.name, None)
+                for info in pkgutil.iter_modules([entry])
+                if info.name.startswith(prefix)
+            )
+        except KeyError:
+            # zipimport caches no directory for an archive it cannot read.
+            continue
+    return list(names)
+
+
 @once
 def _exclude_paths_from_frame_info() -> list[Path]:
     import importlib.util
-    import pkgutil
 
     import click
     import granian
@@ -895,12 +997,7 @@ def _exclude_paths_from_frame_info() -> list[Path]:
         for m in [
             *sys.builtin_module_names,
             *sys.stdlib_module_names,
-            # The component packages split out of reflex, e.g. reflex_components_core.
-            *(
-                info.name
-                for info in pkgutil.iter_modules()
-                if info.name.startswith("reflex_components_")
-            ),
+            *_component_package_names(),
         ]
         if (spec := importlib.util.find_spec(m)) and spec.origin
     ]
@@ -972,7 +1069,9 @@ def deprecate(
         deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
-        kwargs: Legacy Rich print kwargs for the console sink.
+        kwargs: Legacy Rich print kwargs for the console sink. Unless
+            ``markup=False`` is among them the reason is rich markup; the
+            feature name and the call site are always text.
     """
     dedupe_key = feature_name
     loc = ""
@@ -996,10 +1095,14 @@ def deprecate(
 
     since = f" in version {deprecation_version}" if deprecation_version else ""
     reason = reason.rstrip(".").lstrip(". ")
+    markup = kwargs.get("markup", True)
+    # The name and the call site are data: read as markup, ``list[str]`` or a
+    # ``[slug]`` directory would be taken for a tag and dropped.
+    name, where = (escape(feature_name), escape(loc)) if markup else (feature_name, loc)
     msg = (
-        f"{feature_name} has been deprecated{since}. "
+        f"{name} has been deprecated{since}. "
         f"{reason + '. ' if reason else ''}"
-        f"It will be completely removed in {removal_version}.{loc}"
+        f"It will be completely removed in {removal_version}.{where}"
     )
     _deprecation_logger.warning(
         msg,
@@ -1010,7 +1113,7 @@ def deprecate(
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,
-            "rich": kwargs.get("markup", True),
+            "rich": markup,
             _RICH_KWARGS_FIELD: kwargs,
         },
     )

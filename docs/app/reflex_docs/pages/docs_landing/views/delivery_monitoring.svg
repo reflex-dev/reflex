@@ -1,0 +1,20 @@
+<svg width="360" height="220" viewBox="0 0 360 220" fill="none" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">
+  <path d="M180 68V102M78 126V112Q78 102 88 102H272Q282 102 282 112V126M180 102V126" stroke="var(--ai-accent)" stroke-width="1.5"/>
+  <g fill="var(--background)" stroke="var(--border)">
+    <rect x="78" y="26" width="204" height="42" rx="10" stroke="var(--ai-accent)" fill="var(--ai-tint)"/>
+    <rect x="32" y="126" width="92" height="68" rx="10"/>
+    <rect x="134" y="126" width="92" height="68" rx="10"/>
+    <rect x="236" y="126" width="92" height="68" rx="10"/>
+  </g>
+  <g fill="var(--foreground)" text-anchor="middle">
+    <text x="180" y="51" font-size="12">One-day grace period</text>
+    <g font-size="11">
+      <text x="78" y="181">Dashboard</text><text x="180" y="181">Monday report</text><text x="282" y="181">Agent</text>
+    </g>
+  </g>
+  <g stroke="var(--ai-accent)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="68" y="140" width="20" height="19" rx="3"/><path d="M73 154V151M78 154V145M83 154V148"/>
+    <rect x="170" y="141" width="20" height="18" rx="3"/><path d="M170 147H190M175 139V143M185 139V143M176 153L179 156L184 150"/>
+    <circle cx="280" cy="148" r="8"/><path d="M286 154L292 160M276 148H284M280 144V152"/>
+  </g>
+</svg>

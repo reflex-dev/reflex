@@ -8,7 +8,9 @@ import reflex as rx
 
 # Self Hosting
 
-Use `reflex deploy` for the managed workflow. Follow this page when you need to **self-host**: run the frontend and backend on your own infrastructure, including your own cloud account, an on-premise server, or a private network behind a company VPN.
+Self-host a Reflex app when you need to operate the frontend and backend on your own infrastructure, such as an on-premises server or a private network behind a company VPN.
+
+If you want Reflex to manage releases, use [Deploy from the CLI](/docs/hosting/deploy-quick-start/). To run in a Google Cloud project, compare [managed and standalone Cloud Run deployments](/docs/hosting/bring-your-own-cloud/).
 
 ## Key takeaways
 
@@ -25,7 +27,7 @@ see [Scaling Reflex Apps](/docs/hosting/scaling/).
 
 | Deployment choice | Managed (`reflex deploy`) | Self-hosted |
 | --- | --- | --- |
-| Setup | Deploy through the managed workflow | Provision and configure your environment |
+| Setup | Deploy with `reflex deploy` | Provision and configure your environment |
 | Infrastructure | Reflex-managed hosting | Your cloud account, private network, or on-premise servers |
 | Operations | Managed app deployment and hosting tools | Your team manages processes, networking, updates, and backups |
 | Best fit | Teams that want managed hosting | Teams that need control over infrastructure and network access |
@@ -37,7 +39,7 @@ Clone your code to a server and install the [requirements](/docs/getting-started
 
 ## Production Mode
 
-Run your app in production mode:
+Run your app in production mode. Once it starts, load the public URL and trigger a state change. If the page loads but the interaction fails, check [WebSocket forwarding](#reverse-proxy-and-websockets).
 
 ```bash
 reflex run --env prod
@@ -95,6 +97,36 @@ as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp` and
 `/_reflex/event/...`, and a proxy that forwards the prefix needs no change for
 the backend routes that later releases add under it.
 
+An ASGI server can also start the backend directly, for example to manage its
+own workers. This is a backend-only run: the workers serve the backend and
+never compile or write the frontend, so build it with
+`reflex export --frontend-only` and serve it separately, with the same
+`REFLEX_API_URL` and `REFLEX_DEPLOY_URL` settings as above. Give all workers
+the same `REFLEX_SECRET_KEY`, and Redis to share state between them.
+
+An ASGI server has no `--env` option, so set `REFLEX_ENV_MODE=prod` yourself.
+Only do this when the backend is started outside the `reflex` CLI: `reflex run`
+and `reflex export` set the mode from their `--env` option, and setting the
+variable alongside them is not supported.
+
+```bash
+# REFLEX_SECRET_KEY comes from your secret store, the same for every worker.
+REFLEX_ENV_MODE=prod REFLEX_REDIS_URL=redis://localhost:6379 \
+    uvicorn --factory --workers 3 --port 8000 your_app_name.your_app_name:app
+```
+
+With Granian, use the same environment variables:
+
+```bash
+REFLEX_ENV_MODE=prod REFLEX_REDIS_URL=redis://localhost:6379 \
+    granian --interface asgi --factory --workers 3 --port 8000 \
+    your_app_name.your_app_name:app
+```
+
+Each direct ASGI worker evaluates all pages once at startup to register
+state classes, even if a previous deployment left build files in `.web`.
+This does not compile the frontend or install frontend packages.
+
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,
 but a 0.9 instance discards state saved by 0.10, so a rolling deploy that runs
@@ -102,21 +134,38 @@ both versions, or a rollback to 0.9 against the same store, resets the sessions
 that reach the older instance. Upgrade every instance of an app together, and
 clear the store (or point the app at a fresh one) when rolling back.
 
-```md alert warning
-# Reverse Proxy and Websockets
-Because the backend uses websockets, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+### Reverse Proxy and WebSockets
+
+````md guide-callout warning
+### Forward the WebSocket headers
+
+Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to forward WebSocket upgrades to the backend. In the nginx WebSocket location block, set HTTP/1.1 explicitly for compatibility with versions before 1.29.7, then forward the upgrade headers.
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+```
+
+The frontend also sends its Reflex version in the `Sec-WebSocket-Protocol`
+header. nginx and Caddy pass it through. A proxy you write yourself must forward
+this header to the backend and copy the backend's `Sec-WebSocket-Protocol` response header
+into its `101 Switching Protocols` response. Otherwise Chrome rejects the connection and logs
+`Error during WebSocket handshake: Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`.
+````
 
 In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies), and for browser sessions only when the app is served over HTTPS (see [Sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
-```
 
 ## API URL
 
 The frontend connects to the backend at `api_url`. When `api_url` points at
 `localhost` (the default), the frontend substitutes the hostname it was loaded
-from, and when the page is served over HTTPS it also drops the port and
-connects to its own origin. So a single-port production deployment behind a
-TLS-terminating proxy that keeps the `Host` header needs no `api_url`
-configuration at all.
+from. When the page is served over HTTPS, it also drops the port, so it connects
+to the backend on port `443`. A single-port production deployment behind a
+TLS-terminating proxy on port `443` that keeps the `Host` header needs no
+`api_url` configuration. If the proxy serves HTTPS on another port, set
+`api_url` to the public URL with that port, such as
+`https://app.example.com:8443`.
 
 Set `api_url` explicitly when the backend is reachable at a different address
 than the frontend, for example when the frontend is exported to a static host
@@ -185,6 +234,68 @@ It is also possible to export the components without zipping. To do
 this, use the `--no-zip` parameter. This provides the frontend in the
 `.web/build/client/` directory and the backend can be found in the root directory of
 the project.
+
+## Reusing a Production Frontend Build
+
+For repeated deployments with deterministic frontend builds, you can opt in to a
+local build cache:
+
+```bash
+REFLEX_FRONTEND_BUILD_CACHE=true reflex deploy
+```
+
+The same option works with `reflex export` and production-mode `reflex run`.
+It is disabled by default. On a cache hit, Reflex prints
+`Reusing cached production frontend build.`, restores the pristine JavaScript
+build, then runs post-build plugins, fallback generation, compression, and frontend
+path processing again. Python compilation and the normal dependency checks still run.
+Only the most recent build is kept: alternating between two configurations from one
+checkout, such as a staging and a production `api_url`, rebuilds every time.
+
+Enable this option only when build output is determined by the tracked local inputs.
+Prerendering, Vite plugins, and custom export scripts can read remote data, the clock,
+or files outside `.web`; changes to those inputs require a fresh build. Source and
+asset fingerprints cover file content, path, and mode but not modification times or
+other filesystem metadata, so a custom build that reads those must also keep caching
+disabled. When the workspace lock described below cannot be taken, the cache is
+bypassed with a warning and a fresh build runs. Run with
+`REFLEX_FRONTEND_BUILD_CACHE=false` to force one and discard the previous snapshot,
+or remove `.web/reflex.build-cache`. Re-enabling the option then populates a new cache.
+
+The cache checks generated frontend source, assets and configuration within `.web`,
+the build environment, runtime identity, and installed dependency file metadata.
+Every environment variable counts as a build input, including custom variables read
+by export scripts, except the ones that identify a session rather than a build:
+Reflex's own cache and log-level switches and the shell, terminal, SSH,
+service-manager and CI-run variables (`SHLVL`, `OLDPWD`, `HOSTNAME`, `SSH_CLIENT`,
+`SSH_AUTH_SOCK`, `TERM_SESSION_ID`, `TMUX`, `INVOCATION_ID`, `GITHUB_RUN_ID` and the
+like). `REFLEX_SECRET_KEY` is not an input either, because Reflex does not pass the
+backend's secret keys to the frontend build at all. Name further variables your build
+does not read in `REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV`, comma-separated, so
+changing them does not force a rebuild; a custom build that reads an excluded variable
+should keep caching disabled. On a miss against an existing snapshot, `--loglevel info` names the inputs
+that changed, down to the environment variables. The snapshot records a digest of
+each tracked variable's value, never the value itself.
+The cache also verifies snapshot file contents before restoring them. Use it on a local
+macOS or Linux filesystem that reports file modification and change timestamps
+reliably; the cache is bypassed on Windows and when links lead outside tracked inputs.
+Installed dependencies are identified by file metadata, so reinstalling `node_modules`,
+or a package manager that hard-links package files from a shared cache (bun's default
+on Linux), forces a rebuild. The cache serves repeated builds on one machine from one
+install; build output baked into an image or shared across machines is out of scope.
+
+Generated build output, `.react-router`, the dependency-install cache marker, and
+the top-level `node_modules/.vite`, `.vite-temp`, and `.cache` directories are
+excluded from the input fingerprint. The private `last_reflex_run_datetime`,
+`last_version_check_datetime`, and `last_version_check_attempt_datetime` fields in
+`reflex.json`, including their per-package timestamp variants, are also excluded. Custom code
+that uses these excluded values or files to determine build output should keep the
+cache disabled. Cache hits can retain the earlier private timestamps embedded in
+bundles; the client framework uses the separately checked Reflex version value.
+
+Cache misses perform a normal build and have extra fingerprinting and snapshot-copy
+work, so this option is most useful when the same frontend is deployed repeatedly.
+Deleting `.web` also deletes its cached build.
 
 Production exports that share a `.web` directory wait for one another from
 compilation through ZIP creation, on macOS, Linux, and Windows. Backend-only

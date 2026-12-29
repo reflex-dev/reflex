@@ -74,3 +74,70 @@ assert dict(third.children[0].style) == original_style
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_docs_page_registration_digests_survive_evaluation():
+    """Memoizing a page tree must keep its registration stable across builds."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import inspect
+from pathlib import Path
+
+from reflex.compiler import page_cache
+from reflex.compiler.fingerprint import registration_digests
+from reflex_docs.pages.docs import get_components_from_frontmatter
+from reflex_docs.reflex_docs import app
+
+pages = app._unevaluated_pages
+before = registration_digests(pages.values())
+after = registration_digests(pages.values())
+assert after == before, [route for route in before if before[route] != after[route]]
+for route in ("index", "api-reference/config"):
+    pages[route].component()
+
+# Both levels must track the documented module even if another page loaded it first.
+for route, filename in (("input", "input.md"), ("input/low", "input-ll.md")):
+    components = get_components_from_frontmatter(str(Path.cwd().parent / "library/forms" / filename))
+    source = Path(inspect.getfile(components[0][0])).resolve()
+    page_cache.enable_read_tracking(source.parent)
+    with page_cache.record_reads() as reads:
+        pages[f"library/forms/{route}"].component()
+    assert str(source) in reads, (route, source)
+assert registration_digests(pages.values()) == before
+""",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_markdown_discovery_skips_runtime_directories(tmp_path: Path):
+    """Writing session files must not invalidate every registered page."""
+    from reflex.compiler import page_cache
+
+    from reflex_docs.pages.docs import _markdown_files
+
+    for name in (
+        "app/.states/session.pkl",
+        "app/README.md",
+        "package/README.md",
+        "guide/app/example.md",
+        "index.md",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    with page_cache.record_reads() as reads:
+        paths = _markdown_files(tmp_path)
+
+    assert paths == [tmp_path / "guide/app/example.md", tmp_path / "index.md"]
+    assert f"dir:{tmp_path / 'guide'}" in reads.observed
+    assert f"dir:{tmp_path / 'app/.states'}" not in reads.observed
+    assert f"dir:{tmp_path / 'package'}" not in reads.observed

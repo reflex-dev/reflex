@@ -12,7 +12,7 @@ from reflex_site_shared.constants import (
 
 from reflex_docs import sections
 from reflex_docs.components.docpage.navbar.buttons.sidebar import navbar_sidebar_button
-from reflex_docs.pages.docs import cloud, getting_started
+from reflex_docs.pages.docs import getting_started, platform
 from reflex_docs.views.docs_announcement_banner import docs_announcement_banner
 from reflex_docs.views.search import search_bar
 
@@ -142,13 +142,12 @@ def navigation_menu(active_tab: rx.Var[str] | str = "") -> rx.Component:
     return ui.navigation_menu.root(
         ui.navigation_menu.list(
             menu_item("Overview", "/", active_tab == sections.OVERVIEW),
-            menu_item("Build with AI", "/ai/", active_tab == sections.AI),
+            menu_item("Platform", platform.index.path, active_tab == sections.PLATFORM),
             menu_item(
                 "Framework",
                 getting_started.introduction.path,
                 active_tab == sections.FRAMEWORK,
             ),
-            menu_item("Cloud", cloud.overview.path, active_tab == sections.CLOUD),
             menu_item(
                 "XY", sections.XY_DOCS_URL, active_tab == sections.XY, external=True
             ),
@@ -192,21 +191,6 @@ def navigation_menu(active_tab: rx.Var[str] | str = "") -> rx.Component:
             ),
             class_name="docs-navbar-actions m-0 flex h-full shrink-0 list-none flex-row items-center gap-2 lg:gap-3",
             custom_attrs={"role": "menubar"},
-        ),
-        ui.navigation_menu.portal(
-            ui.navigation_menu.positioner(
-                ui.navigation_menu.popup(
-                    ui.navigation_menu.viewport(),
-                    unstyled=True,
-                    class_name="relative h-[var(--popup-height)] w-max origin-[var(--transform-origin)] transition-[opacity,transform,width,height,scale,translate] duration-[0.35s] ease-[cubic-bezier(0.22,1,0.36,1)] data-[ending-style]:scale-90 data-[ending-style]:opacity-0 data-[ending-style]:duration-150 data-[starting-style]:scale-90 data-[starting-style]:opacity-0 min-[500px]:w-[var(--popup-width)] xs:w-[var(--popup-width)] rounded-xl bg-background overflow-hidden",
-                    style={
-                        "box-shadow": "0 0 0 1px rgba(0, 0, 0, 0.03), 0 -1px 1px 0 rgba(0, 0, 0, 0.04), 0 16px 32px 0 rgba(0, 0, 0, 0.08), 0 1px 1px 0 rgba(0, 0, 0, 0.08), 0 4px 8px 0 rgba(0, 0, 0, 0.03);",
-                    },
-                ),
-                side_offset=30,
-                align="start",
-                align_offset=-20,
-            ),
         ),
         unstyled=True,
         class_name="docs-navbar-nav relative mx-auto flex h-full min-w-0 w-full flex-row items-center justify-end gap-4 font-sans xl:justify-between",

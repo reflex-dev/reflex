@@ -410,7 +410,7 @@ class TestEnvVar:
     def test_set_string_value(self):
         """Test setting a string value."""
         env_var_instance = EnvVar("TEST_VAR", "default", str)
-        env_var_instance.set("new_value")  # type: ignore[arg-type]
+        env_var_instance.set("new_value")
         assert os.environ.get("TEST_VAR") == "new_value"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -429,7 +429,7 @@ class TestEnvVar:
     def test_set_enum_value(self):
         """Test setting an enum value."""
         env_var_instance = EnvVar("TEST_VAR", _TestEnum.VALUE1, _TestEnum)
-        env_var_instance.set(_TestEnum.VALUE2)  # type: ignore[arg-type]
+        env_var_instance.set(_TestEnum.VALUE2)
         assert os.environ.get("TEST_VAR") == "value2"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -437,7 +437,7 @@ class TestEnvVar:
     def test_set_list_value(self):
         """Test setting a list value."""
         env_var_instance = EnvVar("TEST_VAR", [], list[int])
-        env_var_instance.set([1, 2, 3])  # type: ignore[arg-type]
+        env_var_instance.set([1, 2, 3])
         assert os.environ.get("TEST_VAR") == "1:2:3"
         # Clean up
         del os.environ["TEST_VAR"]
@@ -739,6 +739,168 @@ def test_interpret_timedelta_env_out_of_range() -> None:
             interpret_timedelta_env(value, "TEST_FIELD")
 
 
+class _Level(enum.IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+class _Delay(enum.Enum):
+    SHORT = timedelta(seconds=30)
+    LONG = timedelta(minutes=5)
+
+
+def test_interpret_enum_env_reads_a_non_str_value_in_the_form_set_writes() -> None:
+    """The value of an ``IntEnum`` member is an int, never the str in the env."""
+    assert interpret_enum_env("1", _Level, "TEST_FIELD") is _Level.LOW
+    assert interpret_enum_env("300s", _Delay, "TEST_FIELD") is _Delay.LONG
+    assert interpret_env_var_value("2:1", list[_Level], "TEST_FIELD") == [
+        _Level.HIGH,
+        _Level.LOW,
+    ]
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_enum_env("3", _Level, "TEST_FIELD")
+    assert str(exc_info.value) == "Invalid enum value: '3' for TEST_FIELD"
+
+
+@pytest.mark.parametrize(
+    ("member", "expected_raw"), [(_Level.HIGH, "2"), (_Delay.LONG, "300s")]
+)
+def test_non_str_enum_env_var_round_trips_through_set(
+    monkeypatch: pytest.MonkeyPatch, member: enum.Enum, expected_raw: str
+) -> None:
+    """``set`` writes a member as its value, in the form ``get`` reads back.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+        member: The member to set.
+        expected_raw: The value written to the environment.
+    """
+    # registers the variable with monkeypatch, which removes it after the test
+    monkeypatch.setenv("TEST_ENUM_ROUNDTRIP", "")
+    env_var_instance = EnvVar("TEST_ENUM_ROUNDTRIP", None, type(member))
+
+    env_var_instance.set(member)  # type: ignore[arg-type]
+
+    assert os.environ["TEST_ENUM_ROUNDTRIP"] == expected_raw
+    assert env_var_instance.get() is member
+
+
+class _Delimited(enum.Enum):
+    COMMA = "a,b"
+    PADDED = " x "
+    PLAIN = "x"
+
+
+class _Color(enum.Enum):
+    RED = "#ff0000"
+    GREEN = "#00ff00"
+
+
+class _Swapped(enum.Enum):
+    ON = "OFF"
+    OFF = "ON"
+
+
+class _Cased(enum.Enum):
+    Mode = 1
+    MODE = 2
+
+
+class _Aliased(enum.Enum):
+    CRIMSON = 1
+    Crimson = 1  # noqa: PIE796 # an alias of CRIMSON
+
+
+def test_interpret_enum_env_reads_a_member_name() -> None:
+    """A name matches exactly, or ignoring case when that leaves one member."""
+    assert interpret_enum_env("RED", _Color, "TEST_FIELD") is _Color.RED
+    assert interpret_enum_env("green", _Color, "TEST_FIELD") is _Color.GREEN
+    assert interpret_enum_env("Green", _Color, "TEST_FIELD") is _Color.GREEN
+    assert interpret_enum_env("#ff0000", _Color, "TEST_FIELD") is _Color.RED
+    # an alias spelled like its canonical name in another case is one member
+    assert interpret_enum_env("crimson", _Aliased, "TEST_FIELD") is _Aliased.CRIMSON
+
+
+def test_interpret_enum_env_prefers_a_value_to_a_name() -> None:
+    """A value matches before a name, so existing values keep their meaning."""
+    assert interpret_enum_env("OFF", _Swapped, "TEST_FIELD") is _Swapped.ON
+    assert interpret_enum_env("ON", _Swapped, "TEST_FIELD") is _Swapped.OFF
+    # no value is "off", so the name matches ignoring case
+    assert interpret_enum_env("off", _Swapped, "TEST_FIELD") is _Swapped.OFF
+
+
+def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
+    """An ``IntEnum`` member is read by its name as well as by its value."""
+    assert interpret_enum_env("LOW", _Level, "TEST_FIELD") is _Level.LOW
+    assert interpret_enum_env("high", _Level, "TEST_FIELD") is _Level.HIGH
+    assert interpret_env_var_value(" low ", _Level | None, "TEST_FIELD") is _Level.LOW
+    # an enum listed before str in a union claims its member names
+    assert interpret_env_var_value("low", _Level | str, "TEST_FIELD") is _Level.LOW
+    assert interpret_env_var_value("lower", _Level | str, "TEST_FIELD") == "lower"
+
+
+@pytest.mark.parametrize(
+    ("setting_type", "members", "raw"),
+    [
+        (
+            Annotated[list[_Color], SequenceOptions(delimiter=",")],
+            [_Color.RED, _Color.GREEN],
+            "#ff0000,#00ff00",
+        ),
+        (
+            Annotated[list[_Delimited], SequenceOptions(delimiter=",", strip=True)],
+            [_Delimited.COMMA, _Delimited.PADDED, _Delimited.PLAIN],
+            "COMMA,PADDED,x",
+        ),
+        (list[_Delay], [_Delay.LONG], "300s"),
+        (list[_Level], [_Level.HIGH], "2"),
+    ],
+)
+def test_enum_list_round_trip(monkeypatch, setting_type, members, raw) -> None:
+    """List items use the same serialized values as scalar enum settings."""
+    monkeypatch.setenv("TEST_ENUM_LIST", "")
+    setting = EnvVar("TEST_ENUM_LIST", [], setting_type)
+    setting.set(members)
+    assert os.environ["TEST_ENUM_LIST"] == raw
+    assert setting.get() == members
+
+
+def test_interpret_enum_list_reads_member_names() -> None:
+    """Each item of an enum list is read by value or by name."""
+    assert interpret_env_var_value("low:HIGH:1", list[_Level], "TEST_FIELD") == [
+        _Level.LOW,
+        _Level.HIGH,
+        _Level.LOW,
+    ]
+    assert interpret_env_var_value(
+        "red, Green",
+        Annotated[list[_Color], SequenceOptions(delimiter=",", strip=True)],
+        "TEST_FIELD",
+    ) == [_Color.RED, _Color.GREEN]
+
+
+def test_interpret_enum_env_rejects_a_name_matching_several_members() -> None:
+    """A name that matches several members only ignoring case picks none of them."""
+    assert interpret_enum_env("Mode", _Cased, "TEST_FIELD") is _Cased.Mode
+    assert interpret_enum_env("MODE", _Cased, "TEST_FIELD") is _Cased.MODE
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_enum_env("mode", _Cased, "TEST_FIELD")
+    assert str(exc_info.value) == (
+        "Ambiguous enum value: 'mode' for TEST_FIELD matches Mode, MODE ignoring case"
+    )
+
+
+def test_interpret_enum_env_rejects_an_unknown_name() -> None:
+    """A string that is neither a value nor a name is still an error."""
+    for value in ("BLUE", "RE", "#FF0000"):
+        with pytest.raises(EnvironmentVarValueError) as exc_info:
+            interpret_enum_env(value, _Color, "TEST_FIELD")
+        assert str(exc_info.value) == f"Invalid enum value: {value!r} for TEST_FIELD"
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_env_var_value("low:medium", list[_Level], "TEST_FIELD")
+    assert str(exc_info.value) == "Invalid enum value: 'medium' for TEST_FIELD[1]"
+
+
 def test_timedelta_env_var_reads_a_duration(monkeypatch: pytest.MonkeyPatch) -> None:
     """A duration setting reads like any other typed environment variable.
 
@@ -791,9 +953,7 @@ def test_timedelta_env_var_round_trips_through_set(
         timedelta.max,
         timedelta.min,
     ):
-        # `EnvVar` binds its type var to the class object, so a value argument
-        # never matches - the same quirk the other `set` tests here work around.
-        env_var_instance.set(value)  # type: ignore[arg-type]
+        env_var_instance.set(value)
         assert env_var_instance.get() == value
 
 
@@ -1000,9 +1160,131 @@ def test_env_var_set_runs_callbacks_for_its_name(monkeypatch: pytest.MonkeyPatch
     assert calls == []
 
     env_var_instance = EnvVar(name, None, str)
-    env_var_instance.set("value")  # type: ignore[arg-type]
+    env_var_instance.set("value")
     env_var_instance.set(None)
     assert calls == ["value", None]
+
+
+class _OverrideEnv:
+    """Environment variables declared the way an app declares its own."""
+
+    TEST_OVERRIDE_FLAG: EnvVar[bool] = env_var(False)
+    TEST_OVERRIDE_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=30))
+    TEST_OVERRIDE_MODE: EnvVar[PerformanceMode] = env_var(PerformanceMode.WARN)
+    TEST_OVERRIDE_PATHS: EnvVar[list[Path]] = env_var([])
+
+
+def test_env_var_override_restores_the_previous_raw_value(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """``override`` puts back the value as it was written, not re-serialized.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_TIMEOUT
+    monkeypatch.setenv(var.name, "90")
+
+    with var.override(timedelta(minutes=5)):
+        assert os.environ[var.name] == "300s"
+        assert var.get() == timedelta(minutes=5)
+
+    assert os.environ[var.name] == "90"
+
+
+def test_env_var_override_leaves_an_unset_variable_unset(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A variable that was unset before the block is unset after it.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_FLAG
+    monkeypatch.delenv(var.name, raising=False)
+
+    with var.override(True):
+        assert os.environ[var.name] == "True"
+        assert var.get() is True
+
+    assert var.name not in os.environ
+
+
+def test_env_var_override_with_none_unsets_for_the_block(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Overriding with None hides a set variable until the block ends.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_FLAG
+    monkeypatch.setenv(var.name, "yes")
+
+    with var.override(None):
+        assert var.name not in os.environ
+        assert var.get() is False
+
+    assert os.environ[var.name] == "yes"
+
+
+@pytest.mark.parametrize(
+    ("var", "value", "expected_raw"),
+    [
+        (
+            _OverrideEnv.TEST_OVERRIDE_TIMEOUT,
+            timedelta(milliseconds=1500),
+            "1500000us",
+        ),
+        (_OverrideEnv.TEST_OVERRIDE_TIMEOUT, timedelta(days=-1), "-86400s"),
+        (_OverrideEnv.TEST_OVERRIDE_MODE, PerformanceMode.RAISE, "raise"),
+        (
+            _OverrideEnv.TEST_OVERRIDE_PATHS,
+            [Path("a"), Path("b")],
+            f"a{os.pathsep}b",
+        ),
+    ],
+)
+def test_env_var_override_writes_what_get_reads_back(
+    monkeypatch: pytest.MonkeyPatch, var: EnvVar[Any], value: Any, expected_raw: str
+):
+    """``override`` serializes a typed value the way ``set`` does.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+        var: The environment variable to override.
+        value: The typed value to set.
+        expected_raw: The value written to the environment.
+    """
+    monkeypatch.delenv(var.name, raising=False)
+
+    with var.override(value):
+        assert os.environ[var.name] == expected_raw
+        assert var.get() == value
+
+
+def test_env_var_override_unwinds_nested_blocks_on_error(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Each block restores what it saw, an exception included, and notifies callbacks.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    var = _OverrideEnv.TEST_OVERRIDE_TIMEOUT
+    monkeypatch.setattr("reflex_base.environment._SET_CALLBACKS", {})
+    monkeypatch.setenv(var.name, "1m")
+    calls = []
+    _on_env_var_set(var.name, lambda: calls.append(os.environ.get(var.name)))
+    msg = "inner block failed"
+
+    with var.override(timedelta(seconds=2)):
+        with pytest.raises(RuntimeError, match=f"^{msg}$"), var.override(None):
+            raise RuntimeError(msg)
+        assert os.environ[var.name] == "2s"
+
+    assert os.environ[var.name] == "1m"
+    assert calls == ["2s", None, "2s", "1m"]
 
 
 def test_path_list_env_value_splits_on_pathsep(monkeypatch: pytest.MonkeyPatch):
@@ -1108,7 +1390,65 @@ def test_path_list_env_var_round_trips_through_set(
     env_var_instance = EnvVar("TEST_PATHS_ROUNDTRIP", [], field_type)
     value = [Path(r"C:\app"), Path(r"D:\lib")]
 
-    env_var_instance.set(value)  # type: ignore[arg-type]
+    env_var_instance.set(value)
 
     assert os.environ["TEST_PATHS_ROUNDTRIP"] == expected_raw
     assert env_var_instance.get() == value
+
+
+class _Mixed(enum.Enum):
+    INT = 1
+    TEXT = "1"
+
+
+def test_enum_collision_preserves_value_priority(monkeypatch):
+    """Manual settings prefer values. Writes disambiguate with the member name."""
+    monkeypatch.setenv("TEST_MIXED", "1")
+    setting = EnvVar("TEST_MIXED", _Mixed.INT, _Mixed)
+    assert setting.get() is _Mixed.TEXT
+    setting.set(_Mixed.INT)
+    assert os.environ["TEST_MIXED"] == "INT"
+    assert setting.get() is _Mixed.INT
+    setting.set(_Mixed.TEXT)
+    assert os.environ["TEST_MIXED"] == "1"
+    assert setting.get() is _Mixed.TEXT
+
+
+def test_enum_list_collision_round_trip(monkeypatch):
+    """Each item retains its identity when values have identical text."""
+    monkeypatch.setenv("TEST_MIXED", "1:1")
+    setting = EnvVar("TEST_MIXED", [], list[_Mixed])
+    assert setting.get() == [_Mixed.TEXT, _Mixed.TEXT]
+    setting.set([_Mixed.INT, _Mixed.TEXT])
+    assert os.environ["TEST_MIXED"] == "INT:1"
+    assert setting.get() == [_Mixed.INT, _Mixed.TEXT]
+
+
+def test_unrepresentable_enum_write_is_atomic(monkeypatch):
+    """A value shadowing both the name and the serialized value blocks the write."""
+
+    class Shadowed(enum.Enum):
+        INT = 1
+        TEXT = "1"
+        OTHER = "INT"
+
+    monkeypatch.setenv("TEST_SHADOWED", "1")
+    setting = EnvVar("TEST_SHADOWED", [], list[Shadowed])
+    with pytest.raises(EnvironmentVarValueError) as exc:
+        setting.set([Shadowed.TEXT, Shadowed.INT])
+    assert (
+        str(exc.value)
+        == "Cannot serialize Shadowed.INT for TEST_SHADOWED without changing its value"
+    )
+    assert os.environ["TEST_SHADOWED"] == "1"
+
+
+def test_enum_override_restores_original_spelling(monkeypatch):
+    """A temporary disambiguated member restores the exact prior environment text."""
+    monkeypatch.setenv("TEST_MIXED", "text")
+    setting = EnvVar("TEST_MIXED", _Mixed.INT, _Mixed)
+    with setting.override(_Mixed.INT):
+        assert os.environ["TEST_MIXED"] == "INT"
+        assert setting.get() is _Mixed.INT
+    assert os.environ["TEST_MIXED"] == "text"
+    assert setting.get() is _Mixed.TEXT

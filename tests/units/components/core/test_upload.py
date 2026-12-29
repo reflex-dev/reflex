@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from reflex_base import constants
 from reflex_base.event import (
     Event,
     EventChain,
@@ -16,6 +17,7 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import BackendVarFormatError, ConfigError
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
@@ -23,6 +25,7 @@ from reflex_components_core.core._upload import (
     UploadChunkIterator,
     _buffered_upload_args,
     _decode_event_args,
+    _decode_form_text,
     _sanitize_upload_filename,
     _upload_buffered_file,
     _upload_file_from_starlette,
@@ -234,32 +237,136 @@ def test_cancel_upload():
 
 def test_get_upload_url():
     url = get_upload_url("foo_file")
-    assert isinstance(url, Var)
+    assert str(url) == '(getBackendURL(env.UPLOAD)+"/foo_file")'
+    assert url._get_all_var_data() == VarData(
+        imports={
+            "$/utils/state": [ImportVar(tag="getBackendURL")],
+            "$/env.json": [ImportVar(tag="env", is_default=True)],
+        }
+    )
 
 
-def test_download_upload_url_from_backend_handler_payload():
-    """A backend handler sends an upload url as the source text the frontend parses.
+def _backend_handler_downloads() -> list[Event]:
+    """The events of a backend handler that downloads uploaded files.
 
-    The `_download` handler in reflex-frontend's `utils/state.js` parses these
-    concatenations, and its tests use these payloads.
+    Returns:
+        The events, built in the active EventContext, if any.
     """
-    events = Event.from_event_type([
+    return Event.from_event_type([
         *(
             rx.download(url=get_upload_url(name))
             for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
         ),
         rx.download(url=get_upload_url("a.txt").to(str) + "?v=2"),
         rx.download(url=Var.create(f"{get_upload_url('a.txt')}?v=2")),
+        rx.redirect(get_upload_url("a.txt")),
+        rx.redirect(f"{get_upload_url('a.txt')}?v=2"),
+        rx.download(url=get_upload_url("a.txt").to(str)),
     ])
-    assert [event.payload["url"] for event in events] == [
-        '(getBackendURL(env.UPLOAD)+"/a.txt")',
-        '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
-        '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
-        '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
-        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
-        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+
+
+def _payload_urls(events: list[Event]) -> list[str]:
+    """Get the url each download or redirect event carries.
+
+    Args:
+        events: The events a handler returned.
+
+    Returns:
+        The ``url`` of each download and the ``path`` of each redirect.
+    """
+    return [
+        event.payload["url" if "url" in event.payload else "path"] for event in events
     ]
-    assert {event.payload["filename"] for event in events} == {""}
+
+
+@pytest.mark.parametrize(
+    "backend_url", ["https://app.example.com/api/", "http://10.0.0.5:8000/"]
+)
+def test_upload_url_from_backend_handler_resolves_to_backend_url(backend_url: str):
+    """A handler's upload url resolves against the backend url its page reached."""
+    with EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data={constants.RouteVar.BACKEND_URL: backend_url},
+    ):
+        events = _backend_handler_downloads()
+
+    upload_url = f"{backend_url}_upload"
+    assert _payload_urls(events) == [
+        f"{upload_url}/a.txt",
+        f"{upload_url}/dir/b c.txt",
+        f'{upload_url}/"+alert(1)+"',
+        f"{upload_url}/\u00fc\u2028x",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+    ]
+
+
+@pytest.mark.parametrize("router_data", [None, {}, {"backend_url": ""}])
+def test_upload_url_from_backend_handler_without_backend_url(
+    router_data: dict[str, str] | None,
+):
+    """Without a reported backend url, a handler's upload url is the configured one.
+
+    Args:
+        router_data: The router data of the active EventContext, None for none.
+    """
+    if router_data is None:
+        events = _backend_handler_downloads()
+    else:
+        with EventContext(
+            token="",
+            session_token=SessionToken.SYSTEM,
+            state_manager=Mock(),
+            enqueue_impl=AsyncMock(),
+            router_data=router_data,
+        ):
+            events = _backend_handler_downloads()
+
+    upload_url = constants.Endpoint.UPLOAD.get_url()
+    assert _payload_urls(events) == [
+        f"{upload_url}/a.txt",
+        f"{upload_url}/dir/b c.txt",
+        f'{upload_url}/"+alert(1)+"',
+        f"{upload_url}/\u00fc\u2028x",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
+        f"{upload_url}/a.txt",
+    ]
+
+
+def test_upload_url_in_a_script_stays_frontend_source():
+    """A script argument is code, so its upload url is left for the browser."""
+    with EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data={constants.RouteVar.BACKEND_URL: "https://app.example.com/"},
+    ):
+        events = Event.from_event_type([
+            rx.call_script(get_upload_url("a.txt")),
+            rx.call_function(get_upload_url("a.txt")),
+        ])
+    assert [event.payload for event in events] == [
+        {"javascript_code": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+        {"function": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+    ]
+
+
+def test_upload_url_of_a_frontend_var_stays_frontend_source():
+    """An upload url built on a frontend-only var cannot resolve on the backend."""
+    events = Event.from_event_type(
+        rx.download(url=get_upload_url(Var(_js_expr="name").to(str)))
+    )
+    assert events[0].payload["url"] == '(getBackendURL(env.UPLOAD)+"/"+name)'
 
 
 class BackendUploadUrlState(BaseState):
@@ -894,6 +1001,40 @@ async def test_chunk_parser_bogus_charset_does_not_crash():
     )
     assert _decode_event_args(raw) == {"field": "value"}
     assert b"".join(chunks) == b"hello"
+
+
+@pytest.mark.parametrize(
+    ("src", "charset", "expected"),
+    [
+        (b"\xc3\xbcber", "utf-8", "über"),
+        (bytearray(b"\xf4\xe0\xe9\xeb"), "cp1251", "файл"),
+        (b"\xfcber", "utf-8", "über"),
+        (b"\xc3\xbcber", "bogus-cs", "Ã¼ber"),
+    ],
+    ids=["utf-8", "request-charset", "invalid-bytes", "unknown-charset"],
+)
+def test_decode_form_text(src: bytes | bytearray, charset: str, expected: str):
+    """Multipart text decodes as the request charset, else as latin-1.
+
+    Args:
+        src: The raw bytes to decode.
+        charset: The charset the request advertised.
+        expected: The decoded text.
+    """
+    assert _decode_form_text(src, charset) == expected
+
+
+async def test_chunk_parser_decodes_request_charset():
+    """Filenames and bound args are decoded with the charset the request names."""
+    body = (
+        _multipart_body("BOUNDARY", filename="файл.txt", args='{"field": "значение"}')
+        .decode()
+        .encode("cp1251")
+    )
+    raw, chunks, filenames = await _run_chunk_parser(body, "BOUNDARY", charset="cp1251")
+    assert _decode_event_args(raw) == {"field": "значение"}
+    assert chunks == [b"hello"]
+    assert filenames == ["файл.txt"]
 
 
 async def test_chunk_parser_args_after_file_rejected():

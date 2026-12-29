@@ -187,7 +187,7 @@ def app_root_template(
     hooks: dict[str, VarData | None],
     window_libraries: list[tuple[str, str]],
     render: dict[str, Any],
-    dynamic_imports: set[str],
+    dynamic_imports: Iterable[str],
     hydrate_fallback_export: str | None = None,
     lazy_window_libraries: list[tuple[str, str]] | None = None,
 ):
@@ -199,7 +199,7 @@ def app_root_template(
         hooks: The dictionary of hooks.
         window_libraries: The list of window libraries.
         render: The dictionary of render functions.
-        dynamic_imports: The set of dynamic imports.
+        dynamic_imports: The dynamic import statements.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo module to re-export as ``HydrateFallback``, or None for no fallback.
         lazy_window_libraries: Optional libraries loaded before evaluating a dynamic component.
 
@@ -773,6 +773,8 @@ def vite_config_template(
     prod_react: bool = False,
     warmup_routes: bool = False,
     react_compiler: bool = False,
+    css_minifier: Literal["lightningcss", "esbuild"] = "lightningcss",
+    react_vendor_chunk: bool = False,
 ):
     """Template for vite.config.js.
 
@@ -789,10 +791,27 @@ def vite_config_template(
         warmup_routes: Pre-transform every route module when the dev server
             starts, so the first visit to a page does not wait on Vite.
         react_compiler: Enable React Compiler for generated components.
+        css_minifier: The minifier for the build's CSS when minifying.
+        react_vendor_chunk: Bundle the React runtime into one chunk, whose
+            boundaries the compile cache's shared memo modules cannot move.
 
     Returns:
         Rendered vite.config.js content as string.
     """
+    css_minify = (
+        "false" if not minify else '"esbuild"' if css_minifier == "esbuild" else "true"
+    )
+    # Every route needs this runtime. Keep it together as shared memo modules
+    # change the chunk boundaries between routes.
+    react_vendor_group = (
+        """
+            {
+              test: /(?:^|[\\\\/])node_modules[\\\\/](?:react|react-dom|react-router|scheduler)[\\\\/]/,
+              name: "react-vendor",
+            },"""
+        if react_vendor_chunk
+        else ""
+    )
     if allowed_hosts is True:
         allowed_hosts_line = "\n    allowedHosts: true,"
     elif isinstance(allowed_hosts, list) and allowed_hosts:
@@ -968,7 +987,7 @@ export default defineConfig((config) => ({{
   ].concat({"[fullReload()]" if force_full_reload else "[]"}),
   build: {{
     minify: {"true" if minify else "false"},
-    cssMinify: {"true" if minify else "false"},
+    cssMinify: {css_minify},
     sourcemap: {"true" if sourcemap is True else "false" if sourcemap is False else repr(sourcemap)},
     rollupOptions: {{
       onwarn(warning, warn) {{
@@ -977,7 +996,7 @@ export default defineConfig((config) => ({{
       }},
       output: {{
         codeSplitting: {{
-          groups: [
+          groups: [{react_vendor_group}
             {{
               test: /env.json/,
               name: "reflex-env",

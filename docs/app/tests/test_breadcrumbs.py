@@ -176,11 +176,7 @@ def test_root_breadcrumb_has_one_location(path, monkeypatch):
             "/ai/integrations/overview/",
             (),
             {"/ai/integrations/overview/"},
-            [
-                ("AI", None),
-                ("Integrations", "/ai/integrations/overview/"),
-                ("Overview", "/ai/integrations/overview/"),
-            ],
+            [("Integrations", "/ai/integrations/overview/")],
         ),
         (
             "/enterprise/mcp/authentication/",
@@ -203,7 +199,8 @@ def test_root_breadcrumb_has_one_location(path, monkeypatch):
             ("Custom Domains",),
             {"/hosting/overview/", "/hosting/custom-domains/"},
             [
-                ("Cloud", "/hosting/overview/"),
+                ("Platform", "/platform/"),
+                ("Deployments", None),
                 ("Custom Domains", "/hosting/custom-domains/"),
             ],
         ),
@@ -211,15 +208,37 @@ def test_root_breadcrumb_has_one_location(path, monkeypatch):
             "/ai/organization/sso/",
             ("Sso", "SSO"),
             {"/ai/organization/sso/"},
-            [("AI", None), ("Organization", None), ("SSO", "/ai/organization/sso/")],
+            [
+                ("Administration", "/ai/organization/overview/"),
+                ("Single Sign-On", "/ai/organization/sso/"),
+            ],
+        ),
+        (
+            "/ai/features/workflows/",
+            ("Automations and Triggers",),
+            {"/platform/", "/ai/features/workflows/"},
+            [
+                ("Platform", "/platform/"),
+                ("Automations", None),
+                ("Automation Overview", "/ai/features/workflows/"),
+            ],
+        ),
+        (
+            "/ai/integrations/mcp-overview/",
+            (),
+            {"/platform/", "/ai/integrations/mcp-overview/"},
+            [
+                ("Platform", "/platform/"),
+                ("Developer Tools", None),
+                ("Reflex MCP Overview", "/ai/integrations/mcp-overview/"),
+            ],
         ),
         (
             "/ai/integrations/github/",
             ("Github",),
             {"/ai/integrations/github/"},
             [
-                ("AI", None),
-                ("Integrations", None),
+                ("Integrations", "/ai/integrations/overview/"),
                 ("GitHub", "/ai/integrations/github/"),
             ],
         ),
@@ -228,7 +247,7 @@ def test_root_breadcrumb_has_one_location(path, monkeypatch):
 def test_breadcrumb_labels_spell_the_route_and_keep_acronyms(
     monkeypatch, path, names, routes, expected
 ):
-    """The last crumb takes the first page name that spells its route segment.
+    """Platform uses the sidebar hierarchy. Other pages keep their route segments.
 
     A name with other words, such as an SEO title or a generic sidebar label, is
     skipped so the crumb keeps naming the route.
@@ -255,18 +274,38 @@ def test_sidebar_label_finds_the_page_entry():
     [
         (
             "/ai/integrations/github/",
-            "GitHub · Integrations · AI · Reflex Docs",
+            "GitHub · Integrations · Platform · Reflex Docs",
             "GitHub",
         ),
         (
             "/ai/integrations/openai/",
-            "OpenAI · Integrations · AI · Reflex Docs",
+            "OpenAI · Integrations · Platform · Reflex Docs",
             "OpenAI",
         ),
         (
             "/ai/features/connect-to-github/",
-            "Connect To GitHub · Features · AI · Reflex Docs",
-            "Connect To GitHub",
+            "Connect to GitHub · Features · Platform · Reflex Docs",
+            "Connect to GitHub",
+        ),
+        (
+            "/ai/overview/what-is-reflex-build/",
+            "How Threads Work · Overview · Platform · Reflex Docs",
+            "How Threads Work",
+        ),
+        (
+            "/ai/features/workflows/",
+            "Automations and Triggers · Features · Platform · Reflex Docs",
+            "Automation Overview",
+        ),
+        (
+            "/ai/integrations/agents-md/",
+            "AGENTS.md and CLAUDE.md · Integrations · Platform · Reflex Docs",
+            "AGENTS.md & CLAUDE.md",
+        ),
+        (
+            "/hosting/deploy-quick-start/",
+            "Deploy from the CLI · Platform · Reflex Docs",
+            "Deploy from the CLI",
         ),
         (
             "/library/other/html-embed/",
@@ -276,12 +315,12 @@ def test_sidebar_label_finds_the_page_entry():
         ("/hosting/cli/vmtypes/", "VM Types", "VM Types"),
         (
             "/ai/integrations/custom-oidc/",
-            "Custom OIDC · Integrations · AI · Reflex Docs",
+            "Custom OIDC · Integrations · Platform · Reflex Docs",
             "Custom OIDC",
         ),
         (
             "/ai/integrations/microsoft-entra-id/",
-            "Microsoft Entra ID · Integrations · AI · Reflex Docs",
+            "Microsoft Entra ID · Integrations · Platform · Reflex Docs",
             "Microsoft Entra ID",
         ),
     ],

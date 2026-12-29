@@ -9,8 +9,8 @@ from reflex_docs import sections
     ("path", "section", "tab"),
     [
         ("/", "overview", "overview"),
-        ("/ai/", "ai", "ai"),
-        ("/ai/integrations/mcp-overview/", "ai", "ai"),
+        ("/platform/", "platform", "platform"),
+        ("/ai/integrations/mcp-overview/", "platform", "platform"),
         ("/getting-started/introduction/", "framework", "framework"),
         ("/wrapping-react/library-and-tags/", "framework", "framework"),
         ("/utility-methods/exception-handlers/", "framework", "framework"),
@@ -21,8 +21,8 @@ from reflex_docs import sections
         ("/changelog/reflex-hosting-cli/", "api-reference", "framework"),
         ("/changelog/reflex-enterprise/", "api-reference", "framework"),
         ("/enterprise/overview/", "enterprise", "framework"),
-        ("/hosting/overview/", "cloud", "cloud"),
-        ("/hosting/cli/deploy/", "cloud", "cloud"),
+        ("/hosting/deploy-quick-start/", "platform", "platform"),
+        ("/hosting/cli/deploy/", "platform", "platform"),
         ("/xy/", "xy", "xy"),
     ],
 )
@@ -58,9 +58,6 @@ def _sidebar_links(items) -> list[str]:
 def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
     """A page in a section's sidebar renders that sidebar and its navbar tab."""
     from reflex_docs.templates.docpage.sidebar.sidebar import (
-        agent_toolkit_items,
-        ai_builder_integrations,
-        ai_builder_overview_items,
         api_reference,
         backend,
         changelog_items,
@@ -68,12 +65,10 @@ def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
         enterprise_items,
         frontend,
         graphing_libs,
-        hosting,
         html_lib,
         learn,
-        mcp_items,
+        platform_items,
         recipes,
-        skills_items,
         workflows,
     )
 
@@ -82,14 +77,7 @@ def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
         sections.COMPONENTS: (component_lib, graphing_libs, html_lib),
         sections.API_REFERENCE: (api_reference, changelog_items),
         sections.ENTERPRISE: (enterprise_items,),
-        sections.CLOUD: (hosting,),
-        sections.AI: (
-            ai_builder_overview_items,
-            ai_builder_integrations,
-            agent_toolkit_items,
-            mcp_items,
-            skills_items,
-        ),
+        sections.PLATFORM: (platform_items,),
     }
     misplaced = {
         link: (expected, sections.docs_section(link))

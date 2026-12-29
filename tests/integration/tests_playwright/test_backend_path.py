@@ -39,6 +39,7 @@ def BackendPathApp():
 
     class BPState(rx.State):
         counter: int = 0
+        mounts: int = 0
         uploaded: str = ""
         target: str = ""
         poke_result: str = ""
@@ -55,6 +56,11 @@ def BackendPathApp():
         @rx.event
         def bump(self):
             self.counter += 1
+
+        @rx.event
+        def mark_mounted(self):
+            """Record a mount in this tab's state."""
+            self.mounts += 1
 
         @rx.event
         def set_target(self, value: str):
@@ -97,6 +103,7 @@ def BackendPathApp():
     def index():
         return rx.box(
             rx.text(BPState.counter, id="counter"),
+            rx.text(BPState.mounts, id="mounts"),
             rx.input(
                 value=BPState.router.session.client_token,
                 read_only=True,
@@ -122,6 +129,7 @@ def BackendPathApp():
                 href=rx.get_upload_url("hello.txt"),
                 id="upload-link",
             ),
+            on_mount=BPState.mark_mounted,
         )
 
     app = rx.App()
@@ -317,6 +325,61 @@ def test_session_tabs_and_duplicated_tab(backend_path_app: AppHarness, page: Pag
     finally:
         second.close()
         duplicate.close()
+
+
+def test_concurrent_cold_tabs_keep_mount_events(
+    backend_path_app: AppHarness, page: Page
+):
+    """Keep each tab's mount when an unlocked exchange adopts the other tab's cookie."""
+    frontend_url = backend_path_app.frontend_url
+    assert frontend_url is not None
+    second = page.context.new_page()
+    try:
+        for tab in (page, second):
+            # Both sockets start without a cookie. Delay the fetch itself so
+            # the second exchange sends the cookie installed by the first.
+            tab.add_init_script("""
+                Object.defineProperty(navigator, "locks", { value: undefined });
+                const fetch = window.fetch.bind(window);
+                const ready = new Promise(resolve => {
+                    window.releaseSessionExchange = resolve;
+                });
+                window.fetch = async (...args) => {
+                    if (String(args[0]).endsWith("/_reflex/session")) {
+                        window.sessionExchangeStarted = true;
+                        await ready;
+                    }
+                    return fetch(...args);
+                };
+            """)
+            tab.goto(frontend_url)
+            tab.wait_for_function("window.sessionExchangeStarted === true")
+            expect(tab.locator("#token")).not_to_have_value("")
+
+        provisional_token = second.locator("#token").input_value()
+        first_token = page.locator("#token").input_value()
+        assert provisional_token != first_token
+        exchanged_tokens = []
+        for tab in (page, second):
+            with tab.expect_response(
+                lambda response: response.url.endswith("/_reflex/session")
+            ) as exchange:
+                tab.evaluate("window.releaseSessionExchange()")
+            assert exchange.value.status == 200
+            exchanged_tokens.append(exchange.value.json()["client_token"])
+
+        # Observe the replacement before checking mount state. The earlier
+        # socket could already have rendered a mount before it was replaced.
+        accepted_token, replacement = exchanged_tokens
+        assert accepted_token == first_token
+        assert replacement not in {provisional_token, first_token}
+        expect(second.locator("#token")).to_have_value(replacement)
+        # Development's StrictMode runs the mount effect twice.
+        expected_mounts = "1" if isinstance(backend_path_app, AppHarnessProd) else "2"
+        for tab in (page, second):
+            expect(tab.locator("#mounts")).to_have_text(expected_mounts)
+    finally:
+        second.close()
 
 
 def test_session_upload(backend_path_app: AppHarness, page: Page):
