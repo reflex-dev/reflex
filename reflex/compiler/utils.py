@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import contextvars
 import copy
 import json
 import operator
@@ -33,7 +34,6 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
@@ -54,7 +54,12 @@ from reflex.istate.storage import (
     LocalStorage,
     SessionStorage,
 )
-from reflex.state import BaseState, _frontend_schema_entries, cache_initial_snapshot
+from reflex.state import (
+    BaseState,
+    _frontend_schema_entries,
+    _initial_state,
+    cache_initial_snapshot,
+)
 from reflex.utils import path_ops
 from reflex.utils.exec import is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -251,16 +256,17 @@ def compile_state(state: type[BaseState]) -> dict:
     Returns:
         A dictionary of the compiled state.
     """
-    initial_state = state(_reflex_internal_init=True).dict(initial=True)
     try:
         _ = asyncio.get_running_loop()
     except RuntimeError:
         # Normally the compile runs before any event loop starts, we asyncio.run is available for calling.
-        resolved_initial_state = asyncio.run(_resolve_delta(initial_state))
+        resolved_initial_state = asyncio.run(_initial_state(state))
     else:
+        # The pool's thread builds the state in this context, as the caller would.
+        context = contextvars.copy_context()
         with concurrent.futures.ThreadPoolExecutor() as pool:
             resolved_initial_state = pool.submit(
-                asyncio.run, _resolve_delta(initial_state)
+                context.run, asyncio.run, _initial_state(state)
             ).result()
     # A backend in this process diffs first hydrates against these exact values.
     cache_initial_snapshot(state, resolved_initial_state)
