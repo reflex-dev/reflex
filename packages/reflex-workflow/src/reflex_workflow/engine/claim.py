@@ -527,20 +527,19 @@ async def _pick_eligible_groups(
     Returns:
         Up to ``most`` eligible group values in their original order.
     """
-    eligible: list[Any] = []
-    offset = 0
     page = most + len(exhausted)
-    while len(eligible) < most:
-        batch = (await tx.execute(stmt.limit(page).offset(offset))).scalars()
+    while True:
+        # tx.execute() returns database.Rows, whose scalars() is a list.
+        batch = (await tx.execute(stmt.limit(page))).scalars()
+        eligible: list[Any] = []
         for value in batch:
             if bucket_key(cls, value) not in exhausted:
                 eligible.append(value)
                 if len(eligible) == most:
-                    break
+                    return eligible
         if len(batch) < page:
-            break
-        offset += len(batch)
-    return eligible
+            return eligible
+        page *= 2
 
 
 async def waiting_groups(

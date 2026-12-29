@@ -1519,3 +1519,174 @@ async def test_typed_rate_limited_groups_out_of_quota_are_skipped(
             ).scalars()
         )
     assert values == [ready]
+
+
+class FoldedTagColumn(TypeDecorator[Tag]):
+    """Store raw strings that collapse to one :class:`Tag` when read back."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value: Tag | str | None, dialect) -> str | None:
+        """Persist raw strings or :class:`Tag` codes directly.
+
+        Args:
+            value: Raw string, tag, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Raw code string, or None.
+        """
+        if value is None:
+            return None
+        return value.code if isinstance(value, Tag) else value
+
+    def process_result_value(self, value: str | None, dialect) -> Tag | None:
+        """Collapse any ``dup*`` string onto ``Tag("dup")``.
+
+        Args:
+            value: Raw code read from the database, or None.
+            dialect: Active SQLAlchemy dialect.
+
+        Returns:
+            Folded tag, or None.
+        """
+        if value is None:
+            return None
+        return Tag("dup") if value.startswith("dup") else Tag(value)
+
+
+class FoldedTagRateLimited(Base, Workflow):
+    """A workflow whose TypeDecorator can map distinct DB values to one bucket."""
+
+    __tablename__ = "wf_claim_folded_tag_rate_limited"
+    __workflow_limit__ = Limit(by="tag", rate=1, per=datetime.timedelta(hours=1))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag: Mapped[Tag | None] = mapped_column(FoldedTagColumn, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_pick_eligible_groups_expands_past_colliding_keys_and_handles_all_exhausted(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(FoldedTagRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        # Four distinct DB strings fold to the same exhausted Tag("dup") bucket
+        # key, so initial page = most (2) + len(exhausted) (1) = 3 is too small
+        # and _pick_eligible_groups must expand its limit window to reach ready rows.
+        for raw in ("dup1", "dup2", "dup3", "dup4"):
+            await session.execute(
+                insert(FoldedTagRateLimited).values(
+                    tag=raw,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=10),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+        await session.execute(
+            insert(ClaimRateBucket).values(
+                key=claim_module.bucket_key(FoldedTagRateLimited, Tag("dup")),
+                tokens=0.0,
+                updated_at=now,
+            )
+        )
+
+    spec = FoldedTagRateLimited.__workflow_limit__
+    assert spec is not None
+    # All waiting groups exhausted returns an empty list cleanly.
+    assert (
+        await claim_module.waiting_groups(
+            runtime,
+            FoldedTagRateLimited,
+            spec,
+            FoldedTagRateLimited.tag,
+            2,
+            None,
+        )
+        == []
+    )
+
+    async with runtime.session_factory() as session, session.begin():
+        for offset, raw in enumerate(("r1", "r2")):
+            await session.execute(
+                insert(FoldedTagRateLimited).values(
+                    tag=raw,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=5 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+
+    eligible = await claim_module.waiting_groups(
+        runtime,
+        FoldedTagRateLimited,
+        spec,
+        FoldedTagRateLimited.tag,
+        2,
+        None,
+    )
+    assert eligible == [Tag("r1"), Tag("r2")]
+
+
+async def test_typed_rate_limited_groups_work_through_driver_store(
+    runtime, monkeypatch
+):
+    monkeypatch.setattr(model, "BUCKET", ClaimRateBucket)
+    now = datetime.datetime.now(datetime.UTC)
+    exhausted = [Tag("g0"), Tag("g1"), Tag("g2"), Tag("g3"), None]
+    ready = Tag("ready")
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(TaggedRateLimited))
+        await session.execute(delete(ClaimRateBucket))
+        for offset, value in enumerate(exhausted):
+            await session.execute(
+                insert(TaggedRateLimited).values(
+                    tag=value,
+                    next_step="work",
+                    wake_at=now - datetime.timedelta(minutes=20 - offset),
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+            await session.execute(
+                insert(ClaimRateBucket).values(
+                    key=claim_module.bucket_key(TaggedRateLimited, value),
+                    tokens=0.0,
+                    updated_at=now,
+                )
+            )
+        await session.execute(
+            insert(TaggedRateLimited).values(
+                tag=ready,
+                next_step="work",
+                wake_at=now - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+    database = PsycopgDatabase(URL)
+    try:
+        driver_runtime = Runtime(database, asyncio.Event(), runtime.lease)
+        spec = TaggedRateLimited.__workflow_limit__
+        assert spec is not None
+        eligible = await claim_module.waiting_groups(
+            driver_runtime,
+            TaggedRateLimited,
+            spec,
+            TaggedRateLimited.tag,
+            claim_module.GROUPS_PER_PASS,
+            None,
+        )
+        assert eligible == [ready]
+    finally:
+        await database.close()
