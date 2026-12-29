@@ -5,7 +5,14 @@ from typing import Any
 
 import pytest
 from reflex_base.vars.base import Var
-from reflex_base.vars.function import FunctionVar, ReflexCallable
+from reflex_base.vars.function import (
+    MATH_MAX,
+    MATH_MIN,
+    FunctionStringVar,
+    FunctionVar,
+    ReflexCallable,
+)
+from reflex_base.vars.number import NumberVar
 
 
 def test_call_on_optional_function_is_an_optional_call() -> None:
@@ -63,3 +70,17 @@ def test_partial_on_optional_function_is_an_optional_call() -> None:
     """A partial application of a nullable function also skips null."""
     fn = Var(_js_expr="fn", _var_type=Callable[[int], None] | None).to(FunctionVar)
     assert str(fn.partial(1)) == "((...args) => (fn?.(1, ...args)))"
+
+
+@pytest.mark.parametrize(
+    ("function", "name"), [(MATH_MAX, "Math.max"), (MATH_MIN, "Math.min")]
+)
+def test_math_functions_return_a_number_var(
+    function: FunctionStringVar, name: str
+) -> None:
+    """Any number of vars and literals goes in, and the result works as a number."""
+    number = Var(_js_expr="number").to(int)
+    result = function(number, 2.5, number + 1)
+    assert isinstance(result, NumberVar)
+    assert str(result) == f"({name}(number, 2.5, (number + 1)))"
+    assert str(result * 2) == f"(({name}(number, 2.5, (number + 1))) * 2)"

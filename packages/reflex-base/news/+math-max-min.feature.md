@@ -1,0 +1,1 @@
+Add `MATH_MAX` and `MATH_MIN` to `reflex.vars.function`, which return the largest and the smallest of any number of number vars and literals in the browser, e.g. `MATH_MAX(State.first, State.second)`.
