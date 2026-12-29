@@ -4238,6 +4238,286 @@ async def test_disconnect_preserves_independent_events(
     assert not loads
 
 
+async def _page_load_running(
+    processor: BaseStateEventProcessor, token: str, tick: EventSpec, path: str
+) -> bool:
+    """Ask from an event of its own, as a timer tick of the page would.
+
+    Args:
+        processor: The processor to enqueue against.
+        token: The client token.
+        tick: A background handler's spec returning ``self.page_load_running()``.
+        path: The route the tick is sent from.
+
+    Returns:
+        The tick's answer.
+    """
+    future = await processor.enqueue(token, _client_event(tick, _view(path)))
+    return await asyncio.wait_for(future, timeout=5)
+
+
+@pytest.mark.parametrize("start", ["connect", "navigation", "routed_event"])
+async def test_page_load_running_until_the_last_on_load_event_is_done(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    start: str,
+):
+    """The page load runs through its background handlers and the events they chain.
+
+    Its own events are not told that it runs.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+        start: What starts the page load: the connect's hydrate, a navigation,
+            or an ordinary event that finds the state without a route.
+    """
+    loading = asyncio.Event()
+    release_load = asyncio.Event()
+    chained = asyncio.Event()
+    release_chained = asyncio.Event()
+    answers = {}
+
+    class LoadingState(State):
+        @event(background=True)
+        async def load(self):
+            """Wait for release, then chain another event.
+
+            Returns:
+                The chained event.
+            """
+            answers["load"] = self.page_load_running()
+            loading.set()
+            await release_load.wait()
+            return LoadingState.after_load
+
+        @event(background=True)
+        async def after_load(self):
+            """Wait for release."""
+            answers["after_load"] = self.page_load_running()
+            chained.set()
+            await release_chained.wait()
+
+        @event(background=True)
+        async def tick(self) -> bool:
+            """Ask whether the page load runs.
+
+            Returns:
+                The answer.
+            """
+            return self.page_load_running()
+
+    wired_app.add_page(lambda: rx.text("load"), route="/", on_load=LoadingState.load)
+    wired_app.add_page(lambda: rx.text("plain"), route="/plain")
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+
+    async with real_base_state_processor as processor:
+        if start == "connect":
+            page_load = await processor.enqueue(
+                token, Event(name=boot_name, payload={}, router_data=_view("/"))
+            )
+        elif start == "navigation":
+            await _send(
+                processor,
+                token,
+                Event(name=boot_name, payload={}, router_data=_view("/plain")),
+            )
+            page_load = await processor.enqueue(
+                token,
+                _client_event(OnLoadInternalState.on_load_internal(), _view("/")),
+            )
+        else:
+            page_load = await processor.enqueue(
+                token, _client_event(LoadingState.tick(), _view("/"))
+            )
+        await asyncio.wait_for(loading.wait(), timeout=5)
+        if start == "routed_event":
+            # It started the page load, which is not its own work.
+            assert await asyncio.wait_for(page_load, timeout=5) is True
+        assert await _page_load_running(processor, token, LoadingState.tick(), "/")
+        release_load.set()
+        await asyncio.wait_for(chained.wait(), timeout=5)
+        assert await _page_load_running(processor, token, LoadingState.tick(), "/")
+        release_chained.set()
+        await asyncio.wait_for(page_load.wait_all(), timeout=5)
+        assert not await _page_load_running(processor, token, LoadingState.tick(), "/")
+
+    assert answers == {"load": False, "after_load": False}
+
+
+async def test_page_load_running_in_a_context_forked_by_the_page_load(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """An ``app.modify_state`` block of an ``on_load`` handler asks as the handler.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+    """
+    answers = {}
+
+    class ModifyingState(State):
+        @event(background=True)
+        async def load(self):
+            """Ask from the context ``app.modify_state`` forks."""
+            async with wired_app.modify_state(
+                BaseStateToken(ident=token, cls=ModifyingState)
+            ) as state:
+                answers["modify_state"] = state.page_load_running()
+
+    wired_app._event_namespace = unittest.mock.AsyncMock()
+    wired_app.add_page(lambda: rx.text("load"), route="/", on_load=ModifyingState.load)
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+
+    async with real_base_state_processor as processor:
+        page_load = await processor.enqueue(
+            token, Event(name=boot_name, payload={}, router_data=_view("/"))
+        )
+        await asyncio.wait_for(page_load.wait_all(), timeout=5)
+
+    assert answers == {"modify_state": False}
+
+
+@pytest.mark.parametrize("supersede", ["navigation", "reconnect"])
+async def test_page_load_running_follows_the_newest_page_load(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    supersede: str,
+):
+    """A page without load events loads at once, a newer load replaces an older one, and a disconnect ends it.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+        supersede: What starts the newer page load.
+    """
+    started = {"/": asyncio.Event(), "/b": asyncio.Event()}
+    cancelled = asyncio.Event()
+
+    class PagesState(State):
+        @event(background=True)
+        async def load_a(self):
+            """Run until cancelled."""
+            started["/"].set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        @event(background=True)
+        async def load_b(self):
+            """Run until cancelled."""
+            started["/b"].set()
+            await asyncio.Event().wait()
+
+        @event(background=True)
+        async def tick(self) -> bool:
+            """Ask whether the page load runs.
+
+            Returns:
+                The answer.
+            """
+            return self.page_load_running()
+
+    wired_app.add_page(lambda: rx.text("a"), route="/", on_load=PagesState.load_a)
+    wired_app.add_page(lambda: rx.text("b"), route="/b", on_load=PagesState.load_b)
+    wired_app.add_page(lambda: rx.text("plain"), route="/plain")
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            Event(name=boot_name, payload={}, router_data=_view("/plain")),
+        )
+        assert not await _page_load_running(
+            processor, token, PagesState.tick(), "/plain"
+        )
+        await processor.enqueue(
+            token, _client_event(OnLoadInternalState.on_load_internal(), _view("/"))
+        )
+        await asyncio.wait_for(started["/"].wait(), timeout=5)
+        assert await _page_load_running(processor, token, PagesState.tick(), "/")
+        await processor.enqueue(
+            token,
+            _client_event(OnLoadInternalState.on_load_internal(), _view("/b"))
+            if supersede == "navigation"
+            else Event(name=boot_name, payload={}, router_data=_view("/b")),
+        )
+        await asyncio.wait_for(cancelled.wait(), timeout=5)
+        await asyncio.wait_for(started["/b"].wait(), timeout=5)
+        assert await _page_load_running(processor, token, PagesState.tick(), "/b")
+        processor._on_disconnect(token)
+        assert not await _page_load_running(processor, token, PagesState.tick(), "/b")
+
+
+async def test_page_load_running_while_a_reconnect_waits_to_hydrate(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """A task already running sees the page load of a reconnect still waiting for the lock.
+
+    Args:
+        wired_app: The app sharing the processor's state manager.
+        real_base_state_processor: The real event processor.
+        token: The client token.
+    """
+    waiting = asyncio.Event()
+    ask = asyncio.Event()
+    asked = asyncio.Event()
+    answers = []
+
+    class PollingState(State):
+        @event(background=True)
+        async def poll(self):
+            """Ask once told to."""
+            waiting.set()
+            await ask.wait()
+            answers.append(self.page_load_running())
+            asked.set()
+
+    wired_app.add_page(lambda: rx.text("plain"), route="/plain")
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            Event(name=boot_name, payload={}, router_data=_view("/plain")),
+        )
+        poll = await processor.enqueue(
+            token, _client_event(PollingState.poll(), _view("/plain"))
+        )
+        await asyncio.wait_for(waiting.wait(), timeout=5)
+        async with root_ctx.state_manager.modify_state(
+            BaseStateToken(ident=token, cls=State)
+        ):
+            reconnect = await processor.enqueue(
+                token, Event(name=boot_name, payload={}, router_data=_view("/plain"))
+            )
+            ask.set()
+            # Not the poll's future: its task flushes a delta under the lock.
+            await asyncio.wait_for(asked.wait(), timeout=5)
+        await asyncio.wait_for(asyncio.gather(poll, reconnect.wait_all()), timeout=5)
+
+    assert answers == [True]
+
+
+def test_page_load_running_outside_an_event():
+    """Code outside an event finds no page load."""
+    assert State().page_load_running() is False
+
+
 @pytest.mark.parametrize("storage", [rx.LocalStorage, rx.SessionStorage, rx.Cookie])
 @pytest.mark.parametrize("assignment", ["before", "after", "after_output"])
 @pytest.mark.parametrize("with_load", [True, False])

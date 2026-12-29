@@ -1813,6 +1813,26 @@ class BaseState(StateNode, state_root=True):
             return await value
         return value
 
+    def page_load_running(self) -> bool:
+        """Whether the client's page load is still running, apart from the calling event.
+
+        The page load is a (re)connect's hydration and the page's ``on_load``
+        handlers, background ones included, with every event they return or
+        yield. ``is_hydrated`` turns true once the regular handlers ran, so an
+        event that arrives meanwhile, e.g. from a timer or a component that
+        mounted, can tell here that the load has yet to finish. An event of the
+        page load itself gets False, so a handler the load runs as well never
+        skips its own work.
+
+        Returns:
+            Whether a page load of the client runs that the calling event is
+            not part of; False outside an event.
+        """
+        ctx = EventContext._context_var.get(None)
+        if ctx is None or (running := ctx.page_load_running_impl) is None:
+            return False
+        return running(ctx)
+
     def dict(
         self, include_computed: bool = True, initial: bool = False, **kwargs
     ) -> builtins.dict[str, Any]:
