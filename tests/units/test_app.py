@@ -6496,8 +6496,8 @@ async def _worker(redis: Any) -> AsyncGenerator[App, None]:
     """
     with (
         RegistrationContext.ensure_context().fork(),
-        unittest.mock.patch.object(
-            TokenManager, "create", return_value=RedisTokenManager(redis)
+        unittest.mock.patch(
+            "reflex.app.TokenManager.create", return_value=RedisTokenManager(redis)
         ),
     ):
         app = App()

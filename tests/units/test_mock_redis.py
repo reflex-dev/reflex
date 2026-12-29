@@ -1,6 +1,8 @@
 """Unit tests for the mock redis client."""
 
 import asyncio
+import time
+from typing import Any
 
 from tests.units.mock_redis import mock_redis
 
@@ -53,10 +55,11 @@ async def test_publish_reaches_the_pubsubs_subscribed_to_the_channel():
 
 async def test_exists_counts_the_stored_keys():
     """Exists counts the given keys that are stored and have not expired."""
-    redis = mock_redis()
+    redis: Any = mock_redis()
     await redis.set("a", b"1")
     await redis.set("b", b"1")
     await redis.set("gone", b"1", px=1)
-    await asyncio.sleep(0.01)
+    # Not by sleeping: the monotonic clock advances in steps of 16 ms on Windows.
+    redis._internals["expire_times"][b"gone"] = time.monotonic()
     assert await redis.exists("a", "b", "gone", "never") == 2
     assert await redis.exists("gone") == 0
