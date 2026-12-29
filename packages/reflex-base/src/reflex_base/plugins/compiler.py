@@ -698,8 +698,9 @@ class CompileContext(BaseContext):
     app_wrap_components: dict[tuple[int, str], Component] = dataclasses.field(
         default_factory=dict
     )
-    # Routes whose evaluation defined new state classes, mapped to the full
-    # names of the states each page defined.
+    # Routes whose evaluation changed the state tree, mapped to the full names
+    # of the states each page defined: none for a page that only added vars or
+    # event handlers to existing states.
     stateful_routes: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # Auto-memoize wrapper tags seen during the tree walk (populated by
     # ``MemoizeStatefulPlugin``).
@@ -740,6 +741,7 @@ class CompileContext(BaseContext):
             The compiled page contexts keyed by route.
         """
         from reflex.compiler import compiler
+        from reflex.compiler.state_cache import member_counts
         from reflex.state import all_base_state_classes
         from reflex_base.components.memo import registration_owner
         from reflex_base.vars.base import (
@@ -773,6 +775,7 @@ class CompileContext(BaseContext):
         for page in self.pages:
             page_fn = page.component
             n_states_before = len(all_base_state_classes)
+            members_before = member_counts()
             # Names generated for a page are a function of the page alone, so
             # recompiling any subset of pages reproduces them (see
             # ``seed_unique_variable_names``).
@@ -808,7 +811,7 @@ class CompileContext(BaseContext):
                 msg = f"Duplicate compiled page route {page_ctx.route!r}."
                 raise RuntimeError(msg)
 
-            if len(all_base_state_classes) > n_states_before:
+            if member_counts() != members_before:
                 # Record which states this page defined (registration order is
                 # insertion order), so the compile cache can fingerprint the
                 # page's contribution to the contexts file.

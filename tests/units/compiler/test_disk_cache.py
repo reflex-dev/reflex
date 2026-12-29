@@ -2753,10 +2753,18 @@ def test_recompiled_page_leaves_a_hit_pages_state_to_it(tmp_path, monkeypatch):
         stateful_routes={
             "/miss": ["app.shared", "app.own"],
             "/other": ["app.shared"],
-        }
+        },
+        compiled_pages={
+            "/miss": SimpleNamespace(source_files=page_cache.SourceReads()),
+            "/other": SimpleNamespace(source_files=page_cache.SourceReads()),
+        },
     )
     manifest = _manifest({
-        "/hit": {"state_slice": {"schema": {"app.shared": []}}},
+        "/hit": {
+            "is_stateful": True,
+            "state_slice": {"schema": {"app.shared": []}},
+            "added_members": None,
+        },
         "/miss": {"state_slice": None},
         "/other": {"state_slice": None},
     })
@@ -2764,6 +2772,74 @@ def test_recompiled_page_leaves_a_hit_pages_state_to_it(tmp_path, monkeypatch):
         cast(Any, miss_ctx), manifest, {"/miss", "/other"}
     )
     assert miss_ctx.stateful_routes == {"/miss": ["app.own"]}
+
+
+def _added_members_reads(added: dict[str, list[list[str]]]) -> SimpleNamespace:
+    """A compiled page whose evaluation added these members to existing states.
+
+    Args:
+        added: The added members, as ``state_cache.members_added`` reports them.
+
+    Returns:
+        A stand-in for the page's context.
+    """
+    reads = page_cache.SourceReads()
+    reads.added_members = added
+    return SimpleNamespace(source_files=reads)
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_recompiled_page_leaves_a_hit_pages_members_to_it():
+    """Members a stateful hit page recorded are not claimed by a recompiled page.
+
+    A page that adds a member only if it is missing adds it in a process that
+    evaluates only the recompiled pages, where a full compile leaves it to the
+    page that hit.
+    """
+
+    class MembersState(rx.State):
+        label: str = ""
+
+    class MembersSubState(MembersState):
+        pass
+
+    MembersState.add_var("extra", int, 0)
+    state = MembersState.get_full_name()
+    miss_ctx = SimpleNamespace(
+        stateful_routes={"/owned": [], "/own": [], "/unrecorded": []},
+        compiled_pages={
+            # The var also reaches the vars of the substate.
+            "/owned": _added_members_reads({
+                state: [["extra"], ["set_extra"], []],
+                MembersSubState.get_full_name(): [["extra"], [], []],
+            }),
+            "/own": _added_members_reads({state: [["extra", "other"], [], []]}),
+            "/unrecorded": _added_members_reads({state: [["late"], [], []]}),
+        },
+    )
+    manifest = _manifest({
+        "/hit": {
+            "is_stateful": True,
+            "state_slice": None,
+            "added_members": {
+                "schema": {state: [[["extra", "builtins.int"]], [], ["set_extra"]]}
+            },
+        },
+        # It recorded a member it added only because it ran without the page
+        # that adds the member first.
+        "/not_stateful": {
+            "is_stateful": False,
+            "state_slice": None,
+            "added_members": {"schema": {state: [[["late", "builtins.int"]], [], []]}},
+        },
+        "/owned": {"state_slice": None},
+        "/own": {"state_slice": None},
+        "/unrecorded": {"state_slice": None},
+    })
+    state_cache.disown_hit_page_states(
+        cast(Any, miss_ctx), manifest, {"/owned", "/own", "/unrecorded"}
+    )
+    assert miss_ctx.stateful_routes == {"/own": [], "/unrecorded": []}
 
 
 def test_load_manifest_rejects_wrong_schema(tmp_path, monkeypatch):

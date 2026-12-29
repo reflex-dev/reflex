@@ -149,11 +149,49 @@ def test_compile_removes_deleted_app_assets(
         assert (public / "current.txt").read_text() == "current"
 
 
-@pytest.mark.parametrize("content", ["", '["index",'])
-def test_read_stateful_pages_marker_recovers_legacy_corruption(
+def _write_stateful_pages_marker(
+    backend_dir: Path, app: rx.App, routes: list[str]
+) -> None:
+    """Write the marker a compile of ``app`` that found these stateful routes leaves.
+
+    Args:
+        backend_dir: The backend directory.
+        app: The app, whose current state tree the routes reproduce.
+        routes: The stateful routes.
+    """
+    marker = compiler.StatefulPagesMarker(routes, compiler._state_schema(app._state))
+    (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text(
+        json.dumps(marker._asdict())
+    )
+
+
+def _read_marker_file(backend_dir: Path) -> dict:
+    """Read the stateful pages marker as JSON.
+
+    Args:
+        backend_dir: The backend directory.
+
+    Returns:
+        The decoded marker.
+    """
+    return json.loads((backend_dir / constants.Dirs.STATEFUL_PAGES).read_text())
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("", id="empty"),
+        pytest.param('["index",', id="truncated"),
+        pytest.param('["index"]', id="route_list"),
+        pytest.param('{"routes": ["index"]}', id="no_state_schema"),
+        pytest.param('{"routes": [1], "state_schema": null}', id="route_not_str"),
+        pytest.param('{"routes": [], "state_schema": 1}', id="schema_not_str"),
+    ],
+)
+def test_read_stateful_pages_marker_rejects_corrupt_or_older_marker(
     tmp_path, mocker, content
 ):
-    """A marker truncated by an older writer requests full page evaluation."""
+    """A marker truncated by an older writer or in an older format requests full page evaluation."""
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
     (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text(content)
     assert compiler._read_stateful_pages_marker() is None
@@ -229,7 +267,9 @@ def test_backend_worker_waits_for_current_build(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
     )
     read_marker = mocker.patch.object(
-        compiler, "_read_stateful_pages_marker", return_value=[]
+        compiler,
+        "_read_stateful_pages_marker",
+        return_value=compiler.StatefulPagesMarker([], None),
     )
     write_marker = mocker.patch.object(app, "_write_stateful_pages_marker")
     frontend = mocker.patch.object(compiler, "_compile_frontend", return_value=True)
@@ -252,15 +292,170 @@ def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, 
     from reflex.app import App
 
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
-    (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text('["removed-report"]')
     app = App(enable_state=False)
+    _write_stateful_pages_marker(tmp_path, app, ["removed-report"])
     app.add_page(lambda: rx.el.div("Current report"), route="/report")
     mocker.patch.object(app, "_should_compile", return_value=False)
 
     compiler.compile_app(app, prerender_routes=False, dry_run=False, use_rich=False)
 
     assert app._evaluated_pages == {"report", constants.Page404.SLUG}
-    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+    assert _read_marker_file(tmp_path) == {"routes": [], "state_schema": None}
+
+
+def _extra_handler(self: BaseState) -> None:
+    """An event handler a page adds to a state that already exists.
+
+    Args:
+        self: The state.
+    """
+
+
+def _use_backend_dirs(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Point the backend-only compile at fresh directories with a saved registry.
+
+    Args:
+        tmp_path: The directory to put them in.
+        mocker: Fixture for patching the config and backend directory.
+        monkeypatch: Fixture for patching the web directory.
+
+    Returns:
+        The backend directory.
+    """
+    web_dir = tmp_path / "web"
+    registry = web_dir / constants.Dirs.BUNDLED_LIBRARIES
+    registry.parent.mkdir(parents=True)
+    # A registry saved by an earlier compile, so the marker decides what runs.
+    registry.write_text("[]")
+    monkeypatch.setattr(utils, "get_web_dir", lambda: web_dir)
+    backend_dir = tmp_path / "backend"
+    backend_dir.mkdir()
+    mocker.patch.object(prerequisites, "get_backend_dir", return_value=backend_dir)
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    return backend_dir
+
+
+@pytest.mark.parametrize(
+    "member",
+    [pytest.param("var", id="var"), pytest.param("event_handler", id="event_handler")],
+)
+@pytest.mark.usefixtures("forked_registration_context")
+def test_backend_marks_pages_that_add_members_to_existing_states(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    member: str,
+):
+    """A page that adds a var or event handler to an existing state is stateful.
+
+    A backend that skipped the page would miss the member, so its state schema
+    would not match the frontend compiled with it.
+
+    Args:
+        tmp_path: A temporary project directory.
+        mocker: Fixture for selecting the backend-only compile path.
+        monkeypatch: Fixture for redirecting the artifact paths.
+        member: What the page adds.
+    """
+
+    class ExistingState(rx.State):
+        label: str = ""
+
+    def adding_page() -> Component:
+        """Add a member to the existing state while rendering.
+
+        Returns:
+            The page.
+        """
+        if member == "var":
+            ExistingState.add_var("extra", int, 0)
+        else:
+            ExistingState._add_event_handler("extra_handler", _extra_handler)
+        return rx.el.div(ExistingState.label)
+
+    backend_dir = _use_backend_dirs(tmp_path, mocker, monkeypatch)
+    app = rx.App(_state=rx.State)
+    app.add_page(lambda: rx.el.div(ExistingState.label), route="/plain")
+    app.add_page(adding_page, route="/adding")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+
+    assert compiler.compile_app(app, use_rich=False) is False
+
+    assert _read_marker_file(backend_dir) == {
+        "routes": ["adding"],
+        "state_schema": rx.State._to_frontend_schema(),
+    }
+
+
+@pytest.mark.parametrize(
+    ("recorded", "evaluated", "warned"),
+    [
+        pytest.param("current", ["adding"], False, id="same_schema"),
+        # The stateful pages are evaluated first, then all the others.
+        pytest.param(
+            "stale",
+            ["adding", "plain", "adding", constants.Page404.SLUG],
+            True,
+            id="other_schema",
+        ),
+        pytest.param(
+            None,
+            ["plain", "adding", constants.Page404.SLUG],
+            False,
+            id="unknown_schema",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("forked_registration_context")
+def test_backend_checks_the_state_schema_of_the_stateful_pages(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    recorded: str | None,
+    evaluated: list[str],
+    warned: bool,
+):
+    """The stateful pages must give the state schema of the last compile.
+
+    Otherwise the backend evaluates every page, instead of serving a frontend
+    compiled for another state tree.
+
+    Args:
+        tmp_path: A temporary project directory.
+        mocker: Fixture for selecting the backend-only compile path.
+        monkeypatch: Fixture for redirecting the artifact paths.
+        caplog: Fixture capturing the warning.
+        recorded: The schema the marker records: this backend's, another or none.
+        evaluated: The routes the backend evaluates, in order.
+        warned: Whether the backend warns about the other schema.
+    """
+    backend_dir = _use_backend_dirs(tmp_path, mocker, monkeypatch)
+    app = rx.App(_state=rx.State)
+    app.add_page(lambda: rx.el.div("plain"), route="/plain")
+    app.add_page(lambda: rx.el.div("adding"), route="/adding")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    compile_page = mocker.patch.object(app, "_compile_page")
+    state_schema = rx.State._to_frontend_schema() if recorded == "current" else recorded
+    marker = compiler.StatefulPagesMarker(["adding"], state_schema)
+    (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text(
+        json.dumps(marker._asdict())
+    )
+
+    assert compiler.compile_app(app, use_rich=False) is False
+
+    assert [call.args[0] for call in compile_page.call_args_list] == evaluated
+    assert (
+        any(
+            record.levelname == "WARNING" and "evaluating every page" in record.message
+            for record in caplog.records
+        )
+        is warned
+    )
 
 
 def test_compile_app_backend_only_does_not_ask_the_app_to_compile(tmp_path, mocker):
@@ -1605,9 +1800,7 @@ def test_compile_registers_plugin_routes_on_backend_early_return(
     mocker.patch.object(compiler, "get_config", return_value=config)
 
     if with_stateful_marker:
-        (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text(
-            json.dumps(["plugin-page"])
-        )
+        _write_stateful_pages_marker(tmp_path, app, ["plugin-page"])
 
     assert compiler.compile_app(app, use_rich=False) is False
     assert "plugin-page" in app._unevaluated_pages
@@ -1643,7 +1836,7 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
         "index",
         constants.Page404.SLUG,
     }
-    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+    assert _read_marker_file(tmp_path) == {"routes": [], "state_schema": None}
 
 
 class _EvaluationRecorder(rx.plugins.Plugin):
@@ -1705,7 +1898,7 @@ def test_backend_compile_leaves_post_frontend_compile_to_a_frontend_compile(
     backend_dir.mkdir()
     (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
     if stateful_marker:
-        (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text("[]")
+        _write_stateful_pages_marker(backend_dir, app, [])
 
     compiler.compile_app(app, use_rich=False, dry_run=dry_run)
 
@@ -1859,7 +2052,7 @@ def test_backend_compile_derives_bundled_libraries_without_registry(
     backend_dir.mkdir()
     monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: backend_dir)
     if with_stateful_marker:
-        (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text("[]", encoding="utf-8")
+        _write_stateful_pages_marker(backend_dir, app, [])
 
     serialized_libraries: list[list[str]] = []
 

@@ -1,0 +1,1 @@
+Fix the frontend asking to reload on every page when a backend that starts without compiling skips a page that adds vars or event handlers to an existing state while rendering. Such a backend now evaluates every page and logs a warning when its state differs from the last compile.
