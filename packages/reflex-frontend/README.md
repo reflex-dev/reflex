@@ -49,10 +49,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   token, the id of the page load (sent on every connect, so the backend tells
   a reconnect from a reload), the socket warmed up before React mounts, the
   record of sent localStorage values, the in-memory stand-ins used when the
-  browser denies the page localStorage or sessionStorage, and the flag that
+  browser denies the page localStorage or sessionStorage, the flag that
   limits the dev warning about a cross-site session cookie to one per page
-  load. Every mounted event
-  loop and every drain shares them.
+  load, and the current location mirrored by the mounted event loop. Every
+  mounted event loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.

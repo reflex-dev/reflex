@@ -6,9 +6,14 @@
  * `state.js` keeps its event queue, token and socket bookkeeping in module
  * scope, so every test loads a fresh copy of the module.
  */
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import {
+  MemoryRouter,
+  Outlet,
+  RouterProvider,
+  createMemoryRouter,
+} from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
@@ -518,6 +523,95 @@ test("every connect of a page load sends its page id, and a reload sends a new o
   );
 });
 
+test("a connect while React renders a navigation hydrates the router's route, and loads it once", async () => {
+  const hydrate = { name: "reflex___state____state.hydrate_and_load" };
+  const onLoad = { name: "on_load_internal" };
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ ...hydrate }],
+    onLoadInternalEvent: () => [{ ...onLoad }],
+  });
+  // Navigation resets is_hydrated through this, before the page's on_load.
+  const dispatch = { reflex___state____state: vi.fn() };
+  const Layout = () => {
+    state.useEventLoop(dispatch);
+    return createElement(Outlet);
+  };
+  // Under a frontend_path, as reflex writes it into the router config.
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        Component: Layout,
+        children: [{ path: "post/:pid", Component: () => null }],
+      },
+    ],
+    { basename: "/app/", initialEntries: ["/app/post/1"] },
+  );
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div")),
+  );
+  await act(async () => {
+    root.render(createElement(RouterProvider, { router }));
+  });
+  const socket = io.mock.results[0].value;
+  const sentEvents = () =>
+    socket.emit.mock.calls
+      .filter(([name]) => name === "event")
+      .map(([, event]) => ({ ...event, id: "<id>" }));
+
+  // The router commits a navigation at once and React renders it in a
+  // transition, which act holds back until its callback returns: the socket
+  // opens in between.
+  let auth;
+  await act(async () => {
+    await router.navigate("/post/2");
+    auth = await new Promise((resolve) => socket.auth(resolve));
+    socket.connected = true;
+    await socket.trigger("connect");
+  });
+
+  expect(auth.event).toEqual({
+    ...hydrate,
+    router_data: {
+      pathname: "/post/2",
+      asPath: "/post/2",
+      query: { pid: "2" },
+    },
+  });
+  // The hydrate ran /post/2's on_load: rendering the navigation sends no other.
+  expect(sentEvents()).toEqual([]);
+  expect(dispatch.reflex___state____state.mock.calls).toEqual([]);
+
+  // Leaving that history entry and coming back to it loads it again.
+  await act(() => router.navigate(-1));
+  await act(() => router.navigate(1));
+  const loaded = (pid) => ({
+    ...onLoad,
+    id: "<id>",
+    router_data: {
+      pathname: `/post/${pid}`,
+      asPath: `/post/${pid}`,
+      query: { pid },
+    },
+  });
+  expect(sentEvents()).toEqual([loaded("1"), loaded("2")]);
+  expect(dispatch.reflex___state____state.mock.calls).toEqual([
+    [{ is_hydrated_rx_state_: false }],
+    [{ is_hydrated_rx_state_: false }],
+  ]);
+  await act(async () => root.unmount());
+
+  // Navigating the old router cannot change a new connection's route.
+  const next = await connectSocket();
+  const readAuth = () => new Promise((resolve) => next.current.auth(resolve));
+  const before = await readAuth();
+  await router.navigate("/post/3");
+  expect((await readAuth()).event.router_data).toEqual(
+    before.event.router_data,
+  );
+});
+
 test.each([
   // The env.json default bakes in localhost, which the page's own host replaces.
   ["http://app.example.com:3000/dashboard", "http://app.example.com:8000/"],
@@ -546,4 +640,210 @@ test.each([
   } finally {
     Object.defineProperty(window, "location", location);
   }
+});
+
+/** Drive CONNECT and navigation in the same React transition. */
+const navigationLoop = async (sendLeave = false) => {
+  // Named as an app names them, so they wait in the queue for the socket.
+  const onLoad = `${appConfig.state_name}.on_load_internal`;
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ name: `${appConfig.state_name}.hydrate_and_load` }],
+    onLoadInternalEvent: () => [{ name: onLoad }],
+    on_load_internal_event: onLoad,
+  });
+  const dispatch = { reflex___state____state: vi.fn() };
+  let addEvents;
+  const Layout = () => {
+    [addEvents] = state.useEventLoop(dispatch);
+    return createElement(Outlet);
+  };
+  const Post = () => {
+    useEffect(
+      () => () => {
+        if (sendLeave) addEvents([{ name: "leave" }]);
+      },
+      [],
+    );
+    return null;
+  };
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        Component: Layout,
+        children: [
+          { path: "post/:pid", Component: Post },
+          { path: "other", Component: () => null },
+        ],
+      },
+    ],
+    {
+      initialEntries: [
+        { pathname: "/post/1", key: "default" },
+        { pathname: "/post/2", key: "default" },
+      ],
+      initialIndex: 0,
+    },
+  );
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div")),
+  );
+  await act(async () => {
+    root.render(createElement(RouterProvider, { router }));
+  });
+  const socket = io.mock.results[0].value;
+  const boot = async () => {
+    const auth = await new Promise((resolve) => socket.auth(resolve));
+    return auth.event.router_data.pathname;
+  };
+  const acknowledge = async () => {
+    socket.connected = true;
+    await socket.trigger("connect");
+  };
+  const open = async () => {
+    const pathname = await boot();
+    await acknowledge();
+    return pathname;
+  };
+  return {
+    router,
+    boot,
+    acknowledge,
+    open,
+    addEvents: (events) => addEvents(events),
+    events: () =>
+      socket.emit.mock.calls
+        .filter(([name]) => name === "event")
+        .map(([, event]) => [
+          event.name.split(".").pop(),
+          event.router_data.pathname,
+          event.router_data.query?.pid,
+        ]),
+    unmount: () => act(async () => root.unmount()),
+  };
+};
+
+test("unmount sends the committed post params", async () => {
+  const loop = await navigationLoop(true);
+  await act(loop.open);
+  await act(() => loop.router.navigate("/other"));
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toContainEqual(["leave", "/post/1", "1"]);
+});
+
+test("history entries sharing the default key still load distinct posts", async () => {
+  const loop = await navigationLoop();
+  await act(loop.open);
+  await act(() => loop.router.navigate(1));
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["on_load_internal", "/post/2", "2"]]);
+});
+
+test("back before commit reloads the original post after hydrating the next", async () => {
+  const loop = await navigationLoop();
+  await act(async () => {
+    await loop.router.navigate("/post/2");
+    expect(await loop.open()).toBe("/post/2");
+    await loop.router.navigate(-1);
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["on_load_internal", "/post/1", "1"]]);
+});
+
+test("a hash change before commit preserves the hydrate", async () => {
+  const loop = await navigationLoop();
+  await act(async () => {
+    await loop.router.navigate("/post/2");
+    expect(await loop.open()).toBe("/post/2");
+    await loop.router.navigate("/post/2#comments");
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([]);
+});
+
+test("events of the page being left do not keep the backend on its route", async () => {
+  const loop = await navigationLoop(true);
+  await act(async () => {
+    loop.addEvents([{ name: stateful.name }]);
+    await loop.router.navigate("/other");
+    expect(await loop.open()).toBe("/other");
+  });
+  const events = loop.events();
+  await loop.unmount();
+  // The hydrate ran /other's on_load, so an event without vars restores the route.
+  expect(events).toEqual([
+    ["handler", "/post/1", "1"],
+    ["leave", "/post/1", "1"],
+    ["update_vars_internal", "/other", undefined],
+  ]);
+});
+
+test("a queued on_load sent during the next navigation is not repeated by its commit", async () => {
+  const loop = await navigationLoop();
+  expect(await loop.boot()).toBe("/post/1");
+  await act(() => loop.router.navigate("/post/2"));
+  await act(async () => {
+    await loop.router.navigate("/post/3");
+    await loop.acknowledge();
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["on_load_internal", "/post/3", "3"]]);
+});
+
+test("clearing browser storage during a navigation loads only the new page, once", async () => {
+  const loop = await navigationLoop();
+  await act(loop.open);
+  await act(async () => {
+    await loop.router.navigate("/post/2");
+    loop.addEvents([{ name: "_clear_local_storage" }]);
+  });
+  const events = loop.events();
+  await loop.unmount();
+  expect(events).toEqual([["hydrate_and_load", "/post/2", "2"]]);
+});
+
+test.each([
+  "/post/1",
+  "/post/1?tab=2",
+])("a hydrate built after a navigation to %s loads the page once", async (target) => {
+  const loop = await navigationLoop();
+  await act(async () => {
+    await loop.router.navigate(target);
+    expect(await loop.open()).toBe("/post/1");
+  });
+  const hydrated = loop.events();
+  // Once connected, following the same link loads the page again.
+  await act(() => loop.router.navigate(target));
+  const events = loop.events();
+  await loop.unmount();
+  expect(hydrated).toEqual([]);
+  expect(events).toEqual([["on_load_internal", "/post/1", "1"]]);
+});
+
+test("going back before React renders a navigation does not load the page again", async () => {
+  const loop = await navigationLoop();
+  await act(loop.open);
+  // A pushed entry: React Router rebuilds its location when Back restores it.
+  await act(() => loop.router.navigate("/post/2"));
+  await act(async () => {
+    await loop.router.navigate("/post/3");
+    await loop.router.navigate(-1);
+  });
+  const loads = loop.events();
+  // Leaving a hash for the entry before it does load the page again.
+  await act(() => loop.router.navigate("/post/2#comments"));
+  await act(() => loop.router.navigate(-1));
+  const events = loop.events();
+  await loop.unmount();
+  expect(loads).toEqual([["on_load_internal", "/post/2", "2"]]);
+  expect(events).toEqual([
+    ["on_load_internal", "/post/2", "2"],
+    ["on_load_internal", "/post/2", "2"],
+  ]);
 });

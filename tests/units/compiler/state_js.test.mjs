@@ -46,7 +46,13 @@ async function setup({
   eventUrl = "ws://localhost:8000/_event",
   firstPayload = {},
   reconnectPayload,
-  react = { useCallback() {}, useEffect() {}, useRef() {}, useState() {} },
+  react = {
+    useCallback() {},
+    useContext() {},
+    useEffect() {},
+    useRef() {},
+    useState() {},
+  },
 } = {}) {
   const sockets = [];
   const microtasks = [];
@@ -214,9 +220,9 @@ async function setup({
     "universal-cookie": { default: class {} },
     react,
     "react-router": {
+      UNSAFE_DataRouterContext: {},
       useLocation: () => ({ pathname: "/", search: "", hash: "" }),
       useNavigate: () => () => {},
-      useSearchParams: () => [new URLSearchParams()],
       useParams: () => ({}),
     },
     "$/utils/context-registry": {
@@ -794,6 +800,7 @@ async function mountEventLoop(clientStorage = {}, initialState) {
     initialState,
     react: {
       useCallback: (fn) => fn,
+      useContext: () => undefined,
       useEffect: (fn) => effects.push(fn),
       // The first ref is the socket; hand it a connected stand-in.
       useRef: (initial) => ({ current: refs++ === 0 ? emitted : initial }),

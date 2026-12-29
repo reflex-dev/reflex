@@ -110,6 +110,7 @@ async function createConnection(
     dependencies: {
       react: {
         useCallback: (callback) => callback,
+        useContext: () => undefined,
         useEffect: () => {},
         useRef: (value) => {
           const ref = { current: value };
