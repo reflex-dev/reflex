@@ -24,8 +24,8 @@ CAPTURE_ARGS = [
     "--use-fake-device-for-media-stream",
 ]
 
-# What the browser has kept of the recording: how many chunks of video and
-# frames, and the text of each note.
+# What the browser has kept of the recording: how many chunks of video, the note
+# each frame was captured with, and the text of each note.
 SAVED = """() => new Promise((resolve) => {
     const request = indexedDB.open("reflex-feedback");
     request.onsuccess = () => {
@@ -33,12 +33,12 @@ SAVED = """() => new Promise((resolve) => {
         const transaction = request.result.transaction(stores);
         const [chunks, frames, recordings] = [
             transaction.objectStore("chunks").count(),
-            transaction.objectStore("frames").count(),
+            transaction.objectStore("frames").getAll(),
             transaction.objectStore("recordings").getAll(),
         ];
         transaction.oncomplete = () => resolve({
             chunks: chunks.result,
-            frames: frames.result,
+            frames: frames.result.map((frame) => frame.record.text),
             paused: recordings.result.some(({state}) => state.pausedAt != null),
             notes: recordings.result.flatMap(
                 (recording) => recording.state.comments.map((c) => c.text),
@@ -51,21 +51,26 @@ SAVED = """() => new Promise((resolve) => {
 STORAGE_KEY = "reflex-feedback"
 
 
-def _wait_for_saved(page: Page, *, chunks: int = 0, frames: int = 0):
+def _wait_for_saved(page: Page, *, chunks: int = 0, frames: list[str] | None = None):
     """Wait for the browser to have kept some of the recording.
+
+    A comment can have a frame from before its note was finished, so frames are
+    awaited by the notes they show rather than counted.
 
     Args:
         page: The recording page.
         chunks: The chunks of video to wait for.
-        frames: The comments' frames to wait for.
+        frames: The note each comment's frame is to show, in the comments' order.
     """
     saved = {}
     for _ in range(100):
         saved = page.evaluate(SAVED)
-        if saved["chunks"] >= chunks and saved["frames"] >= frames:
+        if saved["chunks"] >= chunks and frames in (None, saved["frames"]):
             return
         page.wait_for_timeout(100)
-    pytest.fail(f"The browser kept {saved}, not {chunks} chunks and {frames} frames.")
+    pytest.fail(
+        f"The browser kept {saved}, not {chunks} chunks and frames of {frames}."
+    )
 
 
 def FeedbackApp():
@@ -325,8 +330,13 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
 
     page.on("dialog", accept)
     # The browser keeps the video a second at a time, and a frame once it is
-    # encoded: wait for the second that has the navigation, and both frames.
-    _wait_for_saved(page, chunks=page.evaluate(SAVED)["chunks"] + 1, frames=2)
+    # encoded: wait for the second that has the navigation, and both frames. The
+    # second comment already had a frame, from before its note was written.
+    _wait_for_saved(
+        page,
+        chunks=page.evaluate(SAVED)["chunks"] + 1,
+        frames=["The card is too plain", "Empty space"],
+    )
     page.reload()
 
     assert dialogs == ["beforeunload"]
@@ -763,7 +773,7 @@ def test_pause_flushes_last_note(feedback_app: AppHarness, capture_page: Page):
     note = page.get_by_role("textbox", name="Comment 1")
     note.fill("Last note")
     note.press("Enter")
-    _wait_for_saved(page, frames=1)
+    _wait_for_saved(page, frames=["Last note"])
     pin = page.get_by_role("button", name="Edit comment 1")
     page.mouse.move(0, 0)
     card = page.locator(".rxfb-card")
@@ -846,7 +856,7 @@ def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
     note = page.get_by_role("textbox", name="Comment 1")
     note.fill("After the pause")
     note.press("Enter")
-    _wait_for_saved(page, chunks=2, frames=1)
+    _wait_for_saved(page, chunks=2, frames=["After the pause"])
     pause.click()
     expect(note).not_to_be_editable()
     page.get_by_role("button", name="Stop & send").click()
@@ -925,7 +935,7 @@ def test_reload_blank_edit(feedback_app: AppHarness, capture_page: Page):
     note = page.get_by_role("textbox", name="Comment 1")
     note.fill("Saved text")
     note.press("Enter")
-    _wait_for_saved(page, chunks=1, frames=1)
+    _wait_for_saved(page, chunks=1, frames=["Saved text"])
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Edit comment 1").click()
     note.fill("   ")
@@ -1387,7 +1397,7 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     page.wait_for_timeout(500)
     assert page.evaluate(SAVED) == {
         "chunks": 0,
-        "frames": 0,
+        "frames": [],
         "paused": False,
         "notes": ["Half a thou"],
     }
