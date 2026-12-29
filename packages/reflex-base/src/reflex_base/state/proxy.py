@@ -15,6 +15,7 @@ from collections.abc import (
     Iterator,
     Mapping,
     MappingView,
+    Sequence,
     ValuesView,
 )
 from importlib import import_module
@@ -256,14 +257,19 @@ def _find_tree_lock(state: Any) -> _TreeLock:
 # pyright cannot prove a proxy class `Hashable` against an untyped wrapt.
 _DATACLASS_PROXY_CLASSES: dict[type[MutableProxy], dict[type, type[MutableProxy]]] = {}
 
+# The classes generated for all dicts and for all lists, by base proxy class.
+_DICT_PROXY_CLASSES: dict[type[MutableProxy], type[MutableProxy]] = {}
+_LIST_PROXY_CLASSES: dict[type[MutableProxy], type[MutableProxy]] = {}
+
 
 def _proxy_class(base: type[MutableProxy], wrapped_cls: type) -> type[MutableProxy]:
     """Get the class to proxy the instances of a type through.
 
     A dataclass is proxied through a class generated for its type, carrying the
-    dataclass metadata. Any other type is proxied through the base class itself,
-    without caching it: a cache would keep every proxied type alive, like a model
-    class generated at runtime.
+    dataclass metadata. All lists share one generated class, and all dicts
+    another, so that `match` can destructure them. Any other type is proxied
+    through the base class itself. Only dataclass types are cached: a cache would
+    keep every proxied type alive, like a model class generated at runtime.
 
     Args:
         base: The proxy class the generated classes derive from.
@@ -272,15 +278,44 @@ def _proxy_class(base: type[MutableProxy], wrapped_cls: type) -> type[MutablePro
     Returns:
         The class to instantiate for an instance of the wrapped type.
     """
+    if issubclass(wrapped_cls, dict):
+        base = _DICT_PROXY_CLASSES.get(base) or _DICT_PROXY_CLASSES.setdefault(
+            base, _container_proxy_class(base, Mapping)
+        )
+    elif issubclass(wrapped_cls, list):
+        base = _LIST_PROXY_CLASSES.get(base) or _LIST_PROXY_CLASSES.setdefault(
+            base, _container_proxy_class(base, Sequence)
+        )
     # What `dataclasses.is_dataclass` checks on a class, without the call.
     if not hasattr(wrapped_cls, "__dataclass_fields__"):
         return base
     try:
         return _DATACLASS_PROXY_CLASSES[base][wrapped_cls]
     except KeyError:
-        proxy_cls = _dataclass_proxy_class(base, wrapped_cls)
-        _DATACLASS_PROXY_CLASSES.setdefault(base, {})[wrapped_cls] = proxy_cls
-        return proxy_cls
+        return _DATACLASS_PROXY_CLASSES.setdefault(base, {}).setdefault(
+            wrapped_cls, _dataclass_proxy_class(base, wrapped_cls)
+        )
+
+
+def _container_proxy_class(
+    base: type[MutableProxy], abstract_cls: type[Mapping] | type[Sequence]
+) -> type[MutableProxy]:
+    """Generate the class to proxy dicts or lists through.
+
+    `match` tries a `{...}` or `[...]` pattern only on a value whose type carries
+    a flag, which the proxy's instance-level forwarding cannot answer for.
+    Registering a class as a `Mapping` or `Sequence` sets that flag.
+
+    Args:
+        base: The proxy class the generated class derives from.
+        abstract_cls: The abstract class to register the generated class with.
+
+    Returns:
+        The proxy class for the container type.
+    """
+    proxy_cls = type(base.__name__, (base,), {})
+    abstract_cls.register(proxy_cls)  # pyright: ignore [reportAttributeAccessIssue]
+    return proxy_cls
 
 
 def _dataclass_proxy_class(
@@ -588,13 +623,10 @@ class MutableProxy(wrapt.ObjectProxy):
             if (
                 isinstance(refreshed_value, MutableProxy)
                 and self._self_field_name == refreshed_value._self_field_name
-                # The proxy class is specialized per dataclass type (see
-                # _proxy_class), so a refresh must not change the wrapped
-                # dataclass type out from under it.
-                and (
-                    not dataclasses.is_dataclass(self.__wrapped__)
-                    or type(self.__wrapped__) is type(refreshed_value.__wrapped__)
-                )
+                # The proxy class is specialized for the wrapped type (see
+                # _proxy_class), so a refresh must not wrap a value that needs
+                # a different one.
+                and type(self) is type(refreshed_value)
             ):
                 super().__setattr__("__wrapped__", refreshed_value.__wrapped__)
                 self._self_state = refreshed_value._self_state

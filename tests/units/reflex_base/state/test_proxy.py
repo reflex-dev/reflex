@@ -24,9 +24,11 @@ from reflex_base.state.proxy import (
     _proxy_class,
     _ProxyItemsView,
     _ProxyValuesView,
+    serialize_mutable_proxy,
 )
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import ImmutableStateError
+from reflex_base.utils.serializers import get_serializer
 from reflex_base.utils.types import is_mutable_type
 
 import reflex as rx
@@ -1730,11 +1732,113 @@ def test_proxy_class_caches_only_dataclass_proxy_classes() -> None:
     class RuntimeList(list):
         pass
 
-    assert _proxy_class(MutableProxy, RuntimeList) is MutableProxy
+    assert _proxy_class(MutableProxy, RuntimeList) is _proxy_class(MutableProxy, list)
     runtime_list = weakref.ref(RuntimeList)
     del RuntimeList
     gc.collect()
     assert runtime_list() is None
+
+
+def _destructure(value: Any) -> Any:
+    """Destructure a value the way an event handler would.
+
+    Args:
+        value: The value to match.
+
+    Returns:
+        The name of the pattern that matched and what it captured.
+    """
+    match value:
+        case ["add", item, *rest]:
+            return "sequence", item, rest
+        case {"kind": "add", "item": item, **rest}:
+            return "mapping", item, rest
+        case set():
+            return "set", value
+        case _:
+            return "no match"
+
+
+class MatchState(BaseState):
+    """A test state whose vars are read with `match`."""
+
+    words: list[Any] = ["add", ["milk"], 1, 2]
+    message: dict[str, Any] = {"kind": "add", "item": ["milk"], "count": 1}
+    ordered: OrderedDict[str, Any] = OrderedDict(kind="add", item=["milk"])
+    history: list[dict[str, Any]] = [{"kind": "add", "item": ["milk"]}]
+    tags: set[str] = {"a"}
+
+
+def test_match_destructures_list_and_dict_state_vars() -> None:
+    """A list or dict state var matches the patterns its plain value matches."""
+    state = MatchState()
+
+    assert _destructure(state.words) == ("sequence", ["milk"], [1, 2])
+    assert _destructure(state.message) == ("mapping", ["milk"], {"count": 1})
+    assert _destructure(state.ordered) == ("mapping", ["milk"], {})
+    assert [_destructure(entry) for entry in state.history] == [
+        ("mapping", ["milk"], {})
+    ]
+    assert _destructure(state.tags) == ("set", {"a"})
+    assert _destructure(state.words[1]) == "no match"
+    assert state.dirty_vars == set()
+
+
+@pytest.mark.parametrize("field", ["words", "message", "ordered"])
+def test_match_captures_track_mutations(field: str) -> None:
+    """Changing a value captured by a pattern marks the var it came from dirty."""
+    state = MatchState()
+
+    _, item, _ = _destructure(getattr(state, field))
+    item.append("eggs")
+
+    assert state.dirty_vars == {field}
+    assert _destructure(getattr(state, field))[1] == ["milk", "eggs"]
+
+
+def test_container_proxy_class_keeps_name_and_serializer() -> None:
+    """The class generated for a list or dict still prints and serializes as before."""
+    for value in ([1], {"a": 1}):
+        proxy = MutableProxy(value, MutableProxyState(), "data")
+
+        assert repr(proxy) == f"MutableProxy({value})"
+        assert get_serializer(type(proxy)) is serialize_mutable_proxy
+        assert pickle.loads(pickle.dumps(proxy)) == value
+
+
+class UnionContainerState(BaseState):
+    """A test state with a var that holds either a list or a dict."""
+
+    result: list[int] | dict[str, int] = [1]
+
+
+@pytest.mark.asyncio
+async def test_immutable_mutable_proxy_async_context_rejects_container_change(
+    token: str, attached_mock_event_context: EventContext
+) -> None:
+    """Refreshing a list proxy to a dict fails loudly, as its class only fits a list."""
+    state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=UnionContainerState)
+
+    async with state_manager.modify_state(state_token) as state:
+        assert isinstance(state, UnionContainerState)
+        state = _detached_state(state, attached_mock_event_context)
+        result_proxy = state.result
+
+    assert isinstance(result_proxy, MutableProxy)
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, UnionContainerState)
+        concurrent_state.result = {"a": 1}
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"^Unable to refresh mutable proxy from state field `result`\.$",
+    ):
+        async with result_proxy:
+            pass
+    assert result_proxy._self_actx_state is None
 
 
 def test_dataclass_proxy_class_copies_no_behavior() -> None:
