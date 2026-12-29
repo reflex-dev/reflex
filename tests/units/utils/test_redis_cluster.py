@@ -865,6 +865,21 @@ async def test_cluster_client_keeps_a_new_topology_query_through_a_host_name(
     second.disconnect.assert_not_awaited()
 
 
+async def test_cluster_client_keeps_a_query_that_a_later_watch_finds(
+    monkeypatch: pytest.MonkeyPatch, hold: Hold
+):
+    """A host name's connection busy at the end of a watch may run another query in the next one."""
+    monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0)
+    client = create_cluster_client("redis+cluster://valkey", {})
+    assert isinstance(client, _RedisCluster)
+    connection = hold(client.nodes_manager.startup_nodes["valkey:6379"])
+
+    await client._watch_primaries()
+    await client._watch_primaries()
+
+    connection.disconnect.assert_not_awaited()
+
+
 ANNOUNCED = ("valkey-0.valkey", 6379)
 
 
