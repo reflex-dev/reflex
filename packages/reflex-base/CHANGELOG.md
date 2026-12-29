@@ -1,3 +1,57 @@
+## v0.12.1.post1 (2026-12-21)
+
+### Bug Fixes
+
+- Respect `ComputedVar._deps()` overrides during dependency analysis, restoring reactivity for downstream vars that redirect analysis to a wrapped builder function. ([#8416](https://github.com/reflex-dev/reflex/issues/8416))
+
+
+## v0.12.1 (2026-12-17)
+
+### Breaking Changes
+
+- `StringVar.replace` now inserts its replacement literally, like Python's `str.replace`, so `$1`, `$&` and other `$` patterns are no longer expanded, even when the search value is a regex. To keep JavaScript's substitution patterns, write the call as a raw Var, such as `rx.Var(f"{State.text}.replace(/(\w+)@(\w+)/g, '$2 at $1')").to(str)`, or compute the value in a backend computed var with `re.sub`. ([#8136](https://github.com/reflex-dev/reflex/issues/8136))
+
+### Features
+
+- `rx.vars.ref()` gives custom Vars and hooks access to a component's registered React ref. ([#7897](https://github.com/reflex-dev/reflex/issues/7897))
+- Add `BackendEndpointVar`, a `getBackendURL(env.<endpoint>)` var the backend can resolve. When an event handler returns `rx.download` or `rx.redirect` with a URL built from such vars and string literals, the backend resolves it against the browser's reported backend URL. The frontend's `_download` no longer parses upload URLs out of handler payloads. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+- Pointer event handlers (`on_click`, `on_double_click`, ...) now also receive the event's `detail`, the click count, so a handler can tell the second click of a double click from a single click. ([#8271](https://github.com/reflex-dev/reflex/issues/8271))
+
+### Bug Fixes
+
+- DataEditor dropdown cells now preserve falsy non-null values such as `0` and `false` instead of rendering them as empty. ([#8059](https://github.com/reflex-dev/reflex/issues/8059))
+- An event handler can be passed to another state event as an argument, called or uncalled. Annotate the receiving parameter with `rx.event.EventCallback[...]` to receive it as an event with its bound arguments, ready to forward to another event or to `rx.call_script(..., callback=callback)`. An event partially applied by keyword now receives trigger arguments in its unbound parameters. ([#8078](https://github.com/reflex-dev/reflex/issues/8078))
+- `StringVar.title()` now starts each word in its titlecase form, as Python's `str.title()` does, so `"ǆemal"` renders as `ǅemal` and `"ßa"` as `Ssa` instead of `Ǆemal` and `SSa`, a ligature such as `ﬁ` becomes `Fi`, and Georgian letters keep their form. ([#8205](https://github.com/reflex-dev/reflex/issues/8205))
+- A development app opened over HTTP now warns when it cannot keep its session cookie across sites, and shows the frontend URL to open instead. ([#8218](https://github.com/reflex-dev/reflex/issues/8218))
+- When `REFLEX_SECRET_KEY` is unset outside production, the startup warning now explains that Reflex generated a temporary key and that backend processes must share it to accept each other's sessions. ([#8219](https://github.com/reflex-dev/reflex/issues/8219))
+- An event larger than the backend accepts in one message (`REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE`, 1 MB by default), such as a large image pasted into `rx.clipboard` or a form with a big file or text field, is no longer dropped without a word: the browser does not send it, logs it to the console, shows an error toast (or an alert) and reports it to the backend as a frontend exception. ([#8234](https://github.com/reflex-dev/reflex/issues/8234))
+- `on_mount` state is kept when two tabs open at the same time and the browser does not grant a Web Lock. ([#8242](https://github.com/reflex-dev/reflex/issues/8242))
+- A task started by a regular event handler can use `async with self` while the handler holds the state lock, as on 0.11, instead of deadlocking when the handler awaits the task. The event's result and the client's next event now wait until every such task has left its `async with self` block, including tasks the handler did not await, so run long-running work in a background event. With Redis, an event kept open longer than `redis_lock_expiration` (for example by a task that never leaves `async with self`) fails with `LockExpiredError` and its changes are not saved. ([#8252](https://github.com/reflex-dev/reflex/issues/8252))
+- Reflex no longer prints a `console.warn` deprecation notice, attributed to your state class, before the warning about a mixin that types an inherited var differently. That warning now goes through the `reflex_base.vars.base` logger. ([#8260](https://github.com/reflex-dev/reflex/issues/8260))
+- `StringVar.strip()`, `lstrip()` and `rstrip()` with no argument now remove the characters Python's `str.strip()` removes, including the file, group, record and unit separators and NEL, and keep a leading or trailing zero width no-break space. ([#8264](https://github.com/reflex-dev/reflex/issues/8264))
+- When an upload returns 403 in an embedded app over HTTP, the error now suggests opening the app directly or using HTTPS if reloading fails. ([#8265](https://github.com/reflex-dev/reflex/issues/8265))
+- `EnvVar.type_` is annotated as `TypeForm[T]`, the type its values are read as, instead of a value of that type. `EnvVar[str](..., type_=str)` and an `EnvVar` subclass passing `type_=str` now type-check, and `EnvVar("NAME", "", str)` infers `EnvVar[str]` instead of `EnvVar[type[str]]`. ([#8270](https://github.com/reflex-dev/reflex/issues/8270))
+- Deprecation warnings no longer raise `KeyError` on Python 3.13+ when a zip archive, such as a Windows console-script launcher like `reflex.exe`, is on `sys.path` and `importlib.invalidate_caches()` has run. ([#8272](https://github.com/reflex-dev/reflex/issues/8272))
+- An event handler that returns or yields a coroutine it forgot to await still raises `TypeError`, but the coroutine is now closed: Reflex no longer adds a process-wide warnings filter that hid every later "coroutine ... was never awaited" warning for coroutines of the same name. ([#8276](https://github.com/reflex-dev/reflex/issues/8276))
+- When a computed var raises while a delta is built, the coroutines already made for async computed vars are closed instead of each warning "coroutine ... was never awaited"; when one raises while the delta resolves, the async computed vars still running are cancelled instead of running on after the event. ([#8276](https://github.com/reflex-dev/reflex/issues/8276))
+- Generated apps now use Vite 8.3.8, which fixes GHSA-p4f5-76q4-ffq7 (a Vite dev server exposed to the network could be used for remote code execution), and PostCSS 8.5.35, the version that Vite release requires. ([#8317](https://github.com/reflex-dev/reflex/issues/8317), [#8331](https://github.com/reflex-dev/reflex/issues/8331))
+
+### Performance
+
+- A component that only sets a client state var, such as `on_click=cs.set(1)`, no longer subscribes to its value, so it does not re-render when the var changes. ([#8029](https://github.com/reflex-dev/reflex/issues/8029))
+- Generated apps now use React Router 8.5.5, which no longer watches the build output or generates route types while prerendering, so large apps build faster. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
+
+### Documentation
+
+- Clarified why `cors_allowed_origins=["*"]` does not grant [browser sessions](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding) to embedded apps and how to allow their host origins. ([#8220](https://github.com/reflex-dev/reflex/issues/8220))
+- Document that `StringVar.split()` with no separator splits into individual characters, unlike Python's `str.split()`, and fix the split examples in the docs to pass a separator. ([#8255](https://github.com/reflex-dev/reflex/issues/8255))
+
+### Miscellaneous
+
+- `EventChain.invocation` is now annotated as `FunctionVar | None` instead of `Var | None`, matching the `FunctionVar` that serialization already required at runtime. Type checkers now accept `.call(...)` on it and flag a non-function `Var` passed as `invocation`. ([#6722](https://github.com/reflex-dev/reflex/issues/6722))
+- Reflex logs a warning when a task started by an event handler enters `async with self` again right after leaving it. That pattern keeps the event open, so the client's next event waits. Put a real wait between the blocks, such as `await asyncio.sleep(0.01)` (`await asyncio.sleep(0)` is not enough), or move long-running work to a background event. ([#8339](https://github.com/reflex-dev/reflex/issues/8339))
+
+
 ## v0.12.0 (2026-12-09)
 
 ### Breaking Changes

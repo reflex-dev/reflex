@@ -14,7 +14,9 @@ pytestmark = pytest.mark.skipif(
 @pytest.mark.parametrize("width", [390, 1440])
 def test_spline_preview_waits_for_visibility_and_idle(page: Page, width: int):
     """Load the 3D preview only near the viewport, after the browser becomes idle."""
-    page.set_viewport_size({"width": width, "height": 600})
+    # Keep the example outside the preload margin even with compact guide spacing.
+    height = 480
+    page.set_viewport_size({"width": width, "height": height})
     # Hold only the preview's idle callbacks: code blocks highlight in idle time
     # too, and those go to the native scheduler. Negative ids keep the held
     # callbacks apart from the native ones.
@@ -53,10 +55,15 @@ def test_spline_preview_waits_for_visibility_and_idle(page: Page, width: int):
         ),
     )
     page.goto(f"{PREVIEW_URL}/docs/wrapping-react/overview/", wait_until="networkidle")
-    preview = page.locator(".docs-demo-preview").first
+    # Target the deferred content itself. The surrounding demo also includes
+    # controls and can extend beyond the small mobile viewport.
+    preview = page.get_by_text(
+        "Interactive preview loads as you scroll.", exact=True
+    ).first
+    page.evaluate("document.fonts.ready")
     pending = "window.previewIdleCallbacks.size"
     # Beyond the viewport and the observer's 200px margin.
-    assert preview.bounding_box()["y"] >= 800
+    assert preview.bounding_box()["y"] >= height + 200
     assert page.evaluate(pending) == 0
 
     preview.scroll_into_view_if_needed()
@@ -121,7 +128,7 @@ def test_spline_preview_loads_automatically(page: Page, idle_callback: bool):
 def test_editorial_header_stays_in_viewport(page: Page, width: int, route: str):
     """Centered page containers must not offset or clip the fixed navigation."""
     page.set_viewport_size({"width": width, "height": 1000})
-    response = page.goto(f"{PREVIEW_URL}{route}", wait_until="networkidle")
+    response = page.goto(f"{PREVIEW_URL}{route}", wait_until="domcontentloaded")
     assert response.status == 200
     header = page.locator("header")
     expect(header).to_be_visible()
@@ -236,9 +243,8 @@ def test_navbar_controls_fit_and_search_opens(page: Page, width: int):
         )
         for label, href in (
             ("Overview", "/docs/"),
-            ("Build with AI", "/docs/ai/"),
+            ("Platform", "/docs/platform/"),
             ("Framework", "/docs/getting-started/introduction/"),
-            ("Cloud", "/docs/hosting/overview/"),
             ("XY", "/docs/xy/"),
         ):
             link = navigation.get_by_role("link", name=label, exact=True)
@@ -356,7 +362,7 @@ def test_landing_actions_match_marketing_homepage(page: Page, width: int):
     page.add_init_script("localStorage.setItem('theme', 'light')")
     page.goto(f"{PREVIEW_URL}/docs/")
     for section, label in (
-        (".docs-hero", "Explore Framework"),
+        (".docs-hero", "Platform"),
         (".docs-cta", "Try for free"),
     ):
         link = page.locator(section).get_by_role("link", name=label, exact=True)
@@ -367,6 +373,9 @@ def test_landing_actions_match_marketing_homepage(page: Page, width: int):
         expect(surface).to_have_css("font-size", "15px")
         link.focus()
         expect(link).to_have_css("outline-style", "solid")
+    for title in ("Platform", "Python Framework"):
+        action = page.locator(".docs-hero").get_by_role("link", name=title, exact=True)
+        expect(action.locator("svg")).to_be_visible()
     secondary = page.locator(".docs-hero .docs-action-secondary > div")
     secondary.hover()
     expect(secondary).to_have_css("background-color", "rgb(249, 249, 249)")
@@ -413,9 +422,29 @@ def test_navbar_announces_selected_section(page: Page):
     for label, path in (
         ("Overview", "/docs/"),
         ("Framework", "/docs/getting-started/introduction/"),
-        ("Build with AI", "/docs/ai/"),
+        ("Platform", "/docs/platform/"),
     ):
         header.get_by_role("link", name=label, exact=True).click()
         expect(page).to_have_url(f"{PREVIEW_URL}{path}")
         # The closed mobile menu carries the same mark; only the visible tab counts.
         expect(header.locator('a[aria-current="page"]:visible')).to_have_text(label)
+
+
+def test_homepage_quick_links_and_guides(page: Page):
+    """Reference links and tutorial cards should offer distinct destinations."""
+    page.goto(f"{PREVIEW_URL}/docs/")
+    quick_links = page.get_by_role("navigation", name="Quick links")
+    expect(quick_links.get_by_role("link")).to_have_count(3)
+    for name, path in (
+        ("Integrations", "/docs/ai/integrations/overview/"),
+        ("API reference", "/docs/api-reference/app/"),
+        ("Changelog", "/docs/changelog/"),
+    ):
+        expect(quick_links.get_by_role("link", name=name)).to_have_attribute(
+            "href", path
+        )
+    targets = page.locator("main section a:has(h3)").evaluate_all(
+        "links => links.map(link => link.getAttribute('href'))"
+    )
+    assert len(targets) == len(set(targets))
+    assert "/docs/hosting/custom-domains/" in targets

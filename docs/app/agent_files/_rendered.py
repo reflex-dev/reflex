@@ -85,7 +85,10 @@ def to_markdown(node: Element | str, page_url: str) -> str:
     if isinstance(node, str):
         return re.sub(r"\s+", " ", node)
     if (
-        node.tag in SKIP_TAGS
+        (
+            node.tag in SKIP_TAGS
+            and not (node.tag == "nav" and node.attrs.get("data-docs-export") == "true")
+        )
         or node.attrs.get("aria-hidden") == "true"
         or "hidden" in node.attrs
         or node.attrs.get("data-slot") == "avatar"
@@ -172,6 +175,7 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
         _extract_markdown_title,
         _markdown_directive,
         _section_for_path,
+        _strip_markdown_directive,
         generate_llms_full_txt,
         generate_llms_txt,
         markdown_path_for_trailing_slash_url,
@@ -219,11 +223,30 @@ def export_rendered_pages(static_dir: Path, frontend_path: str) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(existing)
         if title is None:
-            title = _extract_markdown_title(existing) or relative.rsplit("/", 1)[-1]
+            title = _extract_markdown_title(existing)
+            if not title:
+                # Package changelogs start with version headings in the source.
+                title = Document(html).root.find_all("h1")[0].text().strip()
+                body = _strip_markdown_directive(existing)
+                existing = f"{_markdown_directive()}\n\n# {title}\n\n{body}\n"
+                target.write_text(existing)
         twin = base / markdown_path_for_trailing_slash_url(path)
         twin.parent.mkdir(parents=True, exist_ok=True)
         twin.write_text(existing)
-        entry = MarkdownIndexEntry(path, title, _section_for_path(path))
+        if path.name == "low.md" and path.parts[0] == "library":
+            title += " (low-level)"
+        head = Document(html.partition("</head>")[0]).root
+        description = next(
+            (
+                tag.attrs.get("content")
+                for tag in head.find_all("meta")
+                if tag.attrs.get("name") == "description"
+            ),
+            None,
+        )
+        entry = MarkdownIndexEntry(
+            path, title, _section_for_path(path), " ".join((description or "").split())
+        )
         entries.append((entry, existing))
     for name, content in (
         generate_llms_txt([entry for entry, _ in entries]),

@@ -923,10 +923,13 @@ def test_shutdown_executor_without_executor_is_a_noop():
     assert telemetry._executor is None
 
 
-def test_send_event_posts_json_without_http_clients(mocker: MockerFixture):
+def test_send_event_posts_json_without_http_clients(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
     """Delivery goes through urllib, so backend workers never import httpx2."""
     urlopen = mocker.patch("reflex.utils.telemetry.urllib.request.urlopen")
-    mocker.patch.dict(sys.modules, {"httpx": None, "httpx2": None})
+    monkeypatch.setitem(sys.modules, "httpx", None)
+    monkeypatch.setitem(sys.modules, "httpx2", None)
 
     assert telemetry._send_event({"api_key": "k", "event": "e"})  # pyright: ignore[reportArgumentType]
 
@@ -943,3 +946,23 @@ def test_send_event_swallows_delivery_errors(mocker: MockerFixture):
         "reflex.utils.telemetry.urllib.request.urlopen", side_effect=OSError("down")
     )
     assert not telemetry._send_event({"api_key": "k", "event": "e"})  # pyright: ignore[reportArgumentType]
+
+
+def test_send_spools_events_for_another_process(tmp_path, monkeypatch, mocker):
+    """With a spool configured, events are appended to it instead of sent."""
+    from reflex_base.environment import environment
+
+    spool = tmp_path / "spool.jsonl"
+    monkeypatch.setenv(environment.REFLEX_TELEMETRY_SPOOL.name, str(spool))
+    submit = mocker.patch.object(telemetry, "_submit")
+    telemetry.send("compile", telemetry_enabled=True, properties={"pages_count": 2})
+    telemetry.send("export", telemetry_enabled=True, status="success")
+    submit.assert_not_called()
+    monkeypatch.delenv(environment.REFLEX_TELEMETRY_SPOOL.name)
+    sent = mocker.patch.object(telemetry, "send")
+    telemetry.send_spooled(spool)
+    assert [call.args for call in sent.call_args_list] == [("compile",), ("export",)]
+    assert sent.call_args_list[0].kwargs == {"properties": {"pages_count": 2}}
+    assert sent.call_args_list[1].kwargs == {"properties": None, "status": "success"}
+    assert not spool.exists()
+    telemetry.send_spooled(spool)  # nothing spooled: nothing to do

@@ -52,16 +52,25 @@ globalThis.XMLHttpRequest = StreamedRequest;
 const dependencies = {
   "$/env.json": { default: { UPLOAD: "http://backend/_upload" } },
   "$/utils/helpers/json": { parseJson: JSON.parse },
+  "$/utils/helpers/show_error": { default() {} },
 };
 const module = new SourceTextModule(source);
-await module.link(
-  (specifier) =>
-    new SyntheticModule(Object.keys(dependencies[specifier]), function () {
+// Node before 22.21 and 24.6 lets go of a linked module once linking is done
+// and segfaults evaluating one the GC freed since (nodejs/node#59117), so
+// keep every one alive.
+const linked = [];
+await module.link((specifier) => {
+  const dependency = new SyntheticModule(
+    Object.keys(dependencies[specifier]),
+    function () {
       for (const [name, value] of Object.entries(dependencies[specifier])) {
         this.setExport(name, value);
       }
-    }),
-);
+    },
+  );
+  linked.push(dependency);
+  return dependency;
+});
 await module.evaluate();
 const { uploadFiles } = module.namespace;
 

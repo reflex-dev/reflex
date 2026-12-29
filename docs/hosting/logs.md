@@ -1,10 +1,12 @@
 # Logs
 
-Use the hosted app's **Logs** page to inspect runtime output.
+If an app starts but a request fails, check its runtime logs. For a deployment that fails before the app starts, go to [Deployment History and Build Output](#deployment-history-and-build-output).
 
 ## Runtime Logs in the Dashboard
 
-Open **Deployments**, select the app, and then select **Logs**. The current log viewer provides:
+Open **Apps** and select the app. For an app built in a thread, open **Observability → Logs**. For a CLI deployment, select **Logs**. You can also open [Observability](/docs/ai/app-lifecycle/observability/) from the project sidebar and select the app in **Logs**.
+
+Use the following controls to narrow the results.
 
 - Full-text search.
 - Oldest-first or newest-first ordering.
@@ -17,15 +19,17 @@ Start with the smallest relevant time range and region, then broaden the filters
 
 ## Runtime Logs from the CLI
 
-```text
-reflex cloud apps logs [OPTIONS] [APP_ID]
+For example, to inspect the last 15 minutes of activity, use `--offset` with the number of seconds.
+
+```bash
+reflex cloud apps logs <APP_ID> --offset 900
 ```
 
-Use the CLI for local debugging, automation, or terminal-based inspection. It retrieves logs in batches and prompts before loading the next page.
+The command prints up to 100 entries, newest first. In an interactive terminal, add `--follow true` to prompt for the next page. For a specific time window, pass both `--start` and `--end` as Unix timestamps. Use `--json` to retrieve the whole window without paging prompts.
 
 ## Deployment History and Build Output
 
-Open **History** to view every deployment, then select a deployment ID to open its details and **Build logs** section.
+Open **Production → History** for an app built in a thread, or **History** for a CLI deployment. Select a deployment ID to open its details and **Build logs** section.
 
 List the same history from the CLI:
 

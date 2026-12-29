@@ -24,6 +24,8 @@ Reflex stores shared states apart from the states of clients, so a token never n
 
 An `rx.SharedState` subclass can be linked to a token using the `_link_to` method, which is async and returns the linked state instance. After linking, subsequent events triggered against the shared state will be executed in the context of the linked state. To unlink from the token, return the result of awaiting the `_unlink` method.
 
+The substates of a shared state are linked with it. Linking a shared state shares its substates with the same clients, and unlinking it returns the client to its own private copy of each.
+
 ```md alert warning
 # Common linking pitfalls
 
@@ -47,8 +49,9 @@ class CollaborativeCounter(rx.SharedState):
             linked_state.count += 1  # Increment count on link
 
     @rx.event
-    def set_count(self, count: int):
-        self.count = count
+    def increment(self):
+        # Increment on the server to avoid lost updates between linked clients.
+        self.count += 1
 
     @rx.var
     def is_linked(self) -> bool:
@@ -65,9 +68,23 @@ def shared_state_example():
         ),
         rx.button(
             "Increment",
-            on_click=CollaborativeCounter.set_count(CollaborativeCounter.count + 1),
+            on_click=CollaborativeCounter.increment,
         ),
     )
+```
+
+```python test
+def test_link_joins_shared_counter(demo):
+    count = demo.get_by_text(re.compile(r"^Collaborative Count: "))
+    expect(count).to_have_text("Collaborative Count: 0")
+    demo.get_by_role("button", name="Link").click()
+    expect(demo.get_by_role("button", name="Unlink")).to_be_visible()
+    expect(count).not_to_have_text("Collaborative Count: 0")
+    linked = int(count.inner_text().rpartition(" ")[2])
+    demo.get_by_role("button", name="Increment").click()
+    expect(count).to_have_text(f"Collaborative Count: {linked + 1}")
+    demo.get_by_role("button", name="Unlink").click()
+    expect(demo.get_by_role("button", name="Link")).to_be_visible()
 ```
 
 ```md alert info
@@ -134,6 +151,16 @@ def shared_room_example():
             ),
         ),
     )
+```
+
+```python test
+def test_join_and_leave_shared_room(demo):
+    expect(demo.get_by_text("Shared Room", exact=True)).to_be_visible()
+    demo.get_by_placeholder("Enter your name").fill("Ada")
+    demo.get_by_role("button", name="Join Room").click()
+    expect(demo.get_by_text("Users: Ada", exact=True)).to_be_visible()
+    demo.get_by_role("button", name="Leave Room").click()
+    expect(demo.get_by_role("button", name="Join Room")).to_be_visible()
 ```
 
 ```md alert warning

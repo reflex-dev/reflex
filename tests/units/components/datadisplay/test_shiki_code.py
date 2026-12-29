@@ -166,7 +166,7 @@ def test_shiki_high_level_code_block_use_transformers():
 
     expected_calls = ", ".join(f"({fn}())" for fn in sorted(SHIKIJS_TRANSFORMER_FNS))
     assert f"transformers:[{expected_calls}]" in str(code_block_component)
-    assert "@shikijs/transformers@4.5.0" in code_block_component._get_all_imports()
+    assert "@shikijs/transformers@4.6.1" in code_block_component._get_all_imports()
     for selector, prop, value in [
         (".diff.add", "backgroundColor", "rgba(16, 185, 129, .14)"),
         (".diff.remove", "backgroundColor", "rgba(244, 63, 94, .14)"),

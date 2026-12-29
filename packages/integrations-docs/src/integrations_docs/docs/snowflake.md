@@ -1,59 +1,19 @@
+---
+tags: Data Infrastructure
+description: Connect Snowflake using per-user OAuth or a shared key-pair service account.
+---
+
 # Snowflake
 
-Snowflake is a cloud-based data warehousing platform that enables users to store, manage, and analyze large volumes of data. It provides a scalable and flexible architecture that separates storage and compute resources, allowing for efficient data processing and querying.
-
-To connect, open the **Integrations** tab in Reflex Build, select the **Snowflake** card, and click **Add connection**. Both methods start with **SNOWFLAKE_HOST**: your account hostname without `https://`, for example `myorg-myaccount.snowflakecomputing.com`.
-
-The integration supports two authentication methods: **OAuth** (each user logs in with their own Snowflake account) and **Key Pair** (the app authenticates as a shared service user with an RSA key pair — no browser login, tokens never expire mid-session).
+Open **Data & integrations → Explore → Snowflake** and enter the account hostname without `https://`, for example `myorg-myaccount.snowflakecomputing.com`. Choose **OAuth** for queries that should run with each signed-in visitor's Snowflake grants, or **Key Pair** for a shared service user.
 
 ## OAuth
 
-### Step 1: Create an OAuth Integration in Snowflake
+1. Enter the Snowflake host in **Host**. If the form shows registration SQL, have a Snowflake admin run it in a worksheet. It registers the connected app and returns its client ID.
+2. Paste the client ID into **Connected app client ID** and select **Use this client ID**.
+3. Select **Sign in with Snowflake** and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
 
-To enable OAuth for your Snowflake account, an administrator must first register the connected app.
-
-```python exec
-import reflex as rx
-from flexgen.ui.components.markdown import get_base_component_map
-
-try:
-    from flexgen.integrations.snowflake import SnowflakeAuthState
-except ImportError:
-    redirect_uri = (
-        "https://build.reflex.dev/_reflex_oidc_snowflake/authorization-code/callback"
-    )
-else:
-    redirect_uri = SnowflakeAuthState.redirect_uri
-```
-
-```python eval
-# Actually render the real redirect_uri for copy/paste
-get_base_component_map()["pre"](
-    f"""CREATE SECURITY INTEGRATION oauth_reflex_build_int
-  TYPE = OAUTH
-  ENABLED = TRUE
-  OAUTH_CLIENT = CUSTOM
-  OAUTH_CLIENT_TYPE = 'PUBLIC'
-  OAUTH_REDIRECT_URI = '{redirect_uri}'
-  OAUTH_ISSUE_REFRESH_TOKENS = TRUE
-  OAUTH_REFRESH_TOKEN_VALIDITY = 86400;""",
-    language="sql",
-)
-```
-
-### Step 2: Add the client ID in Reflex Build
-
-Retrieve the integration's client ID:
-
-```sql
-SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('OAUTH_REFLEX_BUILD_INT');
-```
-
-On the Snowflake card's **OAuth** tab, paste the `OAUTH_CLIENT_ID` value into **client_id** and click **Add**.
-
-### Step 3: Log in via OAuth
-
-Click **Login with Snowflake**. Log in with a role Snowflake allows for OAuth: `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` are blocked.
+4. Choose the warehouse, database and schema if needed, then select **Connect**. For a saved connection, open **Your integrations → Snowflake** and choose the connection to review its **Configuration**.
 
 ## Key Pair
 
@@ -102,17 +62,12 @@ The `GRANT ROLE` is required — `DEFAULT_ROLE` only sets a preference and does 
 openssl rsa -pubin -in rsa_key.pub -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
 ```
 
-### Step 3: Fill in the Key Pair tab
+### Step 3: Fill in the Key Pair fields
 
-- `SNOWFLAKE_USER`: the user the public key is registered on (e.g. `svc_reflex`)
-- `SNOWFLAKE_PRIVATE_KEY`: paste the full contents of `rsa_key.p8` (mangled newlines from copy/paste are fine)
-- `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE`: only if the private key is encrypted. It is stored with the integration secrets and used to decrypt the key at connect time. To strip a passphrase from an existing key instead: `openssl pkcs8 -topk8 -in rsa_key.p8 -nocrypt -out rsa_key_plain.p8`
+- **User**: the user the public key is registered on (e.g. `svc_reflex`)
+- **Private key**: paste the full contents of `rsa_key.p8` (mangled newlines from copy/paste are fine)
+- **Private key passphrase**: only if the private key is encrypted. It is stored with the integration secrets and used to decrypt the key at connect time. To strip a passphrase from an existing key instead: `openssl pkcs8 -topk8 -in rsa_key.p8 -nocrypt -out rsa_key_plain.p8`
 
-The warehouse, database, and schema dropdowns populate once the key pair authenticates, which doubles as a connection check. Pick them, then click **Connect**.
+The warehouse, database and schema dropdowns populate once the key pair authenticates. Make your selections and choose **Connect**. Where [Data Explorer](/docs/ai/features/data-explorer/#read-and-change-records) is available, use **SQL editor** to check a small query before building on the data.
 
 If a private key is ever lost or leaked, generate a new pair and re-run the `ALTER USER ... SET RSA_PUBLIC_KEY` — Snowflake also supports `RSA_PUBLIC_KEY_2` for zero-downtime rotation.
-
-# Roadmap 
-
-In the future, this integration will be extended to support external OAuth
-flows, service principal authentication, and external network access.

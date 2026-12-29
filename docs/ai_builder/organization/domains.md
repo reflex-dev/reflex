@@ -5,13 +5,9 @@ description: Verify a company email domain so teammates automatically join your 
 
 # Verified Domains & Auto-Join
 
-```python exec
-import reflex as rx
-```
+Verify a company email domain to let people with matching addresses join automatically or sign in through your identity provider. On the Enterprise plan, an organization admin can open **Organization settings → Domains** to start.
 
-Inviting people one at a time works for small teams. For a whole company, verify your email domain (such as `acme.com`) so anyone with a matching address joins the organization automatically, without an individual invitation.
-
-Verified domains are managed from **Domains** in the organization sidebar and are part of the **Enterprise** plan.
+For example, verifying `acme.example.com` lets people with addresses like `alex@acme.example.com` join when **Auto-join** is enabled. To point a published app at a web address, follow [Custom Domains](/docs/hosting/custom-domains/).
 
 ## How it works
 
@@ -21,22 +17,21 @@ Verified domains are managed from **Domains** in the organization sidebar and ar
 
 ## Claiming and verifying a domain
 
-Select **Add domain** and enter the domain to claim, such as `acme.com`. It appears with a **Pending** status and a set of DNS instructions.
+Select **Add domain** and enter the domain to claim, such as `acme.example.com`. It appears with a **Pending** status and a set of DNS instructions.
 
-To verify ownership, add the **TXT record** shown (its Type, Name, and Value) with your DNS provider, where you manage your domain. Then return and select **Verify**.
+To verify ownership, add the **TXT record** shown (its Type, Name, and Value) with your DNS provider, where you manage your domain. Return to the pending domain in Reflex and select **Verify**. Check for **Verified** before setting up single sign-on.
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/organization/domains/dns_verification.webp",
-    alt="A pending domain card showing the TXT record type, name, and value to add, with a Verify button",
-    class_name="rounded-md h-auto mb-4",
-)
-```
+````md guide-frame
+![A pending domain with the TXT record to add at your DNS provider and the Verify button.](/docs/platform-guides/org-domain.png)
 
-```md alert info
-# DNS changes take a little time
+Copy the TXT record into your DNS provider, then return here to verify ownership.
+````
+
+````md guide-callout tip
+### DNS changes take a little time
+
 After you add the record, it can take a few minutes to propagate. If verification fails at first, wait and try again.
-```
+````
 
 Only one organization can verify a given domain.
 
@@ -51,15 +46,15 @@ Turn auto-join **off** with the toggle to stop adding new people while keeping t
 
 ### Syncing existing members
 
-If a domain shows **Sync incomplete**, some existing users on it haven't been added yet. Select **Sync members** to add them; it's safe to run at any time.
+If a domain shows **Sync incomplete**, some existing users on it haven't been added yet. Select **Sync members**, then check the member list for the people you expected to join.
 
 ### When you're out of seats
 
-If auto-join would add someone but the organization has no free [seats](/docs/ai/organization/members/), they go into the **Awaiting a seat** queue and hold no seat until an admin activates them. See [Members & seats](/docs/ai/organization/members/) to activate them.
+If auto-join would add someone but the organization has no free [seats](/docs/ai/organization/members/), their status under **Organization settings → Members** is **Awaiting seat**. When a seat is available, select **Activate**. Then grant [project access](/docs/ai/organization/project-access/) directly or through a team.
 
 ## Removing a domain
 
-Select the delete icon on a domain's card and confirm. New people on that domain stop joining automatically, but existing members keep their access. You can claim the domain again later.
+Select **Remove domain** on its card, then **Remove** to confirm. New people on that domain stop joining automatically, but existing members keep their access. You can claim the domain again later.
 
 ## Domains and single sign-on
 

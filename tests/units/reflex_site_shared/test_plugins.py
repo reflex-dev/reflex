@@ -60,6 +60,11 @@ def test_docs_markdown_plugin_emits_route_equivalents(tmp_path: Path, monkeypatc
         "# First steps\n", encoding="utf-8"
     )
     (tmp_path / "private.md").write_text("# Private\n", encoding="utf-8")
+    demo = "# Tested\n\n```python demo\nrx.text('Hi')\n```\n\n"
+    (tmp_path / "tested.md").write_text(
+        demo + "```python test\ndef test_hi(demo):\n    pass\n```\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(
         "reflex_site_shared.plugins.get_config",
         lambda: SimpleNamespace(frontend_path="/docs/product"),
@@ -69,6 +74,7 @@ def test_docs_markdown_plugin_emits_route_equivalents(tmp_path: Path, monkeypatc
         docs=DocsSiteConfig(content_dir=tmp_path, exclude=("private.md",))
     ).get_static_assets()
 
+    # A doc's `python test` blocks are not published.
     assert assets == (
         (Path("public/docs/product/index.md"), "# Home\n"),
         (Path("public/docs/product/.md"), "# Home\n"),
@@ -80,6 +86,8 @@ def test_docs_markdown_plugin_emits_route_equivalents(tmp_path: Path, monkeypatc
             Path("public/docs/product/guides/first-steps/.md"),
             "# First steps\n",
         ),
+        (Path("public/docs/product/tested.md"), demo),
+        (Path("public/docs/product/tested/.md"), demo),
     )
 
 

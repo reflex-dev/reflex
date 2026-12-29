@@ -15,16 +15,17 @@ from reflex_site_shared.constants import (
     GITHUB_ORG_URL,
     LINKEDIN_URL,
     REFLEX_ASSETS_CDN,
-    REFLEX_BUILD_URL,
     REFLEX_URL,
     TWITTER_URL,
 )
+
+from reflex_docs.cookie_consent import cookie_preferences
 
 _FOOTER_LINKS = (
     (
         "Product",
         (
-            ("AI Builder", REFLEX_BUILD_URL),
+            ("Platform", "/docs/platform/"),
             ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
             ("Enterprise", "/docs/enterprise/overview/"),
             ("App Management", "/hosting/"),
@@ -235,6 +236,7 @@ def editorial_footer() -> rx.Component:
             rx.el.div(
                 server_status(StatusState.status),
                 _theme_toggle(),
+                cookie_preferences(),
                 class_name="flex flex-wrap items-center gap-4 [&>a]:rounded-full [&>a]:focus-visible:outline-2 [&>a]:focus-visible:outline-ring [&>a>div]:text-xs [&>a>div]:font-normal",
             ),
             class_name="flex flex-col items-start justify-between gap-6 pt-16 lg:flex-row lg:flex-wrap lg:items-center",

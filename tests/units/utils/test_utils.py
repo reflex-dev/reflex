@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, List, Literal, NoReturn  # noqa: UP035
 
+import httpx2
 import pytest
 from packaging import version
 from pytest_mock import MockerFixture
@@ -320,6 +321,26 @@ def test_create_config_e2e(tmp_working_dir):
     # compiler falls back to implicit enablement and emits a deprecation warning
     # on the first `reflex run` of a freshly scaffolded app (issue #6483).
     assert any(isinstance(plugin, RadixThemesPlugin) for plugin in config.plugins)
+
+
+def test_remote_template_download_timeout(mocker: MockerFixture, tmp_path: Path):
+    """Allow a slow archive response while keeping connection failures fast.
+
+    Args:
+        mocker: Patches the download without contacting a template host.
+        tmp_path: Temporary download directory.
+    """
+    url = "https://example.com/template.zip"
+    mocker.patch.object(templates.tempfile, "mkdtemp", return_value=str(tmp_path))
+    download = mocker.patch.object(
+        templates.net, "get", side_effect=httpx2.ReadTimeout("timed out")
+    )
+    with pytest.raises(SystemExit) as error:
+        templates.create_config_init_app_from_remote_template("example", url)
+    assert error.value.code == 1
+    download.assert_called_once_with(
+        url, follow_redirects=True, timeout=httpx2.Timeout(5.0, read=30.0)
+    )
 
 
 def test_initialize_app_directory_keeps_existing_files(

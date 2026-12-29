@@ -11,7 +11,7 @@ import operator
 import os
 import tempfile
 import traceback
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
@@ -54,7 +54,7 @@ from reflex.istate.storage import (
     LocalStorage,
     SessionStorage,
 )
-from reflex.state import BaseState, cache_initial_snapshot
+from reflex.state import BaseState, _frontend_schema_entries, cache_initial_snapshot
 from reflex.utils import path_ops
 from reflex.utils.exec import is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -65,6 +65,18 @@ if TYPE_CHECKING:
 # To re-export this function.
 merge_imports = imports.merge_imports
 write_file = path_ops.write_file
+
+
+def installable_libraries(imports: Mapping[str, Collection[ImportVar]]) -> set[str]:
+    """Project frontend imports to the only information required for installation.
+
+    Args:
+        imports: Collected imports, possibly including non-rendered dependencies.
+
+    Returns:
+        Library paths with at least one installable symbol.
+    """
+    return {lib for lib, tags in imports.items() if any(tag.install for tag in tags)}
 
 
 def compile_import_statement(fields: list[ImportVar]) -> tuple[str, list[str]]:
@@ -255,17 +267,17 @@ def compile_state(state: type[BaseState]) -> dict:
     return _sorted_keys(resolved_initial_state)
 
 
-def _compile_initial_state(
-    state: type[BaseState], *, component_imports: ParsedImportDict | None = None
-) -> tuple[dict, str]:
+def _serialize_initial_state(
+    initial_state: dict, *, component_imports: ParsedImportDict | None = None
+) -> str:
     """Serialize initial state while discovering its dynamic component imports.
 
     Args:
-        state: The app state class.
+        initial_state: The compiled initial-state mapping.
         component_imports: Optional accumulator for frontend package installation.
 
     Returns:
-        The initial state dictionary and its serialized JSON.
+        The serialized initial-state JSON.
     """
 
     def serialize_initial_value(value: Any) -> Any:
@@ -283,11 +295,26 @@ def _compile_initial_state(
             if component_imports is not None:
                 for library, fields in value_imports.items():
                     component_imports.setdefault(library, []).extend(fields)
-        return serializers.serialize(value)
+        return serializers.serialize_snapshot(value, default=serialize_initial_value)
 
+    return format.json_dumps(initial_state, default=serialize_initial_value)
+
+
+def _compile_initial_state(
+    state: type[BaseState], *, component_imports: ParsedImportDict | None = None
+) -> tuple[dict, str]:
+    """Compile and serialize initial state while discovering component imports.
+
+    Args:
+        state: The app state class.
+        component_imports: Optional accumulator for frontend package installation.
+
+    Returns:
+        The initial state dictionary and its serialized JSON.
+    """
     initial_state = compile_state(state)
-    return initial_state, format.json_dumps(
-        initial_state, default=serialize_initial_value
+    return initial_state, _serialize_initial_state(
+        initial_state, component_imports=component_imports
     )
 
 
@@ -463,7 +490,10 @@ def _compile_client_storage_recursive(
             session_storage[state_key] = options
         else:
             continue
-    for substate in state.get_substates():
+    # Sorted: a set of classes iterates in an order that varies between processes.
+    for substate in sorted(
+        state.get_substates(), key=lambda substate: substate.get_full_name()
+    ):
         (
             substate_cookies,
             substate_local_storage,
@@ -492,6 +522,28 @@ def compile_client_storage(
         constants.LOCAL_STORAGE: local_storage,
         constants.SESSION_STORAGE: session_storage,
     }
+
+
+ContextsSnapshot = tuple[
+    dict[str, Any], dict[str, dict[str, Any]], dict[str, list[Any]]
+]
+
+
+def compile_contexts_snapshot(state: type[BaseState]) -> ContextsSnapshot:
+    """Compile the state-tree inputs of the contexts file.
+
+    Args:
+        state: The app state.
+
+    Returns:
+        The initial state, the client storage, and the frontend schema entries,
+        each keyed by state full name.
+    """
+    return (
+        compile_state(state),
+        compile_client_storage(state),
+        _frontend_schema_entries(state, RegistrationContext.get()),
+    )
 
 
 def _apply_component_style_for_compile(component: Component) -> Component:
@@ -858,6 +910,7 @@ def create_document_root(
     html_lang: str | None = None,
     html_custom_attrs: dict[str, Var | Any] | None = None,
     default_color_mode: str = "system",
+    scroll_restoration: bool = True,
 ) -> Component:
     """Create the document root.
 
@@ -867,6 +920,7 @@ def create_document_root(
         html_custom_attrs: custom attributes added to the html root element.
         default_color_mode: The color mode applied before hydration when no theme
             is saved in the browser.
+        scroll_restoration: Whether to render React Router's ScrollRestoration.
 
     Returns:
         The document root.
@@ -940,7 +994,7 @@ def create_document_root(
         Head.create(*head_components),
         Body.create(
             Var("children"),
-            ScrollRestoration.create(),
+            *([ScrollRestoration.create()] if scroll_restoration else []),
             Scripts.create(),
         ),
         lang=html_lang or "en",
@@ -1078,6 +1132,18 @@ def get_memo_components_dir() -> str:
     return str(get_web_dir() / constants.Dirs.COMPONENTS_PATH)
 
 
+def get_memo_component_path(name: str) -> str:
+    """Get the on-disk path of an un-mirrored per-memo module.
+
+    Args:
+        name: The memo's export name.
+
+    Returns:
+        The absolute path of the memo's ``.jsx`` file.
+    """
+    return str(Path(get_memo_components_dir()) / f"{name}{constants.Ext.JSX}")
+
+
 def get_memo_module_path(segments: tuple[str, ...]) -> str:
     """Get the on-disk path for a memo module mirrored from a Python module.
 
@@ -1122,10 +1188,12 @@ def add_meta(
     if is_page_meta_set(image):
         children.append(Image.create(content=image))
 
-    page.children.extend(children)
-    page.children.extend(meta_tags)
-
-    return page
+    # Page roots may be shared by the construction cache; copy before appending
+    # metadata so repeated reuse does not accumulate duplicate tags.
+    new_page = copy.copy(page)
+    new_page.children = [*page.children, *children, *meta_tags]
+    new_page._clear_compile_caches()
+    return new_page
 
 
 def resolve_path_of_web_dir(path: str | Path) -> Path:
@@ -1255,7 +1323,7 @@ def _prune_stale_files(
                 parent = parent.parent
 
 
-def _sync_app_assets() -> None:
+def _sync_app_assets(root: Path | None = None) -> None:
     """Copy app assets and remove previously copied files absent from the source.
 
     Track ownership outside ``public`` so plugin and generated files are kept
@@ -1263,10 +1331,13 @@ def _sync_app_assets() -> None:
     just like ``update_directory_tree`` does, and copy shared assets that could
     not be symlinked into the assets directory straight from their source.
 
+    Args:
+        root: Project directory. Defaults to the working directory.
+
     Raises:
         OSError: If the source cannot be scanned or the output cannot be updated.
     """
-    assets = Path(constants.Dirs.APP_ASSETS)
+    assets = (root or Path()) / constants.Dirs.APP_ASSETS
     web_dir = get_web_dir()
     public = web_dir / constants.Dirs.PUBLIC
     manifest_path = web_dir / _ASSET_MANIFEST_FILENAME
@@ -1326,6 +1397,21 @@ def _sync_app_assets() -> None:
         _write_file_manifest(manifest_path, fingerprints)
 
 
+def _memo_relative_paths(web_dir: Path, paths: Iterable[str | Path]) -> set[str]:
+    """Express memo file paths as the memo manifest records them.
+
+    Args:
+        web_dir: The project's ``.web`` directory.
+        paths: Memo file paths, as built by joining :func:`get_web_dir` (so
+            they share its prefix — relative by default, absolute when
+            overridden).
+
+    Returns:
+        The paths relative to ``web_dir``, with forward slashes.
+    """
+    return {str(Path(path).relative_to(web_dir)).replace(os.sep, "/") for path in paths}
+
+
 def prune_stale_memo_files(emitted_paths: Iterable[str | Path]) -> None:
     """Delete memo files written previously that this compile no longer emits.
 
@@ -1336,23 +1422,39 @@ def prune_stale_memo_files(emitted_paths: Iterable[str | Path]) -> None:
 
     Args:
         emitted_paths: Paths the current compile produced for the memo
-            pipeline, as built by joining :func:`get_web_dir` (so they share
-            its prefix — relative by default, absolute when overridden).
+            pipeline (see :func:`_memo_relative_paths`).
     """
     web_dir = get_web_dir()
-
-    # Emitted paths are built by joining ``web_dir`` (see Args), so each is
-    # always under it — no need to guard ``relative_to``.
-    emitted_relative = {
-        str(Path(path).relative_to(web_dir)).replace(os.sep, "/")
-        for path in emitted_paths
-    }
-
+    emitted_relative = _memo_relative_paths(web_dir, emitted_paths)
     manifest_path = web_dir / _MEMO_MANIFEST_FILENAME
     previous = set(_read_file_manifest(manifest_path))
     _prune_stale_files(web_dir, previous - emitted_relative)
     if emitted_relative != previous:
         _write_file_manifest(manifest_path, sorted(emitted_relative))
+
+
+def reconcile_memo_manifest(
+    emitted_paths: Iterable[str | Path], dropped_paths: Iterable[str | Path]
+) -> None:
+    """Record the memo files an incremental compile wrote and dropped.
+
+    The files the compile did not touch stay recorded, so a later full
+    compile still prunes them when it stops emitting them. Only files the
+    previous manifest recorded are deleted.
+
+    Args:
+        emitted_paths: The memo files this compile wrote.
+        dropped_paths: The memo files no longer used by any page.
+    """
+    web_dir = get_web_dir()
+    emitted_relative = _memo_relative_paths(web_dir, emitted_paths)
+    dropped_relative = _memo_relative_paths(web_dir, dropped_paths) - emitted_relative
+    manifest_path = web_dir / _MEMO_MANIFEST_FILENAME
+    previous = set(_read_file_manifest(manifest_path))
+    _prune_stale_files(web_dir, dropped_relative & previous)
+    current = (previous | emitted_relative) - dropped_relative
+    if current != previous:
+        _write_file_manifest(manifest_path, sorted(current))
 
 
 def empty_dir(path: str | Path, keep_files: list[str] | None = None):
