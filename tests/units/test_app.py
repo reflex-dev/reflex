@@ -6180,8 +6180,6 @@ def test_asgi_start_with_existing_build_metadata(
     monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, str(managed))
     marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
     marker.parent.mkdir(parents=True, exist_ok=True)
-    routes = ["index"] if managed else []
-    marker.write_text(json.dumps(routes))
     (web_dir / constants.Dirs.BUNDLED_LIBRARIES).write_text("[]")
 
     def index():
@@ -6192,9 +6190,22 @@ def test_asgi_start_with_existing_build_metadata(
         """
 
         class FormerlyStaticPageState(rx.State):
+            # A function-local state is renamed when it is defined again.
+            __qualname__ = "FormerlyStaticPageState"
+
             value: int = 0
 
         return rx.el.div(FormerlyStaticPageState.value)
+
+    # Fork, so that only the build behind the marker knows the page's state.
+    with RegistrationContext.ensure_context().fork():
+        if managed:
+            index()
+        build = {
+            "routes": ["index"] if managed else [],
+            "state_schema": rx.State._to_frontend_schema(),
+        }
+    marker.write_text(json.dumps(build))
 
     app.add_page(index, route="/")
     app.add_page(lambda: rx.el.div("About"), route="/about")
@@ -6204,7 +6215,7 @@ def test_asgi_start_with_existing_build_metadata(
     assert app._evaluated_pages == (
         {"index"} if managed else {"index", "about", constants.Page404.SLUG}
     )
-    assert json.loads(marker.read_text()) == routes
+    assert json.loads(marker.read_text()) == build
     cast("Mock", app._get_frontend_packages).assert_not_called()
 
 
@@ -6267,7 +6278,10 @@ def test_call_compiles_frontend_only_when_asked(
     if compiles_frontend in (None, "false"):
         assert not marker.exists()
     else:
-        assert json.loads(marker.read_text()) == []
+        assert json.loads(marker.read_text()) == {
+            "routes": [],
+            "state_schema": rx.State._to_frontend_schema(),
+        }
     if not route_files:
         # Only the expected markers and fixture files remain outside the backend.
         assert sorted(
