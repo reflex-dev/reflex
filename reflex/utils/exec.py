@@ -298,6 +298,25 @@ _BACKEND_SECRET_ENV_VARS = (
 )
 
 
+def _without_backend_secrets(environ: Mapping[str, str]) -> dict[str, str]:
+    """Copy an environment without the backend's session secret keys.
+
+    Start the process with ``inherit_env=False``, or ``new_process`` adds them
+    back.
+
+    Args:
+        environ: The base environment.
+
+    Returns:
+        A copy of the environment without the keys.
+    """
+    return {
+        name: value
+        for name, value in environ.items()
+        if name not in _BACKEND_SECRET_ENV_VARS
+    }
+
+
 def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Build the environment for the frontend toolchain processes.
 
@@ -316,10 +335,11 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     Returns:
         A copy of the environment for the vite/react-router processes.
     """
-    env = {"MIMALLOC_ARENA_EAGER_COMMIT": "0", **environ, "NO_COLOR": "1"}
-    for name in _BACKEND_SECRET_ENV_VARS:
-        env.pop(name, None)
-    return env
+    return {
+        "MIMALLOC_ARENA_EAGER_COMMIT": "0",
+        **_without_backend_secrets(environ),
+        "NO_COLOR": "1",
+    }
 
 
 # run_process_and_launch_url is assumed to be used

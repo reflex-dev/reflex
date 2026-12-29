@@ -19,6 +19,7 @@ from reflex_base.utils.exceptions import SystemPackageMissingError
 from rich.markup import escape
 
 from reflex.utils import console, frontend_skeleton, net, path_ops, processes
+from reflex.utils.exec import _without_backend_secrets
 from reflex.utils.prerequisites import get_web_dir, windows_check_onedrive_in_path
 
 logger = logging.getLogger(__name__)
@@ -241,6 +242,24 @@ def get_js_package_executor(raise_on_none: bool = False) -> Sequence[Sequence[st
     return package_managers
 
 
+def _install_env(**extra: str) -> dict[str, str]:
+    """Build the environment for a process that installs packages or bun.
+
+    Install scripts of third-party packages run in it, so it lacks the backend's
+    session secret keys. PATH is left out for ``new_process`` to set, which puts
+    node's directory first.
+
+    Args:
+        extra: Variables to add to this process's own.
+
+    Returns:
+        The environment to start the process with, using ``inherit_env=False``.
+    """
+    env = _without_backend_secrets(os.environ)
+    env.pop("PATH", None)
+    return {**env, **extra}
+
+
 def download_and_run(url: str, *args, show_status: bool = False, **env):
     """Download and run a script.
 
@@ -273,8 +292,10 @@ def download_and_run(url: str, *args, show_status: bool = False, **env):
         script.write_text(response.text)
 
         # Run the script.
-        env = {**os.environ, **env}
-        process = processes.new_process(["bash", str(script), *args], env=env)
+        env = _without_backend_secrets({**os.environ, **env})
+        process = processes.new_process(
+            ["bash", str(script), *args], env=env, inherit_env=False
+        )
         show = processes.show_status if show_status else processes.show_logs
         show(f"Installing {url}", process)
 
@@ -319,10 +340,11 @@ def install_bun():
                 "-c",
                 f"irm {constants.Bun.WINDOWS_INSTALL_URL}|iex",
             ],
-            env={
-                "BUN_INSTALL": str(constants.Bun.ROOT_PATH),
-                "BUN_VERSION": constants.Bun.VERSION,
-            },
+            env=_install_env(
+                BUN_INSTALL=str(constants.Bun.ROOT_PATH),
+                BUN_VERSION=constants.Bun.VERSION,
+            ),
+            inherit_env=False,
             shell=True,
             run=True,
             show_logs=console.is_debug(),
@@ -511,7 +533,7 @@ def _run_initial_install(
 
     Args:
         primary_package_manager: Path to the package manager executable.
-        env: Extra environment variables for the subprocess.
+        env: The environment for the subprocess, from ``_install_env``.
         frozen_lockfile: Whether to enforce the lockfile, erroring when it is
             out of sync with package.json instead of updating it in place.
 
@@ -534,6 +556,7 @@ def _run_initial_install(
         cwd=get_web_dir(),
         shell=constants.IS_WINDOWS,
         env=env,
+        inherit_env=False,
     )
     logs = processes.show_status(
         "Installing base frontend packages",
@@ -762,13 +785,9 @@ def _run_frontend_install(
     Example:
         >>> install_frontend_packages({"react", "react-dom"}, get_config())
     """
-    env = (
-        {
-            "NODE_TLS_REJECT_UNAUTHORIZED": "0",
-        }
-        if environment.SSL_NO_VERIFY.get()
-        else {}
-    )
+    env = _install_env()
+    if environment.SSL_NO_VERIFY.get():
+        env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"
 
     primary_package_manager = install_package_managers[0]
 
@@ -783,6 +802,7 @@ def _run_frontend_install(
         cwd=get_web_dir(),
         shell=constants.IS_WINDOWS,
         env=env,
+        inherit_env=False,
     )
 
     wanted_dep_names = set(constants.PackageJson.DEPENDENCIES.keys()) | {
