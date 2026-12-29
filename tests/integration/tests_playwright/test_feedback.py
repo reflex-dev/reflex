@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Dialog, Page, Playwright, expect
+from playwright.sync_api import Dialog, Locator, Page, Playwright, expect
 from reflex_feedback import FeedbackMetadata
 
 import reflex as rx
@@ -300,11 +300,7 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     # Leave selection mode and reopen the pin so the link can take focus.
     page.get_by_role("button", name="Add comment").click()
     page.get_by_role("button", name="Edit comment 2").click()
-    # Give the captured stream a chance to show the completed box before
-    # following the link. A single fill can race the last frame of the drag.
-    page.get_by_role("textbox", name="Comment 2").press_sequentially(
-        "Empty space", delay=35
-    )
+    page.get_by_role("textbox", name="Comment 2").fill("Empty space")
 
     # The recording carries on across client-side navigation, which leaving the
     # second note starts, while the comments stay on the page they were made on.
@@ -429,8 +425,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     # recording continues.
     reloaded_ms = metadata["navigations"][2]["time_ms"]
     first_video, second_video = metadata["recordings"]
-    # The second note is left by following the link, so its frame is taken as
-    # the page changes, at the time it was left. The first video ends at the
+    # The second note is left by following the link, so it is painted on the
+    # page as its box was drawn, at that time. The first video ends at the
     # reload, within a second (a chunk) of it, and the second starts after it.
     assert (
         0
@@ -1364,8 +1360,8 @@ MediaRecorder.prototype.start = function () { start.call(this); };
 def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page: Page):
     """A note still being written when the page reloads keeps its text.
 
-    It has no frame yet, and gets none when the recording stops on another page,
-    which would show that page instead of the one the note is about.
+    When the recording stops on another page, its frame shows the page the note
+    is about, with the note.
 
     Args:
         feedback_app: The running app.
@@ -1387,7 +1383,7 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     page.wait_for_timeout(500)
     assert page.evaluate(SAVED) == {
         "chunks": 0,
-        "frames": 0,
+        "frames": 1,
         "paused": False,
         "notes": ["Half a thou"],
     }
@@ -1404,9 +1400,475 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
     assert len(received) == sent + 1
     _, metadata, artifacts, _, _, _ = received[-1]
-    assert [filename for filename, _, _ in artifacts] == ["video-1.webm"]
-    assert [(c["text"], c["frame"]) for c in metadata["comments"]] == [
-        ("Half a thou", None)
+    assert [filename for filename, _, _ in artifacts] == [
+        "video-1.webm",
+        "comment-1.webp",
+    ]
+    (comment,) = metadata["comments"]
+    assert comment["text"] == comment["frame"]["text"] == "Half a thou"
+    assert _painted(artifacts[1][1], 900, 500) == PAINTED
+
+
+# Each note the browser has kept, with the text of the frame kept for it.
+KEPT_NOTES = """() => new Promise((resolve) => {
+    const request = indexedDB.open("reflex-feedback");
+    request.onsuccess = () => {
+        const transaction = request.result.transaction(["frames", "recordings"]);
+        const [recordings, frames, keys] = [
+            transaction.objectStore("recordings").getAll(),
+            transaction.objectStore("frames").getAll(),
+            transaction.objectStore("frames").getAllKeys(),
+        ];
+        transaction.oncomplete = () => {
+            const shown = new Map(
+                keys.result.map(([, id], i) => [id, frames.result[i].record.text]),
+            );
+            resolve(recordings.result.flatMap(({state}) => state.comments.map(
+                ({id, text}) => [text, shown.get(id) ?? null],
+            )));
+        };
+    };
+})"""
+
+# Holds each encoding of a comment's frame until it is called, or the page
+# reloads.
+HOLD_ENCODING = """() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    window.held = [];
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+        window.held.push(() => toBlob.apply(this, args));
+    };
+}"""
+
+# Leaves the browser no room for the comments' frames.
+FULL_STORAGE = """() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "frames") this.transaction.abort();
+        return put.apply(this, args);
+    };
+}"""
+
+# Adds hideTab, after which the shared tab has no frame, as before its first one,
+# until showTab is called.
+HOLD_STREAM = """() => {
+    const width = Object.getOwnPropertyDescriptor(
+        HTMLVideoElement.prototype, "videoWidth",
+    );
+    const play = HTMLMediaElement.prototype.play;
+    let preview;
+    HTMLMediaElement.prototype.play = function () {
+        preview = this;
+        return play.call(this);
+    };
+    window.hideTab = () => {
+        Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
+            configurable: true,
+            get: () => 0,
+        });
+    };
+    window.showTab = () => {
+        Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", width);
+        preview.dispatchEvent(new Event("loadeddata"));
+    };
+}"""
+
+# Turns the kept recording into one an earlier version kept, whose frames had no
+# picture of the page: an edited note has the frame of its earlier text, and one
+# whose frame a reload cut short has none.
+AS_EARLIER_VERSION = """() => new Promise((resolve) => {
+    const request = indexedDB.open("reflex-feedback");
+    request.onsuccess = () => {
+        const transaction = request.result.transaction("frames", "readwrite");
+        const frames = transaction.objectStore("frames");
+        frames.openCursor().onsuccess = ({target: {result: cursor}}) => {
+            if (!cursor) return;
+            const {blob, record} = cursor.value;
+            if (record.text) cursor.update({blob, record});
+            else cursor.delete();
+            cursor.continue();
+        };
+        transaction.oncomplete = () => resolve();
+    };
+})"""
+
+# What _painted finds in a frame that shows its comment's box and note.
+PAINTED = {"box": True, "card": True, "text": True}
+
+
+def _painted(frame: bytes, x: float, y: float) -> dict[str, bool]:
+    """Look for a comment's box and note in a frame they were painted on.
+
+    The image is lossy, so colours are checked by their channels rather than
+    exactly.
+
+    Args:
+        frame: The image.
+        x: The left of the comment's box, which is 100 by 50 pixels.
+        y: The top of the box.
+
+    Returns:
+        Whether the image has the box's blue edge, the note's dark card below it
+        and light text on the card.
+    """
+    image = Image.open(io.BytesIO(frame)).convert("RGB")
+    left, top = round(x), round(y)
+    red, _, blue = image.crop((left + 80, top, left + 81, top + 1)).tobytes()
+    # Within the card's padding, then its first line of text.
+    edge = image.crop((left + 4, top + 66, left + 260, top + 70)).convert("L")
+    line = image.crop((left + 12, top + 74, left + 252, top + 96)).convert("L")
+    return {
+        "box": blue - red > 60,
+        "card": max(edge.tobytes()) < 60,
+        "text": max(line.tobytes()) > 200,
+    }
+
+
+def _draw_comment(page: Page, number: int, x: int, y: int) -> Locator:
+    """Draw a comment's box, 100 by 50 pixels, while drawing is on.
+
+    Args:
+        page: The recording page.
+        number: The comment's number.
+        x: The left of the box.
+        y: The top of the box.
+
+    Returns:
+        The comment's note, which has the focus.
+    """
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 100, y + 50, steps=5)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name=f"Comment {number}")
+    expect(note).to_be_focused()
+    return note
+
+
+def _move_comment(page: Page, number: int, x: int, y: int) -> tuple[float, float]:
+    """Move a comment's box by dragging its pin.
+
+    Args:
+        page: The recording page.
+        number: The comment's number.
+        x: Where to drop the pin.
+        y: Where to drop the pin.
+
+    Returns:
+        The left and the top of the moved box.
+    """
+    box = page.locator(".rxfb-comment").nth(number - 1)
+    before = box.bounding_box()
+    page.get_by_role("button", name=f"Edit comment {number}").hover()
+    page.mouse.down()
+    page.mouse.move(x, y, steps=4)
+    page.mouse.up()
+    after = box.bounding_box()
+    assert before is not None
+    assert after is not None
+    assert (after["x"], after["y"]) != (before["x"], before["y"])
+    return after["x"], after["y"]
+
+
+def _wait_for_notes(page: Page, expected: list[list[str | None]]):
+    """Wait for the browser to have kept the comments' notes and frames.
+
+    Args:
+        page: The recording page.
+        expected: Each comment's note, and the text of its frame.
+    """
+    kept = None
+    for _ in range(100):
+        kept = page.evaluate(KEPT_NOTES)
+        if kept == expected:
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(f"The browser kept {kept}, not {expected}.")
+
+
+def _send_after_reload(page: Page, received: list[tuple], action: str) -> tuple:
+    """Reload the recording page, then send the recording.
+
+    Args:
+        page: The recording page.
+        received: What the app's handler received.
+        action: The button to press on the reloaded page: "Send", or "Continue
+            recording" to stop and send it after that.
+
+    Returns:
+        The metadata's comments, and the images of their frames by filename.
+    """
+    sent = len(received)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    page.get_by_role("button", name=action, exact=True).click()
+    if action != "Send":
+        page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    assert len(received) == sent + 1
+    _, metadata, artifacts, _, _, _ = received[-1]
+    return metadata["comments"], {
+        name: image for name, image, _ in artifacts if name.startswith("comment-")
+    }
+
+
+@pytest.mark.parametrize("action", ["Send", "Continue recording"])
+@pytest.mark.parametrize("leave", ["link", "reload"])
+def test_reload_before_frames(
+    feedback_app: AppHarness, capture_page: Page, leave: str, action: str
+):
+    """Every comment's frame shows its note, however soon the page reloads.
+
+    The browser encodes no frame before the reload, after which one comment's
+    note was edited, another's box was moved, and a third was just made.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+        leave: How the user leaves the last note: by following a link, or by
+            reloading the page while writing it.
+        action: What the user does on the reloaded page.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    draw = page.get_by_role("button", name="Add comment")
+    draw.click()
+    _draw_comment(page, 1, 100, 300).fill("First thought")
+    page.keyboard.press("Enter")
+    _draw_comment(page, 2, 500, 300).fill("Moved")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["First thought", "First thought"], ["Moved", "Moved"]])
+    _wait_for_saved(page, chunks=1)
+
+    page.evaluate(HOLD_ENCODING)
+    page.get_by_role("button", name="Edit comment 1").click()
+    page.get_by_role("textbox", name="Comment 1").fill("Second thought")
+    page.keyboard.press("Enter")
+    moved = _move_comment(page, 2, 700, 450)
+    note = _draw_comment(page, 3, 900, 500)
+    if leave == "link":
+        # Leave selection mode and reopen the pin so the link can take focus.
+        draw.click()
+        page.get_by_role("button", name="Edit comment 3").click()
+    note.fill("Last note")
+    if leave == "link":
+        page.get_by_role("link", name="Other page").click()
+        expect(page.locator("#other")).to_be_visible()
+    _wait_for_notes(
+        page, [["Second thought", "First thought"], ["Moved", ""], ["Last note", ""]]
+    )
+
+    comments, images = _send_after_reload(
+        page, feedback_app.app_module.received, action
+    )
+    assert [(c["text"], c["frame"] and c["frame"]["text"]) for c in comments] == [
+        ("Second thought", "Second thought"),
+        ("Moved", "Moved"),
+        ("Last note", "Last note"),
+    ]
+    assert {
+        "comment-1.webp": _painted(images["comment-1.webp"], 100, 300),
+        "comment-2.webp": _painted(images["comment-2.webp"], *moved),
+        "comment-3.webp": _painted(images["comment-3.webp"], 900, 500),
+    } == dict.fromkeys(images, PAINTED)
+
+
+@pytest.mark.parametrize("painted", [False, True])
+def test_move_while_encoding_frame(
+    feedback_app: AppHarness, capture_page: Page, painted: bool
+):
+    """A frame encoded after its comment's box was moved is not kept.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+        painted: Whether the note is painted on that frame, as when the shared
+            tab has none that shows it.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.evaluate(HOLD_ENCODING)
+    page.evaluate(HOLD_STREAM)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("Moved soon")
+    _wait_for_notes(page, [["Moved soon", ""]])
+    if painted:
+        page.evaluate("window.hideTab()")
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.held.length === 1")
+    page.evaluate("window.showTab()")
+    moved = _move_comment(page, 1, 700, 450)
+    page.evaluate("window.held.shift()()")
+    # The frame taken after the move is encoded next.
+    page.wait_for_function("window.held.length === 1")
+    _wait_for_notes(page, [["Moved soon", ""]])
+    _wait_for_saved(page, chunks=1)
+
+    (comment,), images = _send_after_reload(
+        page, feedback_app.app_module.received, "Send"
+    )
+    assert comment["text"] == comment["frame"]["text"] == "Moved soon"
+    assert _painted(images["comment-1.webp"], *moved) == PAINTED
+
+
+def test_reload_after_first_frame(feedback_app: AppHarness, capture_page: Page):
+    """A comment made and moved before the shared tab's first frame gets one from it.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.evaluate(HOLD_ENCODING)
+    page.evaluate(HOLD_STREAM)
+    page.evaluate("window.hideTab()")
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("Early note")
+    page.keyboard.press("Enter")
+    moved = _move_comment(page, 1, 500, 450)
+    _wait_for_notes(page, [["Early note", None]])
+    page.evaluate("window.showTab()")
+    _wait_for_notes(page, [["Early note", ""]])
+    _wait_for_saved(page, chunks=1)
+
+    (comment,), images = _send_after_reload(
+        page, feedback_app.app_module.received, "Send"
+    )
+    assert comment["text"] == comment["frame"]["text"] == "Early note"
+    assert _painted(images["comment-1.webp"], *moved) == PAINTED
+
+
+def test_edit_earlier_version_before_first_frame(
+    feedback_app: AppHarness, capture_page: Page
+):
+    """The first frame replaces an earlier version's frame of an edited note.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("First thought")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["First thought", "First thought"]])
+    _wait_for_saved(page, chunks=1)
+    resume = page.get_by_role("button", name="Continue recording")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(resume).to_be_visible()
+    # The paused recording writes nothing that would undo this.
+    page.evaluate(AS_EARLIER_VERSION)
+    page.reload()
+    expect(resume).to_be_visible()
+
+    page.evaluate(HOLD_ENCODING)
+    page.evaluate(HOLD_STREAM)
+    page.evaluate("window.hideTab()")
+    resume.click()
+    page.get_by_role("button", name="Edit comment 1").click()
+    page.get_by_role("textbox", name="Comment 1").fill("Second thought")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["Second thought", "First thought"]])
+    page.evaluate("window.showTab()")
+    _wait_for_notes(page, [["Second thought", ""]])
+
+    (comment,), images = _send_after_reload(
+        page, feedback_app.app_module.received, "Send"
+    )
+    assert comment["text"] == comment["frame"]["text"] == "Second thought"
+    assert _painted(images["comment-1.webp"], 100, 300) == PAINTED
+
+
+def test_full_storage_keeps_notes(feedback_app: AppHarness, capture_page: Page):
+    """A note is kept without its frame when the browser has no room for it.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.evaluate(FULL_STORAGE)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("No room")
+    _wait_for_notes(page, [["No room", None]])
+    _wait_for_saved(page, chunks=1)
+
+    (comment,), images = _send_after_reload(
+        page, feedback_app.app_module.received, "Send"
+    )
+    assert (comment["text"], comment["frame"], images) == ("No room", None, {})
+
+
+@pytest.mark.parametrize(
+    ("action", "frames"),
+    [
+        # Without the page's picture, the frames are sent as they were kept...
+        ("Send", ["First thought", None]),
+        # ...or taken when the recording stops on the comments' page.
+        ("Continue recording", ["Second thought", "Never captured"]),
+    ],
+)
+def test_reload_with_earlier_version(
+    feedback_app: AppHarness,
+    capture_page: Page,
+    action: str,
+    frames: list[str | None],
+):
+    """A recording kept by an earlier version is still loaded and sent.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+        action: What the user does on the reloaded page.
+        frames: The text of each comment's frame in what is sent.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("First thought")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["First thought", "First thought"]])
+    _wait_for_saved(page, chunks=1)
+    page.evaluate(HOLD_ENCODING)
+    page.get_by_role("button", name="Edit comment 1").click()
+    page.get_by_role("textbox", name="Comment 1").fill("Second thought")
+    page.keyboard.press("Enter")
+    _draw_comment(page, 2, 500, 300).fill("Never captured")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["Second thought", "First thought"], ["Never captured", ""]])
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(page.get_by_role("button", name=action, exact=True)).to_be_visible()
+    # The paused recording writes nothing that would undo this.
+    page.evaluate(AS_EARLIER_VERSION)
+
+    comments, images = _send_after_reload(
+        page, feedback_app.app_module.received, action
+    )
+    assert [(c["text"], c["frame"] and c["frame"]["text"]) for c in comments] == [
+        ("Second thought", frames[0]),
+        ("Never captured", frames[1]),
+    ]
+    assert sorted(images) == [
+        f"comment-{number}.webp"
+        for number, frame in enumerate(frames, start=1)
+        if frame is not None
     ]
 
 

@@ -35,7 +35,9 @@ browser cannot record at all, the toolbar says why.
 When the user finishes adding or editing a comment, the plugin captures a frame
 of the recording that shows the box and the note. The frame is sent with the
 videos, so a timeline of the comments can be built without extracting frames
-from the video.
+from the video. When a navigation, a reload or a pause follows too soon for
+that, the note is painted on a picture of the page from when its box was drawn
+or last moved.
 
 ```bash
 uv run --directory examples/feedback --project ../.. reflex run
