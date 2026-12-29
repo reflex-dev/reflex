@@ -420,6 +420,40 @@ def test_typehint_issubclass_resolves_type_alias(alias_cls: type) -> None:
     assert typehint_issubclass(str, maybe)
 
 
+def test_a_union_holding_a_typeddict_answers_instead_of_raising() -> None:
+    """A union member the check cannot compare does not match; the rest decide.
+
+    ``issubclass`` refuses a TypedDict, so a prop annotated with a union that
+    holds one raised ``TypeError: TypedDict does not support instance and class
+    checks`` from ``typing`` instead of letting the caller report the usual
+    prop error (#8568).
+    """
+
+    class Data(TypedDict):
+        title: str
+
+    class SubDict(dict):
+        pass
+
+    class Other(TypedDict):
+        body: str
+
+    assert typehint_issubclass(str, str | Data)
+    assert typehint_issubclass(dict, str | Data)
+    # A parameterised dict and a dict subclass stand for the same value.
+    assert typehint_issubclass(dict[str, Any], str | Data)
+    assert typehint_issubclass(SubDict, str | Data)
+    assert not typehint_issubclass(int, str | Data)
+    assert not typehint_issubclass(list[str], str | Data)
+    # Two different TypedDicts are not interchangeable.
+    assert not typehint_issubclass(Other, str | Data)
+    assert not typehint_issubclass(str | None, str | Data)
+
+    # The Var that used to raise against a prop annotated this way.
+    optional_str = Var(_js_expr="href", _var_type=str | None)
+    assert not _isinstance(optional_str, str | Data, nested=1, treat_var_as_type=True)
+
+
 @pytest.mark.parametrize("alias_cls", _type_alias_types())
 def test_resolve_type_alias_unwraps_annotated(alias_cls: type) -> None:
     """``Annotated`` metadata is stripped, including around and inside aliases."""
