@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import inspect
+import json
 import re
+import shutil
+import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
+from reflex_base import constants
 from reflex_base.components.component import Component
 from reflex_base.components.memo import (
     _SPECS,
@@ -28,7 +33,12 @@ from reflex_base.components.memo import (
     memo_tag,
     registration_owner,
 )
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    no_args_event_spec,
+    passthrough_event_spec,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import console, memo_paths
@@ -1683,6 +1693,204 @@ def test_component_memo_event_handler_compiles_to_prop_callback():
     assert (
         "eventRxMemo(_ev_0)" in code or "eventRxMemo(" in code.split("onChange:", 1)[1]
     )
+
+
+def test_component_memo_event_handler_captures_trigger_args_at_fire_time():
+    """Trigger spec expressions must be evaluated at fire time before queueing."""
+
+    @rx.memo
+    def search_box(
+        on_search: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+    ) -> rx.Component:
+        return rx.input(placeholder="Search", on_change=on_search)
+
+    definition = MEMOS["SearchBox", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+    assert str(Var.create(definition.component.event_triggers["on_change"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(((_rx_arg_0) => (() => (onSearchRxMemo(_rx_arg_0))))"
+        '(_e?.["target"]?.["value"])), ["callback"] : null }), ({  })))], '
+        "[_e], ({  }))))"
+    )
+
+
+def test_component_memo_event_handler_captures_derived_and_multi_trigger_args():
+    """Derived, container, f-string, and multi-arg trigger expressions capture eagerly."""
+
+    @rx.memo
+    def derived_memo(
+        prefix: rx.Var[str],
+        on_update: rx.EventHandler[passthrough_event_spec(str, str)],
+        on_fstring: rx.EventHandler[passthrough_event_spec(str)],
+        on_payload: rx.EventHandler[passthrough_event_spec(dict[str, str])],
+        on_key: rx.EventHandler[passthrough_event_spec(str, rx.event.KeyInputInfo)],
+    ) -> rx.Component:
+        return rx.vstack(
+            rx.input(on_change=lambda v: on_update(prefix, v.upper())),
+            rx.input(on_change=lambda v: on_fstring(f"q={v}")),
+            rx.input(on_change=lambda v: on_payload({"q": v})),
+            rx.input(on_key_down=on_key),
+        )
+
+    definition = MEMOS["DerivedMemo", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+    mixed_input, fstring_input, dict_input, key_input = definition.component.children
+    assert isinstance(mixed_input, Component)
+    assert isinstance(fstring_input, Component)
+    assert isinstance(dict_input, Component)
+    assert isinstance(key_input, Component)
+
+    assert str(Var.create(mixed_input.event_triggers["on_change"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(((_rx_arg_0, _rx_arg_1) => (() => (onUpdateRxMemo(_rx_arg_0, _rx_arg_1))))"
+        '(prefixRxMemo, _e?.["target"]?.["value"].toUpperCase())), '
+        '["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    assert str(Var.create(fstring_input.event_triggers["on_change"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(((_rx_arg_0) => (() => (onFstringRxMemo(_rx_arg_0))))"
+        '(("q="+_e?.["target"]?.["value"]))), '
+        '["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    assert str(Var.create(dict_input.event_triggers["on_change"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(((_rx_arg_0) => (() => (onPayloadRxMemo(_rx_arg_0))))"
+        '(({ ["q"] : _e?.["target"]?.["value"] }))), '
+        '["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    assert str(Var.create(key_input.event_triggers["on_key_down"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        "(((_rx_arg_0, _rx_arg_1) => (() => (onKeyRxMemo(_rx_arg_0, _rx_arg_1))))"
+        '(_e?.["key"], ({ ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"] }))), '
+        '["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+
+
+def test_component_memo_event_handler_skips_capture_for_constant_and_bare_args():
+    """No-arg, prop-only, and bare passthrough triggers keep a direct closure."""
+
+    @rx.memo
+    def direct_memo(
+        value: rx.Var[str],
+        on_ping: rx.EventHandler[rx.event.no_args_event_spec],
+        on_click_item: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+        on_select: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+    ) -> rx.Component:
+        return rx.vstack(
+            rx.el.button("ping", on_click=on_ping),
+            rx.button("go", on_click=on_click_item(value)),
+            rx.select(["a", "b"], on_change=on_select),
+        )
+
+    definition = MEMOS["DirectMemo", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+    ping_btn, item_btn, select_comp = definition.component.children
+    assert isinstance(ping_btn, Component)
+    assert isinstance(item_btn, Component)
+    assert isinstance(select_comp, Component)
+
+    assert str(Var.create(ping_btn.event_triggers["on_click"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        '(() => (onPingRxMemo())), ["callback"] : null }), ({  })))], [_e], ({  }))))'
+    )
+    assert str(Var.create(item_btn.event_triggers["on_click"])) == (
+        '((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        '(() => (onClickItemRxMemo(valueRxMemo))), ["callback"] : null }), '
+        "({  })))], [_e], ({  }))))"
+    )
+    assert str(Var.create(select_comp.event_triggers["on_change"])) == (
+        '((_ev_0) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+        '(() => (onSelectRxMemo(_ev_0))), ["callback"] : null }), '
+        "({  })))], [_ev_0], ({  }))))"
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_component_memo_event_handler_queue_drain_delivers_fire_time_values():
+    """Queued memo handlers deliver each fire-time target value when state.js drains."""
+
+    @rx.memo
+    def search_box(
+        on_search: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+    ) -> rx.Component:
+        return rx.input(placeholder="Search", on_change=on_search)
+
+    definition = MEMOS["SearchBox", __name__]
+    assert isinstance(definition, MemoComponentDefinition)
+    compiled_on_change = str(
+        Var.create(definition.component.event_triggers["on_change"])
+    )
+
+    state_js_path = constants.Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js"
+    queue_runtime_path = (
+        Path(__file__).resolve().parents[1]
+        / "reflex_base"
+        / "client_event_queue_runtime.mjs"
+    )
+    script = f"""
+import fs from "node:fs";
+import {{ pathToFileURL }} from "node:url";
+
+const {{ createQueueRuntime }} = await import(
+  pathToFileURL({json.dumps(str(queue_runtime_path))}).href
+);
+const source = fs.readFileSync({json.dumps(str(state_js_path))}, "utf8");
+
+async function runScenario(gate) {{
+  const runtime = await createQueueRuntime(source);
+  const socket = {{
+    connected: gate === "initial_session",
+    waitingForInitialSession: gate === "initial_session",
+    emit: () => {{}},
+  }};
+  const navigate = () => {{}};
+  const params = {{ current: {{}} }};
+  const received = [];
+  const addEvents = (events) =>
+    runtime.queueEvents(events, socket, false, navigate, params);
+  const ReflexEvent = runtime.ReflexEvent;
+  const onSearchRxMemo = (value) => received.push(value);
+
+  if (gate === "offline_stateful") {{
+    await addEvents([{{ name: "reflex___state.test.pending", payload: {{}} }}]);
+  }}
+
+  const onChange = {compiled_on_change};
+  const target = {{ value: "first" }};
+  await onChange({{ target }});
+  target.value = "second";
+  await onChange({{ target }});
+
+  const beforeDrain = [...received];
+  socket.waitingForInitialSession = false;
+  socket.connected = true;
+  await runtime.processEvent(socket, navigate, params);
+  return {{ beforeDrain, received }};
+}}
+
+const initialSession = await runScenario("initial_session");
+const offlineStateful = await runScenario("offline_stateful");
+console.log(JSON.stringify({{ initialSession, offlineStateful }}));
+"""
+    result = subprocess.run(
+        ["node", "--experimental-vm-modules", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout) == {
+        "initialSession": {
+            "beforeDrain": [],
+            "received": ["first", "second"],
+        },
+        "offlineStateful": {
+            "beforeDrain": [],
+            "received": ["first", "second"],
+        },
+    }
 
 
 def test_component_memo_event_handler_wires_event_chain_at_call_site():

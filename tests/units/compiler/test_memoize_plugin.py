@@ -4036,6 +4036,57 @@ def test_memo_body_wrapper_receives_event_handler_param() -> None:
     }
 
 
+def test_memo_body_wrapper_captures_trigger_args_and_preserves_deps() -> None:
+    """Eager capture inside a memo wrapper keeps only the handler prop in deps."""
+
+    @rx.memo
+    def search_handler(
+        show: rx.Var[bool],
+        on_search: rx.EventHandler[rx.event.passthrough_event_spec(str)],
+    ) -> Component:
+        return rx.cond(
+            show,
+            rx.el.input(on_change=on_search, on_mount=MemoTriggerState.ping),
+        )
+
+    changed, modules = _scoped_memo_modules(search_handler)
+
+    assert changed
+    assert modules == {
+        "Memo": _code(
+            "Memo = /*#__PURE__*/ (() => {",
+            "const Memo = memo(({show:showRxMemo, onSearch:onSearchRxMemo}) => {",
+            "    ",
+            "    return(",
+            "        jsx(Fragment,{},(showRxMemo?(jsx(Fragment,{},jsx(Wrapper,"
+            "{onSearchRxMemo:onSearchRxMemo},))):(jsx(Fragment,{},))))",
+            "    )",
+            "});",
+            'Memo.displayName = "SearchHandler";',
+            "return Memo;",
+            "})();",
+        ),
+        "Wrapper": _code(
+            "Wrapper = /*#__PURE__*/ (() => {",
+            "const Wrapper = memo(({children, onSearchRxMemo:onSearchRxMemo, ...rest})"
+            " => {",
+            "    ",
+            *_mount_effect(_PING),
+            "const on_change = useCallback(((_e) => (addEvents([("
+            'ReflexEvent("_call_function", ({ ["function"] : (((_rx_arg_0) => '
+            '(() => (onSearchRxMemo(_rx_arg_0))))(_e?.["target"]?.["value"])),'
+            ' ["callback"] : null }), ({  })))], [_e], ({  })))), [onSearchRxMemo])',
+            "    return(",
+            '        jsx("input",{...mergeSlotProps(rest, ({ onChange:on_change }))},)',
+            "    )",
+            "});",
+            'Wrapper.displayName = "Input";',
+            "return Wrapper;",
+            "})();",
+        ),
+    }
+
+
 def test_memo_body_component_reading_rest_or_children_stays_in_the_memo() -> None:
     """A wrapper cannot receive the memo's rest props or children as a prop.
 

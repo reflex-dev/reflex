@@ -46,7 +46,15 @@ from reflex_base.constants.compiler import (
     SpecialAttributes,
 )
 from reflex_base.constants.state import CAMEL_CASE_MEMO_MARKER
-from reflex_base.event import EventChain, EventHandler, no_args_event_spec, run_script
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    call_function,
+    event_arg_placeholder,
+    event_args_signature,
+    no_args_event_spec,
+    run_script,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format, memo_paths
 from reflex_base.utils.deterministic_hash import deterministic_hash
@@ -1000,6 +1008,22 @@ def _var_placeholder(
     ).guess_type()
 
 
+def _needs_eager_capture(arg: Var) -> bool:
+    """Whether an event handler argument derives a value from a trigger argument.
+
+    Bare trigger placeholders (e.g. ``_ev_0``) are already local parameters of
+    the trigger callback, so only derived expressions (such as
+    ``_e?.["target"]?.["value"]``) need eager evaluation before queuing.
+
+    Args:
+        arg: The argument ``Var`` passed to a memo event handler prop.
+
+    Returns:
+        ``True`` if ``arg`` derives a value from one or more trigger arguments.
+    """
+    return event_arg_placeholder(arg) is None and bool(event_args_signature(arg))
+
+
 def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callable:
     """Placeholder callable that compiles calls to the destructured JS prop.
 
@@ -1023,7 +1047,21 @@ def _event_handler_placeholder(placeholder_name: str, args_spec: Any) -> Callabl
     primary_spec = args_spec[0] if isinstance(args_spec, tuple) else args_spec
 
     def _placeholder(*args: Any) -> Any:
-        return run_script(prop_callback.call(*args))
+        arg_vars = tuple(LiteralVar.create(arg) for arg in args)
+        if not any(_needs_eager_capture(arg_var) for arg_var in arg_vars):
+            return run_script(prop_callback.call(*args))
+        # Evaluate trigger-derived arguments when the event fires and close over
+        # the results, so a held event queue never re-reads a mutated DOM target
+        # at drain time. Capturing all args keeps the inner body free of outer
+        # trigger parameter names, avoiding any shadowing.
+        param_names = tuple(f"_rx_arg_{index}" for index in range(len(arg_vars)))
+        param_vars = tuple(Var(_js_expr=name) for name in param_names)
+        return call_function(
+            ArgsFunctionOperation.create(
+                param_names,
+                ArgsFunctionOperation.create((), prop_callback.call(*param_vars)),
+            ).call(*arg_vars)
+        )
 
     _placeholder.__signature__ = inspect.signature(primary_spec)  # pyright: ignore[reportFunctionMemberAccess]
     return _placeholder

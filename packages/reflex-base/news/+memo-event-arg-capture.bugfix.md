@@ -1,0 +1,1 @@
+`@rx.memo` `EventHandler` props now evaluate trigger-derived arguments when the DOM event fires rather than when the queued event drains, preventing duplicate or stale values when the event queue is held during initial session setup or while disconnected.
