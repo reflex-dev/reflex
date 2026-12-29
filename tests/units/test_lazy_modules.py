@@ -22,7 +22,10 @@ _LIST_LAZY_NAMES = (
 @pytest.mark.parametrize(
     ("module", "lazy_names"),
     [
-        ("reflex.app", ["compiler", "readable_name_from_component"]),
+        (
+            "reflex.app",
+            ["compiler", "installable_libraries", "readable_name_from_component"],
+        ),
         ("reflex.utils.exec", ["click"]),
         ("reflex.utils.js_runtimes", ["version"]),
         ("reflex.utils.prerequisites", ["version"]),
