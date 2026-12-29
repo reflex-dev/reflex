@@ -2,11 +2,15 @@
 
 import enum
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from reflex_base.constants.base import Dirs
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.utils.exceptions import VarTypeError
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_base.vars.number import LiteralNumberVar, NumberVar
+from reflex_base.vars.sequence import StringVar
 from wrapt import ObjectProxy
 
 
@@ -210,3 +214,130 @@ def test_numeric_literal_ignores_overridden_class():
             raise AssertionError
 
     assert str(LiteralNumberVar.create(Number(3))) == "3"
+
+
+@pytest.mark.parametrize(
+    ("lhs", "rhs", "expected"),
+    [
+        (
+            Var(_js_expr="n").to(int),
+            "ab",
+            '"ab".repeat(Math.max(0, n))',
+        ),
+        (
+            "ab",
+            Var(_js_expr="n").to(int),
+            '"ab".repeat(Math.max(0, n))',
+        ),
+        (
+            Var(_js_expr="n").to(int),
+            Var(_js_expr="s").to(str),
+            "s.repeat(Math.max(0, n))",
+        ),
+        (
+            Var(_js_expr="n").to(int),
+            Var(_js_expr="maybe", _var_type=str | None).guess_type(),
+            '(maybe ?? "").repeat(Math.max(0, n))',
+        ),
+        (
+            Var(_js_expr="flag").to(bool),
+            "ab",
+            '"ab".repeat(Math.max(0, flag))',
+        ),
+        (
+            "ab",
+            Var(_js_expr="flag").to(bool),
+            '"ab".repeat(Math.max(0, flag))',
+        ),
+        (
+            Var(_js_expr="flag").to(bool),
+            Var(_js_expr="s").to(str),
+            "s.repeat(Math.max(0, flag))",
+        ),
+        (
+            LiteralNumberVar.create(3),
+            "ab",
+            '"ab".repeat(Math.max(0, 3))',
+        ),
+        (
+            "ab",
+            LiteralNumberVar.create(3),
+            '"ab".repeat(Math.max(0, 3))',
+        ),
+    ],
+)
+def test_number_var_string_repetition(lhs: Any, rhs: Any, expected: str):
+    """Multiplying an integer or boolean NumberVar with a string repeats the string.
+
+    Args:
+        lhs: The left operand.
+        rhs: The right operand.
+        expected: The compiled JavaScript expression.
+    """
+    result = lhs * rhs
+    assert isinstance(result, StringVar)
+    assert result._var_type is str
+    assert str(result) == expected
+
+
+def test_number_var_fstring_repetition():
+    """Multiplying a NumberVar with an f-string containing a Var preserves VarData."""
+    n_data = VarData(imports={"mod_n": [ImportVar(tag="n")]})
+    s_data = VarData(imports={"mod_s": [ImportVar(tag="s")]})
+    n = Var(_js_expr="n", _var_data=n_data).to(int)
+    s = Var(_js_expr="s", _var_data=s_data).to(str)
+    fstr = f"{s}!"
+
+    for result in (n * fstr, fstr * n):
+        assert isinstance(result, StringVar)
+        assert result._var_type is str
+        assert str(result) == '(s+"!").repeat(Math.max(0, n))'
+        var_data = result._get_all_var_data()
+        assert var_data is not None
+        assert dict(var_data.imports) == {
+            "mod_s": (ImportVar(tag="s"),),
+            "mod_n": (ImportVar(tag="n"),),
+        }
+
+
+@pytest.mark.parametrize(
+    ("lhs", "rhs", "expected_message"),
+    [
+        (
+            Var(_js_expr="x").to(float),
+            "ab",
+            "Unsupported Operand type(s) for *: NumberCastedVar, LiteralStringVar",
+        ),
+        (
+            "ab",
+            Var(_js_expr="x").to(float),
+            "Unsupported Operand type(s) for *: LiteralStringVar, NumberCastedVar",
+        ),
+        (
+            Var(_js_expr="x").to(float),
+            Var(_js_expr="s").to(str),
+            "Unsupported Operand type(s) for *: NumberCastedVar, StringCastedVar",
+        ),
+        (
+            LiteralNumberVar.create(2.5),
+            "ab",
+            "Unsupported Operand type(s) for *: LiteralNumberVar, LiteralStringVar",
+        ),
+        (
+            "ab",
+            LiteralNumberVar.create(2.5),
+            "Unsupported Operand type(s) for *: LiteralStringVar, LiteralNumberVar",
+        ),
+    ],
+)
+def test_float_var_string_repetition_raises(lhs: Any, rhs: Any, expected_message: str):
+    """Multiplying a float NumberVar with a string raises VarTypeError.
+
+    Args:
+        lhs: The left operand.
+        rhs: The right operand.
+        expected_message: The exact VarTypeError message.
+    """
+    with pytest.raises(VarTypeError) as exc_info:
+        _ = lhs * rhs
+    assert str(exc_info.value) == expected_message

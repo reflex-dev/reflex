@@ -1892,6 +1892,8 @@ def test_unsupported_default_contains():
             ["+", "-", "/", "//", "*", "%", "**", ">", "<", "<=", ">="],
         ),
         (LiteralVar.create("10"), LiteralVar.create("5"), ["+", ">", "<", "<=", ">="]),
+        (LiteralVar.create("10"), LiteralVar.create(5), ["*"]),
+        (LiteralVar.create("10"), LiteralVar.create(True), ["*"]),
         (
             LiteralVar.create([10, 20]),
             LiteralVar.create([5, 6]),
