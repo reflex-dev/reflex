@@ -5621,6 +5621,7 @@ def test_state_flags_are_per_registration_context(
     del sys.modules[constants.Config.MODULE]
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_state_defined_in_rxconfig_does_not_crash(tmp_path):
     """A State subclass defined in rxconfig.py must not crash config loading.
 
@@ -5653,6 +5654,7 @@ config = rx.Config(
         del sys.modules[constants.Config.MODULE]
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_state_in_rxconfig_honors_env_auto_setters(tmp_path, monkeypatch):
     """A State defined in rxconfig.py (pre-config) honors REFLEX_STATE_AUTO_SETTERS.
 
@@ -5682,6 +5684,7 @@ config = rx.Config(app_name="project1")
         del sys.modules[constants.Config.MODULE]
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_state_in_rxconfig_defaults_to_no_auto_setters(tmp_path, monkeypatch):
     """A State defined in rxconfig.py gets no auto-setters by default (pre-config)."""
     monkeypatch.delenv("REFLEX_STATE_AUTO_SETTERS", raising=False)

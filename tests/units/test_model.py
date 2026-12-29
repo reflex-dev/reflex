@@ -148,6 +148,7 @@ async def test_upcast_event_handler_arg(
     ]
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_no_rebind_mutable_proxy_for_instrumented_functions():
     """Test that we don't rebind mutable proxies for instrumented functions."""
     import sqlalchemy

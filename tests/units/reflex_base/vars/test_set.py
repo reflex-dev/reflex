@@ -431,6 +431,7 @@ def test_optional_set_deprecated_array_operations_treat_none_as_empty(mocker):
     assert str(items + maybe) == "[...state.items, ...(state.maybe ?? [])]"  # pyright: ignore[reportDeprecated]
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_optional_set_fields_of_state_and_objects_treat_none_as_empty():
     """Optional set state fields, computed vars and object fields read None as empty."""
 
