@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import ntpath
 import os
+import threading
 from pathlib import Path
 
+import anyio.to_thread
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
@@ -14,6 +16,7 @@ from starlette.routing import Mount
 from starlette.testclient import TestClient
 from starlette.types import Message
 
+from reflex.utils import precompressed_staticfiles
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
 
 
@@ -422,3 +425,110 @@ async def test_directory_redirect_is_never_protocol_relative(tmp_path: Path):
         307,
         "/counter/",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("asset", "request_path", "status_code"),
+    [
+        ("app.js", "app.js", 200),
+        ("docs/index.html", "docs/", 200),
+        ("404.html", "missing", 404),
+        ("404.html", "articles/7", 200),
+    ],
+    ids=["file", "directory_index", "missing_page", "spa_route"],
+)
+async def test_precompressed_static_files_stat_sidecars_off_the_event_loop(
+    tmp_path: Path, monkeypatch, asset: str, request_path: str, status_code: int
+):
+    """No file is stat'd on the event loop thread, whichever file is served.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        asset: The file that ends up being served, with a gzip sidecar.
+        request_path: The requested path.
+        status_code: The expected response status.
+    """
+    (tmp_path / asset).parent.mkdir(exist_ok=True)
+    (tmp_path / asset).write_text("plain")
+    (tmp_path / f"{asset}.gz").write_bytes(b"compressed-gzip")
+    static_files = PrecompressedStaticFiles(
+        directory=tmp_path, html=True, encodings=["gzip"], router=_articles_router
+    )
+
+    loop_thread = threading.get_ident()
+    on_loop: list[str] = []
+    original_stat = os.stat
+
+    def stat(path, *args, **kwargs):
+        if threading.get_ident() == loop_thread and str(path).startswith(str(tmp_path)):
+            on_loop.append(str(path))
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+    scope = _scope(f"/{request_path}", "gzip")
+    response = await static_files.get_response(request_path.rstrip("/"), scope)
+
+    assert isinstance(response, FileResponse)
+    assert response.status_code == status_code
+    assert response.path == str(tmp_path / f"{asset}.gz")
+    assert response.headers["content-encoding"] == "gzip"
+    assert await _collect_body(response, scope) == b"compressed-gzip"
+    assert on_loop == []
+
+
+@pytest.mark.asyncio
+async def test_precompressed_static_files_pick_the_sidecar_in_the_path_lookup(
+    tmp_path: Path, monkeypatch
+):
+    """The sidecar is picked once, in the worker thread call that resolves the path.
+
+    A thread hop of its own would cost each request more than the stats it
+    keeps off the event loop. The request's lookup does not outlive it.
+    """
+    (tmp_path / "app.js").write_text("console.log('hello');")
+    (tmp_path / "app.js.gz").write_bytes(b"compressed-gzip")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, encodings=["gzip"])
+
+    run_sync = anyio.to_thread.run_sync
+    worker_calls: list[str] = []
+
+    async def counting_run_sync(func, *args, **kwargs):
+        worker_calls.append(func.__name__)
+        return await run_sync(func, *args, **kwargs)
+
+    monkeypatch.setattr(anyio.to_thread, "run_sync", counting_run_sync)
+    loop_thread = threading.get_ident()
+    select_sidecar = static_files._select_sidecar
+    selected_on_loop: list[bool] = []
+
+    def recording_select_sidecar(full_path, scope):
+        selected_on_loop.append(threading.get_ident() == loop_thread)
+        return select_sidecar(full_path, scope)
+
+    monkeypatch.setattr(static_files, "_select_sidecar", recording_select_sidecar)
+
+    response = await static_files.get_response("app.js", _scope("/app.js", "gzip"))
+
+    assert worker_calls == ["lookup_path"]
+    assert selected_on_loop == [False]
+    assert response.headers["content-encoding"] == "gzip"
+    assert precompressed_staticfiles._request_lookup.get() is None
+
+
+def test_file_response_picks_the_sidecar_outside_get_response(tmp_path: Path):
+    """file_response called on its own still serves the matching sidecar."""
+    asset = tmp_path / "app.js"
+    asset.write_text("console.log('hello');")
+    (tmp_path / "app.js.gz").write_bytes(b"compressed-gzip")
+    static_files = PrecompressedStaticFiles(directory=tmp_path, encodings=["gzip"])
+
+    response = static_files.file_response(
+        str(asset), asset.stat(), _scope("/app.js", "gzip")
+    )
+
+    assert isinstance(response, FileResponse)
+    assert response.path == str(tmp_path / "app.js.gz")
+    assert response.headers["content-encoding"] == "gzip"

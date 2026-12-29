@@ -1,0 +1,1 @@
+Formatting a float Var with a thousands separator and no precision (`f"{var:,}"` or `f"{var:_}"`) now keeps every digit instead of rounding to 3 decimal places, so small values such as `0.000123` (and even `1e-21`) no longer display as `0`, and grouping a negative value no longer renders `NaN`.

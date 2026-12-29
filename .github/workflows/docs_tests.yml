@@ -133,7 +133,7 @@ jobs:
           working-directory: ./docs/app
       - name: Install chromium
         working-directory: ./docs/app
-        run: uv run --no-sync playwright install --with-deps --only-shell chromium
+        run: uv run --no-sync playwright install --only-shell chromium
       - name: Run docs demo tests
         working-directory: ./docs/app
         env:
