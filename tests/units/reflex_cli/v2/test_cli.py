@@ -34,6 +34,7 @@ from reflex_build_sdk.types import (
     ProjectTier,
     ProviderChange,
 )
+from reflex_cli.core.config import RegionOption
 from reflex_cli.utils import hosting
 from reflex_cli.v2 import cli
 
@@ -1171,6 +1172,52 @@ def test_deploy_forwards_vmtype_to_create_deployment(
     )
 
     assert recorder.create_deployment.call_args.kwargs["vm_type"] == "c2m2"
+
+
+@pytest.mark.parametrize(
+    ("config_regions", "option_regions", "expected"),
+    [
+        ({"sjc": 2, "lhr": 3}, [], {"sjc": 2, "lhr": 3}),
+        ({"sjc": 2, "lhr": 3}, ["iad"], {"iad": 1}),
+        (None, ["sjc", "iad"], {"sjc": 1, "iad": 1}),
+        (None, [], None),
+    ],
+)
+def test_deploy_regions(
+    mocker: MockerFixture,
+    mock_export_fn: Callable[[str, str, str, bool, bool, bool, bool], None],
+    config_regions: dict[RegionOption, int] | None,
+    option_regions: list[str],
+    expected: dict[str, int] | None,
+):
+    """The config file's machine counts are deployed, --region asks for one each.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        mock_export_fn: The mocked build exporter.
+        config_regions: The machines by region in the config file.
+        option_regions: The regions given with --region.
+        expected: The machines by region the deployment must ask for.
+    """
+    from reflex_cli.core.config import Config
+
+    recorder, client = _deploy_call_recorder(mocker)
+    mocker.patch(
+        "reflex_cli.utils.hosting.read_config",
+        return_value=Config(name="fake-app", regions=config_regions),
+    )
+
+    cli.deploy(
+        app_name="fake-app",
+        export_fn=mock_export_fn,
+        regions=option_regions,
+        interactive=False,
+    )
+
+    client.api.deployments.check.assert_called_once()
+    assert client.api.deployments.check.call_args.kwargs["regions"] == expected
+    recorder.create_deployment.assert_called_once()
+    assert recorder.create_deployment.call_args.kwargs["regions"] == expected
 
 
 def _scaling_deploy_recorder(
