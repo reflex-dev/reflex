@@ -1571,6 +1571,57 @@ def test_resolve_app_id_prefers_app_name_over_config(mocker: MockFixture):
     search.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("command", "options"),
+    [
+        ("history", []),
+        ("stop", []),
+        ("start", []),
+        ("delete", []),
+        ("logs", []),
+        ("scale", ["--vmtype", "c1m1"]),
+    ],
+)
+@pytest.mark.parametrize(
+    ("app_name", "expected_app_id"),
+    [("other-app", str(_APP_ID)), (None, "config-app-id")],
+)
+def test_app_command_prefers_app_name_over_config(
+    mocker: MockFixture,
+    command: str,
+    options: list[str],
+    app_name: str | None,
+    expected_app_id: str,
+):
+    """Every command acts on the --app-name app, not on the appid in the config file.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        command: The apps command to run.
+        options: The other options the command needs.
+        app_name: The --app-name to pass, if any.
+        expected_app_id: The app the command must act on.
+    """
+    client = _authed(mocker)
+    mocker.patch(
+        "reflex_cli.utils.hosting.read_config",
+        return_value=Config(appid="config-app-id"),
+    )
+    search = mocker.patch(
+        "reflex_cli.utils.hosting.search_app", return_value=app_summary("other-app")
+    )
+    if app_name is not None:
+        options = [*options, "--app-name", app_name]
+
+    result = runner.invoke(hosting_cli, ["apps", command, *options, "--no-interactive"])
+
+    assert result.exit_code == 0, result.output
+    action = getattr(client.api.apps, command)
+    action.assert_called_once()
+    assert action.call_args.args == (expected_app_id,)
+    assert search.called is (app_name is not None)
+
+
 def test_resolve_app_id_falls_back_to_config(mocker: MockFixture):
     """With no explicit app id or name, the configured appid is used."""
     client = fake_client()

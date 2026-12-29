@@ -1,0 +1,1 @@
+`reflex cloud apps history`, `stop`, `start`, `delete`, `logs` and `scale` now act on the app named with `--app-name` when `cloud.yml` or `pyproject.toml` sets an `appid`. They used to ignore the name and act on the configured app.
