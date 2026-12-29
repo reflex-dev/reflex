@@ -1312,6 +1312,7 @@ def _page_s() -> Component:
     return rx.el.div(rx.el.p(state_cls.value), _footer())
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_stateful_miss_rewrites_contexts_from_manifest_slices(tmp_path, monkeypatch):
     """A stateful miss rewrites contexts without re-evaluating any hit page.
 

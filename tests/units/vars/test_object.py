@@ -229,6 +229,7 @@ def test_sqlalchemy_json_columns_on_state_var() -> None:
     )
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_hybrid_property_on_object_var_issue_6617() -> None:
     """A hybrid property on a nested dataclass renders as if accessed on the state."""
 
@@ -416,6 +417,7 @@ def test_annotated_var_type_is_unwrapped() -> None:
     assert var.quantity._var_type is int
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_pydantic_model_raises() -> None:
     """Plain Pydantic properties are not included in serialized state."""
 
@@ -441,6 +443,7 @@ def test_plain_property_on_pydantic_model_raises() -> None:
     assert ItemState.item.tag._var_type is str
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_dataclass_raises() -> None:
     """Plain dataclass properties are not included in serialized state."""
 
@@ -464,6 +467,7 @@ def test_plain_property_on_dataclass_raises() -> None:
     assert PointState.point.x._var_type is int
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_dataclass_field_implemented_by_property() -> None:
     """A dataclass field with a property getter and setter is serialized."""
 
@@ -485,6 +489,7 @@ def test_dataclass_field_implemented_by_property() -> None:
     assert TemperatureState.temperature.celsius._var_type is float
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_pydantic_model_with_custom_serializer() -> None:
     """Plain properties remain accessible when a custom serializer can include them."""
 
@@ -509,6 +514,7 @@ def test_plain_property_on_pydantic_model_with_custom_serializer() -> None:
     assert ItemState.item.label._var_type is str
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_pydantic_model_with_model_dump_override() -> None:
     """Plain properties remain accessible when an overridden model_dump includes them."""
 
@@ -528,6 +534,7 @@ def test_plain_property_on_pydantic_model_with_model_dump_override() -> None:
     assert ItemState.item.label._var_type is str
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_with_registered_serializer() -> None:
     """Plain properties remain accessible when a registered serializer includes them."""
 
@@ -570,6 +577,7 @@ def test_plain_property_with_registered_serializer() -> None:
         serializers.get_serializer_type.cache_clear()
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_union_of_pydantic_models_raises() -> None:
     """Plain properties are rejected when either union branch omits them."""
 
@@ -594,6 +602,7 @@ def test_plain_property_on_union_of_pydantic_models_raises() -> None:
         _ = UnionState.item.label
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_plain_property_on_typing_union_raises() -> None:
     """Plain properties are rejected on typing.Union model types."""
 
