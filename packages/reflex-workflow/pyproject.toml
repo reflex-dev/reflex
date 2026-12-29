@@ -21,6 +21,9 @@ dependencies = [
   "tzdata >=2024.1; sys_platform == 'win32'",
 ]
 
+[project.urls]
+Repository = "https://github.com/reflex-dev/reflex"
+
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
