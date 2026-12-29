@@ -9070,6 +9070,54 @@ def test_cors_allowed_origins_default_restricts_to_deploy_url_in_prod(
     assert _cors_allowed_origins() == expected
 
 
+@pytest.mark.parametrize(
+    ("config_kwargs", "expected"),
+    [
+        (
+            {},
+            [
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://[::1]:3000",
+                "http://0.0.0.0:3000",
+            ],
+        ),
+        (
+            {"deploy_url": "https://example.com/app/", "backend_host": "127.0.0.1"},
+            [
+                "https://example.com",
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://[::1]:3000",
+            ],
+        ),
+        ({"cors_allowed_origins": ["https://a.com"]}, ["https://a.com"]),
+    ],
+)
+def test_cors_allowed_origins_include_the_ssr_server_in_prod(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config_kwargs: dict[str, Any],
+    expected: list[str],
+):
+    """The backend accepts the pages of the SSR server that runs next to it.
+
+    Args:
+        mocker: The pytest mocker fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        config_kwargs: Extra config values.
+        expected: The expected allowed origins.
+    """
+    monkeypatch.delenv("REFLEX_CORS_ALLOWED_ORIGINS", raising=False)
+    monkeypatch.delenv("REFLEX_DEPLOY_URL", raising=False)
+    monkeypatch.setenv(environment.REFLEX_SSR_SERVER_PORT.name, "3000")
+    config = rx.Config(app_name="cors_app", **config_kwargs)
+    mocker.patch("reflex.app.get_config", return_value=config)
+    mocker.patch("reflex.app.is_prod_mode", return_value=True)
+
+    assert _cors_allowed_origins() == expected
+
+
 def test_cors_allowed_origins_from_env_is_explicit(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):

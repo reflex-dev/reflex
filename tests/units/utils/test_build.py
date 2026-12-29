@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import gzip
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
+from reflex_base.config import Config
 
 from reflex.plugins import EmbedPlugin, Plugin
 from reflex.utils import build, path_ops
@@ -94,6 +96,46 @@ def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
 
     with zipfile.ZipFile(target) as archive:
         assert archive.namelist() == []
+
+
+def test_zip_app_ssr_excludes_only_top_level_source_dirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """The SSR frontend archive keeps build output named like excluded source dirs."""
+    monkeypatch.chdir(tmp_path)
+    web_dir = tmp_path / constants.Dirs.WEB
+    kept = [
+        "ssr-serve.js",
+        "package.json",
+        "build/server/index.js",
+        "build/client/styles/site.css",
+        "build/client/components/logo.svg",
+        "build/client/public/robots.txt",
+    ]
+    excluded = [
+        "node_modules/express/index.js",
+        "app/root.jsx",
+        "utils/state.js",
+        "styles/styles.css",
+        "components/reflex/chakra.js",
+        "backend/bundled_libraries.json",
+        "public/favicon.ico",
+        "reflex.build-cache/current/build/server/index.js",
+    ]
+    for name in kept + excluded:
+        (web_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (web_dir / name).write_text(name)
+    mocker.patch.object(build.prerequisites, "get_web_dir", return_value=web_dir)
+    mocker.patch.object(
+        build,
+        "get_config",
+        return_value=Config(app_name="test", runtime_ssr=True),
+    )
+
+    build.zip_app(backend=False, zip_dest_dir=tmp_path)
+
+    with zipfile.ZipFile(tmp_path / constants.ComponentName.FRONTEND.zip()) as archive:
+        assert sorted(archive.namelist()) == sorted(kept)
 
 
 def _make_exportable_app(root: Path):
@@ -262,6 +304,7 @@ def _patch_build(
     config.plugins = plugins or []
     config.frontend_compression_formats = ["gzip"]
     config.frontend_path = frontend_path
+    config.runtime_ssr = False
 
     mocker.patch("reflex.utils.build.prerequisites.get_web_dir", return_value=web_dir)
     mocker.patch("reflex.utils.build.get_config", return_value=config)
@@ -276,6 +319,71 @@ def _patch_build(
     mocker.patch("reflex.utils.build.processes.show_progress")
     mocker.patch("reflex.utils.build.path_ops.rm")
     return static_dir
+
+
+@pytest.mark.parametrize(
+    ("frontend_path", "expected"),
+    [
+        (
+            "",
+            {
+                "index.html": "home page",
+                "__spa-fallback.html": "shell",
+                "404.html": "shell",
+            },
+        ),
+        (
+            "/app",
+            {
+                "app/index.html": "home page",
+                "app/app.html": "home page",
+                "app/__spa-fallback.html": "shell",
+                "app/404.html": "shell",
+            },
+        ),
+    ],
+)
+def test_build_keeps_the_ssr_shell_apart_from_the_home_page(
+    tmp_path: Path, mocker: MockerFixture, frontend_path: str, expected: dict[str, str]
+):
+    """The shell goes next to the prerendered home page, where ssr-serve.js reads it."""
+    static_dir = _patch_build(mocker, tmp_path, frontend_path=frontend_path)
+    build.get_config().runtime_ssr = True
+    mocker.patch("reflex.utils.build._compress_static_output")
+    pages = static_dir / frontend_path.strip("/")
+    pages.mkdir(exist_ok=True)
+    (pages / "index.html").write_text("home page")
+    mocker.patch(
+        "reflex.utils.build._generate_ssr_shell",
+        side_effect=lambda wdir: (static_dir / "__spa-fallback.html").write_text(
+            "shell"
+        ),
+    )
+
+    build.build()
+
+    assert {
+        path.relative_to(static_dir).as_posix(): path.read_text()
+        for path in static_dir.rglob("*.html")
+    } == expected
+
+
+def test_generate_ssr_shell_reports_why_it_failed(
+    tmp_path: Path, mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A page error in the shell is shown instead of only its consequence."""
+    (tmp_path / "generate-shell.mjs").touch()
+    mocker.patch("reflex.utils.js_runtimes.get_js_runtime", return_value="node")
+    mocker.patch(
+        "reflex.utils.build.processes.new_process",
+        return_value=subprocess.CompletedProcess([], 1, stdout="Error: no shell\n"),
+    )
+
+    build._generate_ssr_shell(tmp_path)
+
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        "SPA shell generation failed.  Non-bot users will fall back to SSR.\nError: no shell"
+    ]
 
 
 def test_build_compresses_after_post_build(tmp_path: Path, mocker: MockerFixture):

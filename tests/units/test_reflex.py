@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Generator
 from types import SimpleNamespace
 
 import click
@@ -1610,6 +1611,455 @@ def test_run_prod_subprocess_exits_zero_on_clean_shutdown(tmp_path, sig):
                 os.kill(pid, signal.SIGKILL)
 
 
+# ``_run_prod_ssr`` around a stand-in for ssr-serve.js that python runs. Granian
+# serves in this process under its own handlers, gunicorn as a subprocess.
+_SSR_PROD_SCRIPT = """
+import os, signal, subprocess, sys, threading, time, types
+from pathlib import Path
+from unittest import mock
+
+from reflex_base import constants
+from reflex_base.environment import environment
+
+from reflex import reflex
+from reflex.utils import build, exec, js_runtimes, processes, telemetry
+
+GUNICORN = '''
+import signal
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+print("backend 8000", flush=True)
+signal.pause()
+'''
+
+
+def granian(host, port, loglevel, on_shutdown):
+    served = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: served.set())
+    print("backend", port, flush=True)
+    if os.environ.get("BACKEND_CRASHES"):
+        raise SystemExit(1)
+    while not served.is_set():
+        time.sleep(0.05)
+    on_shutdown()
+
+
+def notify_frontend(url, backend_present):
+    print(url, backend_present, exec.frontend_process.pid, flush=True)
+    # The signal of a test that waited for this line arrives before the return.
+    time.sleep(0.2)
+
+
+original_new_process = processes.new_process
+
+
+def new_process(args, **kwargs):
+    if "gunicorn" in args:
+        args = [sys.executable, "-c", GUNICORN]
+    return original_new_process(args, **kwargs)
+
+
+config = types.SimpleNamespace(
+    _set_persistent=lambda **kwargs: None,
+    telemetry_enabled=False,
+    loglevel=constants.LogLevel.ERROR,
+    prepend_frontend_path=lambda path: "/docs" + path,
+    prepend_backend_path=lambda path: path,
+)
+with (
+    mock.patch.object(reflex, "get_config", lambda: config),
+    mock.patch.object(exec, "get_config", lambda: config),
+    mock.patch.object(reflex, "_compile_app"),
+    mock.patch.object(reflex, "_skip_compile"),
+    mock.patch.object(build, "setup_frontend_prod"),
+    mock.patch.object(telemetry, "_process_event"),
+    mock.patch.object(processes, "atexit_handler"),
+    mock.patch.object(processes, "new_process", new_process),
+    mock.patch.object(js_runtimes, "get_js_runtime", lambda: sys.executable),
+    mock.patch.object(exec, "get_web_dir", Path.cwd),
+    mock.patch.object(exec, "get_app_instance", return_value="app:app"),
+    mock.patch.object(exec, "run_granian_backend_prod", granian),
+    mock.patch.object(exec, "notify_app_running"),
+    mock.patch.object(exec, "notify_backend"),
+    mock.patch.object(exec, "notify_frontend", notify_frontend),
+):
+    running_mode = constants.RunningMode(sys.argv[1])
+    backend_port = 8000 if running_mode.has_backend() else None
+    reflex._run_prod_ssr(running_mode, 3000, backend_port, "127.0.0.1")
+"""
+
+_SSR_SERVER_LISTENS = """
+import signal
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+print("[ssr-serve] http://localhost:3000", flush=True)
+signal.pause()
+"""
+
+
+@contextlib.contextmanager
+def _ssr_prod_run(
+    tmp_path: pathlib.Path,
+    running_mode: constants.RunningMode = constants.RunningMode.FULLSTACK,
+    server: str = _SSR_SERVER_LISTENS,
+    **env: str,
+) -> Generator[subprocess.Popen, None, None]:
+    """Start a production run with a stand-in SSR server in its own process group.
+
+    Args:
+        tmp_path: The directory the run uses as the web directory.
+        running_mode: The parts of the app to run.
+        server: The python source that stands in for ssr-serve.js.
+        env: Extra environment variables of the run.
+
+    Yields:
+        The process of the run.
+    """
+    (tmp_path / "ssr-serve.js").write_text(server)
+    script = tmp_path / "ssr_prod.py"
+    script.write_text(_SSR_PROD_SCRIPT)
+    proc = subprocess.Popen(
+        [sys.executable, str(script), running_mode.value],
+        cwd=tmp_path,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        start_new_session=True,
+        env={**os.environ, environment.REFLEX_USE_GRANIAN.name: "true", **env},
+    )
+    try:
+        yield proc
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+
+
+def _read_ssr_server_pid(proc: subprocess.Popen, backend_present: bool = True) -> int:
+    """Read the announced app URL and the PID of the SSR server behind it.
+
+    Args:
+        proc: The process of the run.
+        backend_present: Whether the run is expected to include the backend.
+
+    Returns:
+        The PID of the SSR server.
+    """
+    url, backend, pid = _read_line(proc).split()
+    assert (url, backend) == ("http://127.0.0.1:3000/docs/", str(backend_present))
+    if backend_present:
+        assert _read_line(proc) == "backend 8000\n"
+    return int(pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("use_granian", ["true", "false"], ids=["granian", "gunicorn"])
+@pytest.mark.parametrize(
+    ("whole_group", "sig"),
+    [
+        # A terminal's Ctrl-C and systemd reach the SSR server as well.
+        pytest.param(True, signal.SIGINT, id="group-sigint"),
+        pytest.param(True, signal.SIGTERM, id="group-sigterm"),
+        pytest.param(False, signal.SIGINT, id="pid-sigint"),
+        pytest.param(False, signal.SIGTERM, id="pid-sigterm"),
+    ],
+)
+def test_run_prod_ssr_stops_the_ssr_server(tmp_path, use_granian, whole_group, sig):
+    """Every stop route ends the SSR server with the run, without an error."""
+    with _ssr_prod_run(tmp_path, REFLEX_USE_GRANIAN=use_granian) as proc:
+        server = _read_ssr_server_pid(proc)
+        (os.killpg if whole_group else os.kill)(proc.pid, sig)
+
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 0
+        assert proc.stderr is not None
+        assert proc.stderr.read().decode() == ""
+        _assert_gone(server, "the run left the SSR server running")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+def test_run_prod_ssr_frontend_only(tmp_path, sig):
+    """A frontend-only run serves with the SSR server alone."""
+    with _ssr_prod_run(tmp_path, constants.RunningMode.FRONTEND_ONLY) as proc:
+        server = _read_ssr_server_pid(proc, backend_present=False)
+        os.killpg(proc.pid, sig)
+
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 0
+        assert proc.stdout is not None
+        assert proc.stdout.read().decode() == ""
+        assert proc.stderr is not None
+        assert proc.stderr.read().decode() == ""
+        _assert_gone(server, "the run left the SSR server running")
+
+
+_SSR_SERVER_FAILED = (
+    "Running the SSR server failed with exit code {code}\n"
+    "{logs}"
+    "\n\n\n"
+    "Run with --loglevel debug  for the full log.\n"
+)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("use_granian", ["true", "false"], ids=["granian", "gunicorn"])
+@pytest.mark.parametrize(
+    ("sig", "message"),
+    [
+        (
+            "SIGKILL",
+            _SSR_SERVER_FAILED.format(
+                code=-9, logs="[ssr-serve] http://localhost:3000\n\n"
+            ),
+        ),
+        ("SIGTERM", "The SSR server stopped unexpectedly.\n"),
+    ],
+)
+def test_run_prod_ssr_ends_when_the_ssr_server_dies(
+    tmp_path, use_granian, sig, message
+):
+    """The backend does not keep running without the server in front of it."""
+    with _ssr_prod_run(tmp_path, REFLEX_USE_GRANIAN=use_granian) as proc:
+        os.kill(_read_ssr_server_pid(proc), signal.Signals[sig])
+
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 1
+        assert proc.stderr is not None
+        assert proc.stderr.read().decode() == message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize(
+    ("server", "message"),
+    [
+        (
+            "import sys; print('no build', flush=True); sys.exit(3)",
+            _SSR_SERVER_FAILED.format(code=3, logs="no build\n\n"),
+        ),
+        ("", "The SSR server stopped unexpectedly.\n"),
+    ],
+    ids=["exit-3", "exit-0"],
+)
+@pytest.mark.parametrize(
+    "running_mode",
+    [constants.RunningMode.FULLSTACK, constants.RunningMode.FRONTEND_ONLY],
+)
+def test_run_prod_ssr_needs_a_listening_ssr_server(
+    tmp_path, server, message, running_mode
+):
+    """The app is not announced and no backend starts before the server listens."""
+    with _ssr_prod_run(tmp_path, running_mode, server) as proc:
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 1
+        assert proc.stdout is not None
+        assert proc.stdout.read().decode() == ""
+        assert proc.stderr is not None
+        assert proc.stderr.read().decode() == message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_run_prod_ssr_stops_the_ssr_server_after_a_backend_crash(tmp_path):
+    """The SSR server does not outlive a backend that gave up."""
+    with _ssr_prod_run(tmp_path, BACKEND_CRASHES="1") as proc:
+        server = _read_ssr_server_pid(proc)
+
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 1
+        _assert_gone(server, "the crash left the SSR server running")
+
+
+@pytest.fixture
+def patched_run_steps(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    """Patch what ``_run`` does around choosing the ports and the runner.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The environment override fixture.
+
+    Returns:
+        The config and the mocked production runners.
+    """
+    monkeypatch.setenv(environment.REFLEX_ENV_MODE.name, "dev")
+    monkeypatch.setenv(environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, "false")
+    mocker.patch.object(reflex, "ensure_secret_key")
+    mocker.patch.object(reflex, "_skip_compile")
+    mocker.patch("reflex.utils.exec.output_system_info")
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+    mocker.patch("reflex.utils.prerequisites.check_latest_package_version")
+    mocker.patch("reflex.istate.manager.reset_disk_state_manager")
+    mocker.patch(
+        "reflex.utils.processes.handle_port",
+        side_effect=lambda service_name, port, auto_increment: port,
+    )
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.runtime_ssr = True
+    config.backend_host = "127.0.0.1"
+    config.frontend_port = config.backend_port = None
+    return SimpleNamespace(
+        config=config,
+        preview=mocker.patch.object(reflex, "_run_preview"),
+        static=mocker.patch.object(reflex, "_run_prod"),
+        ssr=mocker.patch.object(reflex, "_run_prod_ssr", create=True),
+    )
+
+
+@pytest.mark.parametrize(
+    ("running_mode", "ports", "config_ports", "expected"),
+    [
+        (constants.RunningMode.FULLSTACK, {}, {}, (3000, 8000)),
+        (constants.RunningMode.FULLSTACK, {"frontend_port": 3001}, {}, (3001, 8000)),
+        (
+            constants.RunningMode.FULLSTACK,
+            {"frontend_port": 3001, "backend_port": 8001},
+            {},
+            (3001, 8001),
+        ),
+        (
+            constants.RunningMode.FULLSTACK,
+            {},
+            {"frontend_port": 3002, "backend_port": 8002},
+            (3002, 8002),
+        ),
+        (constants.RunningMode.FRONTEND_ONLY, {}, {}, (3000, None)),
+    ],
+)
+def test_run_prod_with_runtime_ssr_uses_two_ports(
+    patched_run_steps, running_mode, ports, config_ports, expected
+):
+    """With runtime_ssr=True the frontend runs in the SSR server on its own port."""
+    for name, port in config_ports.items():
+        setattr(patched_run_steps.config, name, port)
+
+    reflex._run(env=constants.Env.PROD, running_mode=running_mode, **ports)
+
+    patched_run_steps.ssr.assert_called_once_with(running_mode, *expected, "127.0.0.1")
+    patched_run_steps.static.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("runtime_ssr", "messages"),
+    [
+        (
+            True,
+            [
+                (
+                    "Preview mode serves static pages: runtime_ssr=True takes effect "
+                    "with --env prod."
+                )
+            ],
+        ),
+        (False, []),
+    ],
+)
+def test_run_preview_builds_without_runtime_ssr(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    patched_run_steps,
+    runtime_ssr: bool,
+    messages: list[str],
+):
+    """A preview has no server that could answer for the routes of an SSR build."""
+    for name in (
+        "REFLEX_RUNTIME_SSR",
+        "REFLEX_FRONTEND_PORT",
+        "REFLEX_BACKEND_PORT",
+        environment.VITE_MINIFY.name,
+        environment.REFLEX_NO_AUTOPREFIXER.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    config = Config(app_name="app", runtime_ssr=runtime_ssr)
+    mocker.patch.object(reflex, "get_config", return_value=config)
+
+    reflex._run(env=constants.Env.PREVIEW)
+
+    patched_run_steps.preview.assert_called_once_with(
+        constants.RunningMode.FULLSTACK, 3000, "0.0.0.0"
+    )
+    assert config.runtime_ssr is False
+    # Workers load the config again and take the change from the environment.
+    assert Config(app_name="app", runtime_ssr=runtime_ssr).runtime_ssr is False
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex.reflex"
+    ] == messages
+
+
+def test_run_prod_ssr_frontend_only_keeps_the_backend_url(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, patched_run_steps
+):
+    """The SSR server loads the state from the backend port set in rxconfig.py."""
+    for name in ("REFLEX_FRONTEND_PORT", "REFLEX_BACKEND_PORT", "REFLEX_API_URL"):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    config = Config(app_name="app", backend_port=8002, runtime_ssr=True)
+    mocker.patch.object(reflex, "get_config", return_value=config)
+
+    reflex._run(
+        env=constants.Env.PROD, running_mode=constants.RunningMode.FRONTEND_ONLY
+    )
+
+    patched_run_steps.ssr.assert_called_once_with(
+        constants.RunningMode.FRONTEND_ONLY, 3000, None, "0.0.0.0"
+    )
+    assert config.api_url == "http://localhost:8002"
+
+
+@pytest.mark.parametrize(
+    ("running_mode", "runtime_ssr", "port"),
+    [
+        (constants.RunningMode.FULLSTACK, False, 3000),
+        (constants.RunningMode.FRONTEND_ONLY, False, 3000),
+        (constants.RunningMode.BACKEND_ONLY, False, 8000),
+        (constants.RunningMode.BACKEND_ONLY, True, 8000),
+    ],
+)
+def test_run_prod_without_an_ssr_server_uses_one_port(
+    patched_run_steps, running_mode, runtime_ssr, port
+):
+    """Without runtime_ssr, or without the frontend, a run has one server."""
+    patched_run_steps.config.runtime_ssr = runtime_ssr
+
+    reflex._run(env=constants.Env.PROD, running_mode=running_mode)
+
+    patched_run_steps.static.assert_called_once_with(running_mode, port, "127.0.0.1")
+    patched_run_steps.ssr.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("runtime_ssr", "ports", "message"),
+    [
+        (
+            True,
+            {"frontend_port": 3000, "backend_port": 3000},
+            (
+                "With runtime_ssr=True, the frontend and the backend need different "
+                "ports, but both are set to 3000. Change one of them with "
+                "--frontend-port or --backend-port."
+            ),
+        ),
+        (
+            False,
+            {"frontend_port": 3000, "backend_port": 8000},
+            "In prod mode, frontend and backend must run on the same port.",
+        ),
+    ],
+)
+def test_run_prod_rejects_ports_that_cannot_work(
+    patched_run_steps, caplog, runtime_ssr, ports, message
+):
+    """Two servers need two ports, and one server cannot listen on both."""
+    patched_run_steps.config.runtime_ssr = runtime_ssr
+
+    with pytest.raises(SystemExit) as exc_info:
+        reflex._run(env=constants.Env.PROD, **ports)
+
+    assert exc_info.value.code == 1
+    assert [record.getMessage() for record in caplog.records] == [message]
+    patched_run_steps.static.assert_not_called()
+    patched_run_steps.ssr.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("runner_name", "running_mode", "launcher"),
     [
@@ -1941,6 +2391,46 @@ def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
 
     assert result.exit_code == 1
     assert result.output == f"{message}\n"
+
+
+@pytest.mark.usefixtures("run_cli_env")
+@pytest.mark.parametrize(
+    ("runtime_ssr", "exit_code", "output"),
+    [
+        (
+            True,
+            1,
+            (
+                "Cannot use --single-port with runtime_ssr=True: the server that renders "
+                "the pages needs a port of its own. Remove --single-port, or set "
+                "runtime_ssr=False to let the backend serve the static pages."
+            ),
+        ),
+        (False, 0, ""),
+    ],
+)
+def test_run_rejects_single_port_with_runtime_ssr(
+    mocker: MockerFixture, runtime_ssr: bool, exit_code: int, output: str
+):
+    """A run that cannot render on the server says so instead of going static.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        runtime_ssr: Whether the app enables runtime SSR.
+        exit_code: The expected exit code of the CLI.
+        output: The expected output of the CLI.
+    """
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.runtime_ssr = runtime_ssr
+    run = mocker.patch.object(reflex, "_run")
+
+    result = click.testing.CliRunner().invoke(
+        reflex.cli, ["run", "--env", "prod", "--single-port"]
+    )
+
+    # The console wraps long lines.
+    assert (result.exit_code, " ".join(result.output.split())) == (exit_code, output)
+    assert run.called is not runtime_ssr
 
 
 @pytest.mark.usefixtures("run_cli_env")

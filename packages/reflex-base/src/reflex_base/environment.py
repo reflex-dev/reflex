@@ -1064,6 +1064,10 @@ class EnvironmentVariables:
     # Whether to mount the compiled frontend app in the backend server in production.
     REFLEX_MOUNT_FRONTEND_COMPILED_APP: EnvVar[bool] = env_var(False, internal=True)
 
+    # The port of the SSR server that `reflex run --env prod` runs next to the
+    # backend, which accepts the pages served there.
+    REFLEX_SSR_SERVER_PORT: EnvVar[int | None] = env_var(None, internal=True)
+
     # How long to delay writing updated states to disk. (Higher values mean less writes, but more chance of lost data.)
     REFLEX_STATE_MANAGER_DISK_DEBOUNCE: EnvVar[timedelta] = env_var(
         timedelta(seconds=2)

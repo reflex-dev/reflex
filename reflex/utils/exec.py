@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict
@@ -43,6 +44,8 @@ _frontend_process_lock = threading.Lock()
 _frontend_shutting_down = False
 # Seconds the frontend tree gets to exit on SIGTERM before SIGKILL.
 _FRONTEND_STOP_TIMEOUT = 5
+# Seconds a run gets to begin its shutdown after the SSR server is gone.
+_SHUTDOWN_GRACE_SECONDS = 3
 
 DEV_BACKEND_RELOAD_MARKER = ".reflex_dev_backend_started"
 _GRANIAN_RESPAWN_ENV = "GRANIAN_RESPAWN_FAILED_WORKERS"
@@ -321,6 +324,28 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
+def _start_frontend_process(command: list[str], **kwargs: Any) -> subprocess.Popen:
+    """Start the frontend server in the web directory and register it with the run.
+
+    Args:
+        command: The command to run.
+        kwargs: Extra arguments for the process.
+
+    Returns:
+        The process, already stopped when the run is shutting down.
+    """
+    from reflex.utils import processes
+
+    global frontend_process
+    process = processes.new_process(command, cwd=get_web_dir(), **kwargs)
+    with _frontend_process_lock:
+        frontend_process = process
+        launched_too_late = _frontend_shutting_down
+    if launched_too_late:
+        stop_process_tree(process, timeout=_FRONTEND_STOP_TIMEOUT)
+    return process
+
+
 # run_process_and_launch_url is assumed to be used
 # only to launch the frontend
 # If this is not the case, might have to change the logic
@@ -345,18 +370,9 @@ def run_process_and_launch_url(run_command: list[str], backend_present: bool = T
             }
             if constants.IS_WINDOWS and backend_present:
                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # pyright: ignore [reportAttributeAccessIssue]
-            process = processes.new_process(
-                run_command,
-                cwd=get_web_dir(),
-                shell=constants.IS_WINDOWS,
-                **kwargs,
+            process = _start_frontend_process(
+                run_command, shell=constants.IS_WINDOWS, **kwargs
             )
-            global frontend_process
-            with _frontend_process_lock:
-                frontend_process = process
-                launched_too_late = _frontend_shutting_down
-            if launched_too_late:
-                stop_process_tree(process, timeout=_FRONTEND_STOP_TIMEOUT)
         if process.stdout:
             for line in processes.stream_logs(
                 "Starting frontend",
@@ -409,6 +425,82 @@ def run_frontend(root: Path, port: str, backend_present: bool = True):
     console.rule("[bold green]App Running")
     os.environ["PORT"] = str(get_config().frontend_port if port is None else port)
     run_process_and_launch_url(_frontend_dev_command(), backend_present)
+
+
+def _ssr_data_url(host: str, port: int) -> str:
+    """Build the URL the SSR server loads the state from, on this machine.
+
+    Args:
+        host: The address the backend listens on.
+        port: The port the backend listens on.
+
+    Returns:
+        The URL of the backend's SSR data endpoint.
+    """
+    # A wildcard address is not one to connect to.
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    netloc = f"[{host}]" if ":" in host else host
+    path = get_config().prepend_backend_path(str(constants.Endpoint.SSR_DATA))
+    return f"http://{netloc}:{port}{path}"
+
+
+def _is_shutting_down() -> bool:
+    """Check whether the SSR server is gone because the whole run is stopping.
+
+    Ctrl-C and service managers signal the server together with this process,
+    so the server can be gone before the run has begun to shut down.
+
+    Returns:
+        Whether the run began to shut down, at the latest shortly after the call.
+    """
+    deadline = time.monotonic() + _SHUTDOWN_GRACE_SECONDS
+    while not _frontend_shutting_down and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return _frontend_shutting_down
+
+
+def run_ssr_server(
+    host: str, port: int, backend_port: int | None, on_listening: Callable[[], None]
+):
+    """Serve the built frontend with ssr-serve.js until the run stops it.
+
+    Args:
+        host: The address to listen on.
+        port: The port to listen on.
+        backend_port: The port of the backend on the same host, or None when
+            the backend runs elsewhere and is reached through the api_url.
+        on_listening: Called when the server accepts connections.
+
+    Raises:
+        SystemExit: If the server ends on its own.
+    """
+    from reflex.utils import js_runtimes, processes
+
+    env = {
+        **frontend_env(os.environ),
+        # Leaving them out is not enough: new_process adds what is missing here.
+        **dict.fromkeys(_BACKEND_SECRET_ENV_VARS, ""),
+        "NODE_ENV": "production",
+        "HOST": host,
+        "PORT": str(port),
+        "REFLEX_PARENT_PID": str(os.getpid()),
+    }
+    if backend_port is not None:
+        env["REFLEX_SSR_DATA_URL"] = _ssr_data_url(host, backend_port)
+    process = _start_frontend_process(
+        [js_runtimes.get_js_runtime(), "ssr-serve.js"],
+        env=env,
+        # Rendering errors go to the log at every log level.
+        stderr=None,
+    )
+    for line in processes.stream_logs(
+        "Running the SSR server", process, expected_exit=_is_shutting_down
+    ):
+        if re.search(constants.ReactRouter.PROD_FRONTEND_LISTENING_REGEX, line):
+            on_listening()
+    if not _is_shutting_down():
+        logger.error("The SSR server stopped unexpectedly.")
+        raise SystemExit(1)
 
 
 def notify_app_running():
@@ -1055,17 +1147,15 @@ def run_backend_prod(
         port: The app port
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
-        on_shutdown: Called when granian, which runs in this process, begins
-            to shut down, before it waits for its workers. Not forwarded to
-            gunicorn or uvicorn: that server runs as a subprocess, so the
-            parent's signal handlers stay installed.
+        on_shutdown: Called when the server begins to shut down, before it
+            waits for its workers.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
     if should_use_granian():
         run_granian_backend_prod(host, port, loglevel, on_shutdown=on_shutdown)
     else:
-        run_uvicorn_backend_prod(host, port, loglevel)
+        run_uvicorn_backend_prod(host, port, loglevel, on_shutdown=on_shutdown)
 
 
 def _get_backend_workers():
@@ -1075,7 +1165,11 @@ def _get_backend_workers():
 
 
 def run_uvicorn_backend_prod(
-    host: str, port: int, loglevel: LogLevel, app_target: str | None = None
+    host: str,
+    port: int,
+    loglevel: LogLevel,
+    app_target: str | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend in production mode using Uvicorn.
 
@@ -1084,6 +1178,8 @@ def run_uvicorn_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+        on_shutdown: Called when a signal ends the run, before it waits for the
+            server.
 
     Raises:
         SystemExit: If the server process exits with a non-zero failure code.
@@ -1147,6 +1243,8 @@ def run_uvicorn_backend_prod(
                 # subprocess, and Popen.terminate() would hard-kill it.
                 if not constants.IS_WINDOWS and process.poll() is None:
                     process.terminate()
+                if on_shutdown is not None:
+                    on_shutdown()
     if returncode not in processes.accepted_return_codes():
         raise SystemExit(returncode if returncode > 0 else 128 - returncode)
 

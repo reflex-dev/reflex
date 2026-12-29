@@ -202,13 +202,38 @@ def zip_app(
     }
 
     if frontend:
-        _zip(
-            component_name=constants.ComponentName.FRONTEND,
-            target=zip_dest_dir / constants.ComponentName.FRONTEND.zip(),
-            root_directory=prerequisites.get_web_dir() / constants.Dirs.STATIC,
-            files_to_exclude=files_to_exclude,
-            exclude_venv_directories=False,
-        )
+        web_dir = prerequisites.get_web_dir()
+        if get_config().runtime_ssr:
+            # SSR mode: zip build/ (client + server) + ssr-serve.js + package.json,
+            # leaving out the top-level source directories of web_dir.
+            _zip(
+                component_name=constants.ComponentName.FRONTEND,
+                target=zip_dest_dir / constants.ComponentName.FRONTEND.zip(),
+                root_directory=web_dir,
+                files_to_exclude=files_to_exclude
+                | {
+                    web_dir / name
+                    for name in (
+                        constants.ReactRouter.NODE_MODULES,
+                        constants.Dirs.PAGES,
+                        constants.Dirs.UTILS,
+                        constants.Dirs.STYLES,
+                        "components",
+                        constants.Dirs.BACKEND,
+                        constants.Dirs.PUBLIC,
+                        build_cache._CACHE_DIR,
+                    )
+                },
+                exclude_venv_directories=False,
+            )
+        else:
+            _zip(
+                component_name=constants.ComponentName.FRONTEND,
+                target=zip_dest_dir / constants.ComponentName.FRONTEND.zip(),
+                root_directory=web_dir / constants.Dirs.STATIC,
+                files_to_exclude=files_to_exclude,
+                exclude_venv_directories=False,
+            )
 
     if backend:
         _zip(
@@ -303,6 +328,37 @@ def _merge_static_output(source: Path, destination: Path) -> None:
         source.rename(destination)
 
 
+def _generate_ssr_shell(wdir: Path):
+    """Generate a static SPA shell (build/client/__spa-fallback.html) after SSR build.
+
+    Runs the generate-shell.mjs script, which renders the root route without a
+    page or state, as React Router does for its own SPA fallback.  The
+    production server (ssr-serve.js) serves this file to non-bot users for every
+    URL, for zero SSR overhead.
+
+    Args:
+        wdir: The web directory (.web/).
+    """
+    shell_script = wdir / "generate-shell.mjs"
+    if not shell_script.exists():
+        logger.warning("generate-shell.mjs not found, skipping SPA shell generation.")
+        return
+
+    logger.info("Generating SPA shell for non-bot users...")
+    result = processes.new_process(
+        [js_runtimes.get_js_runtime(), "generate-shell.mjs"],
+        cwd=wdir,
+        run=True,
+    )
+    if result.returncode != 0:
+        logger.warning(
+            "SPA shell generation failed.  Non-bot users will fall back to SSR.\n"
+            f"{result.stdout.strip()}"
+        )
+    else:
+        logger.info("SPA shell generated successfully.")
+
+
 def build():
     """Build the app for deployment.
 
@@ -369,6 +425,10 @@ def _postprocess_frontend(wdir: Path) -> None:
     """
     config = get_config()
     static_dir = wdir / constants.Dirs.STATIC
+
+    # When runtime SSR is enabled, generate a static SPA shell for non-bot users.
+    if config.runtime_ssr:
+        _generate_ssr_shell(wdir)
 
     _duplicate_index_html_to_parent_directory(static_dir)
 

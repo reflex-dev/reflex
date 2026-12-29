@@ -55,6 +55,7 @@ def cached_build(
     config.plugins = []
     config.frontend_compression_formats = ["gzip"]
     config.frontend_path = ""
+    config.runtime_ssr = False
     mocker.patch.object(build.prerequisites, "get_web_dir", return_value=web)
     mocker.patch.object(build, "get_config", return_value=config)
     mocker.patch.object(build.path_ops, "get_node_path", return_value=str(runtime))
