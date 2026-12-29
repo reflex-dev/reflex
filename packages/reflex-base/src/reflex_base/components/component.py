@@ -1762,6 +1762,17 @@ class Component(BaseComponent, ABC):
         """
         return None
 
+    def _collect_event_custom_code(self, code: dict[str, None]) -> None:
+        """Collect custom code from components passed in event arguments.
+
+        Args:
+            code: The custom code to update with snippets.
+        """
+        for _, event_vars in self._get_vars_from_event_triggers(self.event_triggers):
+            for event_var in event_vars:
+                for component in _components_from(event_var):
+                    code |= component._get_all_custom_code()
+
     def _get_all_custom_code(self) -> dict[str, None]:
         """Get custom code for the component and its children.
 
@@ -1778,6 +1789,8 @@ class Component(BaseComponent, ABC):
 
         for component in self._get_components_in_props():
             code |= component._get_all_custom_code()
+
+        self._collect_event_custom_code(code)
 
         # Add the custom code from add_custom_code method.
         for clz in self._iter_parent_classes_with_method("add_custom_code"):

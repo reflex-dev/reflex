@@ -6,11 +6,15 @@ import pytest
 from reflex_base.components.component import Component
 from reflex_base.event import EventSpec
 from reflex_base.style import Style
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_components_lucide.icon import LUCIDE_LIBRARY, Icon
+from reflex_components_sonner import toast
 from reflex_components_sonner.toast import Toaster, ToastProps, toast_ref
 
 import reflex as rx
+from reflex.compiler.plugins.builtin import DefaultCollectorPlugin
 
 
 def test_toaster_hotkey_accepts_key_list():
@@ -300,6 +304,54 @@ def test_send_toast_fallback_alert_text(
         f"""(() => (isTrue(refs['__toast']) ? ({toast_call}) : """
         f"""(window.alert({alert_arg}.replaceAll("<br/>", ((value) => () => value)("\\n"))))))"""
     )
+
+
+def test_toast_accepts_component_icon() -> None:
+    """A compiled toast carries the icon expression and its import."""
+    function = _function(toast.success("Saved", icon=Icon.create(tag="check")))
+    var_data = function._get_all_var_data()
+
+    assert str(function) == (
+        """(() => (refs['__toast']?.["success"]("Saved", """
+        """({ ["icon"] : (jsx(LucideCheck, ({}))) }))))"""
+    )
+    assert var_data is not None
+    assert dict(var_data.imports)[LUCIDE_LIBRARY] == (
+        ImportVar(
+            tag="Check",
+            alias="LucideCheck",
+            is_default=True,
+            package_path="/dist/esm/icons/check.mjs",
+        ),
+    )
+
+
+def test_toast_collects_component_icon_custom_code() -> None:
+    """A compiled toast event includes script code required by its icon."""
+    definition = "function ToastTestIcon() { return null; }"
+
+    class ToastTestIcon(Component):
+        """An icon that uses a tag declared in the compiled page."""
+
+        tag = "ToastTestIcon"
+
+        def add_custom_code(self) -> list[str]:
+            """Provide the implementation of the icon tag.
+
+            Returns:
+                The custom JavaScript definition to include in the page.
+            """
+            return [definition]
+
+    trigger = rx.el.button(
+        "Save",
+        on_click=toast.success("Saved", icon=ToastTestIcon.create()),
+    )
+
+    module_code: dict[str, None] = {}
+    DefaultCollectorPlugin._collect_component_custom_code(module_code, trigger)
+
+    assert module_code == trigger._get_all_custom_code() == {definition: None}
 
 
 @pytest.mark.parametrize("alias", [None, "AppToaster"])

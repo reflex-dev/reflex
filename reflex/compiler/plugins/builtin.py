@@ -377,14 +377,14 @@ class DefaultCollectorPlugin(Plugin):
         module_code: dict[str, None],
         component: Component,
     ) -> None:
-        """Collect custom code contributed directly by one component.
+        """Collect custom code from a component and its event arguments.
 
-        The compiler walker visits every structural child and every component
-        in prop subtrees, firing ``leave_component`` on each — so this helper
-        only handles the current node and does not recurse.
+        The compiler walker visits children and prop subtrees separately.
         """
         if (custom_code := component._get_custom_code()) is not None:
             module_code[custom_code] = None
+
+        component._collect_event_custom_code(module_code)
 
         for clz in component._iter_parent_classes_with_method("add_custom_code"):
             for item in clz.add_custom_code(component):
