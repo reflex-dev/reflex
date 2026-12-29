@@ -43,15 +43,11 @@ artifacts = ["/src/**/*.pyi"]
 
 [tool.hatch.build.hooks.reflex-pyi]
 dependencies = [
-    "email-validator",
-    "httpx2 >=2.15.1,<3.0",
-    "pyyaml",
     "reflex-base",
     "reflex-components-code",
     "reflex-components-core",
     "reflex-components-dataeditor",
     "reflex-components-gridjs",
-    "reflex-components-internal",
     "reflex-components-lucide",
     "reflex-components-markdown",
     "reflex-components-moment",
@@ -60,13 +56,10 @@ dependencies = [
     "reflex-components-react-player",
     "reflex-components-recharts",
     "reflex-components-sonner",
-    "reflex-docgen",
     "reflex-hosting-cli",
-    "reflex-integrations-docs",
-    "reflex",
-    "ruff-format",
     "ruff",
 ]
+require-runtime-dependencies = true
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning", "hatch-reflex-pyi"]

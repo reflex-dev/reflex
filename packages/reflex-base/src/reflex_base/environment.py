@@ -827,6 +827,14 @@ class EnvironmentVariables:
     # Whether to use npm over bun to install and run the frontend.
     REFLEX_USE_NPM: EnvVar[bool] = env_var(False)
 
+    # Opt in to local reuse of deterministic production frontend builds.
+    # External/time-dependent build inputs require a forced fresh build.
+    REFLEX_FRONTEND_BUILD_CACHE: EnvVar[bool] = env_var(False)
+
+    # Comma-separated environment variables the frontend build cache does not
+    # count as build inputs, on top of its built-in list of session variables.
+    REFLEX_FRONTEND_BUILD_CACHE_IGNORE_ENV: EnvVar[str | None] = env_var(None)
+
     # The npm registry to use.
     NPM_CONFIG_REGISTRY: EnvVar[str | None] = env_var(None)
 

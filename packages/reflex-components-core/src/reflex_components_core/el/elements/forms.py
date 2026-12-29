@@ -695,7 +695,7 @@ class BaseInput(VoidBaseHTML):
         doc="The initial value (for checkboxes and radio buttons)"
     )
 
-    default_value: Var[str | int | float] = field(
+    default_value: Var[str | int | float | None] = field(
         doc="The initial value for a text field"
     )
 
