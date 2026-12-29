@@ -28,6 +28,10 @@ def TestEventAction():
         def on_click2(self):
             self.order.append("on_click2")
 
+        @rx.event
+        def on_touch(self, name: str, info: rx.event.TouchEventInfo):
+            self.order.append(f"{name}:{info['touches']}:{info['changed_touches']}")
+
         def on_click_throttle(self):
             self.order.append("on_click_throttle")
 
@@ -65,6 +69,14 @@ def TestEventAction():
                 id="token",
             ),
             rx.button("No events", id="btn-no-events"),
+            rx.box(
+                "Touch",
+                on_touch_start=lambda info: EventActionState.on_touch("start", info),
+                on_touch_move=lambda info: EventActionState.on_touch("move", info),
+                on_touch_end=lambda info: EventActionState.on_touch("end", info),
+                on_touch_cancel=lambda info: EventActionState.on_touch("cancel", info),
+                id="touch-pad",
+            ),
             rx.button(
                 "Stop Prop Only",
                 id="btn-stop-prop-only",
@@ -334,3 +346,41 @@ def test_event_actions_dialog_form_in_form(
     submit_button.press("Escape")
     event_page.locator("#btn-no-events").click()
     poll_assert_event_order(event_page, ["on_submit", "on_click:outer"])
+
+
+@pytest.mark.usefixtures("token")
+def test_touch_events(event_page: Page):
+    """Each touch trigger sends the fingers on the screen and the ones that changed.
+
+    Args:
+        event_page: Playwright page.
+    """
+    event_page.locator("#touch-pad").evaluate(
+        """(target) => {
+            const at = (identifier, clientX, clientY) =>
+                new Touch({identifier, target, clientX, clientY});
+            const fire = (type, touches, changedTouches) =>
+                target.dispatchEvent(
+                    new TouchEvent(type, {bubbles: true, touches, changedTouches}),
+                );
+            const first = at(0, 10, 20);
+            const second = at(1, 30, 40);
+            const moved = at(1, 35, 45);
+            fire("touchstart", [first, second], [second]);
+            fire("touchmove", [first, moved], [moved]);
+            fire("touchend", [first], [moved]);
+            fire("touchcancel", [], [first]);
+        }"""
+    )
+    first = {"identifier": 0, "client_x": 10, "client_y": 20}
+    second = {"identifier": 1, "client_x": 30, "client_y": 40}
+    moved = {"identifier": 1, "client_x": 35, "client_y": 45}
+    poll_assert_event_order(
+        event_page,
+        [
+            f"start:{[first, second]}:{[second]}",
+            f"move:{[first, moved]}:{[moved]}",
+            f"end:{[first]}:{[moved]}",
+            f"cancel:{[]}:{[first]}",
+        ],
+    )

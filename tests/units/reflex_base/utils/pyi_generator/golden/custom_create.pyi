@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from reflex_base.components.component import Component
-from reflex_base.event import EventType, PointerEventInfo
+from reflex_base.event import EventType, PointerEventInfo, TouchEventInfo
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Breakpoints
 
@@ -44,6 +44,10 @@ class CustomCreateComponent(Component):
         on_mouse_up: EventType[()] | None = None,
         on_scroll: EventType[()] | None = None,
         on_scroll_end: EventType[()] | None = None,
+        on_touch_cancel: EventType[()] | EventType[TouchEventInfo] | None = None,
+        on_touch_end: EventType[()] | EventType[TouchEventInfo] | None = None,
+        on_touch_move: EventType[()] | EventType[TouchEventInfo] | None = None,
+        on_touch_start: EventType[()] | EventType[TouchEventInfo] | None = None,
         on_unmount: EventType[()] | None = None,
         **props,
     ) -> CustomCreateComponent:
@@ -74,6 +78,10 @@ class CustomCreateComponent(Component):
             on_mouse_up: Fired when the user releases a mouse button on an element.
             on_scroll: Fired when the user scrolls the element.
             on_scroll_end: Fired when scrolling ends on the element.
+            on_touch_start: Fired when the user puts a finger on the element.
+            on_touch_move: Fired when a finger that started on the element moves.
+            on_touch_end: Fired when a finger that started on the element is lifted.
+            on_touch_cancel: Fired when the browser interrupts a touch that started on the element, for example to scroll the page.
             on_mount: Fired when the component is mounted to the page.
             on_unmount: Fired when the component is removed from the page. Only called during navigation, not on page refresh.
             **props: Additional properties.

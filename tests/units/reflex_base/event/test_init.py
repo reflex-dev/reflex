@@ -11,7 +11,9 @@ from reflex_base.event import (
     EventHandler,
     EventSpec,
     JavascriptPointerEvent,
+    JavascriptTouchEvent,
     LambdaEventCallback,
+    TouchEventInfo,
     _BrowserCallSpec,
     blur_focus,
     call_event_fn,
@@ -24,6 +26,7 @@ from reflex_base.event import (
     pointer_event_spec,
     set_focus,
     set_value,
+    touch_event_spec,
 )
 from reflex_base.utils import format
 from reflex_base.utils.exceptions import EventFnArgMismatchError, EventHandlerValueError
@@ -437,6 +440,19 @@ def test_a_handler_bound_by_keyword_gets_the_trigger_argument_by_name() -> None:
         ("result", '"r"'),
         ("prefix", "_value"),
     ]
+
+
+def test_touch_event_spec_copies_the_touch_lists() -> None:
+    """A TouchList is not JSON, so both lists are copied to arrays of plain points."""
+    (info,) = touch_event_spec(Var("_e").to(ObjectVar, JavascriptTouchEvent))
+    point = (
+        "(t) => ({identifier: t.identifier, client_x: t.clientX, client_y: t.clientY})"
+    )
+    assert str(info) == (
+        f'({{ ["touches"] : Array.from(_e.touches, {point}), '
+        f'["changed_touches"] : Array.from(_e.changedTouches, {point}) }})'
+    )
+    assert info._var_type is TouchEventInfo
 
 
 def test_pointer_event_spec_passes_the_click_count() -> None:

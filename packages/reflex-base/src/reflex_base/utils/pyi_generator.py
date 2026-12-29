@@ -118,6 +118,7 @@ DEFAULT_IMPORTS = {
         "FORM_SUBMIT_MAPPING",
         "KeyInputInfo",
         "PointerEventInfo",
+        "TouchEventInfo",
     ],
     "reflex_base.style": ["Style"],
     "reflex_base.vars.base": ["Var"],

@@ -614,6 +614,61 @@ def test_on_key_down_reports_key(demo):
 
 The on_key_up event handler is called when the user releases a key. It receives the same arguments as `on_key_down`.
 
+## Touch Events
+
+`on_touch_start`, `on_touch_move`, `on_touch_end` and `on_touch_cancel` are called as the user touches an element on a touch screen. `on_touch_cancel` is called instead of `on_touch_end` when the browser takes the touch over, for example to scroll the page.
+
+The handler receives an `rx.event.TouchEventInfo` with two lists of touch points, each with an `identifier`, `client_x` and `client_y`:
+
+- `touches`: every finger on the screen. It is empty once the last finger is lifted.
+- `changed_touches`: the fingers that caused this event. Read the position of a lifted finger from here.
+
+```python demo exec
+class TouchState(rx.State):
+    start_x: float = 0
+    message: str = "Swipe here on a touch screen"
+
+    @rx.event
+    def handle_start(self, info: rx.event.TouchEventInfo):
+        self.start_x = info["changed_touches"][0]["client_x"]
+
+    @rx.event
+    def handle_end(self, info: rx.event.TouchEventInfo):
+        distance = info["changed_touches"][0]["client_x"] - self.start_x
+        self.message = "Swiped right" if distance > 0 else "Swiped left"
+
+
+def touch_example():
+    return rx.box(
+        TouchState.message,
+        on_touch_start=TouchState.handle_start,
+        on_touch_end=TouchState.handle_end,
+        touch_action="pan-y",
+        padding="2em",
+        border="1px solid var(--gray-6)",
+    )
+```
+
+```python test
+def test_touch_reports_swipe_direction(demo):
+    pad = demo.get_by_text("Swipe here on a touch screen")
+    pad.evaluate(
+        """(target) => {
+            const fire = (type, clientX) => target.dispatchEvent(
+                new TouchEvent(type, {
+                    bubbles: true,
+                    changedTouches: [new Touch({identifier: 0, target, clientX})],
+                }),
+            );
+            fire("touchstart", 10);
+            fire("touchend", 90);
+        }"""
+    )
+    expect(demo.get_by_text("Swiped right")).to_be_visible()
+```
+
+`prevent_default` does not stop the page from scrolling during `on_touch_start` or `on_touch_move`, because React listens to both passively. Set the `touch_action` style instead, as above. `on_touch_move` fires many times per second, so [throttle](/docs/events/event-actions/#throttling-and-debounce) a handler that runs on the backend.
+
 ## Global Keyboard Events
 
 `on_key_down` on an element only fires while that element has focus. To listen for keyboard events anywhere on the page — for example, to implement global hotkeys — attach `on_key_down` to the `rx.window_event_listener` component, which listens on the browser window and renders no visible output.
