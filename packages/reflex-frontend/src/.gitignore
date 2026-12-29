@@ -37,3 +37,6 @@ yarn-error.log*
 
 # DS_Store
 .DS_Store
+
+# reflex frontend build cache
+/reflex.build-cache
