@@ -85,8 +85,10 @@ export function registerApp(values) {
 // Kept here so a re-executed generated module still reaches the mounted
 // provider.
 export const eventLoop = {
+  /** @returns {import("$/utils/event_results").ResultStream | undefined} The result stream once mounted. */
   addEvents: (events, _args, _event_actions) => {
     console.warn("addEvents called before EventLoopProvider mounted", events);
+    return undefined;
   },
   connectErrors: [],
   // The substate -> reducer dispatch registry, for frontend-only updates.

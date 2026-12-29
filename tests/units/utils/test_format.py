@@ -786,6 +786,10 @@ def test_format_state(input, output):
     ("input", "output"),
     [
         ("input1", "ref_input1"),
+        ("search", "ref_search"),
+        ("my-input", "ref_my_input"),
+        ("a b..c", "ref_a_b_c"),
+        ("naïve-x", "ref_naïve_x"),
         ("input 1", "ref_input_1"),
         ("input-1", "ref_input_1"),
         ("input_1", "ref_input_1"),
