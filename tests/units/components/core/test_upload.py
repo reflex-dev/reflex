@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from reflex_base import constants
+from reflex_base.components.component import Component
 from reflex_base.event import (
     Event,
     EventChain,
@@ -1128,6 +1129,13 @@ def test_styled_upload_create():
     )
     assert isinstance(styled_up_comp_4, StyledUpload)
     assert styled_up_comp_4.is_used
+
+
+def test_upload_class_name_var():
+    """A Var is added to the default class name."""
+    component = Upload.create(class_name=Var(_js_expr="cls", _var_type=str))
+    zone = cast(Component, component.children[0])
+    assert str(zone.class_name) == '["rx-Upload", cls].join(" ")'
 
 
 def test_upload_namespace():

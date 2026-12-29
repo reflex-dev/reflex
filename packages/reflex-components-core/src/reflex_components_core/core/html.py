@@ -69,7 +69,7 @@ class Html(Div):
 
         # Apply the default classname
         given_class_name = props.pop("class_name", [])
-        if isinstance(given_class_name, str):
+        if isinstance(given_class_name, (str, Var)):
             given_class_name = [given_class_name]
         props["class_name"] = ["rx-Html", *given_class_name]
 
