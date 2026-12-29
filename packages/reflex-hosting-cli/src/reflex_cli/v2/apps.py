@@ -166,28 +166,7 @@ def app_history(
             token=token, interactive=interactive
         )
 
-        if not app_id:
-            config = hosting.read_config()
-            if config:
-                app_id = config.appid
-                if not isinstance(app_id, (str, type(None))):
-                    logger.error(
-                        "app_id must be a string or None. Please check your config file."
-                    )
-                    raise click.exceptions.Exit(1)
-
-        if app_name is not None and app_id is None:
-            result = hosting.search_app(
-                app_name=app_name,
-                project_id=None,
-                client=authenticated_client,
-                interactive=interactive,
-            )
-            app_id = str(result.id) if result else None
-
-        if not app_id:
-            logger.error("No valid app_id or app_name provided.")
-            raise click.exceptions.Exit(1)
+        app_id = _resolve_app_id(app_id, app_name, authenticated_client, interactive)
 
         history = [
             {
@@ -472,28 +451,7 @@ def stop_app(
             token=token, interactive=interactive
         )
 
-        if not app_id:
-            config = hosting.read_config()
-            if config:
-                app_id = config.appid
-                if not isinstance(app_id, (str, type(None))):
-                    logger.error(
-                        "app_id must be a string or None. Please check your config file."
-                    )
-                    raise click.exceptions.Exit(1)
-
-        if app_name is not None and app_id is None:
-            app_result = hosting.search_app(
-                app_name=app_name,
-                project_id=None,
-                client=authenticated_client,
-                interactive=interactive,
-            )
-            app_id = str(app_result.id) if app_result else None
-
-        if not app_id:
-            logger.error("No valid app_id or app_name provided.")
-            raise click.exceptions.Exit(1)
+        app_id = _resolve_app_id(app_id, app_name, authenticated_client, interactive)
 
         authenticated_client.api.apps.stop(app_id)
         message = "app stopped"
@@ -532,28 +490,7 @@ def start_app(
             token=token, interactive=interactive
         )
 
-        if not app_id:
-            config = hosting.read_config()
-            if config:
-                app_id = config.appid
-                if not isinstance(app_id, (str, type(None))):
-                    logger.error(
-                        "app_id must be a string or None. Please check your config file."
-                    )
-                    raise click.exceptions.Exit(1)
-
-        if app_name is not None and app_id is None:
-            app_result = hosting.search_app(
-                app_name=app_name,
-                project_id=None,
-                client=authenticated_client,
-                interactive=interactive,
-            )
-            app_id = str(app_result.id) if app_result else None
-
-        if not app_id:
-            logger.error("No valid app_id or app_name provided.")
-            raise click.exceptions.Exit(1)
+        app_id = _resolve_app_id(app_id, app_name, authenticated_client, interactive)
 
         authenticated_client.api.apps.start(app_id)
         message = "app started"
@@ -594,18 +531,8 @@ def delete_app(
             token=token, interactive=interactive
         )
 
-        if not app_id:
-            config = hosting.read_config()
-            if config:
-                app_id = config.appid
-                if not isinstance(app_id, (str, type(None))):
-                    logger.error(
-                        "app_id must be a string or None. Please check your config file."
-                    )
-                    raise click.exceptions.Exit(1)
-
         app_name_from_search = None
-        if app_name is not None and app_id is None:
+        if not app_id and app_name is not None:
             app_result = hosting.search_app(
                 app_name=app_name,
                 project_id=None,
@@ -615,10 +542,12 @@ def delete_app(
             if not app_result:
                 logger.warning(f"App '{app_name}' not found.")
                 raise click.exceptions.Exit(1)
-            app_id = str(app_result.id) if app_result else None
+            app_id = str(app_result.id)
             app_name_from_search = app_result.name
+        else:
+            app_id = _resolve_app_id(app_id, None, authenticated_client, interactive)
 
-        if app_name_from_search is None and app_id:
+        if app_name_from_search is None:
             try:
                 app_name_from_search = authenticated_client.api.apps.get(app_id).name
             except NotFoundError as err:
@@ -627,10 +556,6 @@ def delete_app(
                 if as_json:
                     print_json({"app_id": app_id, "deleted": False, "message": message})
                 raise click.exceptions.Exit(1) from err
-
-        if not app_id:
-            logger.error("No valid app_id or app_name provided.")
-            raise click.exceptions.Exit(1)
 
         if interactive:
             app_name_display = "Unknown"
@@ -719,28 +644,7 @@ def app_logs(
             token=token, interactive=interactive
         )
 
-        if not app_id:
-            config = hosting.read_config()
-            if config:
-                app_id = config.appid
-                if not isinstance(app_id, (str, type(None))):
-                    logger.error(
-                        "app_id must be a string or None. Please check your config file."
-                    )
-                    raise click.exceptions.Exit(1)
-
-        if app_name is not None and app_id is None:
-            app_result = hosting.search_app(
-                app_name=app_name,
-                project_id=None,
-                client=authenticated_client,
-                interactive=interactive,
-            )
-            app_id = str(app_result.id) if app_result else None
-
-        if not app_id:
-            logger.error("No valid app_id or app_name provided.")
-            raise click.exceptions.Exit(1)
+        app_id = _resolve_app_id(app_id, app_name, authenticated_client, interactive)
 
         since: datetime.datetime | None = None
         until: datetime.datetime | None = None
@@ -924,16 +828,6 @@ def scale_app(
                 token=token, interactive=interactive
             )
 
-            if not app_id:
-                config = hosting.read_config()
-                if config:
-                    app_id = config.appid
-                    if not isinstance(app_id, (str, type(None))):
-                        logger.error(
-                            "app_id must be a string or None. Please check your config file."
-                        )
-                        raise click.exceptions.Exit(1)
-
             cli_args = hosting.ScaleAppCliArgs.create(
                 regions=list(regions), vm_type=vmtype, scale_type=scale_type
             )
@@ -956,19 +850,9 @@ def scale_app(
                 config
             ).set_type_from_cli_args(cli_args)
 
-            # If app_name is provided, find the app_id
-            if app_name is not None and app_id is None:
-                app_result = hosting.search_app(
-                    app_name=app_name,
-                    project_id=None,
-                    client=authenticated_client,
-                    interactive=interactive,
-                )
-                app_id = str(app_result.id) if app_result else None
-
-            if not app_id:
-                logger.error("No valid app_id or app_name provided.")
-                raise click.exceptions.Exit(1)
+            app_id = _resolve_app_id(
+                app_id, app_name, authenticated_client, interactive
+            )
 
             hosting.scale_app(
                 app_id=app_id, scale_params=scale_params, client=authenticated_client
