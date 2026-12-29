@@ -1496,9 +1496,8 @@ function captureFrame(s, comment) {
   // A recording an earlier version kept has no picture of the page.
   if (!comment.frame?.page && comment.el)
     picturePage(s, comment, comment.el.getBoundingClientRect());
-  const page = comment.frame?.page;
   const { pausedMs } = s;
-  const { text } = comment;
+  const { text, offset } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
   comment.capturedText = text;
@@ -1513,9 +1512,11 @@ function captureFrame(s, comment) {
         : null;
     const image = canvas && (await encodeFrame(canvas));
     // The user moved the box meanwhile, and the next capture shows where to.
-    if (comment.frame?.page !== page) return;
-    if (image) comment.frame = frameOf(comment.id, image, timeMs, text, page);
-    else await paintNote(comment, text);
+    if (comment.offset !== offset) return;
+    if (image) {
+      const page = comment.frame?.page;
+      comment.frame = frameOf(comment.id, image, timeMs, text, page);
+    } else await paintNote(comment, text);
     void save(s);
   });
 }
@@ -1539,9 +1540,10 @@ function picturePage(s, comment, rect) {
     preview.addEventListener(
       "loadeddata",
       () => {
-        if (!s.capture || comment.frame || comment.url !== location.href)
+        if (!s.capture || comment.frame?.page || comment.url !== location.href)
           return;
-        picturePage(s, comment, rect);
+        // The user may have moved the box, or scrolled the page, since.
+        picturePage(s, comment, comment.el?.getBoundingClientRect() ?? rect);
         void save(s);
       },
       { once: true },

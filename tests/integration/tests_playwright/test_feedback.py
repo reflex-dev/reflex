@@ -1716,7 +1716,7 @@ def test_move_while_encoding_frame(
 
 
 def test_reload_after_first_frame(feedback_app: AppHarness, capture_page: Page):
-    """A comment made before the shared tab's first frame gets one from it.
+    """A comment made and moved before the shared tab's first frame gets one from it.
 
     Args:
         feedback_app: The running app.
@@ -1731,6 +1731,8 @@ def test_reload_after_first_frame(feedback_app: AppHarness, capture_page: Page):
     page.get_by_role("button", name="Feedback", exact=True).click()
     page.get_by_role("button", name="Add comment").click()
     _draw_comment(page, 1, 100, 300).fill("Early note")
+    page.keyboard.press("Enter")
+    moved = _move_comment(page, 1, 500, 450)
     _wait_for_notes(page, [["Early note", None]])
     page.evaluate("window.showTab()")
     _wait_for_notes(page, [["Early note", ""]])
@@ -1740,6 +1742,51 @@ def test_reload_after_first_frame(feedback_app: AppHarness, capture_page: Page):
         page, feedback_app.app_module.received, "Send"
     )
     assert comment["text"] == comment["frame"]["text"] == "Early note"
+    assert _painted(images["comment-1.webp"], *moved) == PAINTED
+
+
+def test_edit_earlier_version_before_first_frame(
+    feedback_app: AppHarness, capture_page: Page
+):
+    """The first frame replaces an earlier version's frame of an edited note.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    _draw_comment(page, 1, 100, 300).fill("First thought")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["First thought", "First thought"]])
+    _wait_for_saved(page, chunks=1)
+    resume = page.get_by_role("button", name="Continue recording")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(resume).to_be_visible()
+    # The paused recording writes nothing that would undo this.
+    page.evaluate(AS_EARLIER_VERSION)
+    page.reload()
+    expect(resume).to_be_visible()
+
+    page.evaluate(HOLD_ENCODING)
+    page.evaluate(HOLD_STREAM)
+    page.evaluate("window.hideTab()")
+    resume.click()
+    page.get_by_role("button", name="Edit comment 1").click()
+    page.get_by_role("textbox", name="Comment 1").fill("Second thought")
+    page.keyboard.press("Enter")
+    _wait_for_notes(page, [["Second thought", "First thought"]])
+    page.evaluate("window.showTab()")
+    _wait_for_notes(page, [["Second thought", ""]])
+
+    (comment,), images = _send_after_reload(
+        page, feedback_app.app_module.received, "Send"
+    )
+    assert comment["text"] == comment["frame"]["text"] == "Second thought"
     assert _painted(images["comment-1.webp"], 100, 300) == PAINTED
 
 

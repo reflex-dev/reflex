@@ -148,7 +148,7 @@ class FeedbackFrame(_Record):
     """The recording's frame when the user finished writing a comment.
 
     When a navigation, a reload or a pause followed too soon for that, it is
-    from when they drew the box, with the note painted on it.
+    from when they drew or last moved the box, with the note painted on it.
     """
 
     time_ms: int
