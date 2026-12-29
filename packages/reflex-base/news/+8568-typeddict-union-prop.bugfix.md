@@ -1,0 +1,1 @@
+A prop annotated with a union that holds a `TypedDict` now reports the usual invalid-var error when the Var's type does not satisfy the union, instead of raising `TypeError: TypedDict does not support instance and class checks`.
