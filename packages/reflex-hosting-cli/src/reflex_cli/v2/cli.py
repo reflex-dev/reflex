@@ -636,6 +636,7 @@ def deploy(
     gcp_connection: str | None = None,
     full_deploy: bool | None = None,
     strategy: str | None = None,
+    app_name_from_option: bool = False,
     **kwargs,
 ):
     """Deploy the app to the Reflex hosting service.
@@ -677,6 +678,10 @@ def deploy(
             current hosting mode unchanged.
         strategy: The rollout strategy for this deployment ("immediate",
             "rolling", "bluegreen" or "canary").
+        app_name_from_option: Whether the user named the app with --app-name.
+            Such a name selects the app over the name and appid in the config
+            file; any other ``app_name`` is only the default for a config file
+            that names no app.
         **kwargs: Additional keyword arguments.
 
     Raises:
@@ -717,7 +722,7 @@ def deploy(
             project_name = config.get("projectname", None)
         if not provider:
             provider = config.get("provider", None)
-        if not app_id:
+        if not app_id and not app_name_from_option:
             app_id = config.get("appid", None)
             if not isinstance(app_id, (str, type(None))):
                 logger.error(
@@ -734,7 +739,8 @@ def deploy(
             gcp_connection = config.get("gcp_connection", None)
         if full_deploy is None:
             full_deploy = config.get("full_deploy", None)
-        app_name = config.get("name", app_name)
+        if not app_name_from_option:
+            app_name = config.get("name") or app_name
         if not isinstance(app_name, (str, type(None))):
             logger.error(
                 "app_name must be a string or None. Please check your config file."

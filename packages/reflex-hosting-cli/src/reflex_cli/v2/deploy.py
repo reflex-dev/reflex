@@ -175,6 +175,7 @@ def deploy(
 
     hosting_cli.deploy(
         app_name=app_name or prep.app_name,
+        app_name_from_option=bool(app_name),
         app_id=app_id,
         export_fn=(
             lambda zip_dest_dir, api_url, deploy_url, frontend, backend, upload_db, zipping: (

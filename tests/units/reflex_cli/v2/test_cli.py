@@ -1173,6 +1173,81 @@ def test_deploy_forwards_vmtype_to_create_deployment(
     assert recorder.create_deployment.call_args.kwargs["vm_type"] == "c2m2"
 
 
+@pytest.mark.parametrize(
+    ("config", "from_option", "searched"),
+    [
+        ({"vmtype": "c1m1"}, False, "fake-app"),
+        ({"name": "config-app"}, False, "config-app"),
+        ({"name": "config-app"}, True, "fake-app"),
+        ({"name": "config-app", "appid": "config-app-id"}, True, "fake-app"),
+        ({"appid": "config-app-id"}, True, "fake-app"),
+    ],
+)
+def test_deploy_resolves_app_name_against_config(
+    mocker: MockerFixture,
+    mock_export_fn: Callable[[str, str, str, bool, bool, bool, bool], None],
+    config: dict[str, Any],
+    from_option: bool,
+    searched: str,
+):
+    """--app-name beats the config file, which beats the framework's app name.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        mock_export_fn: The mocked build exporter.
+        config: The fields the config file sets.
+        from_option: Whether the app name was given with --app-name.
+        searched: The name the app must be looked up by.
+    """
+    from reflex_cli.core.config import Config
+
+    recorder, client = _deploy_call_recorder(mocker)
+    search_app = mocker.patch(
+        "reflex_cli.utils.hosting.search_app", return_value=app_summary(searched)
+    )
+    mocker.patch("reflex_cli.utils.hosting.read_config", return_value=Config(**config))
+
+    cli.deploy(
+        app_name="fake-app",
+        app_name_from_option=from_option,
+        export_fn=mock_export_fn,
+        interactive=False,
+    )
+
+    search_app.assert_called_once()
+    assert search_app.call_args.kwargs["app_name"] == searched
+    client.api.apps.get.assert_not_called()
+    recorder.create_deployment.assert_called_once()
+    assert recorder.create_deployment.call_args.args == (_APP_ID,)
+
+
+def test_deploy_uses_config_appid_without_app_name_option(
+    mocker: MockerFixture,
+    mock_export_fn: Callable[[str, str, str, bool, bool, bool, bool], None],
+):
+    """The configured appid still selects the app when --app-name is not given.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        mock_export_fn: The mocked build exporter.
+    """
+    from reflex_cli.core.config import Config
+
+    recorder, client = _deploy_call_recorder(mocker)
+    search_app = mocker.patch("reflex_cli.utils.hosting.search_app")
+    client.api.apps.get.return_value = app("config-app")
+    mocker.patch(
+        "reflex_cli.utils.hosting.read_config",
+        return_value=Config(name="config-app", appid="config-app-id"),
+    )
+
+    cli.deploy(app_name="fake-app", export_fn=mock_export_fn, interactive=False)
+
+    search_app.assert_not_called()
+    client.api.apps.get.assert_called_once_with("config-app-id")
+    recorder.create_deployment.assert_called_once()
+
+
 def _scaling_deploy_recorder(
     mocker: MockerFixture,
 ) -> tuple[MagicMock, FakeClient]:

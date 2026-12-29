@@ -1,0 +1,1 @@
+`reflex deploy --app-name` now deploys to the app it names when `cloud.yml` or `pyproject.toml` sets a `name` or an `appid`, instead of the configured app. A config file that names no app no longer stops the deploy with "Please provide a valid app name or ID".
