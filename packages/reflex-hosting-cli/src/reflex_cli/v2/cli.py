@@ -614,7 +614,7 @@ def deploy(
     | Callable[[str, str, str, bool, bool, bool], None],
     app_name: str | None = None,
     description: str | None = None,
-    regions: list[str] | None = None,
+    regions: list[str] | dict[str, int] | None = None,
     project: str | None = None,
     envs: list[str] | None = None,
     vmtype: str | None = None,
@@ -644,7 +644,8 @@ def deploy(
         app_name: The name of the app.
         export_fn: The function from the Reflex main framework to export the app.
         description: The app's description.
-        regions: The regions to deploy to.
+        regions: The regions to deploy to: names, for one machine in each, or
+            the number of machines by region name, as in the config file.
         project: The project to deploy to.
         envs: The environment variables to set.
         vmtype: The VM type to allocate.
@@ -962,7 +963,9 @@ def deploy(
         # deployment argument the server rejects would otherwise take the app
         # down for a deploy that never gets submitted. The provider switch above
         # is destructive too, but it has a restore; this does not.
-        deploy_regions = dict.fromkeys(regions, 1) if regions else None
+        if isinstance(regions, list):
+            regions = dict.fromkeys(regions, 1)
+        deploy_regions = regions or None
         try:
             authenticated_client.api.deployments.check(
                 app.id,
