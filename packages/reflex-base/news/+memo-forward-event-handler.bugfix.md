@@ -1,0 +1,1 @@
+An `@rx.memo` component now hands a bare `rx.EventHandler` parameter bound whole to an event trigger (`on_click=on_click`) to that trigger directly, so the caller's event chain runs synchronously in the browser and event actions at the call site, such as `rx.stop_propagation`, apply to the DOM event.
