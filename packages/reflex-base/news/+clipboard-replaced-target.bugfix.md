@@ -1,0 +1,1 @@
+`rx.clipboard` keeps receiving paste events when one of its `targets` is replaced by another element with the same ID, and listens on each target as soon as it is on the page instead of waiting for all of them.
