@@ -1212,9 +1212,10 @@ class BaseStateEventProcessor(EventProcessor):
     ) -> AsyncIterator[None]:
         """Have the events waiting for a client's hydrate ask again if it fails before resuming them.
 
-        A hydrate whose state fails to load, as in a Redis outage, resumes none
-        of them, and the client sends no other unless asked: its later events
-        would join them without asking, and wait until the client reconnects.
+        A hydrate whose state fails to load, as in a Redis outage, or that is
+        cancelled first resumes none of them, and the client sends no other
+        unless asked: its later events would join them without asking, and wait
+        until the client reconnects.
 
         Args:
             token: The client token of the hydrate.
@@ -1225,7 +1226,7 @@ class BaseStateEventProcessor(EventProcessor):
         """
         try:
             yield
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             # Resuming them pops the entry, and a later request makes a new one.
             if self._awaiting_hydrate.get(token) is waiting:
                 self._resume_awaiting_hydrate(token, ask_again=True)

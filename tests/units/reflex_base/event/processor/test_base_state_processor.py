@@ -2566,6 +2566,10 @@ async def test_superseding_during_hydrate_request_retries_for_next_event(
 @pytest.mark.parametrize(
     "processor_state_manager", ["in_process", "redis"], indirect=True
 )
+@pytest.mark.parametrize(
+    "cancelled",
+    [pytest.param(False, id="load_fails"), pytest.param(True, id="cancelled")],
+)
 async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_again(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -2573,11 +2577,13 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
     emitted_events: list[tuple[str, tuple[Event, ...]]],
     token: str,
     monkeypatch: pytest.MonkeyPatch,
+    cancelled: bool,
 ):
     """Client events waiting for a hydrate whose state failed to load ask the client for its hydrate again.
 
     The failed hydrate resumes none of them, and the client sends no other
     unless asked: its later events would wait with them until it reconnects.
+    The same holds for a hydrate cancelled while it loads the state.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -2586,6 +2592,7 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
         emitted_events: List to capture emitted events.
         token: The client token.
         monkeypatch: The pytest monkeypatch fixture.
+        cancelled: Whether the first hydrate is cancelled instead of failing.
     """
 
     class FailedHydrateState(State):
@@ -2606,6 +2613,7 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
     load_error = ConnectionError("Redis is unavailable")
     modify_state_with_links = processor_state_manager.modify_state_with_links
     hydrate_loads = 0
+    first_hydrate_loading = asyncio.Event()
 
     @contextlib.asynccontextmanager
     async def fail_the_first_hydrate_load(state_token: BaseStateToken, **context: Any):
@@ -2614,6 +2622,9 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
         if loading is not None and loading.name == hydrate.name:
             hydrate_loads += 1
             if hydrate_loads == 1:
+                first_hydrate_loading.set()
+                if cancelled:
+                    await asyncio.Event().wait()
                 raise load_error
         async with modify_state_with_links(state_token, **context) as root:
             yield root
@@ -2636,7 +2647,10 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
         await asyncio.wait_for(held.wait(), timeout=5)
         held.clear()
         failed = await processor.enqueue(token, hydrate, _from_client=True)
-        with pytest.raises(ConnectionError):
+        await asyncio.wait_for(first_hydrate_loading.wait(), timeout=5)
+        if cancelled:
+            failed.cancel()
+        with pytest.raises(asyncio.CancelledError if cancelled else ConnectionError):
             await asyncio.wait_for(failed, timeout=5)
         await asyncio.wait_for(held.wait(), timeout=5)
         assert emitted_events == [request, request]
@@ -2648,7 +2662,7 @@ async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_aga
         await processor.enqueue(token, hydrate, _from_client=True)
         await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
 
-    assert handled == [load_error]
+    assert handled == ([] if cancelled else [load_error])
     assert emitted_events == [request, request]
     assert not real_base_state_processor._awaiting_hydrate
     async with _read_back(real_base_state_processor, token) as root:
