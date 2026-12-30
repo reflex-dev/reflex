@@ -4,14 +4,32 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
 from redis.asyncio.retry import Retry
-from redis.exceptions import AuthenticationError, AuthorizationError
+from redis.exceptions import AuthenticationError, AuthorizationError, ReadOnlyError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.retry import Retry as RetrySync
 
 T = TypeVar("T")
 
+# What a server that restarts or fails over answers for a few seconds: refused
+# connections, LOADING (a ConnectionError), timeouts and READONLY.
+TRANSIENT_ERRORS = (RedisConnectionError, RedisTimeoutError, ReadOnlyError)
+
 # ConnectionError subclasses no retry can fix: a wrong password, a missing
 # AUTH or a failed OCSP certificate check.
 _NOT_RETRIED = (AuthenticationError, AuthorizationError)
+
+
+def is_transient(error: BaseException) -> bool:
+    """Whether a redis error is one the retry policies retry.
+
+    Args:
+        error: The error.
+
+    Returns:
+        Whether a retry may get past it.
+    """
+    return isinstance(error, TRANSIENT_ERRORS) and not isinstance(error, _NOT_RETRIED)
 
 
 class FailFastRetry(Retry):
