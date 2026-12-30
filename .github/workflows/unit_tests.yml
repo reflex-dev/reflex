@@ -101,9 +101,9 @@ jobs:
         # Set health checks to wait until redis has started
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 50
         ports:
           # Maps port 6379 on service container to the host
           - 6379:6379
@@ -117,10 +117,10 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: reflex_workflow
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 50
         ports:
           - 5432:5432
     steps:
