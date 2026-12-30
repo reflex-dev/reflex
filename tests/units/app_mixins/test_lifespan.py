@@ -142,6 +142,63 @@ async def test_lifespan_shutdown_closes_health_redis(mocker):
 
 
 @pytest.mark.asyncio
+async def test_lifespan_shutdown_closes_shared_redis_after_lifespan_tasks(mocker):
+    """Lifespan shutdown closes the shared redis client once its tasks have stopped."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    closed_when_task_stopped: list[bool] = []
+
+    @contextlib.asynccontextmanager
+    async def lifespan_task():
+        yield
+        closed_when_task_stopped.append(close.await_count > 0)
+
+    mixin = LifespanMixin()
+    mixin.register_lifespan_task(lifespan_task)
+
+    async with mixin._run_lifespan_tasks(Starlette()):
+        close.assert_not_awaited()
+
+    assert closed_when_task_stopped == [False]
+    close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "failing",
+    [
+        pytest.param(
+            "reflex.app_mixins.lifespan.LifespanMixin.state_manager",
+            id="state_manager_close",
+        ),
+        pytest.param(
+            "reflex.utils.prerequisites.close_health_redis", id="health_redis_close"
+        ),
+    ],
+)
+async def test_lifespan_shutdown_closes_shared_redis_when_earlier_cleanup_fails(
+    mocker, failing: str
+):
+    """A cleanup step that raises before it does not keep the shared client open."""
+    close = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    error = RuntimeError("cleanup failed")
+    if failing.endswith(".state_manager"):
+        mocker.patch(
+            failing, mocker.Mock(close=mocker.AsyncMock(side_effect=error)), create=True
+        )
+    else:
+        mocker.patch(failing, new_callable=mocker.AsyncMock, side_effect=error)
+
+    with pytest.raises(RuntimeError, match=r"^cleanup failed$"):
+        async with LifespanMixin()._run_lifespan_tasks(Starlette()):
+            pass
+
+    close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_lifespan_shutdown_closes_health_redis_after_state_manager_error(mocker):
     """A state manager that fails to close still releases the health-check client."""
     close = mocker.patch(
@@ -202,6 +259,43 @@ async def test_lifespan_shutdown_raises_health_redis_error(mocker):
             pass
 
     close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_logs_both_redis_release_errors_after_state_manager_error(
+    mocker, caplog
+):
+    """After a failed flush, both redis clients are released, in order, and their failures are only logged."""
+    health_error = ConnectionError("health redis gone")
+    shared_error = ConnectionError("shared redis gone")
+    close_health = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=health_error,
+    )
+    close_shared = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=shared_error,
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=OSError("disk full"))
+    )
+
+    with pytest.raises(OSError, match=r"^disk full$"):
+        async with mixin._run_lifespan_tasks(Starlette()):
+            pass
+
+    close_health.assert_awaited_once()
+    close_shared.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [
+        (logging.ERROR, "Error closing the health-check redis client", health_error),
+        (logging.ERROR, "Error closing the shared redis client", shared_error),
+    ]
 
 
 async def _run_coroutine_lifespan_task(task) -> list[dict]:
@@ -592,6 +686,102 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
         "failing startup",
         "failing shutdown",
         "first shutdown",
+    ]
+
+
+@pytest.mark.parametrize(
+    "failing",
+    [
+        pytest.param("lifespan_task", id="lifespan_task_exit"),
+        pytest.param("asgi_app", id="asgi_app_shutdown"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_run_lifespan_shutdown_failure_still_cleans_up(mocker, failing: str):
+    """A lifespan failing to stop still flushes the state and releases every client, then its error propagates."""
+    close_health = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    close_shared = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    state_manager = mocker.Mock(close=mocker.AsyncMock())
+    token_manager = mocker.Mock(
+        disconnect_all=mocker.AsyncMock(), close=mocker.AsyncMock()
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = state_manager  # pyright: ignore[reportAttributeAccessIssue]
+    mixin.event_namespace = mocker.Mock(_token_manager=token_manager)  # pyright: ignore[reportAttributeAccessIssue]
+    apps = []
+    if failing == "lifespan_task":
+        expected = "lifespan task failed"
+
+        @contextlib.asynccontextmanager
+        async def lifespan_task():
+            yield
+            raise RuntimeError(expected)
+
+        mixin.register_lifespan_task(lifespan_task)
+    else:
+        app = _raw_lifespan_app([], "failing", fail="shutdown")
+        apps.append((app, None))
+        expected = f"Lifespan shutdown of {app!r} failed: boom"
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with mixin._run_lifespan(Starlette(), apps, _lifespan_scope()):
+            pass
+
+    assert str(exc_info.value) == expected
+    token_manager.disconnect_all.assert_awaited_once()
+    token_manager.close.assert_awaited_once()
+    state_manager.close.assert_awaited_once()
+    close_health.assert_awaited_once()
+    close_shared.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_failure_only_logs_cleanup_errors(mocker, caplog):
+    """After an error ends the lifespan, every cleanup step runs, its failure is only logged, and the error is raised."""
+    flush_error = OSError("disk full")
+    health_error = ConnectionError("health redis gone")
+    shared_error = ConnectionError("shared redis gone")
+    mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=health_error,
+    )
+    mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=shared_error,
+    )
+    token_manager = mocker.Mock(
+        disconnect_all=mocker.AsyncMock(
+            side_effect=ConnectionError("token redis gone")
+        ),
+        close=mocker.AsyncMock(),
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=flush_error)
+    )
+    mixin.event_namespace = mocker.Mock(_token_manager=token_manager)  # pyright: ignore[reportAttributeAccessIssue]
+    error = RuntimeError("lifespan failed")
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with mixin._run_lifespan_tasks(Starlette()):
+            raise error
+
+    assert exc_info.value is error
+    token_manager.close.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [
+        (logging.ERROR, "Error during lifespan cleanup: token redis gone", None),
+        (logging.ERROR, "Error flushing the state manager", flush_error),
+        (logging.ERROR, "Error closing the health-check redis client", health_error),
+        (logging.ERROR, "Error closing the shared redis client", shared_error),
     ]
 
 
