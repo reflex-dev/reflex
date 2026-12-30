@@ -54,7 +54,12 @@ from reflex_base.state.delta import (
     _snapshot_errors,
 )
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.node import StateNode, _entering_context, _serialize_type
+from reflex_base.state.node import (
+    StateNode,
+    _add_redeclared_var,
+    _entering_context,
+    _serialize_type,
+)
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
 from reflex_base.state.proxy import _tree_lock_of
@@ -71,6 +76,7 @@ from reflex_base.utils.serializers import serialize_snapshot, serializer
 from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
 from reflex_base.vars.base import (
+    ComputedVar,
     DynamicRouteVar,
     ToOperation,
     Var,
@@ -489,6 +495,90 @@ def _mark_undecorated_method(owner: type, name: str, fn: Callable) -> None:
     prefix = owner.__dict__.get("__original_qualname__", owner.__qualname__)
     if fn.__qualname__ == f"{prefix}.{name}":
         setattr(fn, _UNDECORATED_STATE_METHOD_MARKER, True)
+
+
+def _register_var_dependencies(
+    reader: type[BaseState], cvar_name: str, cvar: ComputedVar
+) -> set[tuple[type[BaseState], str]]:
+    """Analyze a computed var of a state and register its dependencies.
+
+    Args:
+        reader: The state of the computed var.
+        cvar_name: The name of the computed var.
+        cvar: The computed var.
+
+    Returns:
+        The states and var names the computed var depends on, each on the
+        state its descriptor is bound to.
+    """
+    edges: set[tuple[type[BaseState], str]] = set()
+    deps, reader._rebindable_dep_names[cvar_name] = cvar._dep_analysis(objclass=reader)
+    for state_name, dvar_set in deps.items():
+        if constants.ROUTER in dvar_set:
+            # `router` names the switchboard, which has no field of its
+            # own: depend on the per-field router vars instead. The Var
+            # form already carries them, so only the legacy string form
+            # arrives here without them, and only it is deprecated.
+            if dvar_set.isdisjoint(constants.ROUTER_VARS):
+                console.deprecate(
+                    feature_name=f'ComputedVar deps=["router"] on {reader.__name__}.{cvar_name}',
+                    reason="the router var was split; depend on the router"
+                    " Var instead (e.g. deps=[State.router.url] for one"
+                    " field, or deps=[State.router] for all of them).",
+                    deprecation_version="0.9.12",
+                    removal_version="1.0",
+                )
+            dvar_set = (dvar_set - {constants.ROUTER}) | set(constants.ROUTER_VARS)
+        state_cls = reader.get_root_state().get_class_substate(state_name)
+        for dvar in dvar_set:
+            # The var is tracked on the state its descriptor is bound to.
+            desc = _inherited_value(state_cls.__mro__, dvar)
+            owner = (
+                desc._owner
+                if isinstance(desc, Field) or is_computed_var(desc)
+                else None
+            )
+            defining_state_cls = owner or state_cls
+            defining_state_cls._var_dependencies.setdefault(dvar, set()).add((
+                reader.get_full_name(),
+                cvar_name,
+            ))
+            defining_state_cls._potentially_dirty_states.add(reader.get_full_name())
+            edges.add((defining_state_cls, dvar))
+    return edges
+
+
+def _drop_stale_dependencies(state_cls: type[BaseState], name: str) -> None:
+    """Move the dependencies on a state's var that now resolve to another var.
+
+    A substate adding a var of the same name takes over the reads through it
+    and its substates, while a dependency naming the state stays there.
+
+    Args:
+        state_cls: The state whose var a substate redeclared.
+        name: The name of the var.
+    """
+    dependents = state_cls._var_dependencies.get(name)
+    if not dependents:
+        return
+    root = state_cls.get_root_state()
+    stale: set[tuple[str, str]] = set()
+    for state_name, cvar_name in dependents:
+        reader = root.get_class_substate(state_name)
+        edges = _register_var_dependencies(
+            reader, cvar_name, reader.computed_vars[cvar_name]
+        )
+        if (state_cls, name) not in edges:
+            stale.add((state_name, cvar_name))
+    dependents -= stale
+    still_dependent = {
+        reader_name
+        for entries in state_cls._var_dependencies.values()
+        for reader_name, _ in entries
+    }
+    state_cls._potentially_dirty_states -= {
+        reader_name for reader_name, _ in stale
+    } - still_dependent
 
 
 class BaseState(StateNode, state_root=True):
@@ -1059,44 +1149,7 @@ class BaseState(StateNode, state_root=True):
                 rebindable = cls._rebindable_dep_names.get(cvar_name)
                 if rebindable is not None and rebindable.isdisjoint(added_vars):
                     continue
-            deps, cls._rebindable_dep_names[cvar_name] = cvar._dep_analysis(
-                objclass=cls
-            )
-            for state_name, dvar_set in deps.items():
-                if constants.ROUTER in dvar_set:
-                    # `router` names the switchboard, which has no field of its
-                    # own: depend on the per-field router vars instead. The Var
-                    # form already carries them, so only the legacy string form
-                    # arrives here without them, and only it is deprecated.
-                    if dvar_set.isdisjoint(constants.ROUTER_VARS):
-                        console.deprecate(
-                            feature_name=f'ComputedVar deps=["router"] on {cls.__name__}.{cvar_name}',
-                            reason="the router var was split; depend on the router"
-                            " Var instead (e.g. deps=[State.router.url] for one"
-                            " field, or deps=[State.router] for all of them).",
-                            deprecation_version="0.9.12",
-                            removal_version="1.0",
-                        )
-                    dvar_set = (dvar_set - {constants.ROUTER}) | set(
-                        constants.ROUTER_VARS
-                    )
-                state_cls = cls.get_root_state().get_class_substate(state_name)
-                for dvar in dvar_set:
-                    # The var is tracked on the state its descriptor is bound to.
-                    desc = _inherited_value(state_cls.__mro__, dvar)
-                    owner = (
-                        desc._owner
-                        if isinstance(desc, Field) or is_computed_var(desc)
-                        else None
-                    )
-                    defining_state_cls = owner or state_cls
-                    defining_state_cls._var_dependencies.setdefault(dvar, set()).add((
-                        cls.get_full_name(),
-                        cvar_name,
-                    ))
-                    defining_state_cls._potentially_dirty_states.add(
-                        cls.get_full_name()
-                    )
+            _register_var_dependencies(cls, cvar_name, cvar)
 
         # ComputedVar with cache=False always need to be recomputed
         cls._always_dirty_computed_vars = {
@@ -1238,7 +1291,16 @@ class BaseState(StateNode, state_root=True):
         """Add dynamically a variable to the State.
 
         The variable added this way can be used in the same way as a variable
-        defined statically in the model.
+        defined statically in the model. Add it while setting up the state
+        classes, before the app runs: instances created earlier keep the values
+        their computed vars already cached.
+
+        A substate can add a variable its parent state added with ``add_var``.
+        It then gets a variable of its own, which it and its substates still
+        inheriting the name read from then on, while the computed vars of the
+        parent state keep reading the parent's. Stored states of the substate
+        and its substates are not restored once after that: they start from
+        their defaults.
 
         Args:
             name: The name of the variable
@@ -1262,14 +1324,27 @@ class BaseState(StateNode, state_root=True):
             _var_data=VarData.from_state(cls, name),
         ).guess_type()
 
+        # A var a parent state added dynamically is in `vars` but not in
+        # `__fields__`: the new var takes its place for this state and the
+        # substates inheriting it.
+        shadowed = _inherited_value(cls.__mro__, name)
+        shadowed_owner = shadowed._owner if isinstance(shadowed, Field) else None
+        replaced = cls.vars.get(name)
+
         # add the field dynamically (must be done before _init_var)
         cls.add_field(name, var, default_value)
+        if shadowed_owner is not None:
+            _add_redeclared_var(cls, name)
 
         cls._init_var(name, var)
 
         cls.base_vars[name] = var
         cls.vars[name] = var
-        cls._update_substate_vars({name: var})
+        cls._update_substate_vars(
+            {name: var}, replaced={name: replaced} if replaced is not None else None
+        )
+        if shadowed_owner is not None:
+            _drop_stale_dependencies(shadowed_owner, name)
 
     @classmethod
     def _create_event_handler(
@@ -1333,7 +1408,11 @@ class BaseState(StateNode, state_root=True):
             object.__setattr__(prop, "_var_type", prop._var_type | None)
 
     @classmethod
-    def _update_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+    def _update_substate_vars(
+        cls,
+        vars_to_add: builtins.dict[str, Var],
+        replaced: builtins.dict[str, Var] | None = None,
+    ):
         """Update the inherited vars of substates recursively when new vars are added.
 
         Then updates the var dependency tracking dicts of every state, once all
@@ -1341,8 +1420,9 @@ class BaseState(StateNode, state_root=True):
 
         Args:
             vars_to_add: names to Var instances to add to substates
+            replaced: Per name, the inherited var a new var takes the place of.
         """
-        cls._inherit_substate_vars(vars_to_add)
+        cls._inherit_substate_vars(vars_to_add, replaced)
         added_vars = frozenset(vars_to_add)
         pending = [cls.get_root_state()]
         while pending:
@@ -1355,16 +1435,30 @@ class BaseState(StateNode, state_root=True):
             pending.extend(state.get_substates())
 
     @classmethod
-    def _inherit_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+    def _inherit_substate_vars(
+        cls,
+        vars_to_add: builtins.dict[str, Var],
+        replaced: builtins.dict[str, Var] | None = None,
+    ):
         """Add new vars to the inherited vars of substates recursively.
+
+        A substate with a var of its own of the same name keeps it, and so do
+        its substates.
 
         Args:
             vars_to_add: names to Var instances to add to substates
+            replaced: Per name, the inherited var a new var takes the place of.
         """
+        replaced = replaced or {}
         for substate_class in cls.get_substates():
+            inherited = {}
             for name, var in vars_to_add.items():
-                substate_class.vars.setdefault(name, var)
-            substate_class._inherit_substate_vars(vars_to_add)
+                current = substate_class.vars.get(name)
+                if current is None or current is replaced.get(name):
+                    substate_class.vars[name] = var
+                    inherited[name] = var
+            if inherited:
+                substate_class._inherit_substate_vars(inherited, replaced)
 
     @classmethod
     def _dynamic_route_arg_types(cls) -> builtins.dict[str, str]:

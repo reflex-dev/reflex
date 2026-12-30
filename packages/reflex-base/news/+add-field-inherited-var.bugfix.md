@@ -1,0 +1,1 @@
+`add_field` adds a field over a var the state class inherits. A state's schema covers the vars it or an ancestor added with `add_var` over an inherited var, so its states stored before are not restored.

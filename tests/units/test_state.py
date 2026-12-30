@@ -45,6 +45,7 @@ from reflex_base.state.delta import (
     _snapshot_errors,
     _suppress_delta_recording,
 )
+from reflex_base.state.node import _legacy_state_schema
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -1263,6 +1264,250 @@ def test_add_var():
     assert ds1.dynamic_dict == {"k1": 5, "k2": 10}  # pyright: ignore [reportAttributeAccessIssue]
     assert ds2.dynamic_dict == {"k1": 5, "k2": 10}  # pyright: ignore [reportAttributeAccessIssue]
     assert DynamicState().dynamic_dict == {"k1": 5, "k2": 10}  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_add_var_redeclaring_a_var_the_parent_added() -> None:
+    """A substate adding a var its parent state added too gets a var of its own."""
+
+    class DynamicParent(BaseState):
+        pass
+
+    class DynamicChild(DynamicParent):
+        pass
+
+    DynamicParent.add_var("dynamic_value", int, 1)
+    DynamicChild.add_var("dynamic_value", str, "child")
+
+    child_var = cast("Var", DynamicChild.dynamic_value)  # pyright: ignore [reportAttributeAccessIssue]
+    assert (child_var._js_expr, child_var._var_type) == (
+        f"{format.format_state_name(DynamicChild.get_full_name())}.dynamic_value{FIELD_MARKER}",
+        str,
+    )
+    parent = DynamicParent()  # pyright: ignore [reportCallIssue]
+    child = cast("DynamicChild", parent.substates[DynamicChild.get_name()])
+    child.dynamic_value = "changed"  # pyright: ignore [reportAttributeAccessIssue]
+    assert (parent.dynamic_value, child.dynamic_value) == (1, "changed")  # pyright: ignore [reportAttributeAccessIssue]
+    assert parent.get_delta() == {
+        DynamicChild.get_full_name(): {"dynamic_value" + FIELD_MARKER: "changed"}
+    }
+
+
+def test_add_var_redeclaring_a_var_the_parent_added_moves_its_readers() -> None:
+    """Computed vars reading the var through the substate then depend on the substate's var.
+
+    A computed var of the parent keeps depending on the parent's var.
+    """
+
+    class ReadParent(BaseState):
+        @rx.var
+        def parent_doubled(self) -> int:
+            return self.price * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+    class ReadChild(ReadParent):
+        @rx.var
+        def doubled(self) -> int:
+            return self.price * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+    class ReadGrandchild(ReadChild):
+        @rx.var
+        def tripled(self) -> int:
+            return self.price * 3  # pyright: ignore [reportAttributeAccessIssue]
+
+    ReadParent.add_var("price", int, 1)
+    ReadChild.add_var("price", int, 3)
+
+    parent = ReadParent()  # pyright: ignore [reportCallIssue]
+    child = cast("ReadChild", parent.substates[ReadChild.get_name()])
+    grandchild = cast("ReadGrandchild", child.substates[ReadGrandchild.get_name()])
+    assert (parent.parent_doubled, child.doubled, grandchild.tripled) == (2, 6, 9)
+    child.price = 7  # pyright: ignore [reportAttributeAccessIssue]
+    assert (parent.parent_doubled, child.doubled, grandchild.tripled) == (2, 14, 21)
+
+    parent._clean()
+    parent.price = 4  # pyright: ignore [reportAttributeAccessIssue]
+    assert (child.dirty_vars, grandchild.dirty_vars) == (set(), set())
+    assert parent.get_delta() == {
+        ReadParent.get_full_name(): {
+            "parent_doubled" + FIELD_MARKER: 8,
+            "price" + FIELD_MARKER: 4,
+        }
+    }
+    assert ReadParent._var_dependencies["price"] == {
+        (ReadParent.get_full_name(), "parent_doubled")
+    }
+    assert ReadParent._potentially_dirty_states == {ReadParent.get_full_name()}
+
+
+def test_add_var_redeclaring_a_var_the_parent_added_reaches_its_substates() -> None:
+    """Substates of the redeclaring state list its var as the one they inherit.
+
+    A substate declaring the var itself, and its substates, keep that one.
+    """
+
+    class Top(BaseState):
+        pass
+
+    class Middle(Top):
+        pass
+
+    class Bottom(Middle):
+        pass
+
+    class OwnPrice(Middle):
+        price: str = "own"
+
+    class BelowOwnPrice(OwnPrice):
+        pass
+
+    own_var = OwnPrice.vars["price"]
+    Top.add_var("price", int, 1)
+    Middle.add_var("price", str, "ok")
+
+    top = Top()  # pyright: ignore [reportCallIssue]
+    bottom = top.substates[Middle.get_name()].substates[Bottom.get_name()]
+    assert bottom.price == "ok"  # pyright: ignore [reportAttributeAccessIssue]
+    assert Bottom.vars["price"] is Middle.vars["price"]
+    assert (Bottom.vars["price"]._js_expr, Bottom.vars["price"]._var_type) == (
+        f"{format.format_state_name(Middle.get_full_name())}.price{FIELD_MARKER}",
+        str,
+    )
+    assert OwnPrice.vars["price"] is own_var
+    assert BelowOwnPrice.vars["price"] is own_var
+
+
+def test_add_field_refuses_a_var_the_class_declares() -> None:
+    """Adding a field over a var the class declares itself raises and leaves the var."""
+
+    class Original(BaseState):
+        price: int = 1
+
+    field = Original.__fields__["price"]
+    with pytest.raises(TypeError) as err:
+        Original.add_field("price", cast("Var", Original.price), 2)
+
+    assert str(err.value) == (
+        "'price' is a state var of Original; adding it on the class would replace "
+        "the var. Set its default with Original.__fields__['price'].set_default(...), "
+        "or declare class-level config as ClassVar."
+    )
+    assert (Original.__fields__["price"], Original.__dict__["price"]) == (field, field)
+
+
+def test_add_var_over_a_computed_var_the_state_declares_replaces_it() -> None:
+    """A var added over a computed var the state declares itself takes its place."""
+
+    class OwnComputed(BaseState):
+        @rx.var
+        def price(self) -> int:
+            return 1
+
+    OwnComputed.add_var("price", int, 3)
+    assert OwnComputed().price == 3  # pyright: ignore [reportCallIssue]
+
+
+def test_add_var_redeclaring_a_var_does_not_restore_states_cached_before() -> None:
+    """Stored substates of the redeclaring state are not restored, other states are.
+
+    A computed var of a stored substate cached its value from the parent's var.
+    """
+
+    class StoredRoot(BaseState):
+        pass
+
+    class StoredMiddle(StoredRoot):
+        pass
+
+    class StoredLeaf(StoredMiddle):
+        @rx.var
+        def total(self) -> int:
+            return self.price * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+    class StoredSibling(StoredRoot):
+        @rx.var
+        def total(self) -> int:
+            return self.price * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+    StoredRoot.add_var("price", int, 1)
+    root = StoredRoot()  # pyright: ignore [reportCallIssue]
+    root.price = 8  # pyright: ignore [reportAttributeAccessIssue]
+    leaf = cast(
+        "StoredLeaf",
+        root.substates[StoredMiddle.get_name()].substates[StoredLeaf.get_name()],
+    )
+    sibling = cast("StoredSibling", root.substates[StoredSibling.get_name()])
+    assert (leaf.total, sibling.total) == (16, 16)
+    stored_leaf = leaf._serialize()
+    legacy_leaf = pickle.dumps((_legacy_state_schema(StoredLeaf), leaf))
+    stored_sibling = sibling._serialize()
+
+    StoredMiddle.add_var("price", int, 3)
+
+    for data in (stored_leaf, legacy_leaf):
+        with pytest.raises(StateSchemaMismatchError):
+            StoredLeaf._deserialize(data=data)
+    assert StoredSibling._deserialize(data=stored_sibling).total == 16
+    fresh = StoredRoot().substates[StoredMiddle.get_name()]  # pyright: ignore [reportCallIssue]
+    fresh_leaf = cast("StoredLeaf", fresh.substates[StoredLeaf.get_name()])
+    assert fresh_leaf.total == 6
+    restored = StoredLeaf._deserialize(data=fresh_leaf._serialize())
+    restored.parent_state = fresh
+    assert (restored.price, restored.total) == (3, 6)  # pyright: ignore [reportAttributeAccessIssue]
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        pytest.param(False, id="current_schema"),
+        pytest.param(True, id="legacy_schema"),
+    ],
+)
+def test_add_var_redeclaring_a_var_does_not_restore_a_substate_declaring_it(
+    legacy: bool,
+) -> None:
+    """A stored substate declaring a var of that name itself is not restored either.
+
+    Its computed var cached a value computed from the parent's var by a
+    computed var of the redeclaring state.
+
+    Args:
+        legacy: Whether the state was stored with the schema of earlier versions.
+    """
+
+    class HidingTop(BaseState):
+        pass
+
+    class HidingMiddle(HidingTop):
+        @rx.var
+        def doubled(self) -> int:
+            return self.price * 2  # pyright: ignore [reportAttributeAccessIssue]
+
+    class HidingBottom(HidingMiddle):
+        price: int = 40
+
+        @rx.var
+        def total(self) -> int:
+            return self.doubled + 1
+
+    HidingTop.add_var("price", int, 1)
+    top = HidingTop()  # pyright: ignore [reportCallIssue]
+    top.price = 8  # pyright: ignore [reportAttributeAccessIssue]
+    bottom = cast(
+        "HidingBottom",
+        top.substates[HidingMiddle.get_name()].substates[HidingBottom.get_name()],
+    )
+    assert bottom.total == 17
+    stored = (
+        pickle.dumps((_legacy_state_schema(HidingBottom), bottom))
+        if legacy
+        else bottom._serialize()
+    )
+
+    HidingMiddle.add_var("price", int, 3)
+
+    with pytest.raises(StateSchemaMismatchError):
+        HidingBottom._deserialize(data=stored)
+    fresh = HidingTop().substates[HidingMiddle.get_name()]  # pyright: ignore [reportCallIssue]
+    assert cast("HidingBottom", fresh.substates[HidingBottom.get_name()]).total == 7
 
 
 class InterdependentState(BaseState):

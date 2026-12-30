@@ -298,6 +298,76 @@ def _legacy_state_schema(state_cls: type[StateNode]) -> str:
     ).hexdigest()
 
 
+# Key of the names a state added with `add_var` over a var it inherited, in
+# its `_reflex_internal_class_cache`.
+_REDECLARED_VARS = "redeclared_vars"
+
+
+def _redeclared_vars(state_cls: type[StateNode]) -> frozenset[str]:
+    """Get the names a state added with ``add_var`` over a var it inherited.
+
+    Args:
+        state_cls: The state class.
+
+    Returns:
+        The var names.
+    """
+    return state_cls._reflex_internal_class_cache.get(_REDECLARED_VARS, frozenset())
+
+
+def _add_redeclared_var(state_cls: type[StateNode], name: str) -> None:
+    """Record that a state added a var with ``add_var`` over a var it inherited.
+
+    Args:
+        state_cls: The state class.
+        name: The var name.
+    """
+    state_cls._reflex_internal_class_cache[_REDECLARED_VARS] = _redeclared_vars(
+        state_cls
+    ) | {name}
+
+
+def _redeclared_schema(state_cls: type[StateNode]) -> list[tuple[str, str]]:
+    """Get the vars a state and its ancestors added with ``add_var`` over an inherited var.
+
+    A computed var cached before such a var was added read the inherited one,
+    directly or through a computed var of an ancestor, also where the state
+    declares a var of that name itself.
+
+    Args:
+        state_cls: The state class.
+
+    Returns:
+        The sorted full state names and var names.
+    """
+    redeclared: list[tuple[str, str]] = []
+    state: type[StateNode] | None = state_cls
+    while state is not None:
+        redeclared.extend(
+            (state.get_full_name(), name) for name in _redeclared_vars(state)
+        )
+        state = state.get_parent_state()
+    return sorted(redeclared)
+
+
+def _schema_extensions(state_cls: type[StateNode]) -> builtins.dict[str, Any]:
+    """Get the parts of a state's schema beyond its own vars, where it has any.
+
+    A state without them keeps the schema of earlier versions, so its stored
+    states are still restored.
+
+    Args:
+        state_cls: The state class.
+
+    Returns:
+        The parts by name.
+    """
+    extensions: builtins.dict[str, Any] = {}
+    if redeclared := _redeclared_schema(state_cls):
+        extensions["redeclared"] = redeclared
+    return extensions
+
+
 def _serialize_type(type_: Any) -> str:
     """Serialize a type.
 
@@ -1059,10 +1129,10 @@ class StateNode(EvenMoreBasicBaseState):
                 _serialize_type(model_field.type_),
             )
 
+        fields = sorted(_field_tuple(field_name) for field_name in cls.base_vars)
+        extensions = _schema_extensions(cls)
         return md5(
-            pickle.dumps(
-                sorted(_field_tuple(field_name) for field_name in cls.base_vars)
-            )
+            pickle.dumps((fields, extensions) if extensions else fields)
         ).hexdigest()
 
     def _serialize(self) -> bytes:
@@ -1151,9 +1221,10 @@ class StateNode(EvenMoreBasicBaseState):
         except Exception as err:
             msg = f"Stored state could not be unpickled: {err!r}"
             raise StateSchemaMismatchError(msg) from err
-        if (
-            substate_schema != state._to_schema()
-            and substate_schema != _legacy_state_schema(type(state))
+        # The previous schema format predates the schema extensions.
+        if substate_schema != state._to_schema() and (
+            substate_schema != _legacy_state_schema(type(state))
+            or _schema_extensions(type(state))
         ):
             raise StateSchemaMismatchError
         state._was_persisted = True

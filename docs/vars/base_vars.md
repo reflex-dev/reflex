@@ -153,6 +153,31 @@ app has started running: such a change only affects the worker process that made
 it.
 ```
 
+## Adding Vars Dynamically
+
+`add_var` adds a var to a state class when its name is only known at runtime,
+for example from a configuration file:
+
+```python
+class SettingsState(rx.State):
+    pass
+
+
+SettingsState.add_var("theme", str, "light")
+```
+
+The var works like a declared one, and substates inherit it. Add vars while
+setting up the state classes, before the app starts running, for the same
+reason as defaults above. Instances created earlier also keep the values their
+computed vars already cached.
+
+A substate can add a var of the same name as one its parent state added with
+`add_var`. The substate then gets a var of its own, which the computed vars of
+the substate, and of its substates that still inherit the name, read from then
+on, while the computed vars of the parent state keep reading the parent's var.
+States stored in Redis or on disk for the substate and its substates are not
+restored once after such a var is added: they start from their defaults.
+
 ## Backend-only Vars
 
 Any Var in a state class that starts with an underscore (`_`) is considered backend
