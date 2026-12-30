@@ -30,6 +30,10 @@ inputs:
     description: "Path to venv (if uv sync is enabled)"
     required: false
     default: ".venv"
+  pyi-stubs:
+    description: "Generate the component packages' .pyi stubs while syncing. Only type checkers read them, and generating them is most of the sync."
+    required: false
+    default: true
 
 runs:
   using: "composite"
@@ -58,6 +62,11 @@ runs:
       run: uv sync
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        # Hatchling's switch for skipping build hooks, which in an editable
+        # install only generate stubs. Set for this step alone, so a package
+        # the job builds itself still runs its hooks.
+        HATCH_BUILD_NO_HOOKS: ${{ inputs.pyi-stubs != 'true' }}
     # Lock the platform binary directly so npm verifies its integrity without
     # running the bun wrapper's postinstall or its fallback downloader.
     - name: Install pinned Bun from npm

@@ -76,6 +76,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
 
       - name: Clone Reflex Examples Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,6 +237,7 @@ jobs:
         with:
           python-version: "3.14"
           run-uv-sync: true
+          pyi-stubs: false
 
       - name: Create app directory
         run: mkdir rx-shout-from-template
@@ -325,6 +327,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
           install-bun: true
       - name: Run non-browser integration tests
         env:
@@ -362,6 +365,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
           install-bun: true
       - name: Install Playwright Chromium
         run: uv run playwright install chromium --only-shell
@@ -395,6 +399,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
       - name: Read the Bun version Reflex pins
         id: bun
         run: |

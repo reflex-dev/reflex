@@ -91,6 +91,7 @@ jobs:
         with:
           python-version: "3.12"
           run-uv-sync: true
+          pyi-stubs: false
           working-directory: ./docs/app
       - name: Run docs app tests
         working-directory: ./docs/app
@@ -130,6 +131,7 @@ jobs:
         with:
           python-version: "3.12"
           run-uv-sync: true
+          pyi-stubs: false
           working-directory: ./docs/app
       - name: Install chromium
         working-directory: ./docs/app
