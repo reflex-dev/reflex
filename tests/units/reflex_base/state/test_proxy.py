@@ -8,7 +8,7 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
@@ -2174,6 +2174,136 @@ def test_mutable_proxy_move_to_end_raises_without_the_lock(
         state.recent.move_to_end("a")
 
     assert state.recent == OrderedDict(a=1, b=2, c=3)
+    assert not state.dirty_vars
+
+
+class WordCountState(BaseState):
+    """A test state with a Counter, whose `update` is written in Python."""
+
+    counts: Counter[str] = Counter()
+
+
+def test_mutable_proxy_counter_update_marks_dirty() -> None:
+    """Updating an empty proxied Counter from a mapping works like on a filled one."""
+    state = WordCountState()
+    state._clean()
+
+    state.counts.update({"a": 2})
+    assert state.dirty_vars == {"counts"}
+    assert state.get_delta() == {
+        WordCountState.get_full_name(): {"counts" + FIELD_MARKER: Counter(a=2)},
+    }
+
+    state._clean()
+    state.counts.update({"a": 1}, b=1)
+    assert state.dirty_vars == {"counts"}
+    assert state.counts == Counter(a=3, b=1)
+
+    state.counts.clear()
+    state._clean()
+    state.counts.update(c=1)
+    assert state.dirty_vars == {"counts"}
+    assert state.counts == Counter(c=1)
+
+
+class Recent(list):
+    """A list that keeps its last two items."""
+
+    def append(self, item: Any) -> "Recent":
+        """Append an item and drop the oldest ones.
+
+        Args:
+            item: The item to append.
+
+        Returns:
+            The list itself, for chaining.
+        """
+        super().append(item)
+        del self[:-2]
+        return self
+
+    def add(self, other: list) -> list:
+        """Add another list item by item, without changing this one.
+
+        Args:
+            other: The list to add.
+
+        Returns:
+            The sums.
+        """
+        return [a + b for a, b in zip(self, other, strict=True)]
+
+
+class LowerKeys(dict):
+    """A dict that stores its keys in lower case."""
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        """Get the value of the lower-cased key, inserting the default if missing.
+
+        Args:
+            key: The key.
+            default: The value to insert if the key is missing.
+
+        Returns:
+            The value.
+        """
+        return super().setdefault(key.lower(), default)
+
+
+class OverriddenMutatorState(BaseState):
+    """A test state with containers that override mutating methods."""
+
+    recent: Recent = Recent([1, 2])
+    groups: LowerKeys = LowerKeys()
+
+
+def test_mutable_proxy_overridden_mutators_mark_dirty() -> None:
+    """A list or dict method overridden with a `super()` call can be used."""
+    state = OverriddenMutatorState()
+    state._clean()
+
+    recent = state.recent.append(3)
+    assert state.dirty_vars == {"recent"}
+    assert state.recent == [2, 3]
+
+    # The container and the values an override returns are still tracked.
+    state._clean()
+    recent.append(4)
+    assert state.dirty_vars == {"recent"}
+    assert state.recent == [3, 4]
+
+    state._clean()
+    group = state.groups.setdefault("A", [])
+    assert state.dirty_vars == {"groups"}
+    state._clean()
+    group.append(1)
+    assert state.dirty_vars == {"groups"}
+    assert state.groups == {"a": [1]}
+
+
+def test_mutable_proxy_method_sharing_a_mutator_name_stays_clean() -> None:
+    """`add` changes a set, but a list has no such method: its own one may be pure."""
+    state = OverriddenMutatorState()
+    state._clean()
+
+    assert state.recent.add([1, 1]) == [2, 3]
+    assert state.dirty_vars == set()
+
+
+def test_mutable_proxy_overridden_mutators_raise_without_the_lock(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Calling an overridden mutator without the state's lock leaves the state untouched.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    state = _detached_state(WordCountState(), attached_mock_event_context)
+
+    with pytest.raises(ImmutableStateError):
+        state.counts.update({"a": 1})
+
+    assert state.counts == Counter()
     assert not state.dirty_vars
 
 
