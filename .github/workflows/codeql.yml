@@ -19,6 +19,12 @@ on:
   schedule:
     - cron: "36 7 * * 4"
 
+# A newer push to the same pull request supersedes the running one. Pushes and
+# scheduled scans are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})

@@ -120,6 +120,19 @@ def test_pull_request_workflow_contributes_a_required_check(name):
     )
 
 
+@pytest.mark.parametrize("name", REQUIRED_PR_WORKFLOWS)
+def test_pull_request_workflow_cancels_superseded_runs(name):
+    concurrency = WORKFLOWS[name].get("concurrency", {})
+    assert "github.event.pull_request." in concurrency.get("group", ""), (
+        f"{name} has no concurrency group per pull request, so every push leaves "
+        "the previous push's run going to the end for a result nobody reads."
+    )
+    assert concurrency.get("cancel-in-progress") in {
+        True,
+        "${{ github.event_name == 'pull_request' }}",
+    }, f"{name}: a newer push queues behind the superseded run instead of cancelling it"
+
+
 @pytest.mark.parametrize("name", sorted(ADVISORY))
 def test_advisory_workflow_is_absent_from_the_ruleset(name):
     assert name in WORKFLOWS, f"{name} is marked ADVISORY but no longer exists"

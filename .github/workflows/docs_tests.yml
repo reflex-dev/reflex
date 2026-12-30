@@ -25,6 +25,12 @@ on:
       - '.github/workflows/docs_tests.yml'
       - '.github/actions/setup_build_env/**'
 
+# A newer push to the same pull request supersedes the running one. Pushes to
+# main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
