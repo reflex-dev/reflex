@@ -2,7 +2,6 @@ import urllib.parse
 
 import pytest
 from reflex_base.config import DBConfig
-from sqlalchemy.engine import make_url
 
 
 @pytest.mark.parametrize(
@@ -210,6 +209,7 @@ def test_constructor_postgresql_psycopg(
 )
 def test_credentials_round_trip(engine: str, credential: str) -> None:
     """SQLAlchemy must receive the exact configured username and password."""
+    make_url = pytest.importorskip("sqlalchemy.engine").make_url
     config = DBConfig(
         engine=engine,
         username=credential,
