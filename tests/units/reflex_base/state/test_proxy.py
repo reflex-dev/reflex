@@ -8,7 +8,7 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
-from collections import OrderedDict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
@@ -2292,3 +2292,326 @@ async def test_mutable_proxy_iterator_reads_the_refreshed_list(
     async with ctx.state_manager.modify_state(state_token) as state:
         assert isinstance(state, TasksState)
         assert state.tasks == [{"done": True}]
+
+
+class _InheritedDefaultDict(defaultdict[str, int]):
+    """A defaultdict subclass that inherits `defaultdict.__missing__`."""
+
+
+class _UpperDefaultDict(defaultdict[str, int]):
+    """A defaultdict subclass that overrides `__missing__` and calls `super()`."""
+
+    def __missing__(self, key: str) -> int:
+        """Normalize the key and delegate to `defaultdict.__missing__`.
+
+        Args:
+            key: The missing key.
+
+        Returns:
+            The default value inserted under the upper-cased key.
+        """
+        return super().__missing__(key.upper())
+
+
+class _MissingMixin:
+    """Mixin overriding `__missing__` ahead of `defaultdict` in the MRO."""
+
+    def __missing__(self, key: str) -> int:
+        """Return a sentinel value without mutating the mapping.
+
+        Args:
+            key: The missing key.
+
+        Returns:
+            The non-mutating default value.
+        """
+        return -1
+
+
+class _MixinDefaultDict(_MissingMixin, defaultdict[str, int]):
+    """A defaultdict subclass whose `__missing__` comes from a mixin."""
+
+
+class _CaseInsensitiveDict(dict[str, list[int]]):
+    """A dict subclass that normalizes keys inside `__getitem__`."""
+
+    def __getitem__(self, key: str) -> list[int]:
+        """Look up keys case-insensitively.
+
+        Args:
+            key: The lookup key.
+
+        Returns:
+            The value stored under the lower-cased key.
+        """
+        return super().__getitem__(key.lower())
+
+
+class _CountingKey:
+    """Hashable key that counts how many times `__hash__` is invoked."""
+
+    def __init__(self, value: str) -> None:
+        """Initialize the key.
+
+        Args:
+            value: The underlying key string.
+        """
+        self.value = value
+        self.hash_calls = 0
+
+    def __hash__(self) -> int:
+        """Count and return the hash of `value`.
+
+        Returns:
+            Hash of the underlying string.
+        """
+        self.hash_calls += 1
+        return hash(self.value)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by underlying string value.
+
+        Args:
+            other: The object to compare against.
+
+        Returns:
+            Whether `other` represents the same key.
+        """
+        if isinstance(other, _CountingKey):
+            return self.value == other.value
+        return self.value == other
+
+
+class DefaultDictState(BaseState):
+    """A test state with `defaultdict` and `Counter` fields."""
+
+    counts: defaultdict[str, int] = defaultdict(int)
+    groups: defaultdict[str, list[int]] = defaultdict(list)
+    no_factory: defaultdict[str, int] = defaultdict(None)
+    nested: dict[str, defaultdict[str, int]] = {"main": defaultdict(int)}
+    inherited: _InheritedDefaultDict = _InheritedDefaultDict(int)
+    custom_sub: _UpperDefaultDict = _UpperDefaultDict(int)
+    mixin_sub: _MixinDefaultDict = _MixinDefaultDict(int)
+    case_insensitive: _CaseInsensitiveDict = _CaseInsensitiveDict({"foo": [1]})
+    counter: Counter[str] = Counter({"a": 1})
+
+    @rx.var(cache=True)
+    def count_keys(self) -> int:
+        """Count the keys currently stored in `counts`.
+
+        Returns:
+            Number of keys in `counts`.
+        """
+        return len(self.counts)
+
+
+def test_mutable_proxy_defaultdict_missing_key_marks_dirty() -> None:
+    """Missing-key access on a proxied defaultdict marks dirty and invalidates caches."""
+    state = DefaultDictState()
+    assert state.count_keys == 0
+    state._clean()
+
+    assert state.counts["a"] == 0
+    assert state.dirty_vars == {"counts", "count_keys"}
+    assert state.count_keys == 1
+    assert state.get_delta() == {
+        DefaultDictState.get_full_name(): {
+            "counts" + FIELD_MARKER: defaultdict(int, {"a": 0}),
+            "count_keys" + FIELD_MARKER: 1,
+        },
+    }
+
+    # Reading an existing key hashes once, does not mutate, and stays clean.
+    state._clean()
+    key = _CountingKey("a")
+    assert state.counts[key] == 0  # pyright: ignore[reportArgumentType]
+    assert key.hash_calls == 1
+    assert state.dirty_vars == set()
+
+
+def test_mutable_proxy_defaultdict_mutable_value_and_nested_track_dirty() -> None:
+    """Missing-key insertion wraps mutable defaults and works on nested and subclassed defaultdicts."""
+    state = DefaultDictState()
+    state._clean()
+
+    bucket = state.groups["k"]
+    assert isinstance(bucket, MutableProxy)
+    assert bucket._self_path == (("item", "k"),)
+    assert bucket == []
+    assert state.dirty_vars == {"groups"}
+
+    state._clean()
+    bucket.append(7)
+    assert state.dirty_vars == {"groups"}
+    assert state.groups == {"k": [7]}
+
+    state._clean()
+    assert state.nested["main"]["hits"] == 0
+    assert state.dirty_vars == {"nested"}
+    assert state.nested == {"main": {"hits": 0}}
+
+    state._clean()
+    assert state.inherited["x"] == 0
+    assert state.dirty_vars == {"inherited"}
+    assert dict(state.inherited) == {"x": 0}
+
+
+def test_mutable_proxy_defaultdict_missing_raises_without_the_lock(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Missing-key access on a read-only defaultdict raises before calling default_factory.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    calls = 0
+
+    def counting_factory() -> int:
+        nonlocal calls
+        calls += 1
+        return 42
+
+    state = DefaultDictState()
+    state.counts = defaultdict(counting_factory, {"existing": 1})
+    state._clean()
+    detached = _detached_state(state, attached_mock_event_context)
+
+    # Reading an existing key on a read-only state succeeds.
+    assert detached.counts["existing"] == 1
+    assert calls == 0
+
+    with pytest.raises(ImmutableStateError):
+        _ = detached.counts["missing"]
+
+    assert calls == 0
+    assert dict(detached.counts) == {"existing": 1}
+    assert detached.dirty_vars == set()
+
+
+def test_mutable_proxy_defaultdict_none_factory_and_failing_factory(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """A None or failing default_factory raises without marking dirty.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    state = DefaultDictState()
+    state._clean()
+
+    with pytest.raises(KeyError) as err:
+        _ = state.no_factory["missing"]
+    assert err.value.args == ("missing",)
+    assert state.dirty_vars == set()
+
+    detached = _detached_state(state, attached_mock_event_context)
+    with pytest.raises(KeyError) as err:
+        _ = detached.no_factory["missing"]
+    assert err.value.args == ("missing",)
+    assert detached.dirty_vars == set()
+
+    def boom() -> int:
+        msg = "factory failed"
+        raise ValueError(msg)
+
+    writable = DefaultDictState()
+    writable.counts = defaultdict(boom)
+    writable._clean()
+    with pytest.raises(ValueError) as val_err:
+        _ = writable.counts["k"]
+    assert str(val_err.value) == "factory failed"
+    assert dict(writable.counts) == {}
+    assert writable.dirty_vars == set()
+
+
+def test_mutable_proxy_counter_and_overridden_defaultdict_missing(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """`Counter` stays clean and read-only; overridden `defaultdict.__missing__` keeps working.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    state = DefaultDictState()
+    state._clean()
+
+    assert state.counter["missing"] == 0
+    assert dict(state.counter) == {"a": 1}
+    assert state.dirty_vars == set()
+
+    # Overridden `__missing__` calling `super().__missing__` must not raise TypeError.
+    assert state.custom_sub["hello"] == 0
+    assert dict(state.custom_sub) == {"HELLO": 0}
+
+    # Mixin `__missing__` preceding `defaultdict` in MRO must not mark dirty or require lock.
+    state._clean()
+    assert state.mixin_sub["missing"] == -1
+    assert dict(state.mixin_sub) == {}
+    assert state.dirty_vars == set()
+
+    detached = _detached_state(state, attached_mock_event_context)
+    assert detached.counter["still_missing"] == 0
+    assert dict(detached.counter) == {"a": 1}
+    assert detached.mixin_sub["still_missing"] == -1
+    assert dict(detached.mixin_sub) == {}
+
+
+@pytest.mark.asyncio
+async def test_mutable_proxy_defaultdict_child_refresh_does_not_resurrect_deleted_key(
+    token: str,
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Refreshing a child proxy after its defaultdict key is deleted raises instead of re-inserting.
+
+    Args:
+        token: A client token.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=DefaultDictState)
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, DefaultDictState)
+        state.groups["k"].append(1)
+        state._event_context = ctx
+        bucket: Any = state.groups["k"]
+
+    async with ctx.fork().modify_state(state_token) as state:
+        assert isinstance(state, DefaultDictState)
+        del state.groups["k"]
+
+    with pytest.raises(RuntimeError) as err:
+        async with bucket:
+            pass
+    assert (
+        str(err.value) == "Unable to refresh mutable proxy from state field `groups`."
+    )
+
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, DefaultDictState)
+        assert dict(state.groups) == {}
+
+
+@pytest.mark.asyncio
+async def test_mutable_proxy_custom_getitem_dict_child_still_refreshes(
+    token: str,
+    attached_mock_event_context: EventContext,
+) -> None:
+    """A dict subclass overriding `__getitem__` still refreshes child proxies via `async with`.
+
+    Args:
+        token: A client token.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=DefaultDictState)
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, DefaultDictState)
+        state._event_context = ctx
+        bucket: Any = state.case_insensitive["FOO"]
+
+    async with bucket as refreshed:
+        refreshed.append(2)
+
+    async with ctx.state_manager.modify_state(state_token) as state:
+        assert isinstance(state, DefaultDictState)
+        assert dict(state.case_insensitive) == {"foo": [1, 2]}
