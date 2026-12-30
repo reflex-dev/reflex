@@ -2250,15 +2250,28 @@ class LowerKeys(dict):
         return super().setdefault(key.lower(), default)
 
 
+class LowerNames(set):
+    """A set that stores its items in lower case."""
+
+    def add(self, item: str) -> None:
+        """Add the lower-cased item.
+
+        Args:
+            item: The item to add.
+        """
+        super().add(item.lower())
+
+
 class OverriddenMutatorState(BaseState):
     """A test state with containers that override mutating methods."""
 
     recent: Recent = Recent([1, 2])
     groups: LowerKeys = LowerKeys()
+    names: LowerNames = LowerNames()
 
 
 def test_mutable_proxy_overridden_mutators_mark_dirty() -> None:
-    """A list or dict method overridden with a `super()` call can be used."""
+    """A list, dict or set method overridden with a `super()` call can be used."""
     state = OverriddenMutatorState()
     state._clean()
 
@@ -2279,6 +2292,11 @@ def test_mutable_proxy_overridden_mutators_mark_dirty() -> None:
     group.append(1)
     assert state.dirty_vars == {"groups"}
     assert state.groups == {"a": [1]}
+
+    state._clean()
+    state.names.add("A")
+    assert state.dirty_vars == {"names"}
+    assert state.names == {"a"}
 
 
 def test_mutable_proxy_method_sharing_a_mutator_name_stays_clean() -> None:
