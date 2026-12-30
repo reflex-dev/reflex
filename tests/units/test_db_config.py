@@ -201,3 +201,26 @@ def test_constructor_postgresql_psycopg(
     assert db_config.port == port
     assert db_config.database == database
     assert db_config.get_url() == expected_url
+
+
+@pytest.mark.parametrize("engine", ["postgresql", "postgresql+psycopg"])
+@pytest.mark.parametrize(
+    "credential", ["two words", " leading ", "a+b", "a/b@c:%", "café"]
+)
+def test_credentials_round_trip(engine: str, credential: str) -> None:
+    """SQLAlchemy must receive the exact configured username and password."""
+    make_url = pytest.importorskip("sqlalchemy.engine").make_url
+    config = DBConfig(
+        engine=engine,
+        username=credential,
+        password=credential,
+        host="localhost",
+        port=5432,
+        database="app",
+    )
+    parsed = make_url(config.get_url())
+    assert parsed.username == credential
+    assert parsed.password == credential
+    assert parsed.host == "localhost"
+    assert parsed.port == 5432
+    assert parsed.database == "app"

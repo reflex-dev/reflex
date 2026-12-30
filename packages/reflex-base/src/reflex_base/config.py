@@ -141,8 +141,8 @@ class DBConfig:
         host = (
             f"{self.host}:{self.port}" if self.host and self.port else self.host or ""
         )
-        username = urllib.parse.quote_plus(self.username) if self.username else ""
-        password = urllib.parse.quote_plus(self.password) if self.password else ""
+        username = urllib.parse.quote(self.username, safe="") if self.username else ""
+        password = urllib.parse.quote(self.password, safe="") if self.password else ""
 
         if username:
             path = f"{username}:{password}@{host}" if password else f"{username}@{host}"
