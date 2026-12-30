@@ -2292,6 +2292,9 @@ def test_mutable_proxy_overridden_mutators_mark_dirty() -> None:
     group.append(1)
     assert state.dirty_vars == {"groups"}
     assert state.groups == {"a": [1]}
+    # The value can be looked up again only if it is stored under the given key.
+    assert group._self_path[-1] == ("unrefreshable", None)
+    assert state.groups.setdefault("a", [])._self_path[-1] == ("item", "a")
 
     state._clean()
     state.names.add("A")

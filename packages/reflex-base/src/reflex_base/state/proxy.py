@@ -761,9 +761,18 @@ class MutableProxy(wrapt.ObjectProxy):
             The result, tied to the state if it is mutable.
         """
         result = self._mark_dirty(method, args=args, kwargs=kwargs)
-        if result is self.__wrapped__:
+        wrapped = self.__wrapped__
+        if result is wrapped:
             return self
-        return self._wrap_recursive(result, _UNREFRESHABLE_ACCESS_SPEC)
+        new_path_segment = _UNREFRESHABLE_ACCESS_SPEC
+        if (
+            method.__name__ == "setdefault"
+            and args
+            and args[0] in wrapped
+            and wrapped[args[0]] is result
+        ):
+            new_path_segment = ("item", args[0])
+        return self._wrap_recursive(result, new_path_segment)
 
     def __getattr__(self, __name: str) -> Any:
         """Get the attribute on the proxied object and return a proxy if mutable.
