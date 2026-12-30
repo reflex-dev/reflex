@@ -409,6 +409,36 @@ async def test_keeps_the_subscription_without_sentinels(
         assert node.closed == 0
 
 
+async def test_listens_between_slow_failing_master_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Messages and lapses get through while each failing master lookup outlasts the check interval."""
+    topology = FakeTopology(monkeypatch)
+    node = topology.node(("node", 1))
+    lookups = 0
+
+    async def slow_failing_lookup() -> tuple[str, int]:
+        nonlocal lookups
+        lookups += 1
+        if lookups == 1:
+            node.publish(b"channel", b"during")
+            node.fail(RedisConnectionError("Connection closed by server."))
+        await asyncio.sleep(2 * redis_pubsub.TOPOLOGY_CHECK_INTERVAL)
+        msg = "No master found for 'mymaster'"
+        raise MasterNotFoundError(msg)
+
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        monkeypatch.setattr(
+            topology.redis.connection_pool, "get_master_address", slow_failing_lookup
+        )
+        assert (await _next(messages))["data"] == b"during"
+        assert await _next(messages) == _change("punsubscribe")
+
+
 async def test_raises_errors_other_than_node_failures(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -784,6 +814,38 @@ async def test_cluster_waits_for_a_topology(monkeypatch: pytest.MonkeyPatch):
 
         cluster.primaries = [("node", 1)]
         assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")
+
+
+async def test_cluster_keyspace_listens_between_slow_topology_checks(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Confirmations, lapses and messages get through while each topology check outlasts its interval.
+
+    A node that does not answer, as in a failover, holds a check up for its query timeout.
+    """
+    cluster = FakeCluster(monkeypatch)
+    discover_topology = cluster.discover_topology
+
+    async def slow_discover_topology(
+        _cluster: RedisCluster, prefer: Any = ()
+    ) -> ClusterTopology:
+        await asyncio.sleep(2 * redis_pubsub.TOPOLOGY_CHECK_INTERVAL)
+        return await discover_topology(_cluster, prefer)
+
+    monkeypatch.setattr(redis_cluster, "discover_topology", slow_discover_topology)
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        node = cluster.node(("node", 2))
+        node.publish(b"__keyspace@0__:key", b"del")
+        assert (await _next(messages))["data"] == b"del"
+
+        node.fail(RedisConnectionError("Connection closed by server."))
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+        assert node.subscriptions == 2
 
 
 @pytest.mark.parametrize(
