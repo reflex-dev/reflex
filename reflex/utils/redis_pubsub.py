@@ -482,21 +482,31 @@ class _NodeSet:
         )
         return True
 
+    def schedule_check(self) -> None:
+        """Schedule the next topology check an interval after the one that just ended.
+
+        A check waiting for a node that does not answer can outlast the
+        interval; counting from its end, not its start, still leaves the events
+        queued meanwhile an interval to be handled in.
+        """
+        self.next_check = asyncio.get_running_loop().time() + TOPOLOGY_CHECK_INTERVAL
+
     async def discover(self) -> bool:
         """Update wanted nodes, retaining existing subscriptions on failure.
 
         Returns:
             True if discovery succeeded.
         """
-        self.next_check = asyncio.get_running_loop().time() + TOPOLOGY_CHECK_INTERVAL
         try:
             found = await self.topology.find_nodes(frozenset(self.nodes))
         except (RedisConnectionError, RedisTimeoutError) as err:
+            self.schedule_check()
             if not self.nodes:
                 self.retry(
                     f"Redis pub/sub found no node to subscribe on and retries until it does: {err!r}"
                 )
             return False
+        self.schedule_check()
         if self.wanted and found != self.wanted:
             logger.info(f"Redis pub/sub moves to {_describe(found)}")
         self.wanted = found
