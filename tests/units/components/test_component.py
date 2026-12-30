@@ -8,7 +8,7 @@ from typing import Any, ClassVar, TypedDict
 
 import pytest
 from reflex_base.compiler.templates import _render_hooks
-from reflex_base.components.component import Component, field
+from reflex_base.components.component import Component, NoSSRComponent, field
 from reflex_base.components.tags import CommonTag, Tag
 from reflex_base.constants import EventTriggers
 from reflex_base.constants.state import FIELD_MARKER
@@ -555,6 +555,38 @@ def test_get_imports_includes_components_in_props():
         "parent-lib": ["ParentComponent"],
         "prop-lib": ["PropComponent"],
     })
+
+
+def test_no_ssr_component_imports_its_library_only_dynamically():
+    """A NoSSR component does not also declare its library's tag statically."""
+
+    class LocalComponent(NoSSRComponent):
+        tag = "LocalComponent"
+        library = "/public/local_component.jsx"
+
+        def add_imports(self):
+            return {self.library: [ImportVar(tag="helper")]}
+
+    component = LocalComponent.create()
+    base_imports = {
+        lib: list(fields) for lib, fields in Component._get_imports(component).items()
+    }
+    imports_ = component._get_imports()
+
+    assert imports_ == {
+        "$/utils/context": [ImportVar(tag="ClientSide")],
+        "$/public/local_component.jsx": [
+            ImportVar(tag="helper"),
+            ImportVar(tag=None, render=False),
+        ],
+    }
+    assert component._get_dynamic_imports() == (
+        "const LocalComponent = ClientSide(() => "
+        "import('$/public/local_component.jsx').then((mod) => mod.LocalComponent), "
+        '"LocalComponent")'
+    )
+    assert component._get_imports() == imports_
+    assert Component._get_imports(component) == base_imports
 
 
 @pytest.mark.parametrize(
