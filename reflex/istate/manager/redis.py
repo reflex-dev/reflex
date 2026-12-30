@@ -35,7 +35,7 @@ from reflex.istate.manager import (
     _drop_cached_var_values,
     _save_after_failure,
 )
-from reflex.state import BaseState
+from reflex.state import BaseState, _resend_pending, _resend_tree
 from reflex.utils._redis_retry import TRANSIENT_ERRORS, is_transient
 from reflex.utils.tasks import ensure_task
 
@@ -288,24 +288,6 @@ class _LeaseLoss(enum.Enum):
         if self in {_LeaseLoss.LOCK_LAPSED, _LeaseLoss.REDIS_UNREACHABLE}:
             return logging.WARNING
         return logging.ERROR
-
-
-def _resend_tree(state: BaseState) -> None:
-    """Make the next delta of a state and its substates carry all their frontend vars.
-
-    Also forgets which values of uncached computed vars the client holds, which
-    may come from changes that were never stored.
-
-    Args:
-        state: The state.
-    """
-    for name in state._always_dirty_computed_vars:
-        with contextlib.suppress(AttributeError):
-            delattr(state, state.computed_vars[name]._last_delta_key_attr)
-    state.dirty_vars.update(state._frontend_var_names)
-    for name, substate in state.substates.items():
-        state.dirty_substates.add(name)
-        _resend_tree(substate)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -953,21 +935,19 @@ class StateManagerRedis(StateManager):
     def _resynced(
         self, token: StateToken[Any], state: Any, resync: _Resync | None
     ) -> None:
-        """Forget the losses a tree was loaded for, once a delta sent it to the client.
+        """Forget the losses a tree was loaded for, once a resolved delta sent it to the client.
 
-        A tree still dirty sent no delta, like the one the start of a background
-        event locks: it releases the lock before its handler runs, which loads
-        the tree again. Then the losses stay for the next modification.
+        The losses stay for the next modification while no delta of the tree
+        resolved: one that failed to resolve still cleans the tree, and the
+        start of a background event resolves none, as it releases the lock
+        before its handler runs, which loads the tree again.
 
         Args:
             token: The token of the state.
             state: The saved state.
             resync: The losses the state was loaded for, if any.
         """
-        if resync is None:
-            return
-        root = state._get_root_state()
-        if root.dirty_vars or root.dirty_substates:
+        if resync is None or _resend_pending(state._get_root_state()):
             return
         # A loss recorded since was not resynced by this delta.
         self._forget_local_loss(token, resync.local)

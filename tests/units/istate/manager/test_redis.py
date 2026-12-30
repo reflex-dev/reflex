@@ -3115,6 +3115,77 @@ async def test_client_resyncs_after_a_lost_change_redis_could_not_record(
     assert deltas == _resync_deltas()
 
 
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param("lock", id="lock"),
+        pytest.param("next_lease", id="next_lease"),
+        pytest.param("same_lease", id="same_lease"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_client_resyncs_after_its_resync_delta_failed(
+    state_manager_redis: StateManagerRedis,
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+):
+    """A resync whose delta fails to resolve stays pending, so the next delta sends the whole tree.
+
+    The event processor cleans the tree also when its delta fails, as when a
+    computed var raises, so a clean tree does not mean the client got it. The
+    next delta resyncs the client, also from the same lease.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        mode: Whether the modifications run under their own locks, or in
+            leases, the one after the failed delta in a lease of its own or in
+            the lease of the failed one.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncChild)
+    state_manager_redis._oplock_enabled = mode != "lock"
+    # A same_lease lease lasts through the modification after the failed delta.
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // (
+        2 if mode == "same_lease" else 10
+    )
+    if mode != "lock":
+        await _subscribed(state_manager_redis)
+    deltas: list[dict[str, Any]] = []
+    await _run_resync_event(state_manager_redis, token, deltas)
+    await _lose_a_change(state_manager_redis, token, deltas, monkeypatch)
+
+    error = RuntimeError("computed var failed")
+
+    def failing_delta(state: ResyncChild) -> dict[str, Any]:
+        raise error
+
+    lease_task: asyncio.Task | None = None
+    with monkeypatch.context() as patch:
+        patch.setattr(ResyncChild, "get_delta", failing_delta)
+        with pytest.raises(RuntimeError) as exc_info:
+            async with state_manager_redis.modify_state(token) as root:
+                lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+                try:
+                    deltas.append(await root._get_resolved_delta())
+                finally:
+                    root._clean()
+    assert exc_info.value is error
+    assert (lease_task is None) == (mode == "lock")
+    if mode == "same_lease":
+        assert await state_manager_redis._get_local_lease(token.lock_key) is lease_task
+    else:
+        if lease_task is not None:
+            await lease_task
+        assert await _resync_pending(state_manager_redis, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
+    assert not await _resync_pending(state_manager_redis, token)
+    await _run_resync_event(state_manager_redis, token, deltas)
+
+    assert deltas == _resync_deltas()
+
+
 @pytest.mark.asyncio
 async def test_oplock_lease_cancelled_while_flushing_keeps_its_lock_until_written(
     state_manager_redis: StateManagerRedis,

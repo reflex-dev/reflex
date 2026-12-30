@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import sys
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from hashlib import md5
@@ -1751,12 +1752,22 @@ class BaseState(StateNode, state_root=True):
     async def _get_resolved_delta(self) -> Delta:
         """Get the delta to deliver to the client, with all coroutines resolved.
 
+        The delta of a tree to resend carries all of it, also when an earlier
+        delta failed to resolve, and the tree counts as resent once it resolved.
+
         Returns:
             The resolved delta.
         """
-        if not _replay_client_storage.get():
-            await _sync_shared_storage(self)
-        return await super()._get_resolved_delta()
+        if _replay_client_storage.get():
+            return await super()._get_resolved_delta()
+        await _sync_shared_storage(self)
+        if not (_trees_to_resend and self in _trees_to_resend):
+            return await super()._get_resolved_delta()
+        # A delta that failed to resolve still cleaned the tree.
+        _mark_for_resend(self)
+        delta = await super()._get_resolved_delta()
+        _trees_to_resend.discard(self)
+        return delta
 
     async def get_var_value(self, var: Var[VAR_TYPE]) -> VAR_TYPE:
         """Get the value of an rx.Var from another state.
@@ -1974,6 +1985,50 @@ async def _sync_shared_storage(state: BaseState) -> None:
                 target = await state.get_state(state_cls)
                 if target.get_value(var_name) != value:
                     setattr(target, var_name, value)
+
+
+# The roots whose whole tree has to reach their client, until a delta of it resolved.
+_trees_to_resend: weakref.WeakSet[BaseState] = weakref.WeakSet()
+
+
+def _mark_for_resend(state: BaseState) -> None:
+    """Make the next delta of a state and its substates carry all their frontend vars.
+
+    Also forgets which values of uncached computed vars the client holds, which
+    may come from changes that were never stored.
+
+    Args:
+        state: The state.
+    """
+    for name in state._always_dirty_computed_vars:
+        with contextlib.suppress(AttributeError):
+            delattr(state, state.computed_vars[name]._last_delta_key_attr)
+    state.dirty_vars.update(state._frontend_var_names)
+    for name, substate in state.substates.items():
+        state.dirty_substates.add(name)
+        _mark_for_resend(substate)
+
+
+def _resend_tree(root: BaseState) -> None:
+    """Make the deltas of a root's tree carry all of it until one resolved.
+
+    Args:
+        root: The root state.
+    """
+    _mark_for_resend(root)
+    _trees_to_resend.add(root)
+
+
+def _resend_pending(root: BaseState) -> bool:
+    """Whether no delta resolved from a tree to resend yet.
+
+    Args:
+        root: The root state.
+
+    Returns:
+        Whether the tree still has to reach its client in full.
+    """
+    return root in _trees_to_resend
 
 
 def _loaded_substate(root: BaseState, state_name: str) -> BaseState | None:
