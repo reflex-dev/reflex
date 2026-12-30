@@ -1,0 +1,1 @@
+`REFLEX_REDIS_URL` accepts `redis+sentinel://` and `rediss+sentinel://` URLs for Redis or Valkey Sentinel: Reflex asks the Sentinels for the primary and follows it through a failover, along with its keyspace notification subscriptions, without a proxy in between.

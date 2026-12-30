@@ -51,6 +51,24 @@ def test_get_num_workers_caps_automatic_worker_count(cpu_count, expected):
     redis_client.ping.assert_called_once_with()
 
 
+def test_get_num_workers_exits_when_the_cluster_is_unreachable():
+    """A cluster client that cannot reach a node as it is created stops the app."""
+    from redis.exceptions import RedisClusterException
+
+    with (
+        mock.patch.object(
+            processes, "get_config", return_value=mock.Mock(transport="websocket")
+        ),
+        mock.patch.object(
+            processes.prerequisites,
+            "get_redis_sync",
+            side_effect=RedisClusterException("Redis Cluster cannot be connected."),
+        ),
+        pytest.raises(SystemExit),
+    ):
+        processes.get_num_workers()
+
+
 def test_is_process_on_port_free_port():
     """Test is_process_on_port returns False when port is free."""
     # Find a free port
