@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "tune-ci": {
+      "commit": "10452e3b8d95b32aa0d194f4721fc8b2ae81e665",
+      "computedHash": "ebf716a916c9dbbf24b42566edce01ad737f72adcf1f98ebdeeef91287e2437d",
+      "skillPath": "skills/tune-ci/SKILL.md",
+      "source": "vincentkoc/vstack",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

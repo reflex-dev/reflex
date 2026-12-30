@@ -1,0 +1,10 @@
+interface:
+  display_name: "Tune CI"
+  short_description: "Optimize CI cost and latency; use garden-ci for failing checks."
+  icon_small: "./assets/icon.jpg"
+  icon_large: "./assets/icon.jpg"
+  brand_color: "#111827"
+  default_prompt: "Use $tune-ci to measure this repo's CI and identify the best changes that preserve required checks."
+
+policy:
+  allow_implicit_invocation: true
