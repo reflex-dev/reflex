@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import functools
@@ -747,6 +748,32 @@ class MutableProxy(wrapt.ObjectProxy):
                 new_path_segment = ("item", key)
         return self._wrap_recursive(wrapped(*args, **kwargs), new_path_segment)
 
+    def _call_overridden_mutator(
+        self, method: Callable, /, *args: Any, **kwargs: Any
+    ) -> Any:
+        """Call a subclass's override of a builtin mutating method.
+
+        Args:
+            method: The method, bound to the wrapped object.
+            args: The args for the method.
+            kwargs: The kwargs for the method.
+
+        Returns:
+            The result, tied to the state if it is mutable.
+        """
+        result = self._mark_dirty(method, args=args, kwargs=kwargs)
+        wrapped = self.__wrapped__
+        if result is wrapped:
+            return self
+        new_path_segment = _UNREFRESHABLE_ACCESS_SPEC
+        if method.__name__ == "setdefault" and args:
+            # The override may store the value under another key, and the given
+            # one may not even be hashable.
+            with contextlib.suppress(LookupError, TypeError):
+                if args[0] in wrapped and wrapped[args[0]] is result:
+                    new_path_segment = ("item", args[0])
+        return self._wrap_recursive(result, new_path_segment)
+
     def __getattr__(self, __name: str) -> Any:
         """Get the attribute on the proxied object and return a proxy if mutable.
 
@@ -768,6 +795,14 @@ class MutableProxy(wrapt.ObjectProxy):
                 # skip SQLAlchemy instrumented methods
                 and not getattr(value, "_sa_instrumented", False)
             ):
+                if __name in type(self).__mark_dirty_attrs__ and any(
+                    isinstance(self.__wrapped__, builtin) and hasattr(builtin, __name)
+                    for builtin in _MUTABLE_BUILTIN_TYPES
+                ):
+                    # An override of a builtin mutator, like `Counter.update`, may
+                    # call the builtin one, which rejects a proxy as `self`.
+                    return functools.partial(self._call_overridden_mutator, value)
+
                 # Rebind `self` to the proxy on methods to capture nested mutations.
                 # Checked before wrapping: attributes of a `FunctionWrapper` are
                 # forwarded through a failing lookup that costs far more.
