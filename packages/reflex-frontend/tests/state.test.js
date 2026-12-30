@@ -573,8 +573,22 @@ describe("form data", () => {
     const [draft, publish] = element.querySelectorAll("button");
     expect(getFormData(element, null)).toEqual({ title: "Notes", tag: "news" });
     for (const [submitter, entries] of [
-      [draft, [["title", "Notes"], ["intent", "draft"], ["tag", "news"]]],
-      [publish, [["title", "Notes"], ["tag", "news"], ["intent", "publish"]]],
+      [
+        draft,
+        [
+          ["title", "Notes"],
+          ["intent", "draft"],
+          ["tag", "news"],
+        ],
+      ],
+      [
+        publish,
+        [
+          ["title", "Notes"],
+          ["tag", "news"],
+          ["intent", "publish"],
+        ],
+      ],
     ]) {
       const data = getFormData(element, submitter);
       expect(data).toEqual({
@@ -582,12 +596,14 @@ describe("form data", () => {
         tag: "news",
         intent: submitter.value,
       });
-      expect(encodeFormDataArgs({ name: "submit", payload: { data } })).toEqual({
-        name: "submit",
-        payload: {
-          data: { __reflex_form_data__: entries },
+      expect(encodeFormDataArgs({ name: "submit", payload: { data } })).toEqual(
+        {
+          name: "submit",
+          payload: {
+            data: { __reflex_form_data__: entries },
+          },
         },
-      });
+      );
     }
   });
 
