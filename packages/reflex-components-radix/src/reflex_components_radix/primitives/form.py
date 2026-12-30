@@ -13,6 +13,7 @@ from reflex_base.components.component import (
     field,
 )
 from reflex_base.components.memo import MemoComponent
+from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.utils.form import FormData as _FormData
 from reflex_base.utils.format import to_snake_case
@@ -203,6 +204,10 @@ class FormControl(FormComponent):
     # Renders an input, or its child with ``as_child``, named by the enclosing
     # ``FormField`` unless the control or its child carries a ``name``.
     _is_form_field_control = True
+
+    # Keep ``as_child`` controls (e.g. ``rx.input(disabled=State.flag)``) inside
+    # the FormControl wrapper so Radix's ``cloneElement`` props still reach the input.
+    _memoization_mode = MemoizationMode(recursive=False)
 
     name: Var[str] = field(
         doc="The name of the control, in place of the name of the enclosing form field."

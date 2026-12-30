@@ -3051,6 +3051,7 @@ def test_restricted_content_element_with_stateful_attribute_uses_snapshot(
 def _real_recursive_false_factories() -> list:
     from reflex_components_radix.primitives.dialog import DialogTrigger
     from reflex_components_radix.primitives.drawer import DrawerTrigger
+    from reflex_components_radix.primitives.form import FormControl
     from reflex_components_radix.themes.components.popover import PopoverTrigger
     from reflex_components_radix.themes.components.tabs import TabsTrigger
     from reflex_components_radix.themes.components.tooltip import Tooltip
@@ -3075,6 +3076,20 @@ def _real_recursive_false_factories() -> list:
         pytest.param(
             lambda: Tooltip.create(rx.text(STATE_VAR), content="tip"),
             id="themes_tooltip",
+        ),
+        pytest.param(
+            lambda: FormControl.create(
+                rx.input(
+                    type="email",
+                    name="email",
+                    disabled=LiteralVar.create(True)._replace(
+                        merge_var_data=VarData(
+                            hooks={"useTestState": None}, state="TestState"
+                        )
+                    ),
+                )
+            ),
+            id="primitive_form_control",
         ),
     ]
 

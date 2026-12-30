@@ -1130,3 +1130,13 @@ def test_form_message_force_match_requires_match():
         "msg", name="field", match="valueMissing", force_match=True
     ).render()["props"]
     assert "forceMatch:true" in props
+
+
+def test_form_control_keeps_as_child_in_memo_boundary():
+    """FormControl must not memoize its as_child input separately (#5999)."""
+    from reflex_base.constants.compiler import MemoizationMode
+    from reflex_components_radix.primitives.form import FormControl
+
+    assert FormControl._memoization_mode == MemoizationMode(recursive=False)
+    control = FormControl.create(Input.create(type="email", name="email"))
+    assert control._memoization_mode == MemoizationMode(recursive=False)
