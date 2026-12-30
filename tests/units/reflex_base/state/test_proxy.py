@@ -2262,11 +2262,28 @@ class LowerNames(set):
         super().add(item.lower())
 
 
+class TupleKeys(dict):
+    """A dict that accepts lists as keys, storing them as tuples."""
+
+    def setdefault(self, key: list[str], default: Any = None) -> Any:
+        """Look up a key, adding it if missing.
+
+        Args:
+            key: The key.
+            default: The value to add.
+
+        Returns:
+            The value of the key.
+        """
+        return super().setdefault(tuple(key), default)
+
+
 class OverriddenMutatorState(BaseState):
     """A test state with containers that override mutating methods."""
 
     recent: Recent = Recent([1, 2])
     groups: LowerKeys = LowerKeys()
+    paths: TupleKeys = TupleKeys()
     names: LowerNames = LowerNames()
 
 
@@ -2295,6 +2312,10 @@ def test_mutable_proxy_overridden_mutators_mark_dirty() -> None:
     # The value can be looked up again only if it is stored under the given key.
     assert group._self_path[-1] == ("unrefreshable", None)
     assert state.groups.setdefault("a", [])._self_path[-1] == ("item", "a")
+    # A key that only the override can use does not break the call.
+    path = state.paths.setdefault(["a", "b"], [])
+    assert path._self_path[-1] == ("unrefreshable", None)
+    assert state.paths == {("a", "b"): []}
 
     state._clean()
     state.names.add("A")

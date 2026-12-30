@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import functools
@@ -765,13 +766,12 @@ class MutableProxy(wrapt.ObjectProxy):
         if result is wrapped:
             return self
         new_path_segment = _UNREFRESHABLE_ACCESS_SPEC
-        if (
-            method.__name__ == "setdefault"
-            and args
-            and args[0] in wrapped
-            and wrapped[args[0]] is result
-        ):
-            new_path_segment = ("item", args[0])
+        if method.__name__ == "setdefault" and args:
+            # The override may store the value under another key, and the given
+            # one may not even be hashable.
+            with contextlib.suppress(LookupError, TypeError):
+                if args[0] in wrapped and wrapped[args[0]] is result:
+                    new_path_segment = ("item", args[0])
         return self._wrap_recursive(result, new_path_segment)
 
     def __getattr__(self, __name: str) -> Any:
