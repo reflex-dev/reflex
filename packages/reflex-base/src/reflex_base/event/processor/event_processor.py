@@ -165,6 +165,31 @@ class EventQueueEntry:
 
     event: Event
     ctx: EventContext
+    # Sent by the connected client of ctx.token, so the processor can ask that
+    # client for something only it has before the event runs.
+    _from_client: bool = False
+    _waited_for_hydrate: bool = False
+
+
+# Returned by _execute_event for an entry it set aside to queue again later:
+# the entry's future stays pending until the entry runs.
+_REQUEUED = object()
+
+
+def _has_run_outcome(task: asyncio.Task) -> bool:
+    """Check whether a task finished with an outcome for its event future.
+
+    Args:
+        task: The event task awaiting its completion callback.
+
+    Returns:
+        False while running or when deferred for client hydration.
+    """
+    return task.done() and (
+        task.cancelled()
+        or task.exception() is not None
+        or task.result() is not _REQUEUED
+    )
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -597,6 +622,7 @@ class EventProcessor:
         *,
         request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
+        _from_client: bool = False,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -609,6 +635,7 @@ class EventProcessor:
                 request is completed exactly once. Applies to a context created
                 here, not to an ``ev_ctx`` passed in.
             session_token: The session authorizing the event, or omitted to inherit it.
+            _from_client: Whether the connected client of ``token`` sent the event.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -684,7 +711,9 @@ class EventProcessor:
                 parent_future.add_child(tracked)
         if not self._supersede_previous(token=token, event=event, tracked=tracked):
             return tracked
-        await queue.put(EventQueueEntry(event=event, ctx=ev_ctx))
+        await queue.put(
+            EventQueueEntry(event=event, ctx=ev_ctx, _from_client=_from_client)
+        )
         return tracked
 
     def _on_disconnect(self, token: str) -> None:
@@ -918,7 +947,7 @@ class EventProcessor:
         )
         for previous in slot.values():
             task = self._tasks.get(previous.txid)
-            if task is not None and task.done() and not previous.done():
+            if task is not None and not previous.done() and _has_run_outcome(task):
                 # The run finished, and its done callback has yet to resolve
                 # the future with its outcome: only the events it chained
                 # are left to supersede.
@@ -1037,7 +1066,7 @@ class EventProcessor:
             result = await self._execute_event(
                 entry=entry, registered_handler=registered_handler
             )
-            if not ctx.result_sent:
+            if result is not _REQUEUED and not ctx.result_sent:
                 await ctx.emit_result(_done_record(request_id, result))
                 ctx.mark_result_sent()
         except asyncio.CancelledError:
@@ -1373,7 +1402,7 @@ class EventProcessor:
                 return True
             logger.exception(f"Error in {task.get_name()} [txid={task_ctx.txid}]:")
         else:
-            if future is not None and not future.done():
+            if future is not None and not future.done() and result is not _REQUEUED:
                 future.set_result(result)
         return False
 

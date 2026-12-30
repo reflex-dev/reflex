@@ -6828,6 +6828,176 @@ async def test_disconnect_only_cancels_current_local_socket(
     assert namespace.on_disconnect("unknown-sid") is None
 
 
+@contextlib.asynccontextmanager
+async def _worker(redis: Any) -> AsyncGenerator[App, None]:
+    """Run an app as one of the backend workers sharing a redis.
+
+    Args:
+        redis: The redis the workers share.
+
+    Yields:
+        The app, whose event namespace records what it emits.
+    """
+    with (
+        RegistrationContext.ensure_context().fork(),
+        unittest.mock.patch(
+            "reflex.app.TokenManager.create", return_value=RedisTokenManager(redis)
+        ),
+    ):
+        app = App()
+        app.add_page(rx.fragment, route="/")
+        state_manager = app._state_manager = StateManagerRedis(redis=redis)
+        # Oplock keeps the tree cached in the process, so deleting keys does not expire it.
+        state_manager._oplock_enabled = False
+        namespace = app.event_namespace
+        assert namespace is not None
+        namespace.emit = AsyncMock()
+        async with app._setup_event_processor():
+            yield app
+        await namespace._token_manager.close()
+        await state_manager.close()
+
+
+async def _handle(app: App, handler: str, *args: Any) -> None:
+    """Run a socket handler of a worker in the contexts its server runs it in.
+
+    Args:
+        app: The worker's app.
+        handler: The name of the event namespace's handler.
+        args: The handler's arguments.
+    """
+    context = contextvars.copy_context()
+    context.run(RegistrationContext.set, app._registration_context)
+    root_context = app.event_processor._root_context
+    assert root_context is not None
+    context.run(EventContext.set, root_context)
+    await asyncio.create_task(
+        getattr(app.event_namespace, handler)(*args), context=context
+    )
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Wait until a condition holds, for at most 5 seconds.
+
+    Args:
+        condition: The condition.
+    """
+    async with asyncio.timeout(5):
+        while not condition():  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("hydrated_first", [False, True])
+async def test_client_claimed_by_another_worker_gets_its_held_events_run(
+    clean_registration_context: RegistrationContext,
+    monkeypatch: pytest.MonkeyPatch,
+    hydrated_first: bool,
+):
+    """An event held for its client's hydrate runs once another worker claimed the client's token.
+
+    The connection dies before the client answers the hydrate request, and the
+    client reconnects to another worker, which gets the hydrate. The disconnect
+    this worker notices later is that of a socket without a token, so it does
+    not release the event. The event's changes reach the client through the
+    worker it moved to.
+
+    Args:
+        clean_registration_context: Keeps other tests' states, some of which
+            cannot be saved to redis, out of the workers' state tree.
+        monkeypatch: The pytest monkeypatch fixture.
+        hydrated_first: Whether the client hydrates on the other worker before
+            this one learns of the claim.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
+    clean_registration_context.register_base_state(OnLoadInternalState)
+
+    class ClaimedState(State):
+        stored: str = LocalStorage("default")
+        seen: list[str] = []
+
+        @rx.event
+        def record(self):
+            self.seen = [*self.seen, self.stored]
+
+    name = ClaimedState.get_full_name()
+
+    def client_event(handler: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "name": handler,
+            "payload": payload,
+            "router_data": {"pathname": "/", "asPath": "/", "query": {}},
+        }
+
+    def hydrate() -> dict[str, Any]:
+        return client_event(
+            f"{State.get_full_name()}.hydrate_and_load",
+            {"vars": {f"{name}.stored{FIELD_MARKER}": "browser"}},
+        )
+
+    redis: Any = mock_redis()
+    async with _worker(redis) as here, _worker(redis) as other:
+        assert here.event_namespace is not None
+        assert other.event_namespace is not None
+        manager = here.event_namespace._token_manager
+        assert isinstance(manager, RedisTokenManager)
+        processor = here.event_processor
+        other_processor = other.event_processor
+        assert isinstance(processor, BaseStateEventProcessor)
+
+        await _handle(
+            here, "on_connect", "sid1", {}, {"token": "client", "event": hydrate()}
+        )
+        await _until(lambda: not processor._futures)
+        # Stop the live subscriber so the claim's notification is handled manually.
+        assert manager._socket_record_task is not None
+        manager._socket_record_task.cancel()
+        # Redis loses the client's state and its socket record.
+        redis._internals["keys"].clear()
+        redis._internals["expire_times"].clear()
+        await _handle(here, "on_event", "sid1", client_event(f"{name}.record", {}))
+        await _until(lambda: "client" in processor._awaiting_hydrate)
+
+        boot = {"event": hydrate()} if hydrated_first else {}
+        await _handle(other, "on_connect", "sid2", {}, {"token": "client", **boot})
+        await _until(lambda: not other_processor._futures)
+        assert other.event_namespace.sid_to_token == {"sid2": "client"}
+        emit = cast(AsyncMock, other.event_namespace.emit)
+        emit.reset_mock()
+
+        await manager._handle_socket_record_del("client")
+        await _until(lambda: not processor._futures)
+        assert here.event_namespace.on_disconnect("sid1") is None
+        assert processor._awaiting_hydrate == {}
+        assert processor._connected_clients == set()
+
+        seen, stored = f"seen{FIELD_MARKER}", f"stored{FIELD_MARKER}"
+        expected = (
+            [{seen: ["browser"]}]
+            if hydrated_first
+            else [{seen: [], stored: "default"}, {seen: ["default"]}]
+        )
+
+        def delivered() -> list[Any]:
+            return [
+                call.args[1].delta[name]
+                for call in emit.await_args_list
+                if call.kwargs == {"to": "sid2"} and name in call.args[1].delta
+            ]
+
+        await _until(lambda: len(delivered()) >= len(expected))
+        assert delivered() == expected
+
+        if not hydrated_first:
+            await _handle(other, "on_event", "sid2", hydrate())
+            await _until(lambda: not other_processor._futures)
+        async with other.state_manager.modify_state(
+            BaseStateToken(ident="client", cls=ClaimedState)
+        ) as state:
+            claimed = await state.get_state(ClaimedState)
+            assert claimed.stored == "browser"
+            assert claimed.seen == expected[-1][seen]
+
+
 def _connect_environ() -> dict[str, Any]:
     return {
         "asgi.scope": {
@@ -8443,8 +8613,9 @@ async def test_on_event_uses_frontend_traceparent(otel_exporter):
     }
     seen: list = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):
+    async def enqueue(token, event, request_id=None, *, session_token, _from_client):
         assert session_token is None
+        assert _from_client is True
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()
@@ -8475,7 +8646,7 @@ def _request_id_namespace() -> tuple[EventNamespace, list[tuple[Event, Any]]]:
     }
     seen: list[tuple[Event, Any]] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, *, session_token, _from_client):  # noqa: RUF029
         seen.append((event, request_id))
         return unittest.mock.Mock()
 
@@ -8505,7 +8676,7 @@ async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
     ns._warn_dropped_results = True
     futures: list[unittest.mock.Mock] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, *, session_token, _from_client):  # noqa: RUF029
         futures.append(unittest.mock.Mock())
         return futures[-1]
 

@@ -389,6 +389,8 @@ async def test_lifecycle_ignores_records_of_other_instances():
     """
     redis = mock_redis()
     manager = RedisTokenManager(redis)
+    claimed: list[str] = []
+    manager._on_token_claimed = claimed.append
     key = manager._get_redis_key("tok")
     await redis.set(key, pickle.dumps(SocketRecord(instance_id="other", sid="sid")))
     try:
@@ -402,6 +404,7 @@ async def test_lifecycle_ignores_records_of_other_instances():
             # The other instance's client goes away; its record is dropped silently.
             await redis.delete(key)
             await manager._handle_socket_record_del("tok")
+        assert claimed == []
     finally:
         await manager.close()
 
@@ -412,9 +415,12 @@ async def test_lifecycle_wakes_watchers_when_another_instance_claims_token():
     The record of a connected token can expire in redis; if another instance
     links the token before this one restores the record, this instance adopts
     the newer record and its own socket no longer counts as connected here.
+    The claim is reported once, a socket's own disconnect never.
     """
     redis = mock_redis()
     manager = RedisTokenManager(redis)
+    claimed: list[str] = []
+    manager._on_token_claimed = claimed.append
     key = manager._get_redis_key("tok")
     record = SocketRecord(instance_id=manager.instance_id, sid="sid")
     # The state link_token_to_sid leaves for a socket connected here.
@@ -435,6 +441,12 @@ async def test_lifecycle_wakes_watchers_when_another_instance_claims_token():
         assert token_event.is_set()
         assert manager._sid_disconnect_events == {}
         assert manager._token_disconnect_events == {}
+        assert claimed == ["tok"]
+
+        await manager._handle_socket_record_del("tok")
+        assert await manager.link_token_to_sid("own", "s3") is None
+        await manager.disconnect_token("own", "s3")
+        assert claimed == ["tok"]
     finally:
         await manager.close()
 

@@ -93,6 +93,9 @@ class TokenManager(ABC):
         # One disconnect event per connected token or sid, shared by its watchers.
         self._token_disconnect_events: dict[str, asyncio.Event] = {}
         self._sid_disconnect_events: dict[str, asyncio.Event] = {}
+        # Called with the token when another instance claims it from a socket here,
+        # whose own disconnect then finds no token.
+        self._on_token_claimed: Callable[[str], None] | None = None
 
     def _reset_instance_id(self) -> None:
         """Assign a fresh socket-owner identity when a server worker starts."""
@@ -185,6 +188,7 @@ class TokenManager(ABC):
         The session's event is always set. The token's event is set only when
         the token has no socket left on this instance, so the disconnect of a
         stale sid does not end the watch of the token's current socket.
+        ``_on_token_claimed`` is called when another instance holds the token.
 
         Args:
             token: The client token.
@@ -197,6 +201,12 @@ class TokenManager(ABC):
             event.set()
         if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
             event.set()
+        if (
+            self._on_token_claimed is not None
+            and token in self.token_to_socket
+            and self._local_sid(token) is None
+        ):
+            self._on_token_claimed(token)
 
     def _local_sid(self, token: str) -> str | None:
         """Get the sid of a token's socket when it is connected to this instance.
