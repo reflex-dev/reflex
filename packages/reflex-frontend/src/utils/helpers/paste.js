@@ -54,54 +54,64 @@ export default function usePasteHandler(target_ids, event_actions, on_paste) {
       });
     };
 
-    let cleanupListeners = null;
-    let observer = null;
-
-    const attachListeners = (targets) => {
-      for (const target of targets) {
-        target.addEventListener("paste", handle_paste, false);
-      }
+    if (target_ids.length === 0) {
+      document.addEventListener("paste", handle_paste, false);
       return () => {
-        for (const target of targets) {
-          target.removeEventListener("paste", handle_paste, false);
-        }
+        document.removeEventListener("paste", handle_paste, false);
       };
-    };
+    }
 
-    const tryAttach = () => {
-      if (target_ids.length === 0) {
-        cleanupListeners = attachListeners([document]);
-        return true;
-      }
-      const targets = target_ids
-        .map((id) => document.getElementById(id))
-        .filter((element) => !!element);
+    const attached = new Set();
 
-      if (targets.length === target_ids.length) {
-        cleanupListeners = attachListeners(targets);
-        return true;
-      }
-
-      return false;
-    };
-
-    if (!tryAttach()) {
-      observer = new MutationObserver(() => {
-        if (tryAttach()) {
-          observer.disconnect();
-          observer = null;
+    const syncListeners = () => {
+      const nextTargets = new Set();
+      for (const id of target_ids) {
+        const element = document.getElementById(id);
+        if (element) {
+          nextTargets.add(element);
         }
+      }
+
+      for (const target of attached) {
+        if (!nextTargets.has(target)) {
+          target.removeEventListener("paste", handle_paste, false);
+          attached.delete(target);
+        }
+      }
+
+      for (const target of nextTargets) {
+        if (!attached.has(target)) {
+          target.addEventListener("paste", handle_paste, false);
+          attached.add(target);
+        }
+      }
+    };
+
+    syncListeners();
+
+    const observeRoot = document.body ?? document.documentElement;
+    const observer = observeRoot
+      ? new MutationObserver(() => {
+          syncListeners();
+        })
+      : null;
+    if (observer && observeRoot) {
+      observer.observe(observeRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["id"],
       });
-      observer.observe(document.body, { childList: true, subtree: true });
     }
 
     return () => {
       if (observer) {
         observer.disconnect();
       }
-      if (cleanupListeners) {
-        cleanupListeners();
+      for (const target of attached) {
+        target.removeEventListener("paste", handle_paste, false);
       }
+      attached.clear();
     };
   }, [target_ids]);
 }
