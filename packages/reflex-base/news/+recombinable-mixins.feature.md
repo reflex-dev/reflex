@@ -1,0 +1,1 @@
+State mixins take the `recombinable` class keyword, inherited from the first mixin listed that has one. A state owning a copy of a recombinable mixin's members runs, computes and reads the copied members it reaches of its parent state through `super()` on itself.

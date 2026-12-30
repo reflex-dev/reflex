@@ -1569,6 +1569,35 @@ async def test_link_to_substate_of_linked_ancestor_raises(
         assert root._reflex_internal_links == {Room.get_full_name(): room_token}
 
 
+def test_shared_substate_listing_shared_state_again_keeps_its_parents_link(
+    shared_state_classes: RegistrationContext,
+):
+    """A shared substate listing SharedState again uses the link of its parent.
+
+    A private copy of it cannot take the place of the linked one, so SharedState
+    says it keeps sharing.
+
+    Args:
+        shared_state_classes: Isolate the temporary shared state classes.
+    """
+    from reflex_base.vars.base import _recombinable
+
+    class LiveRoom(rx.SharedState):
+        pass
+
+    class DetailLive(LiveRoom, rx.SharedState):
+        pass
+
+    assert _recombinable(rx.SharedState) is False
+    assert DetailLive.get_fields()["_linked_to"]._owner is LiveRoom
+    private = LiveRoom()  # pyright: ignore [reportCallIssue]
+    live = LiveRoom()  # pyright: ignore [reportCallIssue]
+    live._linked_to = "room"
+    assert not private.substates[DetailLive.get_name()]._stands_for(
+        live.substates[DetailLive.get_name()]
+    )
+
+
 @pytest.mark.asyncio
 async def test_linked_leaf_does_not_scan_other_links(
     shared_state_classes: RegistrationContext,

@@ -922,7 +922,7 @@ async def test_inherited_handler_runs_on_its_state(
         assert substate.count == 10  # pyright: ignore [reportAttributeAccessIssue]
 
 
-class SuperBackgroundMixin(BaseState, mixin=True):
+class SuperBackgroundMixin(BaseState, mixin=True, recombinable=True):
     """A mixin whose background handler a state overrides."""
 
     steps: list[str] = []
@@ -1006,6 +1006,45 @@ async def test_background_handler_extends_its_base_through_super(
     async with state_manager.modify_state(state_token) as root:
         owner = root.get_substate(steps_owner.get_full_name().split("."))
         assert owner.steps == steps  # pyright: ignore [reportAttributeAccessIssue]
+
+
+class SuperBackgroundRecombined(SuperBackgroundMixinUser, SuperBackgroundMixin):
+    """A substate combining its parent's mixin again, extending the parent's override."""
+
+    @rx.event(background=True)
+    async def save(self):
+        """Record this state's step, then the parent's and the mixin's."""
+        async with self:
+            self.steps.append("recombined")
+        await super().save()
+
+
+@pytest.mark.asyncio
+async def test_background_super_runs_on_the_state_combining_the_mixin_again(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+) -> None:
+    """The parent's background handler reached through super() runs on the substate owning the mixin's members.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    state_token = BaseStateToken(ident=token, cls=SuperBackgroundRecombined)
+    path = SuperBackgroundRecombined.get_full_name().split(".")
+    async with state_manager.modify_state(state_token) as root:
+        state = _detached_state(root.get_substate(path), attached_mock_event_context)
+
+    await SuperBackgroundRecombined.save.fn(state)
+
+    async with state_manager.modify_state(state_token) as root:
+        parent = root.get_substate(SuperBackgroundMixinUser.get_full_name().split("."))
+        assert (parent.steps, root.get_substate(path).steps) == (  # pyright: ignore [reportAttributeAccessIssue]
+            [],
+            ["recombined", "user", "mixin"],
+        )
 
 
 @pytest.mark.asyncio

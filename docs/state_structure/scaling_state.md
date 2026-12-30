@@ -139,7 +139,7 @@ class DocumentHistoryState(DocumentState):
 
 ## Mixins Reuse Behavior, Not State Instances
 
-A mixin contributes its Vars, computed vars, backend vars, and handlers to every concrete State that inherits it. Each concrete State owns its own resulting Vars. A mixin does not provide one shared value that several States read or update.
+A mixin contributes its Vars, computed vars, backend vars, and handlers to every concrete State that inherits it. Each concrete State owns its own resulting Vars. A substate of such a State uses its parent's, even when it lists the mixin again, unless the mixin is [recombinable](/docs/state-structure/mixins/#listing-a-mixin-of-the-parent-state-again). A mixin does not provide one shared value that several States read or update.
 
 Prefer a plain helper or service when the reused code does not need to declare reactive Vars or event handlers. Use a mixin when at least two concrete States need the same small, cohesive reactive capability, such as pagination behavior.
 

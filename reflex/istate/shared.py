@@ -650,8 +650,12 @@ class SharedStateBaseInternal(State):
             substate._collect_shared_token_updates(affected_tokens, current_dirty_vars)
 
 
-class SharedState(SharedStateBaseInternal, mixin=True):
-    """Mixin for defining new shared states."""
+class SharedState(SharedStateBaseInternal, mixin=True, recombinable=False):
+    """Mixin for defining new shared states.
+
+    A shared substate listing it again, although its parent state has it, keeps
+    using the parent's link: it is linked along with its parent.
+    """
 
     _linked_from: set[str] = set()
     _linked_to: str = ""

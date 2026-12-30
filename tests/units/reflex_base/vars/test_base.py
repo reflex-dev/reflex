@@ -1275,15 +1275,21 @@ def test_state_resolves_its_mixins_var_name_conflict(clean_registration_context)
 def test_mixin_may_redeclare_a_var_of_the_parents_mixin(clean_registration_context):
     """Only mixins combined into the same state conflict, not those of its parent.
 
+    A substate listing its parent's recombinable mixin again owns that mixin's
+    vars, so the mixin conflicts with the substate's other mixins.
+
     Args:
         clean_registration_context: An isolated state registry.
     """
 
-    class FirstMixin(BaseState, mixin=True):
+    class FirstMixin(BaseState, mixin=True, recombinable=False):
         shared: int = 1
 
     class SecondMixin(BaseState, mixin=True):
         shared: int = 2
+
+    class RecombinableMixin(BaseState, mixin=True, recombinable=True):
+        shared: int = 3
 
     class Parent(FirstMixin, State):
         pass
@@ -1291,8 +1297,24 @@ def test_mixin_may_redeclare_a_var_of_the_parents_mixin(clean_registration_conte
     class Child(SecondMixin, Parent):
         pass
 
+    class ListingAgainChild(SecondMixin, Parent, FirstMixin):
+        pass
+
     assert Child.get_fields()["shared"]._owner is Child
     assert Child.get_fields()["shared"].default == 2
+    assert ListingAgainChild.get_fields()["shared"]._owner is ListingAgainChild
+
+    class RecombinableParent(RecombinableMixin, State):
+        pass
+
+    with pytest.raises(MixinVarNameConflictError) as err:
+
+        class RecombiningChild(SecondMixin, RecombinableParent, RecombinableMixin):
+            pass
+
+    assert str(err.value) == _mixin_conflict_message(
+        "shared", "RecombiningChild", "SecondMixin", "RecombinableMixin"
+    )
 
 
 @pytest.mark.parametrize("registration", ["declared", "var"])
