@@ -2347,6 +2347,39 @@ class _CaseInsensitiveDict(dict[str, list[int]]):
         return super().__getitem__(key.lower())
 
 
+class _CustomMissingAliasDefaultDict(defaultdict[str, list[int]]):
+    """A defaultdict subclass whose `__missing__` resolves an alias key."""
+
+    def __missing__(self, key: str) -> list[int]:
+        """Resolve upper-case aliases against lower-cased stored keys.
+
+        Args:
+            key: The missing key.
+
+        Returns:
+            The list stored under `key.lower()`.
+        """
+        lower = key.lower()
+        if lower != key and lower in self:
+            return self[lower]
+        return super().__missing__(lower)
+
+
+class _CustomGetitemDefaultDict(defaultdict[str, int]):
+    """A defaultdict subclass that overrides `__getitem__`."""
+
+    def __getitem__(self, key: str) -> int:
+        """Delegate lookup to `super().__getitem__`.
+
+        Args:
+            key: The lookup key.
+
+        Returns:
+            The mapped value.
+        """
+        return super().__getitem__(key.lower())
+
+
 class _CountingKey:
     """Hashable key that counts how many times `__hash__` is invoked."""
 
@@ -2393,6 +2426,12 @@ class DefaultDictState(BaseState):
     custom_sub: _UpperDefaultDict = _UpperDefaultDict(int)
     mixin_sub: _MixinDefaultDict = _MixinDefaultDict(int)
     case_insensitive: _CaseInsensitiveDict = _CaseInsensitiveDict({"foo": [1]})
+    alias_sub: _CustomMissingAliasDefaultDict = _CustomMissingAliasDefaultDict(
+        list, {"foo": [1]}
+    )
+    custom_getitem_sub: _CustomGetitemDefaultDict = _CustomGetitemDefaultDict(
+        int, {"foo": 5}
+    )
     counter: Counter[str] = Counter({"a": 1})
 
     @rx.var(cache=True)
@@ -2542,6 +2581,7 @@ def test_mutable_proxy_counter_and_overridden_defaultdict_missing(
     # Overridden `__missing__` calling `super().__missing__` must not raise TypeError.
     assert state.custom_sub["hello"] == 0
     assert dict(state.custom_sub) == {"HELLO": 0}
+    assert state.custom_getitem_sub["FOO"] == 5
 
     # Mixin `__missing__` preceding `defaultdict` in MRO must not mark dirty or require lock.
     state._clean()
@@ -2596,7 +2636,7 @@ async def test_mutable_proxy_custom_getitem_dict_child_still_refreshes(
     token: str,
     attached_mock_event_context: EventContext,
 ) -> None:
-    """A dict subclass overriding `__getitem__` still refreshes child proxies via `async with`.
+    """Dict/defaultdict subclasses with custom `__getitem__` or `__missing__` still refresh.
 
     Args:
         token: A client token.
@@ -2608,10 +2648,15 @@ async def test_mutable_proxy_custom_getitem_dict_child_still_refreshes(
         assert isinstance(state, DefaultDictState)
         state._event_context = ctx
         bucket: Any = state.case_insensitive["FOO"]
+        alias_bucket: Any = state.alias_sub["FOO"]
 
     async with bucket as refreshed:
         refreshed.append(2)
 
+    async with alias_bucket as refreshed_alias:
+        refreshed_alias.append(3)
+
     async with ctx.state_manager.modify_state(state_token) as state:
         assert isinstance(state, DefaultDictState)
         assert dict(state.case_insensitive) == {"foo": [1, 2]}
+        assert dict(state.alias_sub) == {"foo": [1, 3]}

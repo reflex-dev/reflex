@@ -30,6 +30,7 @@ from typing import (
     NoReturn,
     Self,
     SupportsIndex,
+    TypeGuard,
     TypeVar,
     cast,
     overload,
@@ -87,16 +88,25 @@ _SCALAR_TYPES = frozenset({str, int, float, bool, type(None), bytes, tuple})
 _MISSING = object()
 
 
-def _uses_defaultdict_missing(wrapped_type: type[defaultdict[Any, Any]]) -> bool:
-    """Return whether a defaultdict subclass inherits `defaultdict.__missing__`.
+def _is_standard_defaultdict(wrapped: Any) -> TypeGuard[defaultdict[Any, Any]]:
+    """Return whether `wrapped` dispatches misses through `defaultdict.__missing__`.
 
     Args:
-        wrapped_type: The concrete defaultdict subclass to inspect.
+        wrapped: The wrapped object to inspect.
 
     Returns:
-        Whether `wrapped_type` dispatches misses through `defaultdict.__missing__`.
+        Whether `wrapped` is a `defaultdict` using `dict.__getitem__` and
+        `defaultdict.__missing__`.
     """
-    return wrapped_type.__getitem__ is dict.__getitem__ and (
+    wrapped_type = type(wrapped)
+    if wrapped_type is defaultdict:
+        return True
+    if (
+        not isinstance(wrapped, defaultdict)
+        or wrapped_type.__getitem__ is not dict.__getitem__
+    ):
+        return False
+    return (
         next(
             base.__dict__["__missing__"]
             for base in wrapped_type.__mro__
@@ -605,9 +615,9 @@ class MutableProxy(wrapt.ObjectProxy):
                         case ("item", access_key):
                             if (
                                 isinstance(refreshed_value, MutableProxy)
-                                and isinstance(refreshed_value.__wrapped__, dict)
-                                and type(refreshed_value.__wrapped__).__getitem__
-                                is dict.__getitem__
+                                and _is_standard_defaultdict(
+                                    refreshed_value.__wrapped__
+                                )
                                 and not dict.__contains__(
                                     refreshed_value.__wrapped__, access_key
                                 )
@@ -857,13 +867,7 @@ class MutableProxy(wrapt.ObjectProxy):
         if (
             wrapped_type is not dict
             and wrapped_type is not list
-            and (
-                wrapped_type is defaultdict
-                or (
-                    isinstance(wrapped, defaultdict)
-                    and _uses_defaultdict_missing(wrapped_type)
-                )
-            )
+            and _is_standard_defaultdict(wrapped)
         ):
             value = dict.get(wrapped, key, _MISSING)
             if value is _MISSING:
