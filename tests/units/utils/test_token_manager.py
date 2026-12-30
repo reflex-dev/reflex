@@ -1437,11 +1437,194 @@ async def test_redis_token_manager_waits_again_while_resubscribing(
         await manager.close()
 
 
+@pytest.mark.asyncio
+async def test_redis_token_manager_waits_during_resubscribe_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A connect waits through retry backoff for the next subscription."""
+    first_subscription_failed = asyncio.Event()
+    retry_delay_started = asyncio.Event()
+    release_retry_delay = asyncio.Event()
+    second_subscription_confirmed = asyncio.Event()
+    attempts = 0
+
+    async def listen():
+        """Confirm the first attempt, then fail and control the retry.
+
+        Yields:
+            Subscription confirmations for each attempt.
+
+        Raises:
+            ConnectionError: When the first subscription fails.
+        """
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            yield {"type": "psubscribe"}
+            first_subscription_failed.set()
+            await release_first_subscription.wait()
+            msg = "connection lost"
+            raise ConnectionError(msg)
+        yield {"type": "psubscribe"}
+        second_subscription_confirmed.set()
+        await asyncio.Event().wait()
+
+    @asynccontextmanager
+    async def pubsub():
+        yield Mock(psubscribe=AsyncMock(), listen=listen)
+
+    async def controlled_sleep(delay: float):
+        """Pause only the retry delay until the test releases it."""
+        if abs(delay - 0.05) < 1e-9:
+            retry_delay_started.set()
+            await release_retry_delay.wait()
+        else:
+            await original_sleep(delay)
+
+    original_sleep = asyncio.sleep
+    release_first_subscription = asyncio.Event()
+    monkeypatch.setattr(
+        "reflex.utils.token_manager.ensure_task",
+        functools.partial(ensure_task, exception_delay=0.05),
+    )
+    monkeypatch.setattr("reflex.utils.tasks.asyncio.sleep", controlled_sleep)
+    manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
+    try:
+        await manager.ensure_lost_and_found_subscribed(AsyncMock())
+        await first_subscription_failed.wait()
+        manager._lost_and_found_wait_deadline = asyncio.get_running_loop().time() - 1
+        await asyncio.sleep(0)
+        release_first_subscription.set()
+        await retry_delay_started.wait()
+
+        waiting = asyncio.create_task(
+            manager.ensure_lost_and_found_subscribed(AsyncMock())
+        )
+        await asyncio.sleep(0)
+        assert not waiting.done()
+
+        release_retry_delay.set()
+        await second_subscription_confirmed.wait()
+        await waiting
+        assert manager._lost_and_found_subscribed.is_set()
+    finally:
+        await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_token_manager_wait_during_resubscribe_backoff_stops_on_close(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A connect waiting during retry backoff returns when the manager closes."""
+    first_subscription_failed = asyncio.Event()
+    release_first_subscription = asyncio.Event()
+    retry_delay_started = asyncio.Event()
+    release_retry_delay = asyncio.Event()
+
+    async def listen():
+        """Fail the first subscription so the background task enters backoff.
+
+        Yields:
+            A dummy subscription confirmation message.
+
+        Raises:
+            ConnectionError: To simulate a lost connection after the first message.
+        """
+        yield {"type": "psubscribe"}
+        first_subscription_failed.set()
+        await release_first_subscription.wait()
+        msg = "connection lost"
+        raise ConnectionError(msg)
+
+    @asynccontextmanager
+    async def pubsub():
+        yield Mock(psubscribe=AsyncMock(), listen=listen)
+
+    async def controlled_sleep(delay: float):
+        """Hold the retry backoff until the test closes the manager."""
+        if abs(delay - 0.05) < 1e-9:
+            retry_delay_started.set()
+            await release_retry_delay.wait()
+        else:
+            await original_sleep(delay)
+
+    original_sleep = asyncio.sleep
+    monkeypatch.setattr(
+        "reflex.utils.token_manager.ensure_task",
+        functools.partial(ensure_task, exception_delay=0.05),
+    )
+    monkeypatch.setattr("reflex.utils.tasks.asyncio.sleep", controlled_sleep)
+    manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
+
+    try:
+        await manager.ensure_lost_and_found_subscribed(AsyncMock())
+        await first_subscription_failed.wait()
+        wait_started = asyncio.Event()
+        original_wait = manager._lost_and_found_subscribed.wait
+
+        async def observed_wait():
+            wait_started.set()
+            return await original_wait()
+
+        monkeypatch.setattr(manager._lost_and_found_subscribed, "wait", observed_wait)
+        manager._lost_and_found_wait_deadline = asyncio.get_running_loop().time() - 1
+
+        release_first_subscription.set()
+        await retry_delay_started.wait()
+
+        waiting = asyncio.create_task(
+            manager.ensure_lost_and_found_subscribed(AsyncMock())
+        )
+        await asyncio.wait_for(wait_started.wait(), timeout=1)
+        assert not waiting.done()
+
+        subscriber_task = manager._lost_and_found_task
+        assert subscriber_task is not None
+
+        await manager.close()
+        await asyncio.wait_for(waiting, timeout=1)
+
+        assert subscriber_task.cancelled()
+        assert manager._lost_and_found_task is None
+    finally:
+        release_retry_delay.set()
+        await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_token_manager_close_while_psubscribe_is_pending():
+    """Closing also releases connects when Redis never accepts PSUBSCRIBE."""
+    started = asyncio.Event()
+
+    async def psubscribe(pattern: str):
+        started.set()
+        await asyncio.Event().wait()
+
+    @asynccontextmanager
+    async def pubsub():
+        yield Mock(psubscribe=psubscribe)
+
+    manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
+    manager.ensure_lost_and_found_task(AsyncMock())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        waiting = asyncio.create_task(
+            manager.ensure_lost_and_found_subscribed(AsyncMock())
+        )
+        await asyncio.sleep(0)
+        assert not waiting.done()
+    finally:
+        await manager.close()
+    await asyncio.wait_for(waiting, timeout=1)
+
+
 @pytest.mark.usefixtures("redis_url")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prestart", [False, True])
 async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     event_namespace_factory: Callable[[], EventNamespace],
     monkeypatch: pytest.MonkeyPatch,
+    prestart: bool,
 ):
     """A connect waits for the lost and found subscription, so no update is lost.
 
@@ -1451,6 +1634,7 @@ async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
         monkeypatch: The pytest monkeypatch fixture.
+        prestart: Schedule the subscriber immediately before the connect.
     """
     psubscribe = PubSub.psubscribe
 
@@ -1463,6 +1647,11 @@ async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     event_namespace1 = event_namespace_factory()
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
+
+    if prestart:
+        manager = event_namespace1._token_manager
+        assert isinstance(manager, RedisTokenManager)
+        manager.ensure_lost_and_found_task(event_namespace1.emit_update)
 
     await event_namespace1.on_connect(
         sid="sid1", environ=session_environ(), auth={"token": "token1"}

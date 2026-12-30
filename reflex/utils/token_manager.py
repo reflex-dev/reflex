@@ -564,10 +564,10 @@ class RedisTokenManager(LocalTokenManager):
             asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
         )
         async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(
-                f"channel:{self._get_lost_and_found_key(self.instance_id)}"
-            )
             try:
+                await pubsub.psubscribe(
+                    f"channel:{self._get_lost_and_found_key(self.instance_id)}"
+                )
                 # Messages are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
                     if message["type"] == "pmessage":
@@ -577,6 +577,10 @@ class RedisTokenManager(LocalTokenManager):
                         self._lost_and_found_subscribed.set()
             finally:
                 self._lost_and_found_subscribed.clear()
+                # Keep connects waiting through the subscriber's retry delay.
+                self._lost_and_found_wait_deadline = (
+                    asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+                )
 
     def ensure_lost_and_found_task(
         self,
@@ -587,13 +591,31 @@ class RedisTokenManager(LocalTokenManager):
         Args:
             emit_update: The function to emit state updates.
         """
-        ensure_task(
+        if (
+            self._lost_and_found_task is not None
+            and not self._lost_and_found_task.done()
+        ):
+            return
+        # A connect can arrive before the scheduled subscriber gets to run.
+        self._lost_and_found_wait_deadline = (
+            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+        )
+        subscriber = ensure_task(
             owner=self,
             task_attribute="_lost_and_found_task",
             coro_function=self._subscribe_lost_and_found_updates,
             suppress_exceptions=[Exception],
             emit_update=emit_update,
         )
+
+        def wake_waiters(task: asyncio.Task) -> None:
+            """Release pending connects when the subscriber stops without confirming."""
+            # Pulse the event without leaving it marked as subscribed.
+            if self._lost_and_found_task is task or self._lost_and_found_task is None:
+                self._lost_and_found_subscribed.set()
+                self._lost_and_found_subscribed.clear()
+
+        subscriber.add_done_callback(wake_waiters)
 
     async def ensure_lost_and_found_subscribed(
         self,
@@ -614,11 +636,7 @@ class RedisTokenManager(LocalTokenManager):
         if self._lost_and_found_subscribed.is_set():
             return
         loop = asyncio.get_running_loop()
-        if self._lost_and_found_task is None or self._lost_and_found_task.done():
-            self.ensure_lost_and_found_task(emit_update)
-            self._lost_and_found_wait_deadline = (
-                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-            )
+        self.ensure_lost_and_found_task(emit_update)
         waited = False
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
@@ -630,11 +648,15 @@ class RedisTokenManager(LocalTokenManager):
                         "time; updates from other instances may be lost until it does."
                     )
                 return
+            subscriber = self._lost_and_found_task
+            if subscriber is None or subscriber.done():
+                return
             waited = True
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    self._lost_and_found_subscribed.wait(), timeout=remaining
-                )
+            try:
+                async with asyncio.timeout(remaining):
+                    await self._lost_and_found_subscribed.wait()
+            except TimeoutError:
+                continue
 
     async def _get_token_owner(self, token: str, refresh: bool = False) -> str | None:
         """Get the instance ID of the owner of a token.
