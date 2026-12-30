@@ -419,17 +419,10 @@ def bar_features():
 ```
 
 ```python test
-@pytest.mark.xfail(
-    raises=KnownDemoError,
-    strict=True,
-    reason="bar_size and max_bar_size on bar_chart are ignored: bars fill the band",
-)
 def test_bar_props_limit_bar_width(demo):
     """Check that the maximum bar width overrides the larger requested size."""
     bars = demo.locator(".recharts-bar-rectangle path")
     expect(bars).to_have_count(6)
-    if float(bars.first.get_attribute("width")) > 40:
-        raise KnownDemoError("Bar exceeds max_bar_size")
     # max_bar_size=40 caps the requested bar_size of 100.
     expect(bars.first).to_have_attribute("width", "40")
 ```
