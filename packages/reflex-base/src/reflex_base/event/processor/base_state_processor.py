@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import inspect
@@ -54,6 +55,8 @@ from reflex_base.vars import Var
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from reflex.state import BaseState, State
 
 # Resolved once at import: find_spec on a missing package scans sys.path (~90us),
@@ -1152,7 +1155,7 @@ class BaseStateEventProcessor(EventProcessor):
                 raise
         return True
 
-    def _resume_awaiting_hydrate(self, token: str) -> None:
+    def _resume_awaiting_hydrate(self, token: str, *, ask_again: bool = False) -> None:
         """Queue the events set aside for a client's hydrate again.
 
         They go right behind the client's running event, ahead of the events it
@@ -1161,6 +1164,8 @@ class BaseStateEventProcessor(EventProcessor):
 
         Args:
             token: The client token.
+            ask_again: Whether the first one that still finds a new state asks
+                the client for its hydrate again instead, as if it had not waited.
         """
         waiting = self._awaiting_hydrate.pop(token, None)
         if waiting is None:
@@ -1170,7 +1175,11 @@ class BaseStateEventProcessor(EventProcessor):
         for txid, (entry, registered_handler) in waiting.items():
             if (future := self._futures.get(txid)) is None or future.done():
                 continue
-            resumed = dataclasses.replace(entry, _waited_for_hydrate=True)
+            resumed = (
+                entry
+                if ask_again
+                else dataclasses.replace(entry, _waited_for_hydrate=True)
+            )
             if token_queue and not registered_handler.handler.is_background:
                 token_queue.insert(position, (resumed, registered_handler))
                 position += 1
@@ -1194,6 +1203,33 @@ class BaseStateEventProcessor(EventProcessor):
         """
         if self._queue is not None:
             self._queue.put_nowait(entry)
+
+    @contextlib.asynccontextmanager
+    async def _asking_again_if_hydrate_fails(
+        self,
+        token: str,
+        waiting: dict[str, tuple[EventQueueEntry, RegisteredEventHandler]],
+    ) -> AsyncIterator[None]:
+        """Have the events waiting for a client's hydrate ask again if it fails before resuming them.
+
+        A hydrate whose state fails to load, as in a Redis outage, resumes none
+        of them, and the client sends no other unless asked: its later events
+        would join them without asking, and wait until the client reconnects.
+
+        Args:
+            token: The client token of the hydrate.
+            waiting: The events waiting for it when it started.
+
+        Yields:
+            Control while the hydrate runs.
+        """
+        try:
+            yield
+        except Exception:
+            # Resuming them pops the entry, and a later request makes a new one.
+            if self._awaiting_hydrate.get(token) is waiting:
+                self._resume_awaiting_hydrate(token, ask_again=True)
+            raise
 
     async def enqueue(
         self,
@@ -1366,16 +1402,26 @@ class BaseStateEventProcessor(EventProcessor):
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
+        waiting = (
+            self._awaiting_hydrate.get(ctx.token)
+            if event.name in _hydrate_event_names()
+            else None
+        )
         # Get the state for the session exclusively. A regular handler shares
         # the lock with the tasks it starts, which it may be waiting for.
-        async with ctx.modify_state(
-            BaseStateToken(
-                ident=ctx.token,
-                cls=registered_handler.states[0],
-            ),
-            shared=not registered_handler.handler.is_background,
-            event=entry.event,
-        ) as state:
+        async with (
+            contextlib.nullcontext()
+            if waiting is None
+            else self._asking_again_if_hydrate_fails(ctx.token, waiting),
+            ctx.modify_state(
+                BaseStateToken(
+                    ident=ctx.token,
+                    cls=registered_handler.states[0],
+                ),
+                shared=not registered_handler.handler.is_background,
+                event=entry.event,
+            ) as state,
+        ):
             if otel.enabled:
                 otel.record_state_acquired(acquire_start, event)
             previous_router_data = state.router_data

@@ -2563,6 +2563,101 @@ async def test_superseding_during_hydrate_request_retries_for_next_event(
         assert (await root.get_state(SearchState)).queries == ["ab"]
 
 
+@pytest.mark.parametrize(
+    "processor_state_manager", ["in_process", "redis"], indirect=True
+)
+async def test_events_waiting_for_a_hydrate_that_fails_to_load_the_state_ask_again(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    processor_state_manager: StateManager,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Client events waiting for a hydrate whose state failed to load ask the client for its hydrate again.
+
+    The failed hydrate resumes none of them, and the client sends no other
+    unless asked: its later events would wait with them until it reconnects.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        processor_state_manager: The state manager backing the processor.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    class FailedHydrateState(State):
+        stored: str = rx.LocalStorage()
+        seen: list[str] = []
+
+        @event
+        def record(self, label: str):
+            self.seen = [*self.seen, f"{label}:{self.stored}"]
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    stored_key = f"{FailedHydrateState.get_full_name()}.stored{FIELD_MARKER}"
+    hydrate = _client_event(
+        State.hydrate_and_load(vars={stored_key: "browser"}),  # pyright: ignore[reportCallIssue]
+        _view("/"),
+    )
+    request = (token, (Event(name=CompileVars.REHYDRATE),))
+    load_error = ConnectionError("Redis is unavailable")
+    modify_state_with_links = processor_state_manager.modify_state_with_links
+    hydrate_loads = 0
+
+    @contextlib.asynccontextmanager
+    async def fail_the_first_hydrate_load(state_token: BaseStateToken, **context: Any):
+        nonlocal hydrate_loads
+        loading = context.get("event")
+        if loading is not None and loading.name == hydrate.name:
+            hydrate_loads += 1
+            if hydrate_loads == 1:
+                raise load_error
+        async with modify_state_with_links(state_token, **context) as root:
+            yield root
+
+    monkeypatch.setattr(
+        processor_state_manager,
+        "modify_state_with_links",
+        fail_the_first_hydrate_load,
+    )
+    handled: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = handled.append
+    real_base_state_processor._connected_clients.add(token)
+    held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
+    async with real_base_state_processor as processor:
+        first = await processor.enqueue(
+            token,
+            _client_event(FailedHydrateState.record("first"), _view("/")),
+            _from_client=True,
+        )
+        await asyncio.wait_for(held.wait(), timeout=5)
+        held.clear()
+        failed = await processor.enqueue(token, hydrate, _from_client=True)
+        with pytest.raises(ConnectionError):
+            await asyncio.wait_for(failed, timeout=5)
+        await asyncio.wait_for(held.wait(), timeout=5)
+        assert emitted_events == [request, request]
+        second = await processor.enqueue(
+            token,
+            _client_event(FailedHydrateState.record("second"), _view("/")),
+            _from_client=True,
+        )
+        await processor.enqueue(token, hydrate, _from_client=True)
+        await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+
+    assert handled == [load_error]
+    assert emitted_events == [request, request]
+    assert not real_base_state_processor._awaiting_hydrate
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(FailedHydrateState)).seen == [
+            "first:browser",
+            "second:browser",
+        ]
+
+
 @pytest.mark.parametrize("background", [False, True])
 async def test_disconnect_while_asking_for_the_hydrate_runs_the_event_once(
     wired_app: App,
