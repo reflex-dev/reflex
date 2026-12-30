@@ -144,6 +144,20 @@ def test_serialize_dataframe_turns_pandas_na_into_null(dtype, first):
     assert "null" in str(rx.data_table(data=frame))
 
 
+@pytest.mark.parametrize(
+    ("dtype", "value", "expected"),
+    [
+        ("datetime64[ns]", "2024-06-30", "2024-06-30 00:00:00"),
+        ("timedelta64[ns]", "1 days", "1 days 00:00:00"),
+    ],
+)
+def test_serialize_dataframe_of_only_nanosecond_times(dtype, value, expected):
+    """Times stay times when no other column makes pandas use objects."""
+    frame = pd.DataFrame({"when": pd.Series([value], dtype=dtype)})
+
+    assert f'data:[["{expected}"]]' in rx.data_table(data=frame).render()["props"]
+
+
 def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     """gridjs-react treats every prop as Grid.js config, so the class name that
     carries the component's style has to go on a wrapping div instead.

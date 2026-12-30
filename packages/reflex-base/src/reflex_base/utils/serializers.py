@@ -661,7 +661,8 @@ def format_dataframe_values(df: _serializer_types.DataFrame) -> list[list[Any]]:
             str(d) if isinstance(d, (list, tuple)) else None if d is na else d
             for d in data
         ]
-        for data in list(df.to_numpy().tolist())
+        # Without dtype=object, a frame of only datetime64[ns] columns becomes nanosecond integers.
+        for data in df.to_numpy(dtype=object).tolist()
     ]
 
 
