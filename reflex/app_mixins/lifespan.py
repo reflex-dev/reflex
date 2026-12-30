@@ -77,6 +77,28 @@ def _log_cleanup_error(task: asyncio.Task) -> None:
         )
 
 
+async def _close_redis_clients(*, raise_errors: bool) -> None:
+    """Close the health-check and the shared redis client.
+
+    Args:
+        raise_errors: Whether to raise a failed release instead of only logging it.
+    """
+    if raise_errors:
+        try:
+            await prerequisites.close_health_redis()
+        finally:
+            await prerequisites.close_shared_redis()
+        return
+    try:
+        await prerequisites.close_health_redis()
+    except Exception:
+        logger.exception("Error closing the health-check redis client")
+    try:
+        await prerequisites.close_shared_redis()
+    except Exception:
+        logger.exception("Error closing the shared redis client")
+
+
 async def _receive_message(
     app_task: asyncio.Task, sent: asyncio.Queue
 ) -> Message | None:
@@ -321,52 +343,69 @@ class LifespanMixin(AppMixin):
         self._lifespan_tasks_started = True
         running_tasks = []
         try:
-            async with contextlib.AsyncExitStack() as stack:
-                for task in self._lifespan_tasks:
-                    task_name = _get_task_name(task)
-                    run_msg = f"Started lifespan task: {task_name} as {{type}}"
-                    if isinstance(task, asyncio.Task):
-                        running_tasks.append(task)
-                    else:
-                        signature = inspect.signature(task)
-                        if "app" in signature.parameters:
-                            task = functools.partial(task, app=self)
-                        if "starlette_app" in signature.parameters:
-                            task = functools.partial(task, starlette_app=starlette_app)
-                        t_ = task()
-                        if isinstance(t_, contextlib._AsyncGeneratorContextManager):
-                            await stack.enter_async_context(t_)
-                            logger.debug(run_msg.format(type="asynccontextmanager"))
-                        elif isinstance(t_, Coroutine):
-                            task_ = asyncio.create_task(
-                                t_,
-                                name=f"reflex_lifespan_task|{task_name}|{time.time()}",
-                            )
-                            task_.add_done_callback(_report_task_result)
-                            running_tasks.append(task_)
-                            logger.debug(run_msg.format(type="coroutine"))
+            try:
+                async with contextlib.AsyncExitStack() as stack:
+                    for task in self._lifespan_tasks:
+                        task_name = _get_task_name(task)
+                        run_msg = f"Started lifespan task: {task_name} as {{type}}"
+                        if isinstance(task, asyncio.Task):
+                            running_tasks.append(task)
                         else:
-                            logger.debug(run_msg.format(type="function"))
-                yield
-        finally:
-            for task in running_tasks:
-                # A task that ended before cleanup was reported by its callback.
-                if task.done():
-                    continue
-                logger.debug(f"Canceling lifespan task: {task}")
-                # Cancellation by cleanup is expected, so it is not reported.
-                task.remove_done_callback(_report_task_result)
-                task.add_done_callback(_log_cleanup_error)
-                task.cancel(msg="lifespan_cleanup")
-            if cancelled := [task for task in running_tasks if not task.done()]:
-                _, pending = await asyncio.wait(
-                    cancelled, timeout=_LIFESPAN_TASK_CANCEL_TIMEOUT
-                )
-                for task in pending:
-                    logger.warning(
-                        f"Lifespan task {task.get_name()} did not stop within "
-                        f"{_LIFESPAN_TASK_CANCEL_TIMEOUT} seconds of cancellation."
+                            signature = inspect.signature(task)
+                            if "app" in signature.parameters:
+                                task = functools.partial(task, app=self)
+                            if "starlette_app" in signature.parameters:
+                                task = functools.partial(
+                                    task, starlette_app=starlette_app
+                                )
+                            t_ = task()
+                            if isinstance(t_, contextlib._AsyncGeneratorContextManager):
+                                await stack.enter_async_context(t_)
+                                logger.debug(run_msg.format(type="asynccontextmanager"))
+                            elif isinstance(t_, Coroutine):
+                                task_ = asyncio.create_task(
+                                    t_,
+                                    name=f"reflex_lifespan_task|{task_name}|{time.time()}",
+                                )
+                                task_.add_done_callback(_report_task_result)
+                                running_tasks.append(task_)
+                                logger.debug(run_msg.format(type="coroutine"))
+                            else:
+                                logger.debug(run_msg.format(type="function"))
+                    yield
+            finally:
+                for task in running_tasks:
+                    # A task that ended before cleanup was reported by its callback.
+                    if task.done():
+                        continue
+                    logger.debug(f"Canceling lifespan task: {task}")
+                    # Cancellation by cleanup is expected, so it is not reported.
+                    task.remove_done_callback(_report_task_result)
+                    task.add_done_callback(_log_cleanup_error)
+                    task.cancel(msg="lifespan_cleanup")
+                if cancelled := [task for task in running_tasks if not task.done()]:
+                    _, pending = await asyncio.wait(
+                        cancelled, timeout=_LIFESPAN_TASK_CANCEL_TIMEOUT
                     )
+                    for task in pending:
+                        logger.warning(
+                            f"Lifespan task {task.get_name()} did not stop within "
+                            f"{_LIFESPAN_TASK_CANCEL_TIMEOUT} seconds of cancellation."
+                        )
+        except BaseException:
+            # The error that ended the lifespan is the one to raise, so a failed cleanup is only logged.
+            await self._close_lifespan_resources(raise_errors=False)
+            raise
+        await self._close_lifespan_resources(raise_errors=True)
+
+    async def _close_lifespan_resources(self, *, raise_errors: bool) -> None:
+        """Disconnect the token manager, flush the state manager and close the redis clients.
+
+        Args:
+            raise_errors: Whether to raise a failed flush, or else a failed redis
+                release; otherwise every failure is only logged. The token
+                manager's failures are always only logged.
+        """
         # Disassociate sid / token pairings so they can be reconnected properly.
         try:
             event_namespace = self.event_namespace  # pyright: ignore[reportAttributeAccessIssue]
@@ -389,21 +428,16 @@ class LifespanMixin(AppMixin):
                 pass
             else:
                 await state_manager.close()
+        except Exception:
+            if raise_errors:
+                # The flush error is the one to raise, so a failed release is only logged.
+                await _close_redis_clients(raise_errors=False)
+                raise
+            logger.exception("Error flushing the state manager")
         except BaseException:
-            # The flush error is the one to raise, so a failed release is only logged.
-            try:
-                await prerequisites.close_health_redis()
-            except Exception:
-                logger.exception("Error closing the health-check redis client")
-            try:
-                await prerequisites.close_shared_redis()
-            except Exception:
-                logger.exception("Error closing the shared redis client")
+            await _close_redis_clients(raise_errors=False)
             raise
-        try:
-            await prerequisites.close_health_redis()
-        finally:
-            await prerequisites.close_shared_redis()
+        await _close_redis_clients(raise_errors=raise_errors)
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(

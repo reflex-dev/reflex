@@ -689,6 +689,102 @@ async def test_run_lifespan_shutdown_failure_still_stops_the_rest():
     ]
 
 
+@pytest.mark.parametrize(
+    "failing",
+    [
+        pytest.param("lifespan_task", id="lifespan_task_exit"),
+        pytest.param("asgi_app", id="asgi_app_shutdown"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_run_lifespan_shutdown_failure_still_cleans_up(mocker, failing: str):
+    """A lifespan failing to stop still flushes the state and releases every client, then its error propagates."""
+    close_health = mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis", new_callable=mocker.AsyncMock
+    )
+    close_shared = mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis", new_callable=mocker.AsyncMock
+    )
+    state_manager = mocker.Mock(close=mocker.AsyncMock())
+    token_manager = mocker.Mock(
+        disconnect_all=mocker.AsyncMock(), close=mocker.AsyncMock()
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = state_manager  # pyright: ignore[reportAttributeAccessIssue]
+    mixin.event_namespace = mocker.Mock(_token_manager=token_manager)  # pyright: ignore[reportAttributeAccessIssue]
+    apps = []
+    if failing == "lifespan_task":
+        expected = "lifespan task failed"
+
+        @contextlib.asynccontextmanager
+        async def lifespan_task():
+            yield
+            raise RuntimeError(expected)
+
+        mixin.register_lifespan_task(lifespan_task)
+    else:
+        app = _raw_lifespan_app([], "failing", fail="shutdown")
+        apps.append((app, None))
+        expected = f"Lifespan shutdown of {app!r} failed: boom"
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with mixin._run_lifespan(Starlette(), apps, _lifespan_scope()):
+            pass
+
+    assert str(exc_info.value) == expected
+    token_manager.disconnect_all.assert_awaited_once()
+    token_manager.close.assert_awaited_once()
+    state_manager.close.assert_awaited_once()
+    close_health.assert_awaited_once()
+    close_shared.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_failure_only_logs_cleanup_errors(mocker, caplog):
+    """After an error ends the lifespan, every cleanup step runs, its failure is only logged, and the error is raised."""
+    flush_error = OSError("disk full")
+    health_error = ConnectionError("health redis gone")
+    shared_error = ConnectionError("shared redis gone")
+    mocker.patch(
+        "reflex.utils.prerequisites.close_health_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=health_error,
+    )
+    mocker.patch(
+        "reflex.utils.prerequisites.close_shared_redis",
+        new_callable=mocker.AsyncMock,
+        side_effect=shared_error,
+    )
+    token_manager = mocker.Mock(
+        disconnect_all=mocker.AsyncMock(
+            side_effect=ConnectionError("token redis gone")
+        ),
+        close=mocker.AsyncMock(),
+    )
+    mixin = LifespanMixin()
+    mixin.state_manager = mocker.Mock(  # pyright: ignore[reportAttributeAccessIssue]
+        close=mocker.AsyncMock(side_effect=flush_error)
+    )
+    mixin.event_namespace = mocker.Mock(_token_manager=token_manager)  # pyright: ignore[reportAttributeAccessIssue]
+    error = RuntimeError("lifespan failed")
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with mixin._run_lifespan_tasks(Starlette()):
+            raise error
+
+    assert exc_info.value is error
+    token_manager.close.assert_awaited_once()
+    assert [
+        (record.levelno, record.getMessage(), record.exc_info and record.exc_info[1])
+        for record in caplog.records
+    ] == [
+        (logging.ERROR, "Error during lifespan cleanup: token redis gone", None),
+        (logging.ERROR, "Error flushing the state manager", flush_error),
+        (logging.ERROR, "Error closing the health-check redis client", health_error),
+        (logging.ERROR, "Error closing the shared redis client", shared_error),
+    ]
+
+
 def test_transformer_lifespans_look_through_fastapi_merges():
     """List the lifespans FastAPI merged into an app's, outermost first."""
     fastapi = pytest.importorskip("fastapi")
