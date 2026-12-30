@@ -19,42 +19,15 @@ defaults:
     shell: bash
 
 jobs:
-  # Single-source both matrices: the packages to build, and the subset of them
-  # check_min_deps.py can validate. Both stay in sync as packages are added.
-  discover:
-    runs-on: ubuntu-latest
-    outputs:
-      builds: ${{ steps.discover.outputs.builds }}
-      checkable: ${{ steps.checkable.outputs.packages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup_build_env
-        with:
-          python-version: "3.14"
-      - id: discover
-        run: |
-          set -euo pipefail
-          ENTRIES=('{"name":"reflex","dir":"."}')
-          for pkg in packages/*/; do
-            # packages/reflex-frontend is javascript: reflex-base embeds it.
-            [ -f "$pkg/pyproject.toml" ] || continue
-            name=$(basename "$pkg")
-            ENTRIES+=("{\"name\":\"$name\",\"dir\":\"$pkg\"}")
-          done
-          JOINED=$(IFS=,; echo "${ENTRIES[*]}")
-          echo "builds=[$JOINED]" >> "$GITHUB_OUTPUT"
-      - id: checkable
-        run: echo "packages=$(uv run --with packaging --no-project python scripts/check_min_deps.py --list)" >> "$GITHUB_OUTPUT"
-
+  # One job builds every package, and one installs them all: a package takes a
+  # few seconds, less than the checkout and setup a job of its own would repeat.
+  # Each loop goes on after a failure, so a run still reports every broken
+  # package. The builds run one after another because building a package also
+  # builds the workspace siblings its build hook imports, rewriting the stubs in
+  # their source trees while a parallel build could be packing them.
   build:
-    needs: discover
+    timeout-minutes: 15
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include: ${{ fromJson(needs.discover.outputs.builds) }}
-      fail-fast: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,24 +39,35 @@ jobs:
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: "3.14"
-          run-uv-sync: false
-      - name: Build ${{ matrix.name }}
-        run: uv build --directory "${{ matrix.dir }}" --out-dir "${{ github.workspace }}/dist"
+      - name: Build every package
+        run: |
+          failed=()
+          for pkg in ./ packages/*/; do
+            # packages/reflex-frontend is javascript: reflex-base embeds it.
+            [ -f "$pkg/pyproject.toml" ] || continue
+            echo "::group::Build $pkg"
+            uv build --directory "$pkg" --out-dir "$GITHUB_WORKSPACE/dist" || failed+=("$pkg")
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed to build: ${failed[*]}"
+            exit 1
+          fi
         env:
           PYI_GENERATOR_RAISE_FAILED_IMPORTS: "1"
-      # The wheel is what check-min-deps resolves its workspace siblings from, so it is
-      # built once here rather than in each of the jobs below.
-      - name: Upload the ${{ matrix.name }} wheel
+      # The wheels are what check-min-deps resolves its workspace siblings from,
+      # so they are built once here rather than in each of the jobs below.
+      - name: Upload the wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheel-${{ matrix.name }}
+          name: wheels
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 1
-      - name: Upload the ${{ matrix.name }} sdist
+      - name: Upload the sdists
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sdist-${{ matrix.name }}
+          name: sdists
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 1
@@ -94,12 +78,9 @@ jobs:
   # versions are not on PyPI yet, both at runtime and in the sdist's build
   # environment.
   install-check:
-    needs: [discover, build]
+    needs: build
+    timeout-minutes: 15
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include: ${{ fromJson(needs.discover.outputs.builds) }}
-      fail-fast: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,44 +91,46 @@ jobs:
       - name: Collect the built wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
+          name: wheels
           path: wheelhouse
-          merge-multiple: true
-      - name: Collect the ${{ matrix.name }} wheel
+      - name: Collect the built sdists
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: wheel-${{ matrix.name }}
-          path: dist
-      - name: Collect the ${{ matrix.name }} sdist
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sdist-${{ matrix.name }}
-          path: dist
-      - name: Install the ${{ matrix.name }} wheel and sdist
+          name: sdists
+          path: sdists
+      - name: Install every wheel and sdist
         run: |
-          set -euo pipefail
-          wheelhouse=$PWD/wheelhouse
-          for artifact in "$PWD"/dist/*; do
+          failed=()
+          for artifact in "$PWD"/wheelhouse/*.whl "$PWD"/sdists/*.tar.gz; do
+            echo "::group::Install $(basename "$artifact")"
             # An empty directory and --no-config keep the workspace's uv
             # settings and sources away from the install.
-            cd "$(mktemp -d)"
-            uv venv --no-config
-            uv pip install --no-config --python .venv/bin/python --find-links "$wheelhouse" "$artifact"
+            venv=$(mktemp -d)
+            (
+              cd "$venv" &&
+                uv venv --no-config &&
+                uv pip install --no-config --python .venv/bin/python --find-links "$GITHUB_WORKSPACE/wheelhouse" "$artifact"
+            ) || failed+=("$(basename "$artifact")")
+            rm -rf "$venv"
+            echo "::endgroup::"
           done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed to install: ${failed[*]}"
+            exit 1
+          fi
 
   # Validates that each package's declared minimum dependency versions are workable. It
   # lives here, rather than in a workflow of its own, so it can take the wheels the build
-  # jobs above already produced: building them per check job instead would repeat the same
-  # work in every job, and the pyi build hook rewrites the stubs inside a package's own
-  # source tree, which a concurrent job is then type-checking.
+  # job above already produced: building them again would repeat the same work, and the pyi
+  # build hook rewrites the stubs inside a package's own source tree, which a concurrent
+  # check is then type-checking.
   check-min-deps:
-    needs: [discover, build]
+    needs: build
     timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.discover.outputs.checkable) }}
         python-version: ["3.11", "3.14"]
     steps:
       # fetch-tags/fetch-depth are required: the package is installed editable via
@@ -165,17 +148,17 @@ jobs:
       - name: Collect the built wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
+          name: wheels
           path: wheelhouse
-          merge-multiple: true
+      # Every checkable package, one per CPU at a time: the script reports them all.
       - name: Check minimum declared dependency versions
-        run: uv run --no-sync python scripts/check_min_deps.py --python "${{ matrix.python-version }}" --wheelhouse wheelhouse "${{ matrix.package }}"
+        run: uv run --no-sync python scripts/check_min_deps.py --python "${{ matrix.python-version }}" --wheelhouse wheelhouse --jobs "$(nproc)"
 
   # The one status check the branch rules require from this workflow. Naming the
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   build-packages-gate:
-    needs: [discover, build, check-min-deps, install-check]
+    needs: [build, install-check, check-min-deps]
     if: always()
     runs-on: ubuntu-latest
     steps:
