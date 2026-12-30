@@ -48,6 +48,8 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          # Versions come from the history and its tags, never from old file contents.
+          filter: blob:none
           persist-credentials: false
 
       - shell: bash
