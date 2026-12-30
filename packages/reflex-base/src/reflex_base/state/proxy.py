@@ -8,6 +8,7 @@ import functools
 import inspect
 import json
 import sys
+from collections import defaultdict
 from collections.abc import (
     Callable,
     ItemsView,
@@ -29,6 +30,7 @@ from typing import (
     NoReturn,
     Self,
     SupportsIndex,
+    TypeGuard,
     TypeVar,
     cast,
     overload,
@@ -81,6 +83,38 @@ _PROXY_SETATTR = wrapt.ObjectProxy.__setattr__
 # Exact types of the values a proxy hands out unchanged: they are never callable
 # and `is_mutable_type` never accepts them, so no check needs to run on them.
 _SCALAR_TYPES = frozenset({str, int, float, bool, type(None), bytes, tuple})
+
+# Sentinel for a single-lookup miss check on `defaultdict` via `dict.get`.
+_MISSING = object()
+
+
+def _is_standard_defaultdict(wrapped: Any) -> TypeGuard[defaultdict[Any, Any]]:
+    """Return whether `wrapped` dispatches misses through `defaultdict.__missing__`.
+
+    Args:
+        wrapped: The wrapped object to inspect.
+
+    Returns:
+        Whether `wrapped` is a `defaultdict` using `dict.__getitem__` and
+        `defaultdict.__missing__`.
+    """
+    wrapped_type = type(wrapped)
+    if wrapped_type is defaultdict:
+        return True
+    if (
+        not isinstance(wrapped, defaultdict)
+        or wrapped_type.__getitem__ is not dict.__getitem__
+    ):
+        return False
+    return (
+        next(
+            base.__dict__["__missing__"]
+            for base in wrapped_type.__mro__
+            if "__missing__" in base.__dict__
+        )
+        is defaultdict.__missing__
+    )
+
 
 # The data `@dataclass` writes on the class. Callers read it off the class,
 # which the proxy's instance-level forwarding cannot answer for; the methods
@@ -579,6 +613,16 @@ class MutableProxy(wrapt.ObjectProxy):
                         case ("attr", access_key):
                             refreshed_value = getattr(refreshed_value, access_key)
                         case ("item", access_key):
+                            if (
+                                isinstance(refreshed_value, MutableProxy)
+                                and _is_standard_defaultdict(
+                                    refreshed_value.__wrapped__
+                                )
+                                and not dict.__contains__(
+                                    refreshed_value.__wrapped__, access_key
+                                )
+                            ):
+                                self._raise_refresh_error()
                             refreshed_value = refreshed_value[access_key]
                         case _:
                             self._raise_refresh_error()
@@ -819,7 +863,21 @@ class MutableProxy(wrapt.ObjectProxy):
             The item value.
         """
         wrapped = self.__wrapped__
-        value = wrapped[key]
+        wrapped_type = type(wrapped)
+        if (
+            wrapped_type is not dict
+            and wrapped_type is not list
+            and _is_standard_defaultdict(wrapped)
+        ):
+            value = dict.get(wrapped, key, _MISSING)
+            if value is _MISSING:
+                if wrapped.default_factory is None:
+                    return wrapped[key]
+                _check_writable(self._self_state)
+                value = wrapped[key]
+                self._mark_dirty()
+        else:
+            value = wrapped[key]
         if type(value) in _SCALAR_TYPES or (
             not isinstance(value, MutableProxy) and not is_mutable_type(type(value))
         ):

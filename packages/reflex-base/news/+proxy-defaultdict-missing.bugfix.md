@@ -1,0 +1,1 @@
+Looking up a missing key on a `defaultdict` state var now updates the page when it inserts a default value, raises `ImmutableStateError` outside `async with self`, and no longer resurrects a deleted key when refreshing a child proxy. Before, the new entry stayed on the backend without being sent or persisted.
