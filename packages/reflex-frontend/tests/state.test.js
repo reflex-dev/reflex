@@ -566,6 +566,31 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
+  test("includes only the active submit button in form order", () => {
+    const element = form(
+      '<input name="title" value="Notes"><button name="intent" value="draft">Save draft</button><input name="tag" value="news"><button name="intent" value="publish">Publish</button>',
+    );
+    const [draft, publish] = element.querySelectorAll("button");
+    expect(getFormData(element, null)).toEqual({ title: "Notes", tag: "news" });
+    for (const [submitter, entries] of [
+      [draft, [["title", "Notes"], ["intent", "draft"], ["tag", "news"]]],
+      [publish, [["title", "Notes"], ["tag", "news"], ["intent", "publish"]]],
+    ]) {
+      const data = getFormData(element, submitter);
+      expect(data).toEqual({
+        title: "Notes",
+        tag: "news",
+        intent: submitter.value,
+      });
+      expect(encodeFormDataArgs({ name: "submit", payload: { data } })).toEqual({
+        name: "submit",
+        payload: {
+          data: { __reflex_form_data__: entries },
+        },
+      });
+    }
+  });
+
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(

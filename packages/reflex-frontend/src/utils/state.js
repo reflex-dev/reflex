@@ -3372,11 +3372,12 @@ const formDataEntries = Symbol("formDataEntries");
 /**
  * Collect the fields of a submitted form.
  * @param form The form element.
+ * @param {HTMLElement | null} [submitter] The button that submitted the form, if any.
  * @returns An object mapping each field name to its last value, which also
  * carries every entry so repeated names reach the backend.
  */
-export const getFormData = (form) => {
-  const entries = [...new FormData(form).entries()];
+export const getFormData = (form, submitter) => {
+  const entries = [...new FormData(form, submitter).entries()];
   return Object.defineProperty(Object.fromEntries(entries), formDataEntries, {
     value: entries,
   });
