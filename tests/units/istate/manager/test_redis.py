@@ -27,6 +27,7 @@ from redis.exceptions import (
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.constants import Env
+from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
@@ -44,7 +45,7 @@ from reflex.istate.manager.redis import (
     _default_oplock_hold_time_ms,
 )
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
-from reflex.state import BaseState
+from reflex.state import _RESEND_VAR_ERRORS_MESSAGE, BaseState
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis, real_redis
 
@@ -115,6 +116,31 @@ class ResyncOtherChild(ResyncRoot):
     """A substate that the modifications after the loss do not load themselves."""
 
     other_count: int = 0
+
+
+# Whether the service ResyncServiceRoot.status reads is up.
+_resync_service = {"up": True}
+
+
+class ResyncServiceRoot(BaseState):
+    """The root of a tree to resync with a computed var that raises while its service is down."""
+
+    count: int = 0
+
+    @computed_var
+    def status(self) -> str:
+        """The status of the service, with the count.
+
+        Returns:
+            The status.
+
+        Raises:
+            ConnectionError: While the service is down.
+        """
+        if not _resync_service["up"]:
+            msg = "service down"
+            raise ConnectionError(msg)
+        return f"up {self.count}"
 
 
 class StorageRoot(BaseState):
@@ -3133,8 +3159,9 @@ async def test_client_resyncs_after_its_resync_delta_failed(
     """A resync whose delta fails to resolve stays pending, so the next delta sends the whole tree.
 
     The event processor cleans the tree also when its delta fails, as when a
-    computed var raises, so a clean tree does not mean the client got it. The
-    next delta resyncs the client, also from the same lease.
+    `get_delta` override raises for a moment, so a clean tree does not mean
+    the client got it. The next delta resyncs the client, also from the same
+    lease.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -3156,7 +3183,7 @@ async def test_client_resyncs_after_its_resync_delta_failed(
     await _run_resync_event(state_manager_redis, token, deltas)
     await _lose_a_change(state_manager_redis, token, deltas, monkeypatch)
 
-    error = RuntimeError("computed var failed")
+    error = RuntimeError("get_delta failed")
 
     def failing_delta(state: ResyncChild) -> dict[str, Any]:
         raise error
@@ -3184,6 +3211,82 @@ async def test_client_resyncs_after_its_resync_delta_failed(
     await _run_resync_event(state_manager_redis, token, deltas)
 
     assert deltas == _resync_deltas()
+
+
+@pytest.mark.parametrize(
+    "oplock", [pytest.param(True, id="lease"), pytest.param(False, id="lock")]
+)
+@pytest.mark.asyncio
+async def test_resync_leaves_out_a_computed_var_that_raises(
+    state_manager_redis: StateManagerRedis,
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    oplock: bool,
+):
+    """A computed var raising on every evaluation is left out of the resync, which then counts as sent.
+
+    Otherwise the resync would stay pending, and every delta of the client fail
+    on that var until the loss record expires. The error is logged once.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+        oplock: Whether the modifications run in leases.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncServiceRoot)
+    state_manager_redis._oplock_enabled = oplock
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    if oplock:
+        await _subscribed(state_manager_redis)
+    root_name = ResyncServiceRoot.get_full_name()
+    resent = ResyncServiceRoot().dict()
+    del resent[root_name]["status" + FIELD_MARKER]
+    deltas: list[dict[str, Any]] = []
+
+    async def run_event(count: int | None = None) -> None:
+        async with state_manager_redis.modify_state(token) as root:
+            assert isinstance(root, ResyncServiceRoot)
+            if count is not None:
+                root.count = count
+            deltas.append(await root._get_resolved_delta())
+            root._clean()
+            lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+        if lease_task is not None:
+            await lease_task
+
+    async def lock_expired(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
+        raise LockExpiredError
+
+    await run_event()
+    with monkeypatch.context() as patch:
+        patch.setattr(state_manager_redis, "set_state", lock_expired)
+        with pytest.raises(LockExpiredError):
+            await run_event(count=1)
+    monkeypatch.setitem(_resync_service, "up", False)
+    caplog.clear()
+    await run_event()
+    assert not await _resync_pending(state_manager_redis, token)
+    await run_event()
+
+    assert deltas == [
+        {},
+        {root_name: {"count" + FIELD_MARKER: 1, "status" + FIELD_MARKER: "up 1"}},
+        resent,
+        {},
+    ]
+    assert [
+        (record.levelno, record.getMessage(), vars(record).get("errors"))
+        for record in caplog.records
+    ] == [
+        (
+            logging.ERROR,
+            _RESEND_VAR_ERRORS_MESSAGE,
+            ["ConnectionError: service down"],
+        )
+    ]
 
 
 @pytest.mark.asyncio

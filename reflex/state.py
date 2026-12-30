@@ -1754,6 +1754,9 @@ class BaseState(StateNode, state_root=True):
 
         The delta of a tree to resend carries all of it, also when an earlier
         delta failed to resolve, and the tree counts as resent once it resolved.
+        As in hydration, a cached computed var that raises is left out of it and
+        logged, so that one which raises for the stored state does not fail the
+        resend, and with it every delta of the client.
 
         Returns:
             The resolved delta.
@@ -1765,7 +1768,22 @@ class BaseState(StateNode, state_root=True):
             return await super()._get_resolved_delta()
         # A delta that failed to resolve still cleaned the tree.
         _mark_for_resend(self)
-        delta = await super()._get_resolved_delta()
+        if _snapshot_errors.get() is not None:
+            # Hydration collects and reports the errors itself.
+            delta = await super()._get_resolved_delta()
+        else:
+            errors: list[Exception] = []
+            errors_token = _snapshot_errors.set(errors)
+            try:
+                delta = await super()._get_resolved_delta()
+            finally:
+                _snapshot_errors.reset(errors_token)
+            if errors:
+                logger.error(
+                    _RESEND_VAR_ERRORS_MESSAGE,
+                    exc_info=errors[0],
+                    extra={"errors": [f"{type(e).__name__}: {e}" for e in errors]},
+                )
         _trees_to_resend.discard(self)
         return delta
 
@@ -1989,6 +2007,13 @@ async def _sync_shared_storage(state: BaseState) -> None:
 
 # The roots whose whole tree has to reach their client, until a delta of it resolved.
 _trees_to_resend: weakref.WeakSet[BaseState] = weakref.WeakSet()
+
+# Constant; the errors go in the record's extra, and the first one's traceback
+# shows which computed var raised.
+_RESEND_VAR_ERRORS_MESSAGE = (
+    "Computed vars raised while a client was sent its whole state; the delta "
+    "left them out."
+)
 
 
 def _mark_for_resend(state: BaseState) -> None:
