@@ -937,10 +937,11 @@ def scale_app(
             cli_args = hosting.ScaleAppCliArgs.create(
                 regions=list(regions), vm_type=vmtype, scale_type=scale_type
             )
-            config = Config.from_yaml_or_toml_or_default().with_overrides(
-                vmtype=cli_args.vm_type,
-                regions=cli_args.regions,
-            )
+            config = Config.from_yaml_or_toml_or_default()
+            if cli_args.is_valid:
+                config = config.with_overrides(
+                    vmtype=cli_args.vm_type, regions=cli_args.regions
+                )
 
             if not config.exists() and not cli_args.is_valid:
                 logger.error(

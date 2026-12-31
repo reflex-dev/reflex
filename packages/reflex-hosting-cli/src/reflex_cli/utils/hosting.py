@@ -237,12 +237,12 @@ class ScaleParams:
             )
 
         if not cli_args.is_valid:
-            if scale_type == ScaleType.SIZE and not cli_args.vm_type:
+            if scale_type == ScaleType.SIZE and not self.vm_type:
                 raise ScaleParamError(
                     f"'vmtype' should be provided in the {constants.Dirs.CLOUD_YAML} for size scaling"
                 )
 
-            if scale_type == ScaleType.REGION and not cli_args.regions:
+            if scale_type == ScaleType.REGION and not self.regions:
                 raise ScaleParamError(
                     f"'regions' should be provided in the {constants.Dirs.CLOUD_YAML} for region scaling"
                 )

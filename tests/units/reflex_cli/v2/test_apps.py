@@ -1345,6 +1345,32 @@ def test_scale_size_via_config_without_vmtype(
 
 
 @pytest.mark.parametrize(
+    ("scale_type", "arguments"),
+    [
+        ("size", {"vm_type": "c1m2"}),
+        ("region", {"regions": {"ams": 2}}),
+    ],
+)
+def test_scale_uses_the_values_in_the_config(
+    mocker: MockerFixture, scale_type: str, arguments: dict
+):
+    """--scale-type picks which of the values in cloud.yml the app is scaled to."""
+    client = _authed(mocker)
+    mocker.patch("reflex_cli.core.config.Config.exists", return_value=True)
+    mocker.patch(
+        "reflex_cli.core.config.Config.from_yaml_or_toml_or_default",
+        return_value=Config(regions={"ams": 2}, vmtype="c1m2"),
+    )
+
+    result = runner.invoke(
+        hosting_cli, ["apps", "scale", str(_APP_ID), "--scale-type", scale_type]
+    )
+
+    assert result.exit_code == 0, result.output
+    client.api.apps.scale.assert_called_once_with(str(_APP_ID), **arguments)
+
+
+@pytest.mark.parametrize(
     ("config", "scale_params", "command_args"),
     [
         (

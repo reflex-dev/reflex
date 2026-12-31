@@ -1,0 +1,1 @@
+`reflex cloud apps scale --scale-type size` and `--scale-type region` now use the `vmtype` and `regions` from `cloud.yml` or `pyproject.toml`. Both always failed with "should be provided in the cloud.yml", even when the value was there.
