@@ -31,8 +31,10 @@ from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
     _default_token_expiration,
+    _dependent_computed_vars,
     _dev_hot_reload_active,
     _drop_cached_var_values,
+    _invalidate_dependent_computed_vars,
     _save_after_failure,
 )
 from reflex.state import BaseState
@@ -333,6 +335,13 @@ class StateManagerRedis(StateManager):
         init=False,
     )
 
+    # Cached computed vars on other states that depend on a state created fresh
+    # instead of restored (token cache key -> {state_full_name: {cvar_name}}).
+    _pending_fresh_dependents: dict[str, dict[str, set[str]]] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+
     # Lock waiters for redis per-token lock.
     _lock_waiters: dict[bytes, list[asyncio.Event]] = dataclasses.field(
         default_factory=dict,
@@ -475,6 +484,26 @@ class StateManagerRedis(StateManager):
         if self._dev_written_keys is not None:
             self._dev_written_keys.update(key for key, _ in writes)
 
+    def _clear_written_fresh_dependents(
+        self, token: StateToken, writes: list[tuple[str, bytes]]
+    ) -> None:
+        """Clear pending fresh-state invalidations for states written back to redis.
+
+        Args:
+            token: The token whose states were written.
+            writes: The redis keys and payloads that were written.
+        """
+        if not isinstance(token, BaseStateToken):
+            return
+        pending = self._pending_fresh_dependents.get(token.cache_key)
+        if pending is None:
+            return
+        prefix = f"{token.ident}_"
+        for key, _ in writes:
+            pending.pop(key.removeprefix(prefix), None)
+        if not pending:
+            del self._pending_fresh_dependents[token.cache_key]
+
     @override
     async def get_state(
         self,
@@ -530,6 +559,8 @@ class StateManagerRedis(StateManager):
             else []
         )
 
+        fresh_classes: list[type[BaseState]] = []
+        loaded_names: set[str] = set()
         for state_cls, redis_state in zip(
             required_state_classes,
             redis_states,
@@ -558,6 +589,9 @@ class StateManagerRedis(StateManager):
                     init_substates=False,
                     _reflex_internal_init=True,
                 )
+                fresh_classes.append(state_cls)
+            else:
+                loaded_names.add(state.get_full_name())
             state_full_name = state.get_full_name()
             flat_state_tree[state_full_name] = state
             if state.get_parent_state() is not None:
@@ -572,6 +606,31 @@ class StateManagerRedis(StateManager):
                     raise RuntimeError(msg)
                 parent_state.substates[state_name] = state
                 state.parent_state = parent_state
+
+        existing_pending = self._pending_fresh_dependents.get(token.cache_key)
+        if fresh_classes or existing_pending:
+            dependents: list[tuple[str, str]] = (
+                [
+                    (state_name, cvar_name)
+                    for state_name, cvar_names in existing_pending.items()
+                    for cvar_name in cvar_names
+                ]
+                if existing_pending
+                else []
+            )
+            if fresh_classes:
+                dependents.extend(_dependent_computed_vars(fresh_classes))
+            if dependents:
+                still_pending = _invalidate_dependent_computed_vars(
+                    flat_state_tree,
+                    dependents,
+                    {cls.get_full_name() for cls in fresh_classes},
+                    loaded_names=loaded_names,
+                )
+                if still_pending:
+                    self._pending_fresh_dependents[token.cache_key] = still_pending
+                else:
+                    self._pending_fresh_dependents.pop(token.cache_key, None)
 
         # To retain compatibility with previous implementation, by default, we return
         # the top-level state which should always be fetched or already cached.
@@ -619,6 +678,7 @@ class StateManagerRedis(StateManager):
                     pipeline.set(key, pickle_state, ex=self.token_expiration)
                 await pipeline.execute()
                 self._record_dev_writes(writes)
+                self._clear_written_fresh_dependents(token, writes)
             return
 
         event_suffix = (
@@ -653,6 +713,7 @@ class StateManagerRedis(StateManager):
             )
             raise LockExpiredError(msg)
         self._record_dev_writes(writes)
+        self._clear_written_fresh_dependents(token, writes)
         if (
             isinstance(token, BaseStateToken)
             and token.lock_key not in self._local_leases

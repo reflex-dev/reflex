@@ -22,8 +22,10 @@ from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
     _default_token_expiration,
+    _dependent_computed_vars,
     _dev_hot_reload_active,
     _drop_cached_var_values,
+    _invalidate_dependent_computed_vars,
     _release_state_tree,
     _save_after_failure,
 )
@@ -112,11 +114,51 @@ def _state_tree_classes(state_cls: type[BaseState]) -> list[type[BaseState]]:
     return classes
 
 
+def _collect_state_tree(
+    state: BaseState, states_by_name: dict[str, BaseState] | None = None
+) -> dict[str, BaseState]:
+    """Map every state in ``state``'s tree by full state name.
+
+    Args:
+        state: The root of the state tree to walk.
+        states_by_name: Existing mapping to populate.
+
+    Returns:
+        Mapping of full state name to state instance.
+    """
+    if states_by_name is None:
+        states_by_name = {}
+    states_by_name[state.get_full_name()] = state
+    for substate in state.substates.values():
+        _collect_state_tree(substate, states_by_name)
+    return states_by_name
+
+
+def _invalidate_dependents(
+    root_state: BaseState, fresh_classes: Sequence[type[BaseState]]
+) -> None:
+    """Invalidate cached computed vars on restored states that depend on fresh ones.
+
+    Args:
+        root_state: The populated root state tree.
+        fresh_classes: State classes created fresh instead of restored.
+    """
+    dependents = _dependent_computed_vars(fresh_classes)
+    if not dependents:
+        return
+    _invalidate_dependent_computed_vars(
+        _collect_state_tree(root_state),
+        dependents,
+        {cls.get_full_name() for cls in fresh_classes},
+    )
+
+
 def _populate_substates(
     state: BaseState,
     root_state: BaseState,
     stored: Mapping[type[BaseState], BaseState | None],
     drop_cached_vars: bool,
+    fresh_classes: list[type[BaseState]] | None = None,
 ) -> None:
     """Swap the stored substates into a freshly instantiated tree, recursively.
 
@@ -125,6 +167,7 @@ def _populate_substates(
         root_state: The root state of the tree holding the fresh instances.
         stored: The stored state of each class, None where nothing is stored.
         drop_cached_vars: Whether stored states drop their cached var values.
+        fresh_classes: Optional list receiving classes that were not restored.
     """
     for substate in state.get_substates():
         fresh_instance = root_state._get_state_from_cache(substate)
@@ -136,9 +179,13 @@ def _populate_substates(
                 _drop_cached_var_values(instance)
         else:
             instance = fresh_instance
+            if fresh_classes is not None:
+                fresh_classes.append(substate)
         state.substates[substate.get_name()] = instance
         instance.parent_state = state
-        _populate_substates(instance, root_state, stored, drop_cached_vars)
+        _populate_substates(
+            instance, root_state, stored, drop_cached_vars, fresh_classes
+        )
 
 
 @dataclasses.dataclass
@@ -361,7 +408,12 @@ class StateManagerDisk(StateManager):
         """
         substate_classes = _state_tree_classes(type(state))[1:]
         stored = await self._load_states(token, substate_classes)
-        _populate_substates(state, root_state, stored, self._drop_stale_cached_vars)
+        fresh_classes: list[type[BaseState]] = []
+        _populate_substates(
+            state, root_state, stored, self._drop_stale_cached_vars, fresh_classes
+        )
+        if fresh_classes:
+            _invalidate_dependents(root_state, fresh_classes)
 
     @override
     async def get_state(
@@ -390,10 +442,12 @@ class StateManagerDisk(StateManager):
             # Read the whole tree in one worker thread hop rather than one per state.
             stored = await self._load_states(token, _state_tree_classes(root_state_cls))
             root_state = stored[root_state_cls]
+            fresh_classes: list[type[BaseState]] = []
             # Create a new root state tree with all substates instantiated.
             fresh_root_state = root_state_cls(_reflex_internal_init=True)
             if root_state is None:
                 root_state = fresh_root_state
+                fresh_classes.append(root_state_cls)
             elif not isinstance(root_state, BaseState):
                 msg = "Deserialized state is not an instance of BaseState, cannot populate substates."
                 raise TypeError(msg)
@@ -403,8 +457,14 @@ class StateManagerDisk(StateManager):
                 if self._drop_stale_cached_vars:
                     _drop_cached_var_values(root_state)
             _populate_substates(
-                root_state, root_state, stored, self._drop_stale_cached_vars
+                root_state,
+                root_state,
+                stored,
+                self._drop_stale_cached_vars,
+                fresh_classes,
             )
+            if fresh_classes:
+                _invalidate_dependents(root_state, fresh_classes)
             # The disk reads yield to the event loop, so a concurrent get_state or
             # modify_state may have cached this state meanwhile; keep that one.
             return cast(TOKEN_TYPE, self.states.setdefault(token.cache_key, root_state))

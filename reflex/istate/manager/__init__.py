@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Collection, Coroutine, Iterable, Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Generic, TypedDict, overload
 
@@ -384,6 +384,82 @@ def _drop_cached_var_values(state: "BaseState") -> None:
     """
     for computed_var in state.computed_vars.values():
         computed_var.mark_dirty(instance=state)
+
+
+def _dependent_computed_vars(
+    fresh_classes: Iterable[type["BaseState"]],
+) -> list[tuple[str, str]]:
+    """Return computed vars depending on any var of ``fresh_classes``, transitively.
+
+    Args:
+        fresh_classes: State classes created fresh instead of restored.
+
+    Returns:
+        ``(state_full_name, computed_var_name)`` pairs to invalidate.
+    """
+    pending: list[tuple[type[BaseState], str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for state_cls in fresh_classes:
+        root_cls = state_cls.get_root_state()
+        for dependents in state_cls._var_dependencies.values():
+            for dep in dependents:
+                if dep not in seen:
+                    seen.add(dep)
+                    pending.append((root_cls, dep[0], dep[1]))
+
+    result: list[tuple[str, str]] = []
+    while pending:
+        root_cls, state_name, cvar_name = pending.pop()
+        result.append((state_name, cvar_name))
+        with contextlib.suppress(ValueError):
+            target_cls = root_cls.get_class_substate(state_name)
+            for dep in target_cls._var_dependencies.get(cvar_name, ()):
+                if dep not in seen:
+                    seen.add(dep)
+                    pending.append((root_cls, dep[0], dep[1]))
+    return result
+
+
+def _invalidate_dependent_computed_vars(
+    states_by_name: Mapping[str, "BaseState"],
+    dependents: Iterable[tuple[str, str]],
+    fresh_names: Collection[str],
+    *,
+    loaded_names: Collection[str] | None = None,
+) -> dict[str, set[str]]:
+    """Invalidate cached computed vars on restored states depending on fresh states.
+
+    Args:
+        states_by_name: Loaded state instances keyed by full state name.
+        dependents: ``(state_full_name, computed_var_name)`` pairs to invalidate.
+        fresh_names: Full names of states created fresh during this load.
+        loaded_names: Full names of states deserialized from storage during this
+            load. When provided, an uncached in-memory instance not in this set
+            keeps its entry pending until storage is actually inspected or written.
+
+    Returns:
+        Mapping of state full name to computed var names that still need to be
+        invalidated later (not loaded yet, or cleared in memory but not yet
+        persisted back to storage).
+    """
+    pending: dict[str, set[str]] = {}
+    for state_name, cvar_name in dependents:
+        if state_name in fresh_names:
+            continue
+        target = states_by_name.get(state_name)
+        if target is None:
+            pending.setdefault(state_name, set()).add(cvar_name)
+            continue
+        computed_var = target.computed_vars.get(cvar_name)
+        if computed_var is not None and computed_var._cache_attr in target.__dict__:
+            computed_var.mark_dirty(instance=target)
+            target.dirty_vars.add(cvar_name)
+            target._mark_ancestors_dirty()
+            target._was_touched = True
+            pending.setdefault(state_name, set()).add(cvar_name)
+        elif loaded_names is not None and state_name not in loaded_names:
+            pending.setdefault(state_name, set()).add(cvar_name)
+    return pending
 
 
 def _dev_hot_reload_active() -> bool:

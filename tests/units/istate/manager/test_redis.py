@@ -3368,3 +3368,166 @@ async def test_repeated_hydration_does_not_persist_unused_cart(
 
     await lease
     assert await manager.redis.get(token._state_key(CartStorageState)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["missing", "schema_mismatch"])
+async def test_unrestored_state_invalidates_dependent_cached_vars(failure: str):
+    """Cached computed vars depending on an unrestored state recompute across workers.
+
+    Args:
+        failure: Whether the dependency key is deleted or fails deserialization.
+    """
+
+    class Top(BaseState):
+        price: int = 1
+
+    class Mid(Top):
+        factor: int = 2
+        note: str = ""
+
+        @computed_var(cache=True)
+        def doubled(self) -> int:
+            """Price times factor.
+
+            Returns:
+                The doubled price.
+            """
+            return self.price * self.factor
+
+    class Reader(Top):
+        note: str = ""
+
+        @computed_var(cache=True)
+        async def amount(self) -> int:
+            """Derived from Mid.doubled.
+
+            Returns:
+                The derived amount.
+            """
+            mid = await self.get_state(Mid)
+            return mid.doubled + 1
+
+    class Transitive(Top):
+        @computed_var(cache=True)
+        async def grand_total(self) -> int:
+            """Derived transitively from Reader.amount.
+
+            Returns:
+                Ten times Reader.amount.
+            """
+            reader = await self.get_state(Reader)
+            return await reader.amount * 10
+
+    redis = mock_redis()
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=Top)
+    writer = StateManagerRedis(redis=redis)
+    writer._oplock_enabled = False
+    async with writer.modify_state(token) as root:
+        assert isinstance(root, Top)
+        root.price = 8
+        mid = await root.get_state(Mid)
+        mid.factor = 3
+        reader = await root.get_state(Reader)
+        reader.note = "kept"
+        trans = await root.get_state(Transitive)
+        assert await reader.amount == 25
+        assert await trans.grand_total == 250
+    await writer.close()
+
+    mid_key = token._state_key(Mid)
+    if failure == "missing":
+        await redis.delete(mid_key)
+    else:
+        await redis.set(mid_key, b"schema mismatch")
+
+    restarted = StateManagerRedis(redis=redis)
+    restarted._oplock_enabled = False
+    async with restarted.modify_state(token.with_cls(Mid)) as root:
+        mid = await root.get_state(Mid)
+        reader = await root.get_state(Reader)
+        trans = await root.get_state(Transitive)
+        assert mid.factor == 2
+        assert reader.note == "kept"
+        assert "amount" in reader.dirty_vars
+        assert "grand_total" in trans.dirty_vars
+        mid.note = "rewritten"
+    assert not restarted._pending_fresh_dependents
+    await restarted.close()
+
+    other_worker = StateManagerRedis(redis=redis)
+    other_worker._oplock_enabled = False
+    root = await other_worker.get_state(token.with_cls(Reader))
+    reader = await root.get_state(Reader)
+    trans = await root.get_state(Transitive)
+    assert reader.note == "kept"
+    assert await reader.amount == 17
+    assert await trans.grand_total == 170
+    assert not other_worker._pending_fresh_dependents
+    await other_worker.close()
+
+
+@pytest.mark.asyncio
+async def test_unrestored_state_tracks_pending_invalidation_across_loads():
+    """Pending invalidations survive read-only loads and partial in-memory checks."""
+
+    class Top(BaseState):
+        price: int = 1
+
+    class Mid(Top):
+        factor: int = 2
+
+        @computed_var(cache=True)
+        def doubled(self) -> int:
+            """Price times factor.
+
+            Returns:
+                The doubled price.
+            """
+            return self.price * self.factor
+
+    class Reader(Top):
+        @computed_var(cache=True)
+        async def amount(self) -> int:
+            """Derived from Mid.doubled.
+
+            Returns:
+                The derived amount.
+            """
+            mid = await self.get_state(Mid)
+            return mid.doubled + 1
+
+    redis = mock_redis()
+    manager = StateManagerRedis(redis=redis)
+    manager._oplock_enabled = False
+
+    # Brand-new client leaves no pending invalidations behind.
+    new_token = BaseStateToken(ident=str(uuid.uuid4()), cls=Top)
+    await manager.get_state(new_token)
+    assert not manager._pending_fresh_dependents
+
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=Top)
+    async with manager.modify_state(token) as root:
+        assert isinstance(root, Top)
+        root.price = 8
+        mid = await root.get_state(Mid)
+        mid.factor = 3
+        reader = await root.get_state(Reader)
+        assert await reader.amount == 25
+
+    await redis.delete(token._state_key(Mid))
+
+    # A read-only load invalidates in memory but leaves the entry pending until persisted.
+    first_read = await manager.get_state(token.with_cls(Mid))
+    assert manager._pending_fresh_dependents
+
+    # Reusing the already-populated in-memory tree must not drop the pending entry.
+    await manager.get_state(token.with_cls(Reader), for_state_instance=first_read)
+    assert manager._pending_fresh_dependents
+
+    # A later load of Reader from Redis still recomputes and clears once saved.
+    async with manager.modify_state(token.with_cls(Reader)) as root:
+        reader = await root.get_state(Reader)
+        assert await reader.amount == 17
+    assert not manager._pending_fresh_dependents
+    await manager.close()
