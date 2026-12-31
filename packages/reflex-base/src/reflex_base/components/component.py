@@ -14,8 +14,9 @@ import typing
 from abc import ABC, ABCMeta, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import MISSING
-from types import SimpleNamespace
+from types import FunctionType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
+from weakref import WeakKeyDictionary
 
 from typing_extensions import dataclass_transform
 
@@ -734,6 +735,57 @@ DEFAULT_TRIGGERS = {
 T = TypeVar("T", bound="Component")
 
 
+def _get_event_triggers_declared_below(
+    component: type[Component], parent: type[Component]
+) -> dict[str, types.ArgsSpec | Sequence[types.ArgsSpec]]:
+    """Get the event triggers a component has as fields but its parent does not.
+
+    Args:
+        component: The component to get the event triggers of.
+        parent: The parent whose fields are left out.
+
+    Returns:
+        The event triggers declared as fields, except those the parent shares.
+    """
+    parent_fields = parent.get_fields()
+    return args_specs_from_fields({
+        name: field_
+        for name, field_ in component.get_fields().items()
+        if parent_fields.get(name) is not field_
+    })
+
+
+def _with_subclass_event_triggers(
+    owner: type[Component], override: classmethod | FunctionType
+) -> Any:
+    """Make a get_event_triggers override add the fields declared by subclasses.
+
+    Args:
+        owner: The component that defines the override.
+        override: The override, as a classmethod or an instance method.
+
+    Returns:
+        The override, extended with the event triggers declared below its owner.
+    """
+    func = override.__func__ if isinstance(override, classmethod) else override
+    # Weak keys, so that the cache does not keep a replaced component class alive.
+    declared_below: WeakKeyDictionary[type[Component], dict[str, Any]] = (
+        WeakKeyDictionary()
+    )
+
+    @functools.wraps(func)
+    def get_event_triggers(self_or_cls: Any):
+        component = self_or_cls if isinstance(self_or_cls, type) else type(self_or_cls)
+        if (declared := declared_below.get(component)) is None:
+            declared = _get_event_triggers_declared_below(component, owner)
+            declared_below[component] = declared
+        return {**func(self_or_cls), **declared}
+
+    if isinstance(override, classmethod):
+        return classmethod(get_event_triggers)
+    return get_event_triggers
+
+
 class Component(BaseComponent, ABC):
     """A component with style, event trigger and other props."""
 
@@ -926,6 +978,11 @@ class Component(BaseComponent, ABC):
                 if issubclass(parent, Component) and parent._rename_props:
                     inherited_rename_props.update(parent._rename_props)
             cls._rename_props = inherited_rename_props
+
+        # An override does not know the event triggers its subclasses declare.
+        override = cls.__dict__.get("get_event_triggers")
+        if isinstance(override, (classmethod, FunctionType)):
+            cls.get_event_triggers = _with_subclass_event_triggers(cls, override)
 
     def __init__(self, **kwargs):
         """Initialize the custom component.

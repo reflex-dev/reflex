@@ -1,0 +1,1 @@
+A component whose parent overrides `get_event_triggers` now keeps the event triggers it declares as `EventHandler` fields. Before, they were treated as ordinary props: an event handler reached the frontend as an object instead of a function, and a lambda raised `TypeError`.
