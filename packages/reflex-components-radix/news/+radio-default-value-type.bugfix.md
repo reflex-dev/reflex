@@ -1,0 +1,1 @@
+Fix `rx.radio` raising a `TypeError` for items that are not strings, such as numbers. A `default_value` typed as a `Literal`, `str | None` or `str` Enum, or passed as an Enum member, now selects its item.

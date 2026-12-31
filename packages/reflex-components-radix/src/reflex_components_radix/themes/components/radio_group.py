@@ -25,6 +25,22 @@ from reflex_components_radix.themes.typography.text import Text
 LiteralFlexDirection = Literal["row", "column", "row-reverse", "column-reverse"]
 
 
+def _radio_item_value(value: Var) -> StringVar:
+    """Convert a value to the string used to identify a radio item.
+
+    Args:
+        value: The value of the radio item.
+
+    Returns:
+        The value itself if it is a string at runtime, otherwise its JSON representation.
+    """
+    return cond(
+        value.js_type() == "string",
+        value,
+        value.to_string(),
+    ).to(str)
+
+
 class RadioGroupRoot(RadixThemesComponent):
     """A set of interactive radio buttons where only one can be selected at a time."""
 
@@ -170,21 +186,12 @@ class HighLevelRadioGroup(RadixThemesComponent):
 
         default_value = LiteralVar.create(default_value)
 
-        # convert only non-strings to json(JSON.stringify) so quotes are not rendered
-        # for string literal types.
-        if isinstance(default_value, str) or (
-            isinstance(default_value, Var) and default_value._var_type is str
-        ):
-            default_value = LiteralVar.create(default_value)
-        else:
-            default_value = LiteralVar.create(default_value).to_string()
+        # Other types may still hold a string at runtime, so convert them like the items.
+        if default_value._var_type is not str:
+            default_value = _radio_item_value(default_value)
 
         def radio_group_item(value: Var) -> Component:
-            item_value = cond(
-                value.js_type() == "string",
-                value,
-                value.to_string(),
-            ).to(StringVar)
+            item_value = _radio_item_value(value)
 
             return Text.create(
                 Flex.create(
