@@ -154,7 +154,7 @@ def _digest_frontend_metadata(digest: _Digest, path: Path) -> None:
     Raises:
         ValueError: Frontend metadata is not a JSON object.
     """
-    metadata = json.loads(path.read_text())
+    metadata = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(metadata, dict):
         msg = "Frontend metadata must be an object"
         raise ValueError(msg)
@@ -417,7 +417,9 @@ class _FrontendBuildCache:
         try:
             if self.current.is_symlink() or snapshot.is_symlink():
                 return False
-            metadata = json.loads((self.current / "metadata.json").read_text())
+            metadata = json.loads(
+                (self.current / "metadata.json").read_text(encoding="utf-8")
+            )
             if not isinstance(metadata, dict):
                 return False
             if metadata.get(_INPUT_KEY) != self.key:

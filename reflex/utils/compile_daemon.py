@@ -1258,7 +1258,7 @@ def _write_compile_result(record: dict[str, object] | None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps(record))
+        tmp.write_text(json.dumps(record), encoding="utf-8")
         for attempt in range(_BUILT_INPUTS_WRITE_ATTEMPTS):
             try:
                 tmp.replace(path)
@@ -1282,7 +1282,7 @@ def _built_inputs_current() -> bool | None:
         True for success, False for failure, or None while waiting on a result.
     """
     try:
-        record = json.loads(_built_inputs_path().read_text())
+        record = json.loads(_built_inputs_path().read_text(encoding="utf-8"))
         if not isinstance(record, dict) or not isinstance(record.get("success"), bool):
             return None
         state = _WatchState(
