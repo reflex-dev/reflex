@@ -190,6 +190,18 @@ def test_theme_panel_sets_color_mode():
     ]
 
 
+@pytest.mark.parametrize("prop", ["on_appearance_change", "custom_attrs"])
+def test_theme_panel_ignores_none(prop: str):
+    """A prop passed as None counts as not passed.
+
+    Args:
+        prop: The prop to pass as None.
+    """
+    assert ThemePanel.create(**{prop: None}).render()["props"] == [
+        "onAppearanceChange:setColorMode"
+    ]
+
+
 def test_theme_panel_keeps_custom_appearance_change():
     """A caller's own appearance callback replaces the default one."""
     custom_attrs = {"onAppearanceChange": Var("onPick"), "data-test": "panel"}

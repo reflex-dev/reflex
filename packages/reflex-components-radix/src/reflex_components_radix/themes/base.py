@@ -368,10 +368,10 @@ class ThemePanel(RadixThemesComponent):
             A new component instance.
         """
         # Without a callback, Radix only changes the class of the html element.
-        if "on_appearance_change" not in props:
+        if props.get("on_appearance_change") is None:
             props["custom_attrs"] = {
                 "onAppearanceChange": _color_mode_var(ColorMode.SET),
-                **props.get("custom_attrs", {}),
+                **(props.get("custom_attrs") or {}),
             }
         return super().create(*children, **props)
 

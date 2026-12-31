@@ -336,7 +336,9 @@ def test_theme_panel_sets_color_mode(color_toggle_app: AppHarness, page: Page):
 
     # The choice is saved like any other color mode.
     page.reload()
+    expect(page.locator("id=current_color_mode")).to_have_text("dark")
     expect(color_mode_cond).to_have_text("DarkMode")
+    expect(root_body).to_have_css("background-color", "rgb(17, 17, 19)")
 
     panel.get_by_role("radio", name="Light").click()
     expect(page.locator("id=current_color_mode")).to_have_text("light")
