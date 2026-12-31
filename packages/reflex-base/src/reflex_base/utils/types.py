@@ -1102,20 +1102,28 @@ def _get_column_python_type(column_type: Any) -> GenericType | None:
 
     Returns:
         The python type, parametrized by the item type of an array type unless
-        that is uninformative, or None if the column type does not implement it.
+        that is uninformative and nested once per dimension it declares, or None
+        if the column type does not implement it.
     """
+    import sqlalchemy
+
     try:
         type_ = column_type.python_type
     except NotImplementedError:
         return None
-    if hasattr(column_type, "item_type"):
+    # A TypeDecorator proxies `item_type` to its impl, whose items say nothing
+    # about the values the decorator returns.
+    if isinstance(column_type, sqlalchemy.ARRAY):
         try:
             item_type = column_type.item_type.python_type
         except NotImplementedError:
             return type_
         # The bare array type of e.g. ARRAY(JSON) lets `Mapped[...]` refine it.
         if item_type is not object:
-            type_ = PrimitiveToAnnotation.get(type_, type_)[item_type]
+            annotation = PrimitiveToAnnotation.get(type_, type_)
+            for _ in range(column_type.dimensions or 1):
+                item_type = annotation[item_type]
+            type_ = item_type
     return type_
 
 

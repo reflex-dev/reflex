@@ -591,6 +591,20 @@ class ListType(sqlalchemy.types.TypeDecorator):
         return list
 
 
+class StrType(sqlalchemy.types.TypeDecorator):
+    impl = sqlalchemy.String
+    cache_ok = True
+
+    @property
+    def python_type(self):
+        return str
+
+
+class GridType(sqlalchemy.types.TypeDecorator):
+    impl = sqlalchemy.ARRAY(sqlalchemy.String, dimensions=2)
+    cache_ok = True
+
+
 nullable_str = Annotated[str, mapped_column(nullable=True)]
 
 
@@ -620,6 +634,7 @@ class Imperative(Base):
     doc = sqlalchemy.Column(sqlalchemy.JSON)
     count = sqlalchemy.Column(sqlalchemy.Integer, nullable=False)
     docs = sqlalchemy.Column(sqlalchemy.ARRAY(sqlalchemy.JSON))
+    grid = sqlalchemy.Column(sqlalchemy.ARRAY(sqlalchemy.String, dimensions=2))
 """
 
 _DECLARATIVE_MODEL_BODY = """
@@ -650,6 +665,22 @@ _DECLARATIVE_MODEL_BODY = """
     array_json_none: Mapped[list[dict[str, int]] | None] = mapped_column(
         sqlalchemy.ARRAY(sqlalchemy.JSON)
     )
+    array_one_dimension: Mapped[list[str]] = mapped_column(
+        sqlalchemy.ARRAY(sqlalchemy.String, dimensions=1)
+    )
+    array_grid: Mapped[list[list[str]]] = mapped_column(
+        sqlalchemy.ARRAY(sqlalchemy.String, dimensions=2)
+    )
+    array_cube_none: Mapped[list[list[list[int]]] | None] = mapped_column(
+        postgresql.ARRAY(sqlalchemy.Integer, dimensions=3)
+    )
+    array_grid_decorated_items: Mapped[list[list[str]]] = mapped_column(
+        sqlalchemy.ARRAY(StrType(), dimensions=2)
+    )
+    array_grid_json: Mapped[list[list[dict]]] = mapped_column(
+        sqlalchemy.ARRAY(sqlalchemy.JSON, dimensions=2)
+    )
+    decorated_array_grid: Mapped[list[list[str]]] = mapped_column(GridType())
     pickled: Mapped[dict | None] = mapped_column(sqlalchemy.PickleType)
     refined_dict: Mapped[dict[str, int]] = mapped_column(DictType())
     refined_list_none: Mapped[list[str] | None] = mapped_column(ListType())
@@ -728,6 +759,36 @@ def declarative_models(
             list[dict[str, int]] | None,
             id="array-opaque-item-annotation-none",
         ),
+        pytest.param(
+            "array_one_dimension",
+            List[str],  # noqa: UP006
+            id="array-one-dimension",
+        ),
+        pytest.param(
+            "array_grid",
+            List[List[str]],  # noqa: UP006
+            id="array-dimensions",
+        ),
+        pytest.param(
+            "array_cube_none",
+            List[List[List[int]]] | None,  # noqa: UP006
+            id="array-dimensions-none",
+        ),
+        pytest.param(
+            "array_grid_decorated_items",
+            List[List[str]],  # noqa: UP006
+            id="array-dimensions-decorated-item",
+        ),
+        pytest.param(
+            "array_grid_json",
+            list[list[dict]],
+            id="array-dimensions-opaque-item-annotation",
+        ),
+        pytest.param(
+            "decorated_array_grid",
+            list[list[str]],
+            id="decorated-array-annotation",
+        ),
         pytest.param("pickled", dict | None, id="pickle-dict-none"),
         pytest.param("refined_dict", dict[str, int], id="annotation-refines-dict"),
         pytest.param(
@@ -791,6 +852,9 @@ def test_get_attribute_access_type_declarative_imperative_column(
     assert get_attribute_access_type(imperative, "doc") == object | None
     assert get_attribute_access_type(imperative, "count") is int
     assert get_attribute_access_type(imperative, "docs") == list | None
+    assert (
+        get_attribute_access_type(imperative, "grid") == List[List[str]] | None  # noqa: UP006
+    )
 
 
 class Prefs(TypedDict):
