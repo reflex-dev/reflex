@@ -1,6 +1,8 @@
 import copy
+import gc
 import random
 import re
+import weakref
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -2064,6 +2066,24 @@ def test_event_triggers_override_extending_override():
     ]
     assert list(Dropping.get_event_triggers()) == ["on_dropping"]
     assert list(Last.get_event_triggers()) == ["on_dropping", "on_last"]
+
+
+def test_event_triggers_override_does_not_keep_subclass_alive():
+    """Reading the event triggers of a subclass does not keep the class alive."""
+
+    class Child(Component):
+        @classmethod
+        def get_event_triggers(cls) -> dict[str, Any]:
+            return {"on_child": no_args_event_spec}
+
+    class GrandChild(Child):
+        on_grand_child: EventHandler[no_args_event_spec]
+
+    assert list(GrandChild.get_event_triggers()) == ["on_child", "on_grand_child"]
+    grand_child = weakref.ref(GrandChild)
+    del GrandChild
+    gc.collect()
+    assert grand_child() is None
 
 
 def test_invalid_event_trigger():

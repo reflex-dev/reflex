@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import MISSING
 from types import FunctionType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
+from weakref import WeakKeyDictionary
 
 from typing_extensions import dataclass_transform
 
@@ -734,7 +735,6 @@ DEFAULT_TRIGGERS = {
 T = TypeVar("T", bound="Component")
 
 
-@functools.cache
 def _get_event_triggers_declared_below(
     component: type[Component], parent: type[Component]
 ) -> dict[str, types.ArgsSpec | Sequence[types.ArgsSpec]]:
@@ -768,14 +768,18 @@ def _with_subclass_event_triggers(
         The override, extended with the event triggers declared below its owner.
     """
     func = override.__func__ if isinstance(override, classmethod) else override
+    # Weak keys, so that the cache does not keep a replaced component class alive.
+    declared_below: WeakKeyDictionary[type[Component], dict[str, Any]] = (
+        WeakKeyDictionary()
+    )
 
     @functools.wraps(func)
     def get_event_triggers(self_or_cls: Any):
         component = self_or_cls if isinstance(self_or_cls, type) else type(self_or_cls)
-        return {
-            **func(self_or_cls),
-            **_get_event_triggers_declared_below(component, owner),
-        }
+        if (declared := declared_below.get(component)) is None:
+            declared = _get_event_triggers_declared_below(component, owner)
+            declared_below[component] = declared
+        return {**func(self_or_cls), **declared}
 
     if isinstance(override, classmethod):
         return classmethod(get_event_triggers)
