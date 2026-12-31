@@ -23,12 +23,14 @@ def _expected_rules(count: str) -> str:
         The rendered css entry.
     """
     return (
-        f'["&.rt-SegmentedControlRoot"] : ({count} > 10 ? Object.fromEntries(['
-        '["& .rt-SegmentedControlIndicator", {gridColumn: "1 / 2", width: "100%"}], '
-        f"...Array.from({{length: {count}}}, (_, i) => "
-        "[\"& .rt-SegmentedControlItem[data-state='on']:nth-of-type(\" + (i + 1) + "
-        '") ~ .rt-SegmentedControlIndicator", '
-        '{transform: "translateX(" + i * 100 + "%)"}])]) : {})'
+        '["&:where(.rt-SegmentedControlRoot)"] : '
+        f"Object.fromEntries(Array.from({{length: ({count}) - 10}}, (_, i) => i + 11)"
+        ".flatMap((n) => ["
+        '["& :where(.rt-SegmentedControlItem:nth-of-type(" + n + ")) '
+        '~ .rt-SegmentedControlIndicator", {width: "calc(100% / " + n + ")"}], '
+        "[\"& :where(.rt-SegmentedControlItem[data-state='on']:nth-of-type(\" + n + "
+        '")) ~ .rt-SegmentedControlIndicator", '
+        '{transform: "translateX(" + (n - 1) * 100 + "%)"}]]))'
     )
 
 

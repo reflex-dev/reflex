@@ -214,6 +214,18 @@ def SegmentedControlManyItemsApp():
                 default_value="1",
                 id="uncontrolled_foreach",
             ),
+            rx.segmented_control.root(
+                rx.foreach(
+                    rx.Var.range(13),
+                    lambda i: rx.cond(
+                        i != 1,
+                        rx.segmented_control.item(i.to_string(), value=i.to_string()),
+                    ),
+                ),
+                default_value="0",
+                column_gap="8px",
+                id="uncontrolled_gap",
+            ),
         )
 
 
@@ -229,13 +241,17 @@ def segmented_control_many_items_app(
         yield harness
 
 
-def _expect_indicator_under_item(page: Page, control_id: str, index: int):
+def _expect_indicator_under_item(
+    page: Page, control_id: str, index: int, gap: float = 0
+):
     """Click an item of a segmented control and check the indicator moves under it.
 
     Args:
         page: The Playwright page.
         control_id: The id of the segmented control.
         index: The 0-based index of the item to click.
+        gap: The column gap of the control, the indicator may reach this far
+            into the gap on each side of the item.
     """
     control = page.locator(f"#{control_id}")
     item = control.get_by_role("radio").nth(index)
@@ -258,9 +274,15 @@ def _expect_indicator_under_item(page: Page, control_id: str, index: int):
         f"indicator width is {indicator_box['width']}; indicator CSS failed to "
         f"apply for item {index + 1} of {control_id}"
     )
-    assert abs(indicator_box["x"] - item_box["x"]) < 2, (
+    assert -gap - 2 < indicator_box["x"] - item_box["x"] < 2, (
         f"indicator x={indicator_box['x']} does not align with item {index + 1} "
         f"x={item_box['x']} of {control_id}"
+    )
+    indicator_right = indicator_box["x"] + indicator_box["width"]
+    item_right = item_box["x"] + item_box["width"]
+    assert -2 < indicator_right - item_right < gap + 2, (
+        f"indicator right={indicator_right} does not align with item {index + 1} "
+        f"right={item_right} of {control_id}"
     )
 
 
@@ -279,6 +301,8 @@ def test_segmented_control_indicator_with_11_items(
     _expect_indicator_under_item(page, "uncontrolled_literal", 2)
     _expect_indicator_under_item(page, "uncontrolled_foreach", 10)
     _expect_indicator_under_item(page, "uncontrolled_foreach", 4)
+    for index in (11, 5, 0):
+        _expect_indicator_under_item(page, "uncontrolled_gap", index, gap=8)
 
 
 def test_appearance_color_toggle(color_toggle_app: AppHarness, page: Page):

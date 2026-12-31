@@ -57,12 +57,13 @@ def _item_count(children: Sequence[Any]) -> NumberVar | int | None:
 def _indicator_rules(
     count: NumberVar | int,
 ) -> CustomVarOperationReturn[dict[str, dict[str, str]]]:
-    """Build the CSS rules moving the indicator under the checked item.
+    """Build the CSS rules continuing Radix's indicator rules for more items.
 
-    The root is a grid with equal columns, so spanning one column makes the
-    indicator one item wide. Radix marks the checked item with
-    `data-state='on'`, so there is one rule per position and the item values are
-    not needed. `nth-of-type` is used because Emotion warns about `nth-child`.
+    Radix has a width rule for n items and a translate rule for a checked item n.
+    The last matching width rule wins, so it follows the number of rendered
+    items. With a grid gap the offset stays below one gap, as in Radix's rules.
+    Spanning one grid column would be exact, but `grid-column` cannot be
+    animated. `nth-of-type` is used because Emotion warns about `nth-child`.
 
     Args:
         count: The number of items.
@@ -72,12 +73,13 @@ def _indicator_rules(
     """
     return CustomVarOperationReturn.create(
         js_expression=(
-            f"({count!s} > {_RADIX_MAX_ITEMS} ? Object.fromEntries(["
-            '["& .rt-SegmentedControlIndicator", {gridColumn: "1 / 2", width: "100%"}], '
-            f"...Array.from({{length: {count!s}}}, (_, i) => "
-            "[\"& .rt-SegmentedControlItem[data-state='on']:nth-of-type(\" + (i + 1) + "
-            '") ~ .rt-SegmentedControlIndicator", '
-            '{transform: "translateX(" + i * 100 + "%)"}])]) : {})'
+            f"Object.fromEntries(Array.from({{length: ({count!s}) - {_RADIX_MAX_ITEMS}}}, "
+            f"(_, i) => i + {_RADIX_MAX_ITEMS + 1}).flatMap((n) => ["
+            '["& :where(.rt-SegmentedControlItem:nth-of-type(" + n + ")) '
+            '~ .rt-SegmentedControlIndicator", {width: "calc(100% / " + n + ")"}], '
+            "[\"& :where(.rt-SegmentedControlItem[data-state='on']:nth-of-type(\" + n + "
+            '")) ~ .rt-SegmentedControlIndicator", '
+            '{transform: "translateX(" + (n - 1) * 100 + "%)"}]]))'
         ),
         _var_type=dict[str, dict[str, str]],
     )
@@ -131,8 +133,9 @@ class SegmentedControlRoot(RadixThemesComponent):
         if count is None or (isinstance(count, int) and count <= _RADIX_MAX_ITEMS):
             return None
         # Radix always sets this class on the root. A plain "&" key would be
-        # replaced by a user's own "&" or Var style.
-        return {"&.rt-SegmentedControlRoot": _indicator_rules(count)}
+        # replaced by a user's own "&" or Var style. :where() adds no specificity,
+        # so a user's own indicator style, which comes later, still wins.
+        return {"&:where(.rt-SegmentedControlRoot)": _indicator_rules(count)}
 
 
 class SegmentedControlItem(RadixThemesComponent):
