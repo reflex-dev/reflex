@@ -1,0 +1,1 @@
+An `ARRAY` column of a SQLAlchemy declarative model with `dimensions` is now typed as a nested list, such as `List[List[str]]` for `ARRAY(String, dimensions=2)`, instead of a flat `List[str]`. A column typed by a `TypeDecorator` around an `ARRAY` now takes its type from its `Mapped[...]` annotation instead of raising `TypeError` with SQLAlchemy 2.1.
