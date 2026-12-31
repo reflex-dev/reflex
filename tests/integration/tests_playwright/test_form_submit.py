@@ -163,7 +163,7 @@ def FormSubmitName(
                         debounce_timeout=0,
                         on_change=rx.console_log,
                     ),
-                    rx.button("Submit", type_="submit"),
+                    rx.el.button("Submit", type="submit", name="intent", value="save"),
                     rx.icon_button(rx.icon(tag="plus")),
                     id=form_content_wrapper_id,
                 ),
@@ -260,6 +260,7 @@ def test_submit(page: Page, form_submit: AppHarness):
         "select_input": "option1",
         "text_area_input": "Some\nText",
         "debounce_input": "bar baz",
+        "intent": "save",
     }
     # FormData keeps every value of a repeated name.
     tags = page.locator("#tags")

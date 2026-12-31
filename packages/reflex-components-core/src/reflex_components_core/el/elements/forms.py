@@ -68,7 +68,7 @@ def _handle_submit_js_template(
     const handleSubmit_{handle_submit_unique_name} = useCallback((ev) => {{
         const $form = ev.target
         ev.preventDefault()
-        const {form_data} = getFormData($form);
+        const {form_data} = getFormData($form, ev.nativeEvent?.submitter);
 
         ({on_submit_event_chain}(ev));
 

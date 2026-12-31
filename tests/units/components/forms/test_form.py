@@ -773,7 +773,7 @@ def test_on_submit_typed_dict_ignores_dynamic_ids():
 
 @pytest.mark.parametrize("form_factory", [HTMLForm.create, Form.create])
 def test_on_submit_collects_form_data_by_name_only(form_factory):
-    """The submit handler reads FormData by name and never reads id refs."""
+    """The submit handler passes the active submitter and never reads id refs."""
     form = form_factory(
         Input.create(id="email_input", name="email"),
         on_submit=Var(_js_expr="submit_it", _var_type=EventChain),
@@ -783,7 +783,7 @@ def test_on_submit_collects_form_data_by_name_only(form_factory):
     const handleSubmit_{form.handle_submit_unique_name} = useCallback((ev) => {{
         const $form = ev.target
         ev.preventDefault()
-        const form_data = getFormData($form);
+        const form_data = getFormData($form, ev.nativeEvent?.submitter);
 
         (((...args) => (submit_it(...args)))(ev));
 

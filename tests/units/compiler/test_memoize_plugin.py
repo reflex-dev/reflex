@@ -2619,7 +2619,7 @@ def test_form_memo_collects_form_data_by_name(form_factory) -> None:
     const handleSubmit_{submit_name} = useCallback((ev) => {{
         const $form = ev.target
         ev.preventDefault()
-        const form_data = getFormData($form);
+        const form_data = getFormData($form, ev.nativeEvent?.submitter);
 
         (((...args) => ({prevent_default}))(ev));
 
