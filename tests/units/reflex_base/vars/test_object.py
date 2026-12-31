@@ -41,15 +41,15 @@ def test_optional_object_contains_guards_none(var_type: Any, expected_inner_type
 
     contains = maybe.contains("a")
     assert isinstance(contains, BooleanVar)
-    assert str(contains) == '(state.maybe ?? {}).hasOwnProperty("a")'
+    assert str(contains) == 'Object.hasOwn((state.maybe ?? {}), "a")'
 
 
 def test_required_object_contains_omits_null_guard():
     """contains() on a non-optional ObjectVar compiles without the null guard."""
     required = _object(dict[str, int], js_expr="state.obj")
     assert required._or_empty() is required
-    assert str(required.contains("a")) == 'state.obj.hasOwnProperty("a")'
+    assert str(required.contains("a")) == 'Object.hasOwn(state.obj, "a")'
     assert (
         str(LiteralVar.create({"a": 1}).contains("a"))
-        == '({ ["a"] : 1 }).hasOwnProperty("a")'
+        == 'Object.hasOwn(({ ["a"] : 1 }), "a")'
     )

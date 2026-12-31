@@ -742,6 +742,6 @@ def object_has_own_property_operation(object: ObjectVar, key: Var):
         The result of the check.
     """
     return var_operation_return(
-        js_expression=f"{object!s}.hasOwnProperty({key!s})",
+        js_expression=f"Object.hasOwn({object!s}, {key!s})",
         var_type=bool,
     )
