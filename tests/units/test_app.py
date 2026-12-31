@@ -5124,13 +5124,6 @@ def test_disabled_frontend_exception_handler():
     assert boundary.event_triggers == {}
     assert list(boundary._render().props) == ["fallbackRender"]
     assert app.backend_exception_handler is default_backend_exception_handler
-    for root in (EmptyState, None):
-        _, code = compile_contexts(root, None)
-        assert [
-            line
-            for line in code.splitlines()
-            if line.strip().startswith("disableFrontendExceptions:")
-        ] == ["  disableFrontendExceptions: true,"]
     state = FrontendEventExceptionState()
     assert (
         list(state.handle_frontend_exception("TypeError: null is not an object", ""))
@@ -5144,21 +5137,35 @@ def test_default_frontend_exception_handler():
     boundary = _resolve_app_wrap_components(app, {})[55, "ErrorBoundary"]
     assert list(boundary.event_triggers) == ["on_error"]
     assert app.backend_exception_handler is default_backend_exception_handler
-    for root in (EmptyState, None):
-        _, code = compile_contexts(root, None)
-        assert [
-            line
-            for line in code.splitlines()
-            if line.strip().startswith("disableFrontendExceptions:")
-        ] == ["  disableFrontendExceptions: false,"]
-    _, code = compile_contexts(EmptyState, None)
-    assert [
-        line
-        for line in code.splitlines()
-        if line.startswith("export const exception_state_name")
-    ] == [
-        f'export const exception_state_name = "{base_constants.CompileVars.FRONTEND_EXCEPTION_STATE_FULL}"'
-    ]
+
+
+@pytest.mark.parametrize(
+    ("root", "fixture"), [(EmptyState, "stateful"), (None, "stateless")]
+)
+@pytest.mark.parametrize("disabled", [False, True])
+def test_frontend_exception_context(root, fixture, disabled, mocker: MockerFixture):
+    """Compare the entire production context, including the runtime registration.
+
+    Args:
+        root: Root state or None for stateless compilation.
+        fixture: Expected context fixture name.
+        disabled: Whether the app opts out of frontend exception reporting.
+        mocker: Pin production mode independently of the test environment.
+    """
+    mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=True)
+    if disabled:
+        rx.App(frontend_exception_handler=None)
+    else:
+        rx.App()
+    _, code = compile_contexts(
+        root, rx.theme(appearance="light"), contexts_snapshot=({}, {}, {})
+    )
+    expected = (
+        Path(__file__).parent / "compiler" / "fixtures" / f"context_{fixture}.js.txt"
+    ).read_text(encoding="utf-8")
+    assert code == expected.replace("<DISABLED>", json.dumps(disabled)).replace(
+        "<INDENT>", "    "
+    )
 
 
 def test_custom_frontend_handler_receives_report():

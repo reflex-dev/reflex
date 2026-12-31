@@ -171,6 +171,48 @@ const mountEventLoop = async () => {
   };
 };
 
+test.each([
+  ["stateful", appConfig],
+  [
+    "stateless",
+    {
+      ...appConfig,
+      initialState: {},
+      state_name: undefined,
+      exception_state_name: undefined,
+    },
+  ],
+])("%s browser handlers respect the explicit reporting opt-out", async (_, config) => {
+  const previousError = window.onerror;
+  const previousRejection = window.onunhandledrejection;
+  const hostError = vi.fn();
+  const hostRejection = vi.fn();
+  try {
+    for (const disabled of [false, true]) {
+      registry.registerApp({ ...config, disableFrontendExceptions: disabled });
+      window.onerror = hostError;
+      window.onunhandledrejection = hostRejection;
+      const loop = await mountEventLoop();
+      try {
+        if (disabled) {
+          expect(window.onerror).toBe(hostError);
+          expect(window.onunhandledrejection).toBe(hostRejection);
+        } else {
+          expect(window.onerror).toBeTypeOf("function");
+          expect(window.onunhandledrejection).toBeTypeOf("function");
+          expect(window.onerror).not.toBe(hostError);
+          expect(window.onunhandledrejection).not.toBe(hostRejection);
+        }
+      } finally {
+        await loop.unmount();
+      }
+    }
+  } finally {
+    window.onerror = previousError;
+    window.onunhandledrejection = previousRejection;
+  }
+});
+
 test("a connection lost while the connect handler drains leaves the rest queued", async () => {
   const socketRef = await connectSocket();
   const socket = socketRef.current;
