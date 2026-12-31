@@ -34,6 +34,9 @@ def mock_redis() -> Redis:
     event_log: list[dict[str, bytes]] = []
     event_log_new_events = asyncio.Event()
     event_log_on_update = asyncio.Event()
+    # The connection of each pubsub, with the connect callbacks redis-py would
+    # run when it reconnects.
+    pubsub_connections: list[Mock] = []
 
     def _event_log_append_notify(event: dict[str, bytes]) -> None:
         event_log.append(event)
@@ -321,6 +324,12 @@ def mock_redis() -> Redis:
         pubsub_mock = AsyncMock()
         pubsub_mock.psubscribe = psubscribe
         pubsub_mock.listen = listen
+        connection = Mock()
+        connection.connect_callbacks = []
+        connection.register_connect_callback = connection.connect_callbacks.append
+        connection.deregister_connect_callback = connection.connect_callbacks.remove
+        pubsub_mock.connection = connection
+        pubsub_connections.append(connection)
         yield pubsub_mock
 
     redis_mock = AsyncMock(spec=Redis)
@@ -344,6 +353,7 @@ def mock_redis() -> Redis:
         "expire_times": expire_times,
         "event_log": event_log,
         "event_log_on_update": event_log_on_update,
+        "pubsub_connections": pubsub_connections,
     }
     return redis_mock
 
