@@ -199,6 +199,33 @@ def SegmentedControlManyItemsApp():
                 id="segmented_control",
             ),
             rx.text(SegmentedState.control, id="selected_value"),
+            rx.segmented_control.root(
+                rx.segmented_control.item("One", value="1"),
+                rx.segmented_control.item("Two", value="2"),
+                rx.segmented_control.item("Three", value="3"),
+                default_value="1",
+                id="uncontrolled_literal",
+            ),
+            rx.segmented_control.root(
+                rx.foreach(
+                    SegmentedState.options,
+                    lambda label, index: rx.segmented_control.item(label, value=label),
+                ),
+                default_value="1",
+                id="uncontrolled_foreach",
+            ),
+            rx.segmented_control.root(
+                rx.foreach(
+                    rx.Var.range(13),
+                    lambda i: rx.cond(
+                        i != 1,
+                        rx.segmented_control.item(i.to_string(), value=i.to_string()),
+                    ),
+                ),
+                default_value="0",
+                column_gap="8px",
+                id="uncontrolled_gap",
+            ),
         )
 
 
@@ -214,6 +241,53 @@ def segmented_control_many_items_app(
         yield harness
 
 
+def _expect_indicator_under_item(
+    page: Page, control_id: str, index: int, gap: float = 0, click: bool = True
+):
+    """Check that the indicator of a segmented control is under a checked item.
+
+    Args:
+        page: The Playwright page.
+        control_id: The id of the segmented control.
+        index: The 0-based index of the item.
+        gap: The column gap of the control, the indicator may reach this far
+            into the gap on each side of the item.
+        click: Whether to click the item first.
+    """
+    control = page.locator(f"#{control_id}")
+    item = control.get_by_role("radio").nth(index)
+    if click:
+        item.click()
+    expect(item).to_be_checked()
+
+    indicator = control.locator(".rt-SegmentedControlIndicator")
+    expect(indicator).to_be_visible()
+
+    # Radix runs a CSS transform transition on selection change; await every
+    # in-flight animation so the bounding box reflects the final position.
+    indicator.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+
+    indicator_box = indicator.bounding_box()
+    item_box = item.bounding_box()
+    assert indicator_box is not None
+    assert item_box is not None
+
+    assert indicator_box["width"] > 0, (
+        f"indicator width is {indicator_box['width']}; indicator CSS failed to "
+        f"apply for item {index + 1} of {control_id}"
+    )
+    assert -gap - 2 < indicator_box["x"] - item_box["x"] < 2, (
+        f"indicator x={indicator_box['x']} does not align with item {index + 1} "
+        f"x={item_box['x']} of {control_id}"
+    )
+    indicator_right = indicator_box["x"] + indicator_box["width"]
+    item_right = item_box["x"] + item_box["width"]
+    assert -2 < indicator_right - item_right < gap + 2, (
+        f"indicator right={indicator_right} does not align with item {index + 1} "
+        f"right={item_right} of {control_id}"
+    )
+
+
 def test_segmented_control_indicator_with_11_items(
     segmented_control_many_items_app: AppHarness, page: Page
 ):
@@ -223,31 +297,15 @@ def test_segmented_control_indicator_with_11_items(
     selected_value = page.locator("id=selected_value")
     expect(selected_value).to_have_text("1")
 
-    last_item = page.get_by_role("radio").nth(10)
-    last_item.click()
+    _expect_indicator_under_item(page, "segmented_control", 10)
     expect(selected_value).to_have_text("11")
 
-    indicator = page.locator("#segmented_control .rt-SegmentedControlIndicator")
-    expect(indicator).to_be_visible()
-
-    # Radix runs a CSS transform transition on selection change; await every
-    # in-flight animation so the bounding box reflects the final position.
-    indicator.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
-
-    indicator_box = indicator.bounding_box()
-    last_item_box = last_item.bounding_box()
-    assert indicator_box is not None
-    assert last_item_box is not None
-
-    assert indicator_box["width"] > 0, (
-        f"indicator width is {indicator_box['width']}; indicator CSS failed to "
-        "apply for the 11th item (Radix Themes 3.3.0 only ships nth-child rules "
-        "for up to 10 items)"
-    )
-    assert abs(indicator_box["x"] - last_item_box["x"]) < 2, (
-        f"indicator x={indicator_box['x']} does not align with 11th item "
-        f"x={last_item_box['x']}"
-    )
+    _expect_indicator_under_item(page, "uncontrolled_literal", 2)
+    _expect_indicator_under_item(page, "uncontrolled_foreach", 10)
+    _expect_indicator_under_item(page, "uncontrolled_foreach", 4)
+    _expect_indicator_under_item(page, "uncontrolled_gap", 0, gap=8, click=False)
+    for index in (11, 5, 0):
+        _expect_indicator_under_item(page, "uncontrolled_gap", index, gap=8)
 
 
 def test_appearance_color_toggle(color_toggle_app: AppHarness, page: Page):

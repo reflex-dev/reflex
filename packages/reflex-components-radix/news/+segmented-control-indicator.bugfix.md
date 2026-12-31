@@ -1,0 +1,1 @@
+Fix the `rx.segmented_control` highlight staying on the default item when `default_value` is set, and fix `rx.segmented_control` raising an error when its items come from an `rx.foreach` whose render function takes an index or returns `rx.cond`.
