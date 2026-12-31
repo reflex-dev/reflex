@@ -287,6 +287,48 @@ class ChildState(DoublingMixin, ParentState):
 
 `ChildState.double` doubles `ParentState.count`, and the declaration types `count` for the mixin's own code. Reflex warns when that type does not match the type the variable is declared with. A variable another mixin of the state declares with a default is used the same way. Several mixins combined into one state may each declare a variable without a default, as long as the state, its parent state or another mixin declares it with a default. When nothing else declares `count`, the mixin's declaration creates the variable, with the type's default (`0` here).
 
+## Listing a Mixin of the Parent State Again
+
+A substate uses the variables and event handlers its parent state got from its mixins: they live on the parent. A mixin declared with `recombinable=True` gives a substate that lists it among its own bases again, directly or through a mixin extending it, its own copy of the mixin's variables, computed variables and event handlers:
+
+```python
+class FormMixin(rx.State, mixin=True, recombinable=True):
+    name: str = ""
+
+    @rx.event
+    def load(self, name: str):
+        self.name = name
+
+
+class DialogFormMixin(FormMixin, mixin=True):
+    is_open: bool = False
+
+    @rx.event
+    def load(self, name: str):
+        self.is_open = True
+        super().load(name)
+
+
+class PageForm(FormMixin, rx.State):
+    @rx.event
+    def load(self, name: str):
+        super().load(name.strip())
+
+
+class DialogForm(DialogFormMixin, PageForm):
+    pass
+```
+
+`DialogForm` owns `name` and `load`: `DialogForm.load` sets `DialogForm.name` and leaves `PageForm.name` alone, and `self.reset()` in an event handler of the mixin resets only `DialogForm`'s copy. Where the parent state overrides a member of the mixin, the substate uses the override on itself: `super().load(name)` in `DialogFormMixin.load` runs `PageForm.load` on `DialogForm`, which passes the stripped name on to `FormMixin.load`, again on `DialogForm`. A computed variable the parent state overrides is computed on the substate too, and a copied member an override reads through `super()` is the substate's copy; a method or property reached that way runs on the substate, as any method does, while a variable the substate does not copy stays its ancestor's. Reflex does not reliably track what a computed variable reads through `super()`, so declare those variables: `@rx.var(deps=["name"])` names the substate's own copy of `name`, and `@rx.var(deps=[ParentState.name])` a variable that stays the parent state's. Variables and event handlers `PageForm` declares itself, or gets from mixins `DialogForm` does not list, stay `PageForm`'s, as does an event handler of `PageForm` that `DialogForm` assigns, like `page_load = PageForm.load`. Listing the mixin after the parent state, as in `class DialogForm(PageForm, FormMixin)`, lists it again too.
+
+The members a substate owns this way are the variables, computed variables and event handlers of the mixin, and the backend variables of classes that are not states the mixin extends. A private method stays a method that runs on whichever state calls it, a variable the substate declares itself is its own anyway, and a variable the mixin declares without a default only counts where the parent state gets it from no other declaration.
+
+A mixin extending a recombinable mixin, like `DialogFormMixin`, is recombinable too, unless it is declared with `recombinable=False`. A mixin takes the setting from the first mixin it lists, in method resolution order, that has one; it takes none from the mixins of a state it extends. A substate listing a mixin with `recombinable=False` again keeps using the parent state's members of that mixin and of the mixins it extends, as `rx.SharedState` does, unless the substate lists a recombinable one of those itself. Where the parent state gets a member from a mixin with `recombinable=False`, for instance one overriding a member of a recombinable mixin, the member stays shared.
+
+A substate listing again a mixin declared with neither keeps using the parent state's members as well.
+
+Persisted states (in Redis or on disk) of a substate that gets its own copy once a mixin is declared recombinable, and of its substates, are not restored once: they start from their defaults.
+
 ## Best Practices
 
 ```md alert info
@@ -307,7 +349,7 @@ class ChildState(DoublingMixin, ParentState):
 # Important Limitations
 
 - Mixins cannot be instantiated directly - they must be inherited by concrete State classes
-- Two mixins that do not inherit from one another cannot both declare a variable of the same name: creating the state that combines them raises `MixinVarNameConflictError`. The exceptions are a variable the state declares itself, which both mixins then use, and a variable a mixin declares without a default when the state's parent state declares it, or another mixin declares it with a default. Mixins a parent state already combines do not count: a substate's mixins may redeclare their variables, like any inherited variable. Declare a variable the mixins share in a mixin both inherit from
+- Two mixins that do not inherit from one another cannot both declare a variable of the same name: creating the state that combines them raises `MixinVarNameConflictError`. The exceptions are a variable the state declares itself, which both mixins then use, and a variable a mixin declares without a default when the state's parent state declares it, or another mixin declares it with a default. Mixins a parent state already combines only count where the substate [lists them again](#listing-a-mixin-of-the-parent-state-again) and they are recombinable: otherwise a substate's mixins may redeclare their variables, like any inherited variable. Declare a variable the mixins share in a mixin both inherit from
 - Mixins cannot override methods from the base State class
 - The `mixin=True` parameter is required when defining a mixin
 ```

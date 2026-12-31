@@ -33,6 +33,7 @@ from reflex_base.utils.exceptions import (
 )
 from reflex_base.utils.format import to_snake_case
 from reflex_base.vars.base import (
+    _RECOMBINED_MEMBERS,
     ComputedVar,
     EvenMoreBasicBaseState,
     Var,
@@ -296,6 +297,47 @@ def _legacy_state_schema(state_cls: type[StateNode]) -> str:
             )
         )
     ).hexdigest()
+
+
+def _recombined_schema(state_cls: type[StateNode]) -> list[tuple[str, str]]:
+    """Get the members a state and its ancestor states own by listing a mixin again.
+
+    Before the mixin was recombinable, their values and the values computed
+    from them were the parent state's.
+
+    Args:
+        state_cls: The state class.
+
+    Returns:
+        The sorted full state names and member names.
+    """
+    recombined: list[tuple[str, str]] = []
+    state: type[StateNode] | None = state_cls
+    while state is not None:
+        recombined.extend(
+            (state.get_full_name(), name)
+            for name in state.__dict__.get(_RECOMBINED_MEMBERS, ())
+        )
+        state = state.get_parent_state()
+    return sorted(recombined)
+
+
+def _schema_extensions(state_cls: type[StateNode]) -> builtins.dict[str, Any]:
+    """Get the parts of a state's schema beyond its own vars, where it has any.
+
+    A state without them keeps the schema of earlier versions, so its stored
+    states are still restored.
+
+    Args:
+        state_cls: The state class.
+
+    Returns:
+        The parts by name.
+    """
+    extensions: builtins.dict[str, Any] = {}
+    if recombined := _recombined_schema(state_cls):
+        extensions["recombined"] = recombined
+    return extensions
 
 
 def _serialize_type(type_: Any) -> str:
@@ -1059,10 +1101,10 @@ class StateNode(EvenMoreBasicBaseState):
                 _serialize_type(model_field.type_),
             )
 
+        fields = sorted(_field_tuple(field_name) for field_name in cls.base_vars)
+        extensions = _schema_extensions(cls)
         return md5(
-            pickle.dumps(
-                sorted(_field_tuple(field_name) for field_name in cls.base_vars)
-            )
+            pickle.dumps((fields, extensions) if extensions else fields)
         ).hexdigest()
 
     def _serialize(self) -> bytes:
@@ -1151,9 +1193,10 @@ class StateNode(EvenMoreBasicBaseState):
         except Exception as err:
             msg = f"Stored state could not be unpickled: {err!r}"
             raise StateSchemaMismatchError(msg) from err
-        if (
-            substate_schema != state._to_schema()
-            and substate_schema != _legacy_state_schema(type(state))
+        # The previous schema format predates the schema extensions.
+        if substate_schema != state._to_schema() and (
+            substate_schema != _legacy_state_schema(type(state))
+            or _schema_extensions(type(state))
         ):
             raise StateSchemaMismatchError
         state._was_persisted = True

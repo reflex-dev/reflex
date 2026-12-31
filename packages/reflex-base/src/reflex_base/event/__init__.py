@@ -68,6 +68,7 @@ from reflex_base.vars.base import (
     Var,
     _operands,
     _owner_state,
+    _recombines,
 )
 from reflex_base.vars.function import (
     ENCODE_URI_COMPONENT,
@@ -841,9 +842,32 @@ class EventHandler(EventActionsMixin):
             return _no_chain_background_task(
                 _owner_state(instance, self.state), self.fn
             )
-        if instance_type is self.state:
+        # A state listing a recombinable mixin of its parent state again owns
+        # the mixin's members, so `super()` from its copy reaches the parent
+        # state's handler for the same member: that runs on this state too.
+        if instance_type is self.state or _recombines(
+            instance_type, self.fn.__name__, self.state
+        ):
             return types.MethodType(self.fn, instance)
         return types.MethodType(_on_owner(self.fn, self.state), instance)
+
+    def _bind_on(self, instance: "BaseState", state: type) -> Callable[..., Any]:
+        """Bind the function to run on the instance of the handler's state.
+
+        An alias of an ancestor's handler binds this way on a state owning its
+        own copy of the handler, where ``__get__`` binds the ancestor's handler
+        to the state, as ``super()`` from the copy reaches it.
+
+        Args:
+            instance: The state instance the handler is accessed on.
+            state: The handler's state, an ancestor of the instance's.
+
+        Returns:
+            The function, running on the ancestor of ``instance``.
+        """
+        if self.is_background:
+            return _no_chain_background_task(_owner_state(instance, state), self.fn)
+        return types.MethodType(_on_owner(self.fn, state), instance)
 
     def __call__(self, *args: Any, **kwargs: Any) -> "EventSpec":
         """Pass arguments to the handler to get an event spec.

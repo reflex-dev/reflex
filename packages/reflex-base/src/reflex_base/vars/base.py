@@ -21,7 +21,15 @@ import string
 import sys
 import warnings
 from abc import ABCMeta
-from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+    Set,
+)
 from dataclasses import MISSING
 from decimal import Decimal
 from itertools import islice
@@ -3113,6 +3121,8 @@ class ComputedVar(Var[RETURN_TYPE]):
 
         owner_cls = self._owner
         if owner_cls is not None and type(instance) is not owner_cls:
+            if self._recombined_by(instance):
+                return self._recombined_value(instance)
             instance = _owner_state(instance, owner_cls)
         if not self._cache:
             if (initial_cache := _initial_dict_cache.get()) is not None:
@@ -3174,6 +3184,41 @@ class ComputedVar(Var[RETURN_TYPE]):
             name: The attribute name.
         """
         object.__setattr__(self, "_owner", owner)
+
+    def _recombined_by(self, instance: BaseState) -> bool:
+        """Whether the state of an instance owns its own copy of this var.
+
+        A state listing a mixin of its parent state again owns the mixin's
+        members, so its copy reaches the parent state's var only through
+        ``super()``.
+
+        Args:
+            instance: The state instance the var was accessed on.
+
+        Returns:
+            True if this var is an ancestor's copy or override of a member the
+            instance's state owns again.
+        """
+        return _recombines(type(instance), self._name, self._owner)
+
+    def _recombined_value(self, instance: BaseState) -> Any:
+        """Compute this var for a state owning its own copy of it.
+
+        The copy caches the value it builds from this one, so this one is not
+        cached.
+
+        Args:
+            instance: The state instance owning the copy.
+
+        Returns:
+            The value computed on the instance, or a copy of the initial value
+            while the initial state dict is built.
+        """
+        if _initial_dict_cache.get() is not None and not isinstance(
+            initial_value := self._initial_value, types.Unset
+        ):
+            return copy.deepcopy(initial_value)
+        return self.fget(instance)
 
     def _owner_instance(self, instance: BaseState) -> BaseState:
         """Get the instance of the owning state, which caches the value.
@@ -3515,6 +3560,8 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
         if instance is None:
             return super(AsyncComputedVar, self).__get__(instance, owner)
 
+        if self._owner is not None and self._recombined_by(instance):
+            return self._recombined_value(instance)
         instance = self._owner_instance(instance)
         if (initial_cache := _initial_dict_cache.get()) is not None:
             return self._initial_dict_result(instance, initial_cache)
@@ -3546,6 +3593,23 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return value
 
         return _awaitable_result()
+
+    @override
+    async def _recombined_value(self, instance: BaseState) -> RETURN_TYPE:
+        """Compute this var for a state owning its own copy of it.
+
+        Args:
+            instance: The state instance owning the copy.
+
+        Returns:
+            The value computed on the instance, or a copy of the initial value
+            while the initial state dict is built.
+        """
+        if _initial_dict_cache.get() is not None and not isinstance(
+            initial_value := self._initial_value, types.Unset
+        ):
+            return copy.deepcopy(cast("RETURN_TYPE", initial_value))
+        return await self.fget(instance)
 
     async def _initial_dict_result(
         self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
@@ -4891,6 +4955,24 @@ class Field(Generic[FIELD_TYPE]):
             f"{msg} To print or log the field itself in server code, use repr()."
         )
 
+    def _state_of(self, instance: Any) -> Any:
+        """Get the state instance holding the value read on an instance.
+
+        Args:
+            instance: The state instance the field is read on.
+
+        Returns:
+            The instance itself if its state owns the field, or its own copy of
+            it, which ``super()`` reaches as the field of an ancestor state.
+            Otherwise the instance of the ancestor state owning the field.
+        """
+        instance_type = type(instance)
+        if instance_type is self._owner or _recombines(
+            instance_type, self._name, self._owner
+        ):
+            return instance
+        return _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
+
     def _get_raw(self, instance: Any) -> FIELD_TYPE | None:
         """Get the value on a state instance, never wrapped in a proxy.
 
@@ -4900,11 +4982,7 @@ class Field(Generic[FIELD_TYPE]):
         Returns:
             The value of the field.
         """
-        state = (
-            instance
-            if type(instance) is self._owner
-            else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
-        )
+        state = self._state_of(instance)
         try:
             return state.__dict__[self._name]
         except KeyError:
@@ -5068,11 +5146,7 @@ class Field(Generic[FIELD_TYPE]):
         """
         if instance is None:
             return self if self._var is None else self._var
-        state = (
-            instance
-            if type(instance) is self._owner
-            else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
-        )
+        state = self._state_of(instance)
         try:
             value = state.__dict__[self._name]
         except KeyError:
@@ -5403,7 +5477,12 @@ def _warn_restated_type(
 
 
 def _validate_mixin_vars(
-    class_name: str, lookup_order: Sequence[type], own_fields: Mapping[str, Field]
+    class_name: str,
+    lookup_order: Sequence[type],
+    own_fields: Mapping[str, Field],
+    recombined: Set[type] = frozenset(),
+    *,
+    warn: bool = True,
 ) -> None:
     """Reject a var that two mixins not inheriting from one another both declare.
 
@@ -5411,22 +5490,27 @@ def _validate_mixin_vars(
     mixins would each use their shared var as their own. A var the class
     declares itself is the one its mixins share. A mixin's var without a
     default only types the var `_declared_value` finds further along, if any,
-    for the mixin. The mixins of the parent state are left out: they were
-    checked with it, and its vars may be redeclared.
+    for the mixin. The mixins of the parent state are left out, unless the
+    class owns their members again: they were checked with it, and its vars
+    may be redeclared.
 
     Args:
         class_name: The qualified name of the class being created.
         lookup_order: The bases of the class in method resolution order.
         own_fields: The fields the class declares itself.
+        recombined: The mixins of the parent state whose members the class owns.
+        warn: Whether to warn about a mixin typing a var unlike its declaration.
 
     Raises:
         MixinVarNameConflictError: If two such mixins declare the same var.
     """
     parent = next((base for base in lookup_order if _is_tree_state(base)), None)
     declared_by: dict[str, type] = {}
+    # Not issubclass: run from `__init_subclass__`, the ABC check of a mixin
+    # can use the caches of the bases of the class being created.
     for base in lookup_order:
         if not getattr(base, "_mixin", False) or (
-            parent is not None and issubclass(parent, base)
+            parent is not None and base in parent.__mro__ and base not in recombined
         ):
             continue
         for key, base_field in base.__own_fields__.items():
@@ -5435,10 +5519,11 @@ def _validate_mixin_vars(
             if base_field._default_from_type:
                 declared = _declared_value(lookup_order, key)
                 if not _restates_type(declared):
-                    _warn_restated_type(class_name, key, base, base_field, declared)
+                    if warn:
+                        _warn_restated_type(class_name, key, base, base_field, declared)
                     continue
             first = declared_by.setdefault(key, base)
-            if not issubclass(first, base):
+            if base not in first.__mro__:
                 msg = (
                     f"The var `{key}` in {class_name} is declared "
                     f"by both {first.__module__}.{first.__name__} and "
@@ -5658,6 +5743,73 @@ def _is_tree_state(cls: Any) -> bool:
     )
 
 
+# Class attributes of the recombinable mixin bookkeeping: dunders, which take no
+# name a state may declare.
+_RECOMBINABLE = "__recombinable__"
+_RECOMBINED_MEMBERS = "__recombined_members__"
+
+
+def _recombinable(cls: type) -> bool | None:
+    """Whether a state mixin gives a substate listing it again its own members.
+
+    Args:
+        cls: The class.
+
+    Returns:
+        The ``recombinable`` setting of the mixin, given or inherited, or None
+        if it has none.
+    """
+    return cls.__dict__.get(_RECOMBINABLE)
+
+
+def _listed_mixins(bases: Iterable[type]) -> set[type]:
+    """Get the state mixins a class lists through its own bases.
+
+    A mixin counts when the class reaches it from its bases through mixins
+    alone, without passing a state of a state tree. A mixin declared with
+    ``recombinable=False`` counts, but the mixins it extends are reached only
+    through other paths: it keeps sharing them.
+
+    Args:
+        bases: The direct bases of the class.
+
+    Returns:
+        The mixins.
+    """
+    listed: set[type] = set()
+    pending = list(bases)
+    while pending:
+        base = pending.pop()
+        if base in listed or not (isinstance(base, BaseStateMeta) and base._mixin):
+            continue
+        listed.add(base)
+        if _recombinable(base) is not False:
+            pending.extend(base.__bases__)
+    return listed
+
+
+def _recombines(state_cls: type, name: str, state: type | None) -> bool:
+    """Whether a state owns its own copy of a member an ancestor state binds.
+
+    Args:
+        state_cls: The state class.
+        name: The member name.
+        state: The class the member is bound to, the state or an ancestor.
+
+    Returns:
+        True if the class is an ancestor state with a mixin declaring the member
+        that the state lists again and owns the members of.
+    """
+    mixins = state_cls.__dict__.get(_RECOMBINED_MEMBERS, {}).get(name)
+    return (
+        mixins is not None
+        and state is not None
+        and state is not state_cls
+        and _is_tree_state(state)
+        and any(mixin in state.__mro__ for mixin in mixins)
+    )
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(field,))
 class BaseStateMeta(ABCMeta):
     """Metaclass of every state class, including ``rx.State``.
@@ -5665,12 +5817,16 @@ class BaseStateMeta(ABCMeta):
     ``type(rx.State) is BaseStateMeta`` is a supported contract: a downstream
     metaclass that customizes state classes must derive from this one.
 
-    It understands two class keywords:
+    It understands these class keywords:
 
     - ``state_root=True`` makes the class the root of a state hierarchy; its
       members are reserved and its subclasses may not shadow them.
     - ``mixin=True`` marks a state mixin, which is never instantiated. A class
       whose state bases are all mixins is a mixin too.
+    - ``recombinable=True`` on a mixin gives a substate that lists it again,
+      although its parent state has it, its own copy of the mixin's members;
+      ``False`` keeps sharing the parent state's. A mixin without it takes the
+      setting of the mixins it extends.
 
     ``_reflex_state_root`` is a reserved name: it holds the root of the class's
     hierarchy (the class itself on a root), or None outside any hierarchy.
@@ -5742,6 +5898,7 @@ class BaseStateMeta(ABCMeta):
         namespace: dict[str, Any],
         mixin: bool = False,
         state_root: bool = False,
+        recombinable: bool | None = None,
     ) -> type:
         """Create a new class.
 
@@ -5752,12 +5909,15 @@ class BaseStateMeta(ABCMeta):
             mixin: Whether the class is a mixin and should not be instantiated.
             state_root: Whether the class defines the framework namespace that
                 its subclasses may not shadow.
+            recombinable: Whether a substate listing this mixin again, although
+                its parent state has it, owns the mixin's members.
 
         Returns:
             The new class.
 
         Raises:
-            StateValueError: If a class attribute is a dataclasses.field(...).
+            StateValueError: If a class attribute is a dataclasses.field(...),
+                or a class that is not a mixin sets ``recombinable``.
         """
         lookup_order = _linearize_bases(bases)
         state_bases = [
@@ -5771,6 +5931,20 @@ class BaseStateMeta(ABCMeta):
         mixin = mixin or (
             bool(state_bases) and all(base._mixin for base in state_bases)
         )
+        if not mixin:
+            if recombinable is not None:
+                msg = f"{name} sets recombinable, which only a mixin state takes."
+                raise StateValueError(msg)
+        elif recombinable is None:
+            listed = _listed_mixins(bases)
+            recombinable = next(
+                (
+                    flag
+                    for base in lookup_order
+                    if base in listed and (flag := _recombinable(base)) is not None
+                ),
+                None,
+            )
         inherited_fields: dict[str, Field] = {}
         for base in reversed(lookup_order):
             if isinstance(base, BaseStateMeta):
@@ -5820,6 +5994,9 @@ class BaseStateMeta(ABCMeta):
         namespace["__inherited_fields__"] = inherited_fields
         namespace["__fields__"] = inherited_fields | own_fields
         namespace["_mixin"] = mixin
+        if recombinable is not None:
+            # A dunder, so the setting takes no name of the state's namespace.
+            namespace[_RECOMBINABLE] = recombinable
         new_cls = super().__new__(cls, name, bases, namespace)
         if state_root:
             new_cls._reflex_state_root = new_cls

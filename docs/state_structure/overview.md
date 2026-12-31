@@ -128,6 +128,8 @@ class ChildState(ParentState):
 
 Only a declaration with a default creates a new var: a bare annotation of an inherited var, like `value: str` in `ChildState`, still refers to the parent's var.
 
+A state that lists a recombinable mixin of its parent among its own bases gets its own copy of that mixin's vars, computed vars and event handlers instead; see [Listing a Mixin of the Parent State Again](/docs/state-structure/mixins/#listing-a-mixin-of-the-parent-state-again).
+
 ## Accessing Arbitrary States
 
 An event handler in a particular state can access and modify vars in another state instance by calling

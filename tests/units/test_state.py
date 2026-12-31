@@ -61,7 +61,15 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import ComputedVar, Field, Var, computed_var, field
+from reflex_base.vars.base import (
+    ComputedVar,
+    Field,
+    Var,
+    _recombinable,
+    _reserved_state_members,
+    computed_var,
+    field,
+)
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -5953,6 +5961,1015 @@ def test_mixin_event_handler_preserves_background_task_marker() -> None:
 
     handler = UsesBackgroundTaskMixin.handle_in_background
     assert handler.is_background  # pyright: ignore [reportAttributeAccessIssue]
+
+
+class RecombinedFormMixin(BaseState, mixin=True, recombinable=True):
+    """A form mixin that a substate of a state combining it combines again."""
+
+    instance: str = ""
+    _new_id: int = 0
+    steps: list[str] = []
+
+    @rx.var
+    def has_instance(self) -> bool:
+        """Whether the form holds an instance.
+
+        Returns:
+            True if the instance is set.
+        """
+        return bool(self.instance)
+
+    @rx.event
+    def load(self, value: str):
+        """Load an instance into the form.
+
+        Args:
+            value: The instance to load.
+        """
+        self.steps.append(f"form on {type(self).__name__}")
+        self.instance = value
+        self._new_id += 1
+
+    @rx.event
+    def clear(self):
+        """Reset the form."""
+        self.reset()
+
+    @rx.event(background=True)
+    async def save(self):
+        """Save the form in the background."""
+
+
+class RecombinedModalMixin(RecombinedFormMixin, mixin=True):
+    """A mixin extending the form mixin with a dialog."""
+
+    open: bool = False
+
+    @rx.event
+    def load(self, value: str):
+        """Open the dialog, then load the instance.
+
+        Args:
+            value: The instance to load.
+        """
+        self.open = True
+        self.steps.append(f"modal on {type(self).__name__}")
+        super().load(value)
+
+
+class RecombinedPage(RecombinedFormMixin, BaseState):
+    """A state combining the form mixin, overriding two of its handlers."""
+
+    page_only: str = "page"
+
+    @rx.event
+    def load(self, value: str):
+        """Record the page's step, then load the instance.
+
+        Args:
+            value: The instance to load.
+        """
+        self.steps.append(f"page on {type(self).__name__}")
+        super().load(value)
+
+    @rx.event(background=True, supersedes=True, stop_propagation=True)
+    async def save(self):
+        """Save the form in the background, superseding an unfinished save."""
+
+    @rx.event
+    def rename(self, value: str):
+        """Set the page's own var.
+
+        Args:
+            value: The new value.
+        """
+        self.page_only = value
+
+
+class RecombinedModal(RecombinedModalMixin, RecombinedPage):
+    """A substate combining the page's form mixin again, through the dialog mixin."""
+
+
+class RecombinedAfterParent(RecombinedPage, RecombinedFormMixin):
+    """A substate combining the page's form mixin again, listed after the page."""
+
+
+class RecombinedPlainChild(RecombinedPage):
+    """A substate combining no mixin."""
+
+
+def test_substate_combining_a_mixin_of_its_parent_owns_its_members() -> None:
+    """A substate combining a mixin its parent state has owns the mixin's members.
+
+    It copies the parent's overrides of them. The parent's own members, and
+    those of a substate combining no mixin, stay the parent's.
+    """
+    modal_fields = RecombinedModal.get_fields()
+    assert {
+        name: modal_fields[name]._owner
+        for name in ("instance", "_new_id", "steps", "open", "page_only")
+    } == {
+        "instance": RecombinedModal,
+        "_new_id": RecombinedModal,
+        "steps": RecombinedModal,
+        "open": RecombinedModal,
+        "page_only": RecombinedPage,
+    }
+    assert sorted(RecombinedModal.base_vars) == ["instance", "open", "steps"]
+    assert list(RecombinedModal.computed_vars) == ["has_instance"]
+    assert {
+        name: handler.state for name, handler in RecombinedModal.event_handlers.items()
+    } == {
+        "clear": RecombinedModal,
+        "load": RecombinedModal,
+        "save": RecombinedModal,
+        "setvar": RecombinedModal,
+    }
+    assert RecombinedModal.rename.state is RecombinedPage  # pyright: ignore [reportAttributeAccessIssue]
+    assert (
+        cast("Var", RecombinedModal.instance)._js_expr
+        == f"{format.format_state_name(RecombinedModal.get_full_name())}.instance{FIELD_MARKER}"
+    )
+
+    save = RecombinedModal.event_handlers["save"]
+    assert save.fn is not RecombinedPage.event_handlers["save"].fn
+    assert save.fn.__qualname__ == "RecombinedModal.save"
+    assert (save.is_background, save.supersedes, save.event_actions) == (
+        True,
+        True,
+        {"stopPropagation": True},
+    )
+
+    assert RecombinedAfterParent.get_fields()["instance"]._owner is (
+        RecombinedAfterParent
+    )
+    assert RecombinedAfterParent.load.state is RecombinedAfterParent  # pyright: ignore [reportAttributeAccessIssue]
+
+    assert RecombinedPlainChild.get_fields()["instance"]._owner is RecombinedPage
+    assert RecombinedPlainChild.base_vars == {}
+    assert RecombinedPlainChild.computed_vars == {}
+    assert RecombinedPlainChild.load.state is RecombinedPage  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_substate_combining_a_mixin_of_its_parent_runs_its_members_on_itself() -> None:
+    """The mixin's handlers, and the parent's overrides they reach through super(), run on the substate.
+
+    Resetting the substate leaves the parent alone.
+    """
+    page = RecombinedPage()  # pyright: ignore [reportCallIssue]
+    modal = cast("RecombinedModal", page.substates[RecombinedModal.get_name()])
+    plain = cast(
+        "RecombinedPlainChild", page.substates[RecombinedPlainChild.get_name()]
+    )
+
+    plain.load("from plain")
+    modal.load("from modal")
+    modal.rename("renamed")
+    assert page.get_delta() == {
+        RecombinedPage.get_full_name(): {
+            "has_instance" + FIELD_MARKER: True,
+            "instance" + FIELD_MARKER: "from plain",
+            "page_only" + FIELD_MARKER: "renamed",
+            "steps" + FIELD_MARKER: [
+                "page on RecombinedPage",
+                "form on RecombinedPage",
+            ],
+        },
+        RecombinedModal.get_full_name(): {
+            "has_instance" + FIELD_MARKER: True,
+            "instance" + FIELD_MARKER: "from modal",
+            "open" + FIELD_MARKER: True,
+            "steps" + FIELD_MARKER: [
+                "modal on RecombinedModal",
+                "page on RecombinedModal",
+                "form on RecombinedModal",
+            ],
+        },
+    }
+    assert (page._new_id, modal._new_id) == (1, 1)
+
+    modal.clear()
+    assert (page.instance, page._new_id, modal.instance, modal.open, modal._new_id) == (
+        "from plain",
+        1,
+        "",
+        False,
+        0,
+    )
+
+
+def test_substate_combining_a_mixin_of_its_parent_owns_a_var_only_the_mixin_declares() -> (
+    None
+):
+    """A var the mixin declares without a default is the substate's unless the parent declares it."""
+
+    class TypingMixin(BaseState, mixin=True, recombinable=True):
+        declared_by_mixin: int
+        declared_by_parent: int
+
+    class TypingParent(TypingMixin, BaseState):
+        declared_by_parent: int = 1
+
+    class TypingChild(TypingParent, TypingMixin):
+        pass
+
+    fields = TypingChild.get_fields()
+    assert (
+        fields["declared_by_mixin"]._owner,
+        fields["declared_by_parent"]._owner,
+    ) == (TypingChild, TypingParent)
+
+
+def test_recombinable_is_inherited_by_mixins_and_refused_on_states() -> None:
+    """A mixin extending a recombinable one is recombinable unless it says otherwise.
+
+    It inherits the setting from the mixins it lists, the first in method
+    resolution order that has one, but not past one declared
+    ``recombinable=False`` or through a state. A state that is not a mixin
+    cannot set it, and the setting takes no name of the state's namespace.
+    """
+
+    class SharingMixin(RecombinedFormMixin, mixin=True, recombinable=False):
+        pass
+
+    class SharingExtension(SharingMixin, mixin=True):
+        pass
+
+    class SharingFirst(SharingMixin, RecombinedModalMixin, mixin=True):
+        pass
+
+    class StateExtension(RecombinedPage, mixin=True):
+        pass
+
+    assert [
+        _recombinable(cls)
+        for cls in (
+            RecombinedFormMixin,
+            RecombinedModalMixin,
+            SharingMixin,
+            SharingExtension,
+            SharingFirst,
+            StateExtension,
+            RecombinedPage,
+        )
+    ] == [True, True, False, False, False, None, None]
+    assert not [
+        name for name in _reserved_state_members(BaseState) if "recombin" in name
+    ]
+
+    class OwnFlag(BaseState):
+        _recombinable: bool = True
+        recombinable: bool = True
+
+    assert OwnFlag()._recombinable is True  # pyright: ignore [reportCallIssue]
+
+    with pytest.raises(StateValueError) as err:
+
+        class NotAMixin(BaseState, recombinable=True):
+            pass
+
+    assert (
+        str(err.value) == "NotAMixin sets recombinable, which only a mixin state takes."
+    )
+
+
+def test_substate_listing_a_mixin_that_does_not_say_shares_its_members() -> None:
+    """Listing again a mixin without ``recombinable`` shares the parent state's members."""
+
+    class UndecidedMixin(BaseState, mixin=True):
+        value: int = 0
+
+        @rx.event
+        def bump(self):
+            """Increment the value."""
+            self.value += 1
+
+    class UndecidedPage(UndecidedMixin, BaseState):
+        pass
+
+    class SharingMixin(BaseState, mixin=True, recombinable=False):
+        shared: int = 0
+
+    class SharingPage(SharingMixin, BaseState):
+        pass
+
+    class UndecidedExtension(UndecidedMixin, mixin=True):
+        pass
+
+    class UndecidedChild(UndecidedPage, UndecidedMixin):
+        pass
+
+    class UndecidedExtended(UndecidedExtension, UndecidedPage):
+        pass
+
+    class SharingChild(SharingPage, SharingMixin):
+        pass
+
+    for child in (UndecidedChild, UndecidedExtended):
+        assert child.get_fields()["value"]._owner is UndecidedPage
+        assert child.bump.state is UndecidedPage  # pyright: ignore [reportAttributeAccessIssue]
+        assert child.base_vars == {}
+    assert SharingChild.get_fields()["shared"]._owner is SharingPage
+
+
+def test_mixin_declared_not_recombinable_keeps_sharing_what_it_extends() -> None:
+    """A mixin declared ``recombinable=False`` keeps sharing the members of the mixins it extends.
+
+    A substate listing a recombinable one of them itself owns its members, but
+    one the parent state gets from the sharing mixin's declaration stays
+    shared.
+    """
+
+    class OwnedMixin(BaseState, mixin=True, recombinable=True):
+        x: int = 1
+        z: int = 1
+
+    class KeptMixin(OwnedMixin, mixin=True, recombinable=False):
+        y: int = 2
+        z: int = 3
+
+    class KeptPage(KeptMixin, BaseState):
+        pass
+
+    class KeptChild(KeptPage, KeptMixin):
+        pass
+
+    class SplitChild(KeptPage, KeptMixin, OwnedMixin):
+        pass
+
+    assert {
+        child.__name__: {name: child.get_fields()[name]._owner for name in "xyz"}
+        for child in (KeptChild, SplitChild)
+    } == {
+        "KeptChild": {"x": KeptPage, "y": KeptPage, "z": KeptPage},
+        "SplitChild": {"x": SplitChild, "y": KeptPage, "z": KeptPage},
+    }
+
+    page = KeptPage()  # pyright: ignore [reportCallIssue]
+    kept = page.substates[KeptChild.get_name()]
+    split = page.substates[SplitChild.get_name()]
+    kept.x, kept.y, kept.z = 4, 5, 6  # pyright: ignore [reportAttributeAccessIssue]
+    split.x = 7  # pyright: ignore [reportAttributeAccessIssue]
+    assert (page.x, page.y, page.z, split.x) == (4, 5, 6, 7)  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_mixin_extending_a_state_inherits_no_recombinable_setting() -> None:
+    """A mixin extending a state does not take the setting of that state's mixins."""
+
+    class ConcreteMixin(BaseState, mixin=True, recombinable=True):
+        x: int = 1
+
+    class ConcreteBase(ConcreteMixin, BaseState):
+        pass
+
+    class WrappingMixin(ConcreteBase, mixin=True):
+        y: int = 2
+
+    class WrappingPage(WrappingMixin, ConcreteBase):
+        pass
+
+    class WrappingChild(WrappingPage, WrappingMixin):
+        pass
+
+    assert _recombinable(WrappingMixin) is None
+    fields = WrappingChild.get_fields()
+    assert (fields["x"]._owner, fields["y"]._owner) == (ConcreteBase, WrappingPage)
+
+
+def test_substate_overriding_a_handler_of_a_mixin_it_lists_again_runs_it_on_itself() -> (
+    None
+):
+    """A plain method overriding a recombined handler reaches the parent's copy through super(), on the substate."""
+
+    class CounterMixin(BaseState, mixin=True, recombinable=True):
+        count: int = 0
+
+        def bump(self):
+            """Count once."""
+            self.count += 1
+
+    class CounterPage(CounterMixin, BaseState):
+        pass
+
+    class CounterChild(CounterPage, CounterMixin):
+        def bump(self):
+            """Count once through the page's handler, then ten times."""
+            super().bump()
+            self.count += 10
+
+    page = CounterPage()  # pyright: ignore [reportCallIssue]
+    child = page.substates[CounterChild.get_name()]
+    child.bump()  # pyright: ignore [reportAttributeAccessIssue]
+    assert (page.count, child.count) == (0, 11)  # pyright: ignore [reportAttributeAccessIssue]
+
+
+class RecombinedAliasMixin(BaseState, mixin=True, recombinable=True):
+    """A recombinable mixin whose handler substates alias."""
+
+    x: int = 1
+
+    @rx.event
+    def bump(self):
+        """Increment x."""
+        self.x += 1
+
+    @rx.event(background=True)
+    async def save(self):
+        """Save in the background."""
+
+
+class RecombinedAliasPage(RecombinedAliasMixin, BaseState):
+    """A state combining the mixin."""
+
+
+class RecombinedAliasOther(RecombinedAliasMixin, BaseState):
+    """Another state combining the mixin, outside the page's tree."""
+
+
+class RecombinedAliasOfOther(RecombinedAliasPage, RecombinedAliasMixin):
+    """A substate aliasing another state's handler under the member's name."""
+
+    bump = RecombinedAliasOther.bump
+
+
+class RecombinedAliasOfParent(RecombinedAliasPage, RecombinedAliasMixin):
+    """A substate aliasing its parent's handler under the member's name."""
+
+    bump = RecombinedAliasPage.bump
+
+
+class RecombinedAliasUnderOtherName(RecombinedAliasPage, RecombinedAliasMixin):
+    """A substate aliasing its parent's handlers under other names."""
+
+    parent_bump = RecombinedAliasPage.bump
+    parent_save = RecombinedAliasPage.save
+
+
+class RecombinedAliasInherited(RecombinedAliasPage):
+    """A substate of the page aliasing its handler, without the mixin."""
+
+    page_bump = RecombinedAliasPage.bump
+
+
+class RecombinedAliasInheritedAgain(RecombinedAliasInherited, RecombinedAliasMixin):
+    """A substate listing the mixin again below a state that aliases the page's handler."""
+
+
+@pytest.mark.asyncio
+async def test_substate_listing_a_mixin_again_keeps_its_handler_aliases() -> None:
+    """An alias of another state's handler keeps running on that state.
+
+    It does under the member's name and under another name, declared on the
+    substate or inherited. An alias of a background handler cannot be called
+    directly, like the handler itself.
+    """
+    assert RecombinedAliasOfOther.bump.state is RecombinedAliasOther  # pyright: ignore [reportAttributeAccessIssue]
+    assert RecombinedAliasOfParent.bump is RecombinedAliasPage.bump  # pyright: ignore [reportAttributeAccessIssue]
+    assert RecombinedAliasUnderOtherName.parent_bump is RecombinedAliasPage.bump  # pyright: ignore [reportAttributeAccessIssue]
+    assert RecombinedAliasUnderOtherName.bump.state is RecombinedAliasUnderOtherName  # pyright: ignore [reportAttributeAccessIssue]
+
+    page = RecombinedAliasPage()  # pyright: ignore [reportCallIssue]
+    of_parent = cast(
+        "RecombinedAliasOfParent", page.substates[RecombinedAliasOfParent.get_name()]
+    )
+    under_other_name = cast(
+        "RecombinedAliasUnderOtherName",
+        page.substates[RecombinedAliasUnderOtherName.get_name()],
+    )
+    inherited_again = cast(
+        "RecombinedAliasInheritedAgain",
+        page.substates[RecombinedAliasInherited.get_name()].substates[
+            RecombinedAliasInheritedAgain.get_name()
+        ],
+    )
+
+    of_parent.bump()
+    under_other_name.parent_bump()
+    inherited_again.page_bump()
+    assert (page.x, of_parent.x, under_other_name.x, inherited_again.x) == (
+        4,
+        1,
+        1,
+        1,
+    )
+    under_other_name.bump()
+    inherited_again.bump()
+    assert (page.x, under_other_name.x, inherited_again.x) == (4, 2, 2)
+
+    with pytest.raises(RuntimeError) as err:
+        await under_other_name.parent_save()
+    assert str(err.value) == (
+        "Cannot directly call background task 'save', use "
+        "`yield RecombinedAliasPage.save` or `return RecombinedAliasPage.save` "
+        "instead."
+    )
+
+
+class RecombinedSuperMixin(BaseState, mixin=True, recombinable=True):
+    """A recombinable mixin whose computed vars substates extend through super()."""
+
+    x: int = 1
+
+    @rx.var
+    def twice(self) -> int:
+        """Double x.
+
+        Returns:
+            x times two.
+        """
+        return self.x * 2
+
+    @rx.var
+    async def async_twice(self) -> int:
+        """Double x asynchronously.
+
+        Returns:
+            x times two.
+        """
+        return self.x * 2
+
+
+class RecombinedSuperPage(RecombinedSuperMixin, BaseState):
+    """A state combining the mixin."""
+
+
+class RecombinedSuperOverride(RecombinedSuperPage):
+    """A substate overriding the computed vars, reading the page's through super()."""
+
+    @rx.var(deps=["x"])
+    def twice(self) -> int:
+        """Add one to the page's value.
+
+        Returns:
+            The page's value plus one.
+        """
+        return super().twice + 1
+
+    @rx.var(deps=["x"])
+    async def async_twice(self) -> int:
+        """Add one to the page's value asynchronously.
+
+        Returns:
+            The page's value plus one.
+        """
+        return await super().async_twice + 1
+
+
+class RecombinedSuperCopy(RecombinedSuperOverride, RecombinedSuperMixin):
+    """A substate listing the mixin again below the override, which it copies."""
+
+
+class RecombinedSuperOwnOverride(RecombinedSuperPage, RecombinedSuperMixin):
+    """A substate listing the mixin again and overriding a computed var itself."""
+
+    @rx.var(deps=["x"])
+    def twice(self) -> int:
+        """Add ten to the value of the mixin's computed var on this state.
+
+        Returns:
+            This state's double of x plus ten.
+        """
+        return super().twice + 10
+
+
+@pytest.mark.asyncio
+async def test_computed_var_read_through_super_by_a_state_listing_its_mixin_again() -> (
+    None
+):
+    """A state listing a mixin again computes the parent's computed var it reads through super() on itself.
+
+    With the dependency declared, it recomputes it when its own var changes; the
+    parent and the override's own state recompute theirs from theirs.
+    """
+    page = RecombinedSuperPage()  # pyright: ignore [reportCallIssue]
+    override = cast(
+        "RecombinedSuperOverride", page.substates[RecombinedSuperOverride.get_name()]
+    )
+    copy_ = cast(
+        "RecombinedSuperCopy", override.substates[RecombinedSuperCopy.get_name()]
+    )
+    own = cast(
+        "RecombinedSuperOwnOverride",
+        page.substates[RecombinedSuperOwnOverride.get_name()],
+    )
+    copy_.x = 5
+    own.x = 7
+    assert (page.twice, override.twice, copy_.twice, own.twice) == (2, 3, 11, 24)
+    assert (
+        await page.async_twice,
+        await override.async_twice,
+        await copy_.async_twice,
+    ) == (2, 3, 11)
+
+    page._clean()
+    copy_.x = 6
+    own.x = 8
+    page.x = 3
+    assert await page._get_resolved_delta() == {
+        RecombinedSuperPage.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 6,
+            "twice" + FIELD_MARKER: 6,
+            "x" + FIELD_MARKER: 3,
+        },
+        RecombinedSuperOverride.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 7,
+            "twice" + FIELD_MARKER: 7,
+        },
+        RecombinedSuperCopy.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 13,
+            "twice" + FIELD_MARKER: 13,
+            "x" + FIELD_MARKER: 6,
+        },
+        RecombinedSuperOwnOverride.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 16,
+            "twice" + FIELD_MARKER: 26,
+            "x" + FIELD_MARKER: 8,
+        },
+    }
+
+
+def test_super_reads_of_a_state_listing_its_mixin_again_read_its_own_values() -> None:
+    """Fields, helpers, properties and computed vars read through super() read the substate's own vars.
+
+    That holds for zero-argument ``super()`` and for ``super()`` naming the
+    class. A dependency declared with ``deps`` is on the substate's own var.
+    """
+
+    class ReadMixin(BaseState, mixin=True, recombinable=True):
+        x: int = 1
+
+        def _read(self) -> int:
+            return self.x
+
+        @property
+        def x_property(self) -> int:
+            """X as a property.
+
+            Returns:
+                X.
+            """
+            return self.x
+
+        @rx.var
+        def value(self) -> int:
+            """X.
+
+            Returns:
+                X.
+            """
+            return self.x
+
+    class ReadPage(ReadMixin, BaseState):
+        @rx.var(deps=["x"])
+        def value(self) -> int:
+            """X through the mixin's helper, plus one.
+
+            Returns:
+                X plus one.
+            """
+            return super()._read() + 1
+
+    class HelperChild(ReadPage, ReadMixin):
+        pass
+
+    class NamedChild(ReadPage, ReadMixin):
+        @rx.var(deps=["x"])
+        def value(self) -> int:
+            """The page's value, plus ten.
+
+            Returns:
+                X plus eleven.
+            """
+            return super(NamedChild, self).value + 10  # noqa: UP008
+
+    class FieldChild(ReadPage, ReadMixin):
+        @rx.var(deps=["x"])
+        def value(self) -> int:
+            """X through the page's field, plus 100.
+
+            Returns:
+                X plus 100.
+            """
+            return super().x + 100
+
+    class PropertyChild(ReadPage, ReadMixin):
+        @rx.var(deps=["x"])
+        def value(self) -> int:
+            """X through the mixin's property, plus 1000.
+
+            Returns:
+                X plus 1000.
+            """
+            return super().x_property + 1000
+
+    children = (HelperChild, NamedChild, FieldChild, PropertyChild)
+    for child in children:
+        assert child._var_dependencies["x"] == {(child.get_full_name(), "value")}
+    page = ReadPage()  # pyright: ignore [reportCallIssue]
+    states = [page.substates[child.get_name()] for child in children]
+    assert [state.value for state in states] == [2, 12, 101, 1001]  # pyright: ignore [reportAttributeAccessIssue]
+    for state in states:
+        state.x = 8  # pyright: ignore [reportAttributeAccessIssue]
+    assert [state.value for state in states] == [9, 19, 108, 1008]  # pyright: ignore [reportAttributeAccessIssue]
+    for state in states:
+        state.x = 9  # pyright: ignore [reportAttributeAccessIssue]
+    assert [state.value for state in states] == [10, 20, 109, 1009]  # pyright: ignore [reportAttributeAccessIssue]
+    assert page.value == 2  # pyright: ignore [reportAttributeAccessIssue]
+
+
+class RecombinedInitialMixin(BaseState, mixin=True, recombinable=True):
+    """A recombinable mixin whose computed vars have initial values."""
+
+    x: int = 1
+
+    @rx.var(initial_value=100)
+    def twice(self) -> int:
+        """Double x.
+
+        Returns:
+            x times two.
+        """
+        return self.x * 2
+
+    @rx.var(initial_value=100)
+    async def async_twice(self) -> int:
+        """Double x asynchronously.
+
+        Returns:
+            x times two.
+        """
+        return self.x * 2
+
+
+class RecombinedInitialPage(RecombinedInitialMixin, BaseState):
+    """A state combining the mixin."""
+
+
+class RecombinedInitialOverride(RecombinedInitialPage):
+    """A substate overriding the computed vars without initial values."""
+
+    @rx.var
+    def twice(self) -> int:
+        """Add one to the page's value.
+
+        Returns:
+            The page's value plus one.
+        """
+        return super().twice + 1
+
+    @rx.var
+    async def async_twice(self) -> int:
+        """Add one to the page's value asynchronously.
+
+        Returns:
+            The page's value plus one.
+        """
+        return await super().async_twice + 1
+
+
+class RecombinedInitialCopy(RecombinedInitialOverride, RecombinedInitialMixin):
+    """A substate listing the mixin again below the override, which it copies."""
+
+
+@pytest.mark.asyncio
+async def test_initial_dict_of_a_state_listing_a_mixin_again_reads_initial_values_through_super() -> (
+    None
+):
+    """The parent's computed var read through super() yields its initial value in the initial dict."""
+    page = RecombinedInitialPage()  # pyright: ignore [reportCallIssue]
+    d = await _resolve_delta(page.dict(initial=True))
+    for router_var in constants.ROUTER_VARS:
+        d[RecombinedInitialPage.get_full_name()].pop(router_var + FIELD_MARKER)
+    assert d == {
+        RecombinedInitialPage.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 100,
+            "twice" + FIELD_MARKER: 100,
+            "x" + FIELD_MARKER: 1,
+        },
+        RecombinedInitialOverride.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 101,
+            "twice" + FIELD_MARKER: 101,
+        },
+        RecombinedInitialCopy.get_full_name(): {
+            "async_twice" + FIELD_MARKER: 101,
+            "twice" + FIELD_MARKER: 101,
+            "x" + FIELD_MARKER: 1,
+        },
+    }
+
+
+class RecombinedHiddenMixin(BaseState, mixin=True, recombinable=True):
+    """A recombinable mixin declaring a backend var."""
+
+    _count: int = 0
+
+
+class RecombinedHiddenPage(RecombinedHiddenMixin, BaseState):
+    """A state combining the mixin."""
+
+
+class RecombinedHiddenForm(RecombinedHiddenPage, RecombinedHiddenMixin):
+    """A substate listing the mixin again, computing a var from the backend var."""
+
+    @rx.var
+    def answer(self) -> int:
+        """Add one to the backend var.
+
+        Returns:
+            The backend var plus one.
+        """
+        return self._count + 1
+
+
+class RecombinedHiddenFormChild(RecombinedHiddenForm):
+    """A substate of the form reading the backend var too."""
+
+    @rx.var
+    def child_answer(self) -> int:
+        """Add two to the backend var.
+
+        Returns:
+            The backend var plus two.
+        """
+        return self._count + 2
+
+
+class RecombinedHiddenSharingForm(RecombinedHiddenPage):
+    """A substate of the page with the same vars, sharing the backend var."""
+
+    @rx.var
+    def answer(self) -> int:
+        """Add one to the backend var.
+
+        Returns:
+            The backend var plus one.
+        """
+        return self._count + 1
+
+
+class RecombinedHiddenSharingFormChild(RecombinedHiddenSharingForm):
+    """A substate of the sharing form with the same vars as the form's child."""
+
+    @rx.var
+    def child_answer(self) -> int:
+        """Add two to the backend var.
+
+        Returns:
+            The backend var plus two.
+        """
+        return self._count + 2
+
+
+@pytest.mark.parametrize("state_cls", [RecombinedHiddenForm, RecombinedHiddenFormChild])
+def test_stored_state_of_a_substate_listing_a_mixin_again_is_not_restored(
+    state_cls: type[BaseState],
+) -> None:
+    """A state owning members it shared before, or its substate, does not restore a state stored before.
+
+    Its values and the values computed from them were its parent's. A state
+    with the same vars that owns nothing it shared keeps its schema.
+
+    Args:
+        state_cls: The form or its substate.
+    """
+    from reflex_base.state.node import _legacy_state_schema
+
+    stored = {
+        RecombinedHiddenForm: RecombinedHiddenSharingForm,
+        RecombinedHiddenFormChild: RecombinedHiddenSharingFormChild,
+    }[state_cls]
+    page = RecombinedHiddenPage()  # pyright: ignore [reportCallIssue]
+    state = page.get_substate(state_cls.get_full_name().split("."))
+    assert state_cls._to_schema() != stored._to_schema()
+    for schema in (stored._to_schema(), _legacy_state_schema(state_cls)):
+        with pytest.raises(StateSchemaMismatchError):
+            state_cls._deserialize(data=pickle.dumps((schema, state)))
+    assert type(state_cls._deserialize(data=state._serialize())) is state_cls
+    assert stored._to_schema() == md5(pickle.dumps([])).hexdigest()
+
+
+class RecombinedBareBase:
+    """A class that is not a state, declaring a backend var."""
+
+    _bare_x: int = 1
+
+
+class RecombinedBareMixin(RecombinedBareBase, BaseState, mixin=True, recombinable=True):
+    """A recombinable mixin getting a backend var from a class that is not a state."""
+
+
+class RecombinedBarePage(RecombinedBareMixin, BaseState):
+    """A state combining the mixin."""
+
+
+class RecombinedBareModal(RecombinedBarePage, RecombinedBareMixin):
+    """A substate listing the mixin again."""
+
+
+def test_substate_listing_a_mixin_again_owns_backend_vars_of_its_plain_bases() -> None:
+    """The backend vars a recombinable mixin gets from classes that are not states are the substate's."""
+    assert {
+        state: state.get_fields()["_bare_x"]._owner
+        for state in (RecombinedBarePage, RecombinedBareModal)
+    } == {
+        RecombinedBarePage: RecombinedBarePage,
+        RecombinedBareModal: RecombinedBareModal,
+    }
+    page = RecombinedBarePage()  # pyright: ignore [reportCallIssue]
+    modal = page.substates[RecombinedBareModal.get_name()]
+    modal._bare_x = 5
+    assert (page._bare_x, modal._bare_x) == (1, 5)  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_backend_vars_of_plain_bases_follow_the_declaration_the_parent_uses() -> None:
+    """A backend var of a plain base is the substate's only where the parent state uses the plain base's declaration.
+
+    A mixin keeping its members shared that declares it again decides, as for
+    the members of the mixins themselves. A var the plain base only annotates,
+    and no state declares, is the substate's.
+    """
+
+    class PlainVars:
+        _x: int = 1
+        _y: int
+
+    class PlainVarsMixin(PlainVars, BaseState, mixin=True, recombinable=True):
+        pass
+
+    class SharingPlainVarsMixin(PlainVarsMixin, mixin=True, recombinable=False):
+        _x: int = 3
+
+    class PlainVarsPage(SharingPlainVarsMixin, BaseState):
+        pass
+
+    class PlainVarsChild(PlainVarsPage, SharingPlainVarsMixin, PlainVarsMixin):
+        pass
+
+    fields = PlainVarsChild.get_fields()
+    assert (fields["_x"]._owner, fields["_y"]._owner) == (
+        PlainVarsPage,
+        PlainVarsChild,
+    )
+    page = PlainVarsPage()  # pyright: ignore [reportCallIssue]
+    child = page.substates[PlainVarsChild.get_name()]
+    page._x = 4
+    assert child._x == 4  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_backend_var_a_plain_base_only_annotates_stays_with_the_parent_state_declaring_it() -> (
+    None
+):
+    """A plain base's annotation does not make a var the parent state declares the substate's."""
+
+    class AnnotatingPlain:
+        _x: int
+
+    class AnnotatingMixin(AnnotatingPlain, BaseState, mixin=True, recombinable=True):
+        pass
+
+    class DeclaringPage(AnnotatingMixin, BaseState):
+        _x: int = 3
+
+    class DeclaringChild(DeclaringPage, AnnotatingMixin):
+        pass
+
+    assert DeclaringChild.get_fields()["_x"]._owner is DeclaringPage
+    page = DeclaringPage()  # pyright: ignore [reportCallIssue]
+    child = page.substates[DeclaringChild.get_name()]
+    page._x = 4
+    assert child._x == 4  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_substate_listing_a_mixin_again_copies_neither_its_own_vars_nor_other_states_handlers() -> (
+    None
+):
+    """A var the substate declares itself, and another state's handler the mixin holds, are not copies of the mixin's.
+
+    Owning no copy, the substate has the schema of a substate not listing the
+    mixin again, so its stored states are restored.
+    """
+
+    class AliasTarget(BaseState):
+        @rx.event
+        def ping(self):
+            """Do nothing."""
+
+    class AliasMixin(BaseState, mixin=True, recombinable=True):
+        alias = AliasTarget.ping
+        x: int = 1
+
+    class AliasPage(AliasMixin, BaseState):
+        pass
+
+    class OwnXChild(AliasPage, AliasMixin):
+        x: int = 2
+
+    class SameVarsChild(AliasPage):
+        x: int = 2
+
+    assert OwnXChild.alias is AliasTarget.ping
+    assert OwnXChild.get_fields()["x"]._owner is OwnXChild
+    assert OwnXChild._to_schema() == SameVarsChild._to_schema()
 
 
 def test_assignment_to_undeclared_vars():

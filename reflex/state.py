@@ -71,13 +71,23 @@ from reflex_base.utils.serializers import serialize_snapshot, serializer
 from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
 from reflex_base.vars.base import (
+    _RECOMBINED_MEMBERS,
+    BaseStateMeta,
+    ComputedVar,
     DynamicRouteVar,
     ToOperation,
     Var,
+    _annotated_fields,
     _declared_value,
     _inherited_value,
     _initial_dict_cache,
     _is_descriptor,
+    _is_tree_state,
+    _listed_mixins,
+    _private_prefixes,
+    _recombinable,
+    _recombines,
+    _validate_mixin_vars,
     _validate_state_name,
     computed_var,
     dispatch,
@@ -491,6 +501,363 @@ def _mark_undecorated_method(owner: type, name: str, fn: Callable) -> None:
         setattr(fn, _UNDECORATED_STATE_METHOD_MARKER, True)
 
 
+def _plain_bases(mixin: type) -> set[type]:
+    """Get the classes that are not states a mixin reaches through such classes alone.
+
+    Args:
+        mixin: The mixin.
+
+    Returns:
+        The classes, without ``object``.
+    """
+    found: set[type] = set()
+    pending = list(mixin.__bases__)
+    while pending:
+        base = pending.pop()
+        if base is object or base in found or isinstance(base, BaseStateMeta):
+            continue
+        found.add(base)
+        pending.extend(base.__bases__)
+    return found
+
+
+def _is_member(name: str, value: Any) -> bool:
+    """Whether a class attribute of a mixin is a var, computed var or event handler.
+
+    Args:
+        name: The attribute name.
+        value: The class attribute.
+
+    Returns:
+        True for a field, computed var, event handler or public function. A
+        private function stays a method, running on the state calling it.
+    """
+    if isinstance(value, FunctionType):
+        return not name.startswith("_")
+    return isinstance(value, (Field, EventHandler)) or is_computed_var(value)
+
+
+def _binds_itself(klass: type, value: Any) -> bool:
+    """Whether a class attribute is the class's own member, rather than an alias.
+
+    Args:
+        klass: The class.
+        value: Its attribute.
+
+    Returns:
+        True for a computed var or event handler bound to the class, or a
+        function, which becomes the class's event handler.
+    """
+    if isinstance(value, EventHandler):
+        return value.state is klass
+    if is_computed_var(value):
+        return value._owner is klass
+    return isinstance(value, FunctionType)
+
+
+class _HandlerAlias:
+    """An alias of an ancestor's event handler on a state owning a copy of it.
+
+    The state lists a mixin of the ancestor again, so its copy of the handler
+    reaches the ancestor's through ``super()``, which runs on the state. The
+    alias keeps running the handler on the ancestor, as on any other state.
+    """
+
+    __slots__ = ("handler", "state")
+
+    def __init__(self, handler: EventHandler, state: type[BaseState]):
+        """Wrap the handler.
+
+        Args:
+            handler: The handler of the ancestor.
+            state: The ancestor the handler is bound to.
+        """
+        self.handler = handler
+        self.state = state
+
+    def __get__(self, instance: BaseState | None, owner: type | None = None) -> Any:
+        """Get the handler on class access, or its function bound to the ancestor.
+
+        Args:
+            instance: The state instance the alias is accessed on, or None.
+            owner: The class the alias is accessed through.
+
+        Returns:
+            The handler for class access, else its function running on the
+            ancestor instance of ``instance``.
+        """
+        if instance is None:
+            return self.handler
+        return self.handler._bind_on(instance, self.state)
+
+
+def _mixins_listed_again(
+    cls: type[BaseState], parent_state: type[BaseState]
+) -> list[type[BaseState]]:
+    """Get the mixins of its parent state a state lists again through its own bases.
+
+    Args:
+        cls: The state.
+        parent_state: Its parent state.
+
+    Returns:
+        The mixins in method resolution order.
+    """
+    listed = _listed_mixins(cls.__bases__)
+    # Not issubclass: its ABC check of a mixin can use the caches of this
+    # class's bases until this class is created.
+    return [
+        mixin
+        for mixin in cls.__mro__
+        if mixin in listed and mixin in parent_state.__mro__
+    ]
+
+
+def _recombine_mixins(cls: type[BaseState]) -> builtins.dict[str, tuple[type, ...]]:
+    """Find the members a state owns by listing mixins of its parent state again.
+
+    Args:
+        cls: The state.
+
+    Returns:
+        Per member name, the recombinable mixins declaring it.
+    """
+    parent_state = cls.get_parent_state()
+    if parent_state is None:
+        return {}
+    listed_again = _mixins_listed_again(cls, parent_state)
+    recombined = tuple(mixin for mixin in listed_again if _recombinable(mixin))
+    if recombined:
+        _validate_mixin_vars(
+            f"{cls.__module__}.{cls.__name__}",
+            cls.__mro__[1:],
+            cls.__own_fields__,
+            frozenset(recombined),
+            warn=False,
+        )
+    members: builtins.dict[str, tuple[type, ...]] = {}
+    for mixin in recombined:
+        for name in _mixin_members(cls, parent_state, mixin, recombined):
+            members[name] = (*members.get(name, ()), mixin)
+    return members
+
+
+def _mixin_members(
+    cls: type[BaseState],
+    parent_state: type[BaseState],
+    mixin: type,
+    recombined: tuple[type, ...],
+) -> list[str]:
+    """Get the members of a recombinable mixin a state owns by listing it again.
+
+    Its vars, computed vars and event handlers belong to the state, as do the
+    backend vars of the classes that are not states it extends. Where the
+    parent state uses another class's declaration of a name, that class
+    decides. A var the state declares itself is its own anyway.
+
+    Args:
+        cls: The state.
+        parent_state: Its parent state.
+        mixin: The mixin, one of ``recombined``.
+        recombined: The recombinable mixins of the parent state the state lists
+            again.
+
+    Returns:
+        The member names.
+    """
+    names = [
+        name
+        for name, value in mixin.__dict__.items()
+        if _owns_again(cls, name, value, parent_state, recombined)
+        and _declaring_mixin(parent_state, name) in recombined
+    ]
+    plain_bases = _plain_bases(mixin)
+    for base in plain_bases:
+        names.extend(
+            name
+            for name in _annotated_fields(
+                vars(base), base.__mro__[1:], _private_prefixes(base.__name__)
+            )
+            if name.startswith("_")
+            and _declares_plain_var(name, parent_state, plain_bases)
+        )
+    return [name for name in names if name not in cls.__own_fields__]
+
+
+def _declares_plain_var(
+    name: str, parent_state: type[BaseState], plain_bases: set[type]
+) -> bool:
+    """Whether the parent state gets a backend var from classes that are not states.
+
+    Args:
+        name: The var name.
+        parent_state: The parent state.
+        plain_bases: The classes that are not states a recombinable mixin extends.
+
+    Returns:
+        True if one of them declares the var the parent state uses, or the
+        parent state has it from an annotation of theirs alone.
+    """
+    declaring = _declaring_mixin(parent_state, name)
+    if declaring is not None:
+        return declaring in plain_bases
+    return not any(
+        _is_tree_state(klass) and name in klass.__own_fields__
+        for klass in parent_state.__mro__
+    )
+
+
+def _declaring_mixin(parent_state: type[BaseState], name: str) -> type | None:
+    """Get the class that is not a state of the tree declaring a member of a state.
+
+    Args:
+        parent_state: The state.
+        name: The member name.
+
+    Returns:
+        The mixin or other class the state's member comes from, or None for a
+        var only annotated.
+    """
+    lookup = [klass for klass in parent_state.__mro__ if not _is_tree_state(klass)]
+    declared = _declared_value(lookup, name)
+    if declared is dataclasses.MISSING:
+        return None
+    return next(
+        klass
+        for klass in lookup
+        if klass.__dict__.get(name, dataclasses.MISSING) is declared
+    )
+
+
+def _owns_again(
+    cls: type[BaseState],
+    name: str,
+    value: Any,
+    parent_state: type[BaseState],
+    recombined: tuple[type, ...],
+) -> bool:
+    """Whether a class attribute of a recombinable mixin is a member a state owns.
+
+    Args:
+        cls: The state.
+        name: The attribute name.
+        value: The attribute.
+        parent_state: Its parent state.
+        recombined: The recombinable mixins of the parent state the state lists
+            again.
+
+    Returns:
+        True for a var, unless it only types one the parent declares, and for a
+        computed var or event handler the state does not alias.
+    """
+    if isinstance(value, Field):
+        return not value._default_from_type or _declares_recombined_var(
+            name, parent_state, recombined
+        )
+    return _is_member(name, value) and _binds_member_itself(cls, name)
+
+
+def _declares_recombined_var(
+    name: str, parent_state: type[BaseState], recombined: tuple[type, ...]
+) -> bool:
+    """Whether a recombinable mixin declares a var the parent state has.
+
+    Args:
+        name: The var name.
+        parent_state: The parent state.
+        recombined: The recombinable mixins of the parent state a substate lists
+            again.
+
+    Returns:
+        True unless a state of the parent, or a mixin not among them, declares
+        the var with a default.
+    """
+    lookup = [
+        klass
+        for klass in parent_state.__mro__
+        if not _is_tree_state(klass) or name in klass.__own_fields__
+    ]
+    declared = _declared_value(lookup, name)
+    return isinstance(declared, Field) and declared._owner in recombined
+
+
+def _binds_member_itself(cls: type[BaseState], name: str) -> bool:
+    """Whether a state or the ancestor state it gets a member from binds it to itself.
+
+    Args:
+        cls: The state.
+        name: The member name.
+
+    Returns:
+        False if the name resolves to an alias of another state's member, or to
+        something a class that is not a state declares.
+    """
+    for klass in cls.__mro__:
+        if getattr(klass, "_mixin", False) or name not in klass.__dict__:
+            continue
+        return (klass is cls or _is_tree_state(klass)) and _binds_itself(
+            klass, klass.__dict__[name]
+        )
+    # Only a mixin has it, as an alias of another state's handler.
+    return False
+
+
+def _keep_handler_aliases_on_their_state(cls: type[BaseState]) -> None:
+    """Keep the aliases of ancestor handlers a state owns copies of on the ancestor.
+
+    Accessed on an instance, the ancestor's handler for a member the state owns
+    runs on the instance, as ``super()`` from the state's copy reaches it. An
+    alias of it under another name is not reached through ``super()``.
+
+    Args:
+        cls: The state.
+    """
+    aliases: builtins.dict[str, _HandlerAlias] = {}
+    seen: set[str] = set()
+    for klass in cls.__mro__:
+        for name, value in klass.__dict__.items():
+            if name in seen:
+                continue
+            seen.add(name)
+            if (
+                isinstance(value, EventHandler)
+                and value.state is not None
+                and name != value.fn.__name__
+                and _recombines(cls, value.fn.__name__, value.state)
+            ):
+                aliases[name] = _HandlerAlias(value, value.state)
+    for name, alias in aliases.items():
+        setattr(cls, name, alias)
+
+
+def _bind_computed_var_copy(cls: type[BaseState], name: str, var: ComputedVar) -> None:
+    """Bind a copy of a computed var to a state.
+
+    Args:
+        cls: The state.
+        name: The attribute name.
+        var: The computed var of a mixin or a parent state.
+    """
+    _bind_attr(
+        cls,
+        name,
+        var._replace(fget=cls._copy_fn(var.fget), _var_data=VarData.from_state(cls)),
+    )
+
+
+def _set_handler_fn_copy(cls: type[BaseState], name: str, fn: Callable) -> None:
+    """Set a copy of an event handler function on a state, to be wrapped for it.
+
+    Args:
+        cls: The state.
+        name: The attribute name.
+        fn: The function, which carries the handler's markers.
+    """
+    copied = cls._copy_fn(fn)
+    copied.__qualname__ = f"{cls.__name__}.{name}"
+    setattr(cls, name, copied)
+
+
 class BaseState(StateNode, state_root=True):
     """The state of the app."""
 
@@ -649,6 +1016,10 @@ class BaseState(StateNode, state_root=True):
         if cls._mixin:
             return
 
+        parent_state = cls.get_parent_state()
+        if recombined_members := _recombine_mixins(cls):
+            setattr(cls, _RECOMBINED_MEMBERS, recombined_members)
+
         # Handle locally-defined states for pickling.
         if "<locals>" in cls.__qualname__:
             cls._handle_local_def()
@@ -660,7 +1031,6 @@ class BaseState(StateNode, state_root=True):
         cls._always_dirty_substates = set()
         cls._potentially_dirty_states = set()
 
-        parent_state = cls.get_parent_state()
         # Check if another substate class with the same name has already been defined.
         if parent_state is not None and cls.get_name() in {
             c.get_name() for c in parent_state.get_substates()
@@ -726,6 +1096,8 @@ class BaseState(StateNode, state_root=True):
                 handler = cls._create_event_handler(fn)
                 cls.event_handlers[name] = handler
                 setattr(cls, name, handler)
+        if recombined_members:
+            _keep_handler_aliases_on_their_state(cls)
 
         RegistrationContext.register_base_state(cls)
 
@@ -742,9 +1114,10 @@ class BaseState(StateNode, state_root=True):
 
         A field declared on this class or a parent state stays bound where it
         is declared: its value lives on that state's instance. One declared on
-        a mixin or non-state base gets a copy bound to this class. A var a mixin
-        declares without a default only restates the type of the var declared
-        further along the MRO, which is bound in its place.
+        a mixin or non-state base gets a copy bound to this class, as does a var
+        a parent state got from a recombinable mixin this class lists again. A
+        var a mixin declares without a default only restates the type of the var
+        declared further along the MRO, which is bound in its place.
         """
         tree_states = set()
         state_cls: type[BaseState] | None = cls
@@ -769,7 +1142,7 @@ class BaseState(StateNode, state_root=True):
             else:
                 # Declared by a plain base, which holds no field of its own.
                 f = declared
-            if f._owner not in tree_states:
+            if f._owner not in tree_states or _recombines(cls, name, f._owner):
                 f = f._replace()
                 _bind_attr(cls, name, f)
             fields[name] = f
@@ -779,7 +1152,9 @@ class BaseState(StateNode, state_root=True):
         """Copy the computed vars and event handler functions of mixins onto this class.
 
         A member is copied only where this class resolves the name to the mixin's
-        member, so this class or an earlier base overrides it as usual.
+        member, so this class or an earlier base overrides it as usual. Where it
+        resolves the name to a parent state's copy or override of a member of a
+        recombinable mixin this class lists again, that is copied instead.
 
         Args:
             explicit: Only copy event handler functions decorated with `@rx.event`.
@@ -790,23 +1165,24 @@ class BaseState(StateNode, state_root=True):
         handlers: set[str] = set()
         for mixin_cls in cls._mixins():
             for name, value in mixin_cls.__dict__.items():
-                if _inherited_value(cls.__mro__, name) is not value:
+                resolved = _inherited_value(cls.__mro__, name)
+                if resolved is not value:
+                    if is_computed_var(resolved) and _recombines(
+                        cls, name, resolved._owner
+                    ):
+                        _bind_computed_var_copy(cls, name, resolved)
+                    elif isinstance(resolved, EventHandler) and _recombines(
+                        cls, name, resolved.state
+                    ):
+                        _set_handler_fn_copy(cls, name, resolved.fn)
+                        handlers.add(name)
                     continue
                 if is_computed_var(value):
-                    _bind_attr(
-                        cls,
-                        name,
-                        value._replace(
-                            fget=cls._copy_fn(value.fget),
-                            _var_data=VarData.from_state(cls),
-                        ),
-                    )
+                    _bind_computed_var_copy(cls, name, value)
                 elif isinstance(value, EventHandler) and value.state is mixin_cls:
                     # A handler declared on the mixin: copy its function, which
                     # carries the markers, and let it be wrapped for this class.
-                    fn = cls._copy_fn(value.fn)
-                    fn.__qualname__ = f"{cls.__name__}.{name}"
-                    setattr(cls, name, fn)
+                    _set_handler_fn_copy(cls, name, value.fn)
                     handlers.add(name)
                 elif (method := _method_above_handler(value)) is not None:
                     setattr(cls, name, method)
@@ -814,9 +1190,7 @@ class BaseState(StateNode, state_root=True):
                     if explicit and not _wraps_event_handler(value):
                         _mark_undecorated_method(mixin_cls, name, value)
                         continue
-                    fn = cls._copy_fn(value)
-                    fn.__qualname__ = f"{cls.__name__}.{name}"
-                    setattr(cls, name, fn)
+                    _set_handler_fn_copy(cls, name, value)
                     handlers.add(name)
         return handlers
 
