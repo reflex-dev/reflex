@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import click
 from reflex_base import constants
-from reflex_base.config import get_config, reload_config
+from reflex_base.config import get_config, has_app_config, reload_config
 from reflex_base.environment import environment
 from reflex_base.session import ensure_secret_key
 from reflex_base.utils import console, log, supervisor
@@ -289,12 +289,13 @@ def _init(
 
     # For an existing app, validate the configured app name rather than the
     # name of the directory that happens to contain it.
-    if not name and constants.Config.FILE.exists():
+    existing_app = has_app_config()
+    if not name and existing_app:
         name = get_config().app_name
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
-    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+    if not existing_app and os.path.lexists(app_name):
         # The app's code goes there and init rewrites its imports, so stop
         # before anything is written.
         logger.error(
