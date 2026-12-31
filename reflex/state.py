@@ -2592,8 +2592,7 @@ class FrontendEventExceptionState(State):
     ) -> Iterator[EventSpec]:
         """Handle frontend exceptions.
 
-        If a frontend exception handler is provided, it will be called.
-        Otherwise, the default frontend exception handler will be called.
+        Ignore reports from previously compiled clients when reporting is disabled.
 
         Args:
             info: The exception information.
@@ -2602,6 +2601,9 @@ class FrontendEventExceptionState(State):
         Yields:
             Optional auto-reload event for certain errors outside cooldown period.
         """
+        handler = RegistrationContext.get().app.frontend_exception_handler
+        if handler is None:
+            return
         # Handle automatic reload for certain errors.
         if type(self).auto_reload_on_errors and any(
             error.search(info) for error in type(self).auto_reload_on_errors
@@ -2619,9 +2621,7 @@ class FrontendEventExceptionState(State):
         # raise MarkupError when printed through the console helpers. The text
         # is not otherwise sanitized: stack traces are multi-line by nature and
         # truncating them would lose the information this handler exists for.
-        RegistrationContext.get().app.frontend_exception_handler(
-            Exception(escape(info))
-        )
+        handler(Exception(escape(info)))
 
 
 class UpdateVarsInternalState(State):

@@ -266,6 +266,16 @@ def _head_components(
     ]
 
 
+def frontend_exceptions_enabled() -> bool:
+    """Check whether the active app reports frontend exceptions.
+
+    Returns:
+        True unless the app explicitly disabled the handler.
+    """
+    app = RegistrationContext.ensure_context()._app
+    return app is None or app.frontend_exception_handler is not None
+
+
 def _compile_contexts(
     state: type[BaseState] | None,
     theme: Component | None,
@@ -296,6 +306,7 @@ def _compile_contexts(
             is_dev_mode=not is_prod_mode(),
             default_color_mode=default_color_mode,
             disable_react_owner_stacks=disable_react_owner_stacks,
+            disable_frontend_exceptions=not frontend_exceptions_enabled(),
         )
     if contexts_snapshot is None:
         initial_state, initial_state_json = utils._compile_initial_state(
@@ -314,6 +325,7 @@ def _compile_contexts(
         initial_state_json=initial_state_json,
         initial_state_hashes=state_snapshot_hashes(initial_state),
         state_name=state.get_name(),
+        disable_frontend_exceptions=not frontend_exceptions_enabled(),
         state_schema=state_schema,
         client_storage=client_storage,
         is_dev_mode=not is_prod_mode(),

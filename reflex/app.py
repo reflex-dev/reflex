@@ -317,6 +317,8 @@ def default_error_boundary(*children: Component, **props) -> Component:
         The default error_boundary, which is an ErrorBoundary.
 
     """
+    if not compiler.frontend_exceptions_enabled():
+        props.setdefault("on_error", None)
     return ErrorBoundary.create(
         *children,
         **props,
@@ -888,7 +890,7 @@ class App(MiddlewareMixin, LifespanMixin):
         scroll_restoration: Whether React Router restores the scroll position of pages revisited through the history and resets it on navigation. Turn it off for a site whose links all load a new document, where the browser restores scroll positions itself.
         enable_state: Whether to enable [state](https://reflex.dev/docs/state/overview/) for the app. If False, the app will not use state.
         admin_dash: Removed. rx.AdminDash raises with a link to the migration guide.
-        frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
+        frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function, or None to disable reporting.
         backend_exception_handler: Backend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
         toaster: Put the [toast](https://reflex.dev/docs/library/overlay/toast/) provider in the app wrap.
         api_transformer: One or more transforms applied to the backend ASGI app before it runs — mount a FastAPI/Starlette app or wrap it in ASGI middleware. See the [API Transformer docs](https://reflex.dev/docs/api-routes/overview/) for examples.
@@ -999,7 +1001,7 @@ class App(MiddlewareMixin, LifespanMixin):
         default_factory=RegistrationContext.ensure_context
     )
 
-    frontend_exception_handler: Callable[[Exception], None] = (
+    frontend_exception_handler: Callable[[Exception], None] | None = (
         default_frontend_exception_handler
     )
 
@@ -2508,7 +2510,9 @@ class App(MiddlewareMixin, LifespanMixin):
             ],
             strict=True,
         ):
-            if hasattr(handler_fn, "__name__"):
+            if handler_domain == "frontend" and handler_fn is None:
+                continue
+            if handler_fn is not None and hasattr(handler_fn, "__name__"):
                 fn_name_ = handler_fn.__name__
             else:
                 fn_name_ = type(handler_fn).__name__
@@ -3281,6 +3285,9 @@ class EventNamespace(AsyncNamespace):
                 ``on_client_error(sid)``; the malformed-payload guard below
                 then drops it without raising.
         """
+        handler = self.app.frontend_exception_handler
+        if handler is None:
+            return
         if not isinstance(data, dict):
             logger.debug(f"Ignoring malformed client_error payload from SID {sid}.")
             return
@@ -3336,7 +3343,7 @@ class EventNamespace(AsyncNamespace):
             report = f"[SID: {sid}] {error_type}: {message}"
         # Route through the app's frontend exception handler so custom
         # handlers (e.g. error trackers) receive client errors too.
-        self.app.frontend_exception_handler(Exception(report))
+        handler(Exception(report))
 
     async def on_result(self, sid: str, data: Any = None):
         """Settle a browser call the backend awaits with the result the browser sent.

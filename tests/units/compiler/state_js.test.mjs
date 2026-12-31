@@ -38,6 +38,7 @@ async function setup({
   deferNamespaceConnect = false,
   deferConnectAck = false,
   stateName = "root",
+  disableFrontendExceptions = false,
   clientStorage = {},
   initialState = { root: {}, child: {} },
   dropConnects = 0,
@@ -241,7 +242,8 @@ async function setup({
         state_name: stateName,
         stateSchema: { version: "test" },
         clientStorage,
-        exception_state_name: "exception",
+        exception_state_name: stateful ? "exception" : undefined,
+        disableFrontendExceptions,
       },
       eventLoop: { addEvents() {}, connectErrors: [] },
     },
@@ -781,7 +783,7 @@ for (const config of [
 }
 
 /** Run `useEventLoop` once with minimal hooks, keeping the effects it registers. */
-async function mountEventLoop(clientStorage = {}, initialState) {
+async function mountEventLoop(clientStorage = {}, initialState, options = {}) {
   const effects = [];
   const sent = [];
   const emitted = {
@@ -792,6 +794,7 @@ async function mountEventLoop(clientStorage = {}, initialState) {
   const harness = await setup({
     clientStorage,
     initialState,
+    ...options,
     react: {
       useCallback: (fn) => fn,
       useEffect: (fn) => effects.push(fn),
@@ -807,6 +810,28 @@ async function mountEventLoop(clientStorage = {}, initialState) {
   );
   return { harness, effects, sent };
 }
+
+test("a stateless app still installs browser handlers by default", async () => {
+  const { harness, effects } = await mountEventLoop({}, undefined, {
+    stateful: false,
+  });
+  for (const effect of effects) effect();
+  assert.equal(typeof harness.window.onerror, "function");
+  assert.equal(typeof harness.window.onunhandledrejection, "function");
+});
+
+test("disabled exception reporting preserves existing browser handlers", async () => {
+  const { harness, effects } = await mountEventLoop({}, undefined, {
+    disableFrontendExceptions: true,
+  });
+  const onerror = () => {};
+  const onrejection = () => {};
+  harness.window.onerror = onerror;
+  harness.window.onunhandledrejection = onrejection;
+  for (const effect of effects) effect();
+  assert.equal(harness.window.onerror, onerror);
+  assert.equal(harness.window.onunhandledrejection, onrejection);
+});
 
 test("window.onerror reports an error event that carries no Error object", async () => {
   const { harness, effects, sent } = await mountEventLoop();

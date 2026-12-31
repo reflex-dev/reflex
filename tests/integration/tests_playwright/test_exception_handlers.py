@@ -1,6 +1,7 @@
 """Integration tests for event exception handlers."""
 
 from collections.abc import Generator
+from functools import partial
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -10,8 +11,12 @@ from reflex.testing import AppHarness, AppHarnessProd
 pytestmark = [pytest.mark.ignore_console_error]
 
 
-def TestApp():
-    """A test app for event exception handler integration."""
+def TestApp(disable_reporting: bool = False):
+    """A test app for event exception handler integration.
+
+    Args:
+        disable_reporting: Disable the automatic frontend exception handler.
+    """
     import reflex as rx
 
     class TestAppConfig(rx.Config):
@@ -34,7 +39,7 @@ def TestApp():
             """
             print(1 / number)
 
-    app = rx.App()
+    app = rx.App(frontend_exception_handler=None) if disable_reporting else rx.App()
 
     @app.add_page
     def index():
@@ -165,3 +170,37 @@ def test_frontend_exception_handler_with_react(
     else:
         expected_error = "Error: Objects are not valid as a React child (found: object with keys {invalid})"
     assert AppHarness._poll_for(lambda: expected_error in caplog.text), caplog.text
+
+
+def test_disabled_frontend_reporting(
+    app_harness_env: type[AppHarness],
+    tmp_path_factory: pytest.TempPathFactory,
+    page: Page,
+) -> None:
+    """Keep host handlers, backend error notifications and the React fallback.
+
+    Args:
+        app_harness_env: The dev or production harness.
+        tmp_path_factory: Temporary app directory factory.
+        page: Browser page for the local app.
+    """
+    with app_harness_env.create(
+        root=tmp_path_factory.mktemp("disabled_frontend_reporting"),
+        app_name=f"disabled_{app_harness_env.__name__.lower()}",
+        app_source=partial(TestApp, disable_reporting=True),
+    ) as harness:
+        page.add_init_script("""
+            window.hostError = window.onerror = () => false;
+            window.hostRejection = window.onunhandledrejection = () => false;
+        """)
+        _open_app(harness, page)
+        page.locator("#induce-backend-error-btn").click()
+        expect(page.get_by_text("An error occurred.", exact=True)).to_be_visible()
+        assert page.evaluate("""() => [
+            window.onerror === window.hostError,
+            window.onunhandledrejection === window.hostRejection
+        ]""") == [True, True]
+        page.locator("#induce-react-error-btn").click()
+        expect(page.get_by_role("heading", level=2)).to_have_text(
+            "An error occurred while rendering this page."
+        )
