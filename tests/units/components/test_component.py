@@ -1971,6 +1971,101 @@ def test_custom_component_declare_event_handlers_in_fields():
             assert v1.equals(v2)
 
 
+def _get_only_on_child(cls) -> dict[str, Any]:
+    """Drop the inherited event triggers.
+
+    Returns:
+        The only event trigger of the component.
+    """
+    return {"on_child": no_args_event_spec}
+
+
+@pytest.mark.parametrize(
+    "get_event_triggers",
+    [classmethod(_get_only_on_child), _get_only_on_child],
+    ids=["classmethod", "instance_method"],
+)
+def test_event_triggers_declared_below_override(get_event_triggers):
+    """A subclass adds its EventHandler fields to an overridden get_event_triggers.
+
+    Args:
+        get_event_triggers: The override that drops the inherited triggers.
+    """
+
+    class Base(Component):
+        on_dropped: EventHandler[no_args_event_spec]
+
+    # The override comes from a parameter, so the class is built with type().
+    child: Any = type(
+        "Child",
+        (Base,),
+        {"get_event_triggers": get_event_triggers, "__module__": __name__},
+    )
+
+    class GrandChild(child):
+        tag = "GrandChild"
+        on_grand_child: EventHandler[passthrough_event_spec(int)]
+
+    class GreatGrandChild(GrandChild):
+        on_child: EventHandler[passthrough_event_spec(str)]
+
+    class Sibling(child):
+        pass
+
+    # A handler prop of a trigger compiles to a function, not to a bare event.
+    grand_child = GrandChild.create(on_grand_child=rx.console_log("hi"))
+    (prop,) = grand_child.render()["props"]
+    assert prop == (
+        "onGrandChild:((_ev_0) => (addEvents([("
+        'ReflexEvent("_call_function", ({ ["function"] : (() => '
+        '(console?.["log"]("hi"))), ["callback"] : null }), ({  })))], '
+        "[_ev_0], ({  }))))"
+    )
+
+    assert list(child.create().get_event_triggers()) == ["on_child"]
+    assert list(Sibling.create().get_event_triggers()) == ["on_child"]
+    assert list(grand_child.get_event_triggers()) == ["on_child", "on_grand_child"]
+    # A field declared again below the override replaces its args spec.
+    triggers = GreatGrandChild.create().get_event_triggers()
+    assert list(triggers) == ["on_child", "on_grand_child"]
+    assert [str(arg) for arg in parse_args_spec(triggers["on_child"])[0]] == ["_ev_0"]
+    assert parse_args_spec(child.create().get_event_triggers()["on_child"])[0] == []
+
+
+def test_event_triggers_override_extending_override():
+    """An override below another one keeps the final say on its own class."""
+
+    class Child(Component):
+        @classmethod
+        def get_event_triggers(cls) -> dict[str, Any]:
+            return {"on_child": no_args_event_spec}
+
+    class Extending(Child):
+        on_field: EventHandler[no_args_event_spec]
+
+        @classmethod
+        def get_event_triggers(cls) -> dict[str, Any]:
+            return {**super().get_event_triggers(), "on_extending": no_args_event_spec}
+
+    class Dropping(Extending):
+        on_dropped: EventHandler[no_args_event_spec]
+
+        @classmethod
+        def get_event_triggers(cls) -> dict[str, Any]:
+            return {"on_dropping": no_args_event_spec}
+
+    class Last(Dropping):
+        on_last: EventHandler[no_args_event_spec]
+
+    assert list(Extending.get_event_triggers()) == [
+        "on_child",
+        "on_field",
+        "on_extending",
+    ]
+    assert list(Dropping.get_event_triggers()) == ["on_dropping"]
+    assert list(Last.get_event_triggers()) == ["on_dropping", "on_last"]
+
+
 def test_invalid_event_trigger():
     class TriggerComponent(Component):
         on_push: Var[bool]
