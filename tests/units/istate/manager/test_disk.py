@@ -1564,3 +1564,219 @@ async def test_hydration_only_renews_a_saved_cart(tmp_path, monkeypatch):
         assert path.stat().st_mtime > 1
     finally:
         await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["missing", "schema_mismatch"])
+async def test_unrestored_state_invalidates_dependent_cached_vars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+):
+    """Cached computed vars depending on an unrestored state recompute on load.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: Redirect disk writes to the test directory.
+        failure: Whether the dependency file is missing or unreadable.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class Top(BaseState):
+        price: int = 1
+
+    class Mid(Top):
+        factor: int = 2
+        note: str = ""
+
+        @computed_var(cache=True)
+        def doubled(self) -> int:
+            """Price times factor.
+
+            Returns:
+                The doubled price.
+            """
+            return self.price * self.factor
+
+    class Reader(Top):
+        note: str = ""
+
+        @computed_var(cache=True)
+        async def amount(self) -> int:
+            """Derived from Mid.doubled.
+
+            Returns:
+                The derived amount.
+            """
+            mid = await self.get_state(Mid)
+            return mid.doubled + 1
+
+    class Transitive(Top):
+        @computed_var(cache=True)
+        async def grand_total(self) -> int:
+            """Derived transitively from Reader.amount.
+
+            Returns:
+                Ten times Reader.amount.
+            """
+            reader = await self.get_state(Reader)
+            return await reader.amount * 10
+
+    token = BaseStateToken(ident="dep-disk", cls=Top)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(token) as root:
+        assert isinstance(root, Top)
+        root.price = 8
+        mid = await root.get_state(Mid)
+        mid.factor = 3
+        reader = await root.get_state(Reader)
+        reader.note = "kept"
+        trans = await root.get_state(Transitive)
+        assert await reader.amount == 25
+        assert await trans.grand_total == 250
+    await writer.close()
+
+    mid_path = writer.token_path(token.with_cls(Mid))
+    if failure == "missing":
+        mid_path.unlink()
+    else:
+        mid_path.write_bytes(b"schema mismatch")
+
+    restarted = StateManagerDisk(_write_debounce_seconds=0)
+    async with restarted.modify_state(token.with_cls(Mid)) as root:
+        mid = await root.get_state(Mid)
+        reader = await root.get_state(Reader)
+        trans = await root.get_state(Transitive)
+        assert mid.factor == 2
+        assert mid.doubled == 16
+        assert reader.note == "kept"
+        assert "amount" in reader.dirty_vars
+        assert "grand_total" in trans.dirty_vars
+        # Touch Mid so it is stored again with its default factor.
+        mid.note = "rewritten"
+    await restarted.close()
+
+    after_rewrite = StateManagerDisk(_write_debounce_seconds=0)
+    root = await after_rewrite.get_state(token)
+    reader = await root.get_state(Reader)
+    trans = await root.get_state(Transitive)
+    assert reader.note == "kept"
+    assert await reader.amount == 17
+    assert await trans.grand_total == 170
+    await after_rewrite.close()
+
+
+@pytest.mark.asyncio
+async def test_unrestored_root_invalidates_dependent_substate_cached_var(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Losing the root state invalidates dependent cached vars on restored substates.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: Redirect disk writes to the test directory.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class Root(BaseState):
+        price: int = 1
+
+    class Child(Root):
+        @computed_var(cache=True)
+        def doubled(self) -> int:
+            """Price times two.
+
+            Returns:
+                The doubled price.
+            """
+            return self.price * 2
+
+    class Reader(Root):
+        @computed_var(cache=True)
+        async def amount(self) -> int:
+            """Derived transitively from Root.price through Child.doubled.
+
+            Returns:
+                The derived amount.
+            """
+            child = await self.get_state(Child)
+            return child.doubled + 1
+
+    token = BaseStateToken(ident="root-dep-disk", cls=Root)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(token) as root:
+        assert isinstance(root, Root)
+        root.price = 8
+        child = await root.get_state(Child)
+        reader = await root.get_state(Reader)
+        assert child.doubled == 16
+        assert await reader.amount == 17
+    await writer.close()
+
+    writer.token_path(token).unlink()
+
+    restarted = StateManagerDisk(_write_debounce_seconds=0)
+    root = await restarted.get_state(token)
+    child = await root.get_state(Child)
+    reader = await root.get_state(Reader)
+    assert child.doubled == 2
+    assert await reader.amount == 3
+    await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_populate_substates_invalidates_dependent_cached_var(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """populate_substates invalidates cached vars depending on a missing sibling.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: Redirect disk writes to the test directory.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+
+    class PopRoot(BaseState):
+        price: int = 1
+
+    class PopMid(PopRoot):
+        factor: int = 2
+
+        @computed_var(cache=True)
+        def doubled(self) -> int:
+            """Price times factor.
+
+            Returns:
+                The doubled price.
+            """
+            return self.price * self.factor
+
+    class PopReader(PopRoot):
+        @computed_var(cache=True)
+        async def amount(self) -> int:
+            """Derived from PopMid.doubled.
+
+            Returns:
+                The derived amount.
+            """
+            mid = await self.get_state(PopMid)
+            return mid.doubled + 1
+
+    token = BaseStateToken(ident="pop-dep-disk", cls=PopRoot)
+    writer = StateManagerDisk(_write_debounce_seconds=0)
+    async with writer.modify_state(token) as root:
+        assert isinstance(root, PopRoot)
+        root.price = 8
+        mid = await root.get_state(PopMid)
+        mid.factor = 3
+        reader = await root.get_state(PopReader)
+        assert await reader.amount == 25
+    await writer.close()
+
+    writer.token_path(token.with_cls(PopMid)).unlink()
+
+    restarted = StateManagerDisk(_write_debounce_seconds=0)
+    root = PopRoot(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    root.price = 8
+    await restarted.populate_substates(token, root, root)
+    reader = await root.get_state(PopReader)
+    assert await reader.amount == 17
+    await restarted.close()

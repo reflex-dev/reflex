@@ -1,0 +1,1 @@
+Cached computed vars that depend on another state (for example via `get_state`) are now invalidated when `StateManagerDisk` or `StateManagerRedis` creates that state fresh instead of restoring it after a missing key or schema mismatch.
