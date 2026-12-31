@@ -2385,7 +2385,7 @@ def array_contains_field_operation(
         The array contains operation.
     """
     return var_operation_return(
-        js_expression=f"{haystack!s}.some(obj => obj[{field!s}] === {needle!s})",
+        js_expression=f"{haystack!s}.some(((field, needle) => obj => obj[field] === needle)({field!s}, {needle!s}))",
         var_type=bool,
     )
 

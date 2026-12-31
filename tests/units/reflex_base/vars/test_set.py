@@ -292,7 +292,7 @@ def test_set_comparison_and_field_contains_fallbacks(mocker):
     assert str(tags > other) == "(compareArrays(state.tags, state.other) > 0)"  # pyright: ignore[reportDeprecated]
     assert str(tags >= other) == "(compareArrays(state.tags, state.other) >= 0)"  # pyright: ignore[reportDeprecated]
     assert str(tags.contains("a", "name")) == (  # pyright: ignore[reportDeprecated]
-        'state.tags.some(obj => obj["name"] === "a")'
+        'state.tags.some(((field, needle) => obj => obj[field] === needle)("name", "a"))'
     )
     # `number * set` is left out of the static types; it only warns at runtime.
     number_times_set = str(count * tags)  # pyright: ignore[reportOperatorIssue]
@@ -424,7 +424,7 @@ def test_optional_set_deprecated_array_operations_treat_none_as_empty(mocker):
     maybe = _maybe()
     assert str(maybe.join(",")) == '(state.maybe ?? []).join(",")'  # pyright: ignore[reportDeprecated]
     assert str(maybe.contains("a", "name")) == (  # pyright: ignore[reportDeprecated]
-        '(state.maybe ?? []).some(obj => obj["name"] === "a")'
+        '(state.maybe ?? []).some(((field, needle) => obj => obj[field] === needle)("name", "a"))'
     )
     items = Var(_js_expr="state.items").to(list[str])
     assert str(maybe + items) == "[...(state.maybe ?? []), ...state.items]"  # pyright: ignore[reportDeprecated]

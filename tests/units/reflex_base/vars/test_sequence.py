@@ -192,6 +192,26 @@ def test_string_replace_matches_python(new_value: str, as_var: bool):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_array_contains_field_preserves_outer_scope():
+    """The predicate must not shadow references to an outer obj variable."""
+    rows = _array(list[dict[str, str]], "rows")
+    contains = rows.contains(_string(str, "obj.name"), _string(str, "obj.key"))
+    script = (
+        'const rows = [{name: "Ada"}];\n'
+        'const obj = {key: "name", name: "Ada"};\n'
+        f"console.log({contains!s});\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == "true"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 def test_string_replace_evaluates_new_value_once():
     """The new value is evaluated once, however many matches there are."""
     replaced = _string(str, "text").replace("{p}", _string(str, '(calls++, "y")'))
