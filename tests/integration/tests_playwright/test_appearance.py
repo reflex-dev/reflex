@@ -242,20 +242,22 @@ def segmented_control_many_items_app(
 
 
 def _expect_indicator_under_item(
-    page: Page, control_id: str, index: int, gap: float = 0
+    page: Page, control_id: str, index: int, gap: float = 0, click: bool = True
 ):
-    """Click an item of a segmented control and check the indicator moves under it.
+    """Check that the indicator of a segmented control is under a checked item.
 
     Args:
         page: The Playwright page.
         control_id: The id of the segmented control.
-        index: The 0-based index of the item to click.
+        index: The 0-based index of the item.
         gap: The column gap of the control, the indicator may reach this far
             into the gap on each side of the item.
+        click: Whether to click the item first.
     """
     control = page.locator(f"#{control_id}")
     item = control.get_by_role("radio").nth(index)
-    item.click()
+    if click:
+        item.click()
     expect(item).to_be_checked()
 
     indicator = control.locator(".rt-SegmentedControlIndicator")
@@ -301,6 +303,7 @@ def test_segmented_control_indicator_with_11_items(
     _expect_indicator_under_item(page, "uncontrolled_literal", 2)
     _expect_indicator_under_item(page, "uncontrolled_foreach", 10)
     _expect_indicator_under_item(page, "uncontrolled_foreach", 4)
+    _expect_indicator_under_item(page, "uncontrolled_gap", 0, gap=8, click=False)
     for index in (11, 5, 0):
         _expect_indicator_under_item(page, "uncontrolled_gap", index, gap=8)
 
