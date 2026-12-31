@@ -334,6 +334,7 @@ def context_template(
     state_schema: str | None = None,
     client_storage: dict[str, dict[str, dict[str, Any]]] | None = None,
     disable_react_owner_stacks: bool = False,
+    disable_frontend_exceptions: bool = False,
 ):
     """Template for the context file.
 
@@ -354,6 +355,7 @@ def context_template(
         disable_react_owner_stacks: Whether to emit the snippet that disables
             React's dev-build owner-stack capture (an Error() constructed per
             created element, whose cost grows with render depth).
+        disable_frontend_exceptions: Whether to skip browser error handlers.
 
     Returns:
         Rendered context file content as string.
@@ -483,6 +485,7 @@ registerApp({{
   on_load_internal_event,
   stateSchema,
   exception_state_name,
+  disableFrontendExceptions: {json.dumps(disable_frontend_exceptions)},
   onLoadInternalEvent,
   initialEvents,
   isDevMode,

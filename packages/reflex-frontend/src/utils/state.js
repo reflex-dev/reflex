@@ -2609,7 +2609,7 @@ export const useEventLoop = (
 
   // Handle frontend errors and send them to the backend via websocket.
   useEffect(() => {
-    if (typeof window === "undefined") {
+    if (typeof window === "undefined" || app.disableFrontendExceptions) {
       return;
     }
 

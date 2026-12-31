@@ -91,6 +91,7 @@ from reflex.app import (
     _sio_dumps,
     _sio_loads,
     _SocketSession,
+    default_backend_exception_handler,
     default_overlay_component,
     ping,
 )
@@ -99,6 +100,7 @@ from reflex.compiler.compiler import (
     _memoize_stateful_app_wraps,
     _read_stateful_pages_marker,
     _resolve_app_wrap_components,
+    compile_contexts,
 )
 from reflex.compiler.plugins import default_page_plugins
 from reflex.environment import environment
@@ -113,6 +115,7 @@ from reflex.model import Model
 from reflex.session_middleware import SessionMiddleware
 from reflex.state import (
     BaseState,
+    FrontendEventExceptionState,
     OnLoadInternalState,
     State,
     StateUpdate,
@@ -5112,6 +5115,92 @@ def frontend_handler_with_type_checking_only_exception(
         exception: The exception to handle.
     """
     print(exception)
+
+
+def test_disabled_frontend_exception_handler():
+    """Disable the default boundary callback and browser hooks, keeping fallback UI."""
+    app = rx.App(frontend_exception_handler=None)
+    boundary = _resolve_app_wrap_components(app, {})[55, "ErrorBoundary"]
+    assert boundary.event_triggers == {}
+    assert list(boundary._render().props) == ["fallbackRender"]
+    assert app.backend_exception_handler is default_backend_exception_handler
+    state = FrontendEventExceptionState()
+    assert (
+        list(state.handle_frontend_exception("TypeError: null is not an object", ""))
+        == []
+    )
+
+
+def test_default_frontend_exception_handler():
+    """A stateful app still reports errors by default."""
+    app = rx.App()
+    boundary = _resolve_app_wrap_components(app, {})[55, "ErrorBoundary"]
+    assert list(boundary.event_triggers) == ["on_error"]
+    assert app.backend_exception_handler is default_backend_exception_handler
+
+
+@pytest.mark.parametrize(
+    ("root", "fixture"), [(EmptyState, "stateful"), (None, "stateless")]
+)
+@pytest.mark.parametrize("disabled", [False, True])
+def test_frontend_exception_context(root, fixture, disabled, mocker: MockerFixture):
+    """Compare the entire production context, including the runtime registration.
+
+    Args:
+        root: Root state or None for stateless compilation.
+        fixture: Expected context fixture name.
+        disabled: Whether the app opts out of frontend exception reporting.
+        mocker: Pin production mode independently of the test environment.
+    """
+    mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=True)
+    if disabled:
+        rx.App(frontend_exception_handler=None)
+    else:
+        rx.App()
+    _, code = compile_contexts(
+        root, rx.theme(appearance="light"), contexts_snapshot=({}, {}, {})
+    )
+    expected = (
+        Path(__file__).parent / "compiler" / "fixtures" / f"context_{fixture}.js.txt"
+    ).read_text(encoding="utf-8")
+    assert code == expected.replace("<DISABLED>", json.dumps(disabled)).replace(
+        "<INDENT>", "    "
+    )
+
+
+def test_custom_frontend_handler_receives_report():
+    """A configured handler still receives frontend errors."""
+    reports: list[str] = []
+
+    def collect(exception: Exception) -> None:
+        """Record the exception message.
+
+        Args:
+            exception: The reported frontend exception.
+        """
+        reports.append(str(exception))
+
+    rx.App(frontend_exception_handler=collect)
+    state = FrontendEventExceptionState()
+    assert list(state.handle_frontend_exception("test", "")) == []
+    assert reports == ["test"]
+    reload_error = "TypeError: null is not an object"
+    (reload_event,) = state.handle_frontend_exception(reload_error, "")
+    assert reload_event.handler.fn.__qualname__ == "_call_script"
+    assert reports == ["test", reload_error]
+
+
+async def test_disabled_frontend_handler_ignores_client_errors(
+    event_namespace: EventNamespace,
+):
+    """A client still running an older frontend can send reports safely.
+
+    Args:
+        event_namespace: Namespace receiving a client report.
+    """
+    event_namespace.app.frontend_exception_handler = None
+    await event_namespace.on_client_error("known_sid", {"message": "test"})
+    assert event_namespace._client_error_counts == {}
 
 
 def test_exception_handler_allows_type_checking_only_return_annotation():

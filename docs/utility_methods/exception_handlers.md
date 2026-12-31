@@ -56,6 +56,8 @@ When several backend versions run behind one load balancer, each reconnect can l
 
 To register an exception handler, assign it to `app.frontend_exception_handler` or `app.backend_exception_handler` to assign a function that will handle the exception.
 
+To disable automatic frontend exception reporting, use `rx.App(frontend_exception_handler=None)` and rebuild the frontend. Reflex leaves `window.onerror` and `window.onunhandledrejection` alone. The default React error boundary still displays its fallback UI. Errors that would have triggered a reload through the frontend exception handler no longer do so. Browser console diagnostics remain available. State update errors and unknown substate warnings still reach the server, which ignores these reports while the handler is disabled. Backend exception handling is unchanged.
+
 The expected signature for an error handler is `def handler(exception: Exception)`.
 
 ```md alert warning
