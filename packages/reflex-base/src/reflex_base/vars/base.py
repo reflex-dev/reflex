@@ -5878,10 +5878,18 @@ class EvenMoreBasicBaseState(metaclass=BaseStateMeta):
             name: The name of the field to add.
             var: The variable to add a field for.
             default_value: The default value of the field.
+
+        Raises:
+            TypeError: If the class declares a field of this name itself.
         """
+        own = cls.__dict__.get(name)
+        if isinstance(own, Field):
+            raise _state_var_assignment_error(cls, own, "adding")
         new_field = Field._with_default(default_value, var._var_type)
         cls.__fields__[name] = new_field
-        setattr(cls, name, new_field)
+        # A field of this name left here is inherited and stays its own
+        # state's, so the guard against assigning over a var does not apply.
+        type.__setattr__(cls, name, new_field)
         new_field.__set_name__(cls, name)
 
 

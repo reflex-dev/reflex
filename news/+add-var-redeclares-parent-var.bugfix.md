@@ -1,0 +1,1 @@
+`add_var` on a substate adds a var of its own when its parent state added a var of the same name with `add_var`, instead of raising a `TypeError`; the substate and its substates still inheriting the name read the new var. See [Adding Vars Dynamically](https://reflex.dev/docs/vars/base-vars/#adding-vars-dynamically).
