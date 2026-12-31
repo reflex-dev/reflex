@@ -1728,6 +1728,39 @@ def test_get_reload_paths_pyproject_root(
     )
 
 
+@pytest.mark.parametrize("python_config", [False, True])
+def test_get_reload_paths_watches_toml_above_src(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    python_config: bool,
+):
+    """Watch the root TOML config for a src layout when it supplies app settings."""
+    monkeypatch.chdir(tmp_path)
+    project_root = Path.cwd()
+    pyproject = project_root / "pyproject.toml"
+    pyproject.write_text('[tool.reflex]\napp_name = "shop"\n')
+    if python_config:
+        (project_root / "rxconfig.py").touch()
+    app_file = project_root / "src" / "shop.py"
+    app_file.parent.mkdir()
+    app_file.touch()
+    mocker.patch.object(
+        exec_utils, "get_config", return_value=mocker.Mock(module="shop")
+    )
+    mocker.patch.object(exec_utils, "get_module_path", return_value=app_file)
+    for setting in (
+        environment.REFLEX_HOT_RELOAD_OVERRIDE_PATHS,
+        environment.REFLEX_HOT_RELOAD_INCLUDE_PATHS,
+        environment.REFLEX_HOT_RELOAD_EXCLUDE_PATHS,
+    ):
+        monkeypatch.delenv(setting.name, raising=False)
+
+    assert tuple(exec_utils.get_reload_paths()) == (
+        (app_file,) if python_config else (app_file, pyproject)
+    )
+
+
 def test_get_reload_paths_ignores_missing_exclude_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
