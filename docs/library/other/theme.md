@@ -18,7 +18,7 @@ app = rx.App(
 
 ## Theme Panel
 
-The `ThemePanel` component is a container for the `Theme` component. It provides a way to change the theme of the application.
+The `ThemePanel` component is a container for the `Theme` component. It provides a way to change the theme of the application. Choosing light or dark in the panel sets the color mode of the app, like `rx.color_mode.button` does.
 
 ```python
 rx.theme_panel()

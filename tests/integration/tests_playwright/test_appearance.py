@@ -73,6 +73,7 @@ def ColorToggleApp():
             rx.text(color_mode, id="current_color_mode"),
             rx.text(resolved_color_mode, id="resolved_color_mode"),
             rx.text(rx.color_mode_cond("LightMode", "DarkMode"), id="color_mode_cond"),
+            rx.theme_panel(default_open=True, id="theme_panel"),
         )
 
 
@@ -309,3 +310,37 @@ def test_appearance_color_toggle(color_toggle_app: AppHarness, page: Page):
     expect(resolved_color_mode).to_have_text("light")
     expect(color_mode_cond).to_have_text("LightMode")
     expect(root_body).to_have_css("background-color", light_background)
+
+
+def test_theme_panel_sets_color_mode(color_toggle_app: AppHarness, page: Page):
+    """Choosing an appearance in the theme panel sets the color mode of the app.
+
+    Args:
+        color_toggle_app: Running AppHarness for the app with the panel.
+        page: Playwright page.
+    """
+    assert color_toggle_app.frontend_url is not None
+    page.goto(color_toggle_app.frontend_url)
+
+    color_mode_cond = page.locator("id=color_mode_cond")
+    root_body = page.locator('div[data-is-root-theme="true"]')
+    panel = page.locator("id=theme_panel")
+
+    expect(color_mode_cond).to_have_text("LightMode")
+    expect(root_body).to_have_css("background-color", "rgb(255, 255, 255)")
+
+    panel.get_by_role("radio", name="Dark").click()
+    expect(page.locator("id=current_color_mode")).to_have_text("dark")
+    expect(color_mode_cond).to_have_text("DarkMode")
+    expect(root_body).to_have_css("background-color", "rgb(17, 17, 19)")
+
+    # The choice is saved like any other color mode.
+    page.reload()
+    expect(page.locator("id=current_color_mode")).to_have_text("dark")
+    expect(color_mode_cond).to_have_text("DarkMode")
+    expect(root_body).to_have_css("background-color", "rgb(17, 17, 19)")
+
+    panel.get_by_role("radio", name="Light").click()
+    expect(page.locator("id=current_color_mode")).to_have_text("light")
+    expect(color_mode_cond).to_have_text("LightMode")
+    expect(root_body).to_have_css("background-color", "rgb(255, 255, 255)")
