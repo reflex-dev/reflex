@@ -7,7 +7,8 @@ from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.constants import Dirs
+from reflex_base.constants import ColorMode, Dirs
+from reflex_base.style import _color_mode_var
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import Var
 from reflex_base.vars.function import FunctionStringVar
@@ -354,6 +355,25 @@ class ThemePanel(RadixThemesComponent):
     tag = "ThemePanel"
 
     default_open: Var[bool] = field(doc="Whether the panel is open. Defaults to False.")
+
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create a theme panel whose appearance choice sets the app's color mode.
+
+        Args:
+            *children: Child components.
+            **props: Component properties.
+
+        Returns:
+            A new component instance.
+        """
+        # Without a callback, Radix only changes the class of the html element.
+        if "on_appearance_change" not in props:
+            props["custom_attrs"] = {
+                "onAppearanceChange": _color_mode_var(ColorMode.SET),
+                **props.get("custom_attrs", {}),
+            }
+        return super().create(*children, **props)
 
     def add_imports(self) -> dict[str, str]:
         """Add imports for the ThemePanel component.

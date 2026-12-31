@@ -2,13 +2,16 @@
 
 import pytest
 from reflex_base.components.component import Component
+from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.el.elements.forms import Button
 from reflex_components_radix.themes.base import (
     SUBMIT_BEFORE_CLOSE_JS,
     RadixThemesCloseComponent,
     RadixThemesColorModeProvider,
+    ThemePanel,
 )
 from reflex_components_radix.themes.components.alert_dialog import (
     AlertDialogAction,
@@ -170,4 +173,50 @@ def test_cancel_control_does_not_submit():
     component = AlertDialogCancel.create(Button.create("Cancel", type="submit"))
     assert str(component) == (
         'jsx(RadixThemesAlertDialog.Cancel,{},jsx("button",{type:"submit"},"Cancel"))'
+    )
+
+
+def test_theme_panel_sets_color_mode():
+    """The panel's appearance choice sets the app's color mode."""
+    panel = ThemePanel.create(default_open=True)
+    assert str(panel) == (
+        "jsx(RadixThemesThemePanel,{defaultOpen:true,onAppearanceChange:setColorMode},)"
+    )
+    assert list(panel._get_all_hooks()) == [
+        "const { setColorMode } = useContext(ColorModeContext)"
+    ]
+    assert panel._get_all_imports()["$/utils/context"] == [
+        ImportVar(tag="ColorModeContext")
+    ]
+
+
+def test_theme_panel_keeps_custom_appearance_change():
+    """A caller's own appearance callback replaces the default one."""
+    custom_attrs = {"onAppearanceChange": Var("onPick"), "data-test": "panel"}
+    panel = ThemePanel.create(custom_attrs=custom_attrs)
+    assert panel.render()["props"] == [
+        '"data-test":"panel"',
+        "onAppearanceChange:onPick",
+    ]
+    assert list(panel._get_all_hooks()) == []
+
+    # The caller's dict is not written to.
+    custom_attrs = {"data-test": "panel"}
+    ThemePanel.create(custom_attrs=custom_attrs)
+    assert custom_attrs == {"data-test": "panel"}
+
+
+def test_theme_panel_subclass_with_appearance_trigger():
+    """An event trigger that a subclass declares replaces the default callback."""
+
+    class Panel(ThemePanel):
+        on_appearance_change: EventHandler[passthrough_event_spec(str)]
+
+    panel = Panel.create(on_appearance_change=rx.console_log("hi"))
+    (prop,) = panel.render()["props"]
+    assert prop == (
+        "onAppearanceChange:((_ev_0) => (addEvents([("
+        'ReflexEvent("_call_function", ({ ["function"] : (() => '
+        '(console?.["log"]("hi"))), ["callback"] : null }), ({  })))], '
+        "[_ev_0], ({  }))))"
     )
