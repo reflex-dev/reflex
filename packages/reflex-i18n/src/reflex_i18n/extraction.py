@@ -169,7 +169,7 @@ class ExtractKeyword:
 
 
 # rx.t under every module that exposes it.
-_T_KEYWORDS = tuple(
+BUILTIN_KEYWORDS = tuple(
     ExtractKeyword(name, messages=[0], plural="plural", context="context")
     for name in ("reflex.t", "reflex.i18n.t", "reflex_i18n.t", "reflex_i18n.vars.t")
 )
@@ -445,8 +445,10 @@ class KeywordScan:
         """Resolve the package's directory and name, and index the keywords."""
         self.root = self.root.resolve()
         self.package = _package_name(self.root)
+        # rx.t's keywords last, so a configured one of the same name cannot
+        # replace them.
         self._keywords = {
-            keyword.name: keyword for keyword in (*_T_KEYWORDS, *self.keywords)
+            keyword.name: keyword for keyword in (*self.keywords, *BUILTIN_KEYWORDS)
         }
 
     def _module(self, path: Path) -> tuple[str, bool] | None:
@@ -565,6 +567,7 @@ class KeywordScan:
 
 
 __all__ = [
+    "BUILTIN_KEYWORDS",
     "CONTEXT_KEYWORD",
     "MESSAGE_KEYWORD",
     "ExtractKeyword",

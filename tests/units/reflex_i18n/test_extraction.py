@@ -342,11 +342,14 @@ def test_extract_keyword_is_hashable_with_any_sequence():
 
 def test_plugin_rejects_invalid_extract_keywords():
     keyword = ExtractKeyword("my_app.blocks.instruction", messages=[0])
+    rx_t = ExtractKeyword("reflex.t", messages=[0])
     try:
         with pytest.raises(TypeError) as type_error:
             I18nPlugin(locales=["en"], extract_keywords=["my_app.blocks.P"])  # pyright: ignore[reportArgumentType]
-        with pytest.raises(ValueError) as value_error:
+        with pytest.raises(ValueError) as twice_error:
             I18nPlugin(locales=["en"], extract_keywords=[keyword, keyword])
+        with pytest.raises(ValueError) as rx_t_error:
+            I18nPlugin(locales=["en"], extract_keywords=[rx_t])
     finally:
         set_active_i18n_config(None)
 
@@ -354,9 +357,26 @@ def test_plugin_rejects_invalid_extract_keywords():
         "I18nPlugin.extract_keywords must hold ExtractKeyword instances; got "
         "'my_app.blocks.P'."
     )
-    assert str(value_error.value) == (
+    assert str(twice_error.value) == (
         "I18nPlugin.extract_keywords names 'my_app.blocks.instruction' twice."
     )
+    assert str(rx_t_error.value) == (
+        "I18nPlugin.extract_keywords names 'reflex.t', which is rx.t: reflex "
+        "i18n extract collects its messages already."
+    )
+
+
+def test_a_keyword_named_like_rx_t_does_not_replace_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    lib = _write_lib(
+        tmp_path, page='import reflex as rx\nrx.t("Save", context="verb")\n'
+    )
+
+    catalog = scan_sources(lib, keywords=[ExtractKeyword("reflex.t", messages=[1])])
+
+    assert [(m.id, m.context) for m in catalog if m.id] == [("Save", "verb")]
 
 
 def test_extract_uses_the_plugins_keywords(

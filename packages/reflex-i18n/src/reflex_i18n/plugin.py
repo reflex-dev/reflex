@@ -48,7 +48,7 @@ from .config import (
     set_active_i18n_config,
     source_locale,
 )
-from .extraction import ExtractKeyword
+from .extraction import BUILTIN_KEYWORDS, ExtractKeyword
 from .machine_translation import MachineTranslationProvider
 from .registry import collected_messages, format_message_list, untranslated_messages
 from .routing import (
@@ -459,8 +459,8 @@ class I18nPlugin(Plugin):
         Raises:
             TypeError: If ``routing`` is not a PathPrefixRouting, or an extract
                 keyword no ExtractKeyword.
-            ValueError: If ``catalog_locations`` is not a known choice, or two
-                extract keywords name the same function.
+            ValueError: If ``catalog_locations`` is not a known choice, or an
+                extract keyword names rx.t or the function of another.
         """
         if self.catalog_locations not in get_args(CatalogLocations):
             msg = (
@@ -468,6 +468,7 @@ class I18nPlugin(Plugin):
                 f"{get_args(CatalogLocations)!r}; got {self.catalog_locations!r}."
             )
             raise ValueError(msg)
+        builtin = {keyword.name for keyword in BUILTIN_KEYWORDS}
         names: set[str] = set()
         for keyword in self.extract_keywords:
             if not isinstance(keyword, ExtractKeyword):
@@ -476,6 +477,12 @@ class I18nPlugin(Plugin):
                     f"instances; got {keyword!r}."
                 )
                 raise TypeError(msg)
+            if keyword.name in builtin:
+                msg = (
+                    f"I18nPlugin.extract_keywords names {keyword.name!r}, which is "
+                    "rx.t: reflex i18n extract collects its messages already."
+                )
+                raise ValueError(msg)
             if keyword.name in names:
                 msg = f"I18nPlugin.extract_keywords names {keyword.name!r} twice."
                 raise ValueError(msg)
