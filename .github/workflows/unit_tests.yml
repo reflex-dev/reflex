@@ -23,10 +23,8 @@ env:
   PYTHONUNBUFFERED: 1
   # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
   # cores where psutil is installed, as it is in the dev dependencies.
-  # Work stealing, because the default hands each worker a thousand tests up
-  # front: whichever got the compiler's then ran alone for minutes at the end.
   # The slowest tests are listed so a slow job's log says what to look at.
-  PYTEST_ADDOPTS: --numprocesses logical --dist worksteal --durations 40 --durations-min 1
+  PYTEST_ADDOPTS: --numprocesses logical --durations 40 --durations-min 1
 
 jobs:
   # This filter cannot live on the pull_request trigger: a workflow that a path
@@ -180,8 +178,13 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         suite: [no-db, default]
+        # The suites take longest here, so each runs as two halves: the slowest
+        # directories, then everything that is not in them.
+        half: [slow-dirs, rest]
     runs-on: windows-latest
     env:
+      SLOW_DIRS: tests/units/compiler tests/units/istate tests/units/utils
+      HALF: ${{ matrix.half }}
       REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,14 +199,18 @@ jobs:
           run-uv-sync: true
           pyi-stubs: false
 
-      - name: Run unit tests without db dependencies
+      - name: Remove the db dependencies
         if: ${{ matrix.suite == 'no-db' }}
-        run: |
-          uv pip uninstall pydantic alembic sqlalchemy sqlmodel
-          uv run --no-sync pytest tests/units
+        run: uv pip uninstall pydantic alembic sqlalchemy sqlmodel
       - name: Run unit tests
-        if: ${{ matrix.suite == 'default' }}
-        run: uv run pytest tests/units
+        run: |
+          if [ "$HALF" = slow-dirs ]; then
+            select=$SLOW_DIRS
+          else
+            select="tests/units ${SLOW_DIRS//tests/--ignore=tests}"
+          fi
+          # shellcheck disable=SC2086
+          uv run --no-sync pytest $select
 
   # Combines the coverage the suites measured on the coverage leg into one report.
   coverage-report:
