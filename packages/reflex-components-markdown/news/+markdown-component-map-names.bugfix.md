@@ -1,0 +1,1 @@
+Fix the production build failing with "Identifier ... has already been declared" when a page has several `rx.markdown` whose `component_map` functions share a name but render differently, such as closures made by one helper. `functools.partial` and other callable objects now work in `component_map` too.

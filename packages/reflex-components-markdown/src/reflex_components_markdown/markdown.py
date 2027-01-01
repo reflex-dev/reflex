@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import textwrap
 from collections.abc import Callable, Sequence
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from hashlib import md5
 from types import SimpleNamespace
 from typing import Any
@@ -232,7 +232,7 @@ class Markdown(MemoizationLeaf):
     )
 
     component_map_hash: str = field(
-        doc="The hash of the component map, generated at create() time.",
+        doc="The hash of the component map, empty if it has custom functions.",
         default="",
         is_javascript_property=False,
     )
@@ -443,22 +443,32 @@ let {_LANGUAGE!s} = match ? match[1] : '';
 
     @staticmethod
     def _component_map_hash(component_map: dict) -> str:
+        # Only this module's own functions are identified by their name. Others can
+        # share one, so _get_component_map_name hashes their code once it's needed.
+        if any(
+            globals().get(getattr(component, "__qualname__", "")) is not component
+            for component in component_map.values()
+        ):
+            return ""
         inp = str({
-            tag: (
-                f"{component.__module__}.{component.__qualname__}"
-                if (
-                    "<" not in component.__name__
-                )  # simple way to check against lambdas
-                else component(_MOCK_ARG)
-            )
+            tag: f"{component.__module__}.{component.__qualname__}"
             for tag, component in component_map.items()
         }).encode()
         return md5(inp).hexdigest()
 
     def _get_component_map_name(self) -> str:
-        return f"ComponentMap_{self.component_map_hash}"
+        component_map_hash = (
+            self.component_map_hash
+            or md5(self._component_map_body.encode()).hexdigest()
+        )
+        return f"ComponentMap_{component_map_hash}"
 
-    def _get_custom_code(self) -> str | None:
+    @cached_property
+    def _component_map_body(self) -> str:
+        """The body of the component map function.
+
+        Cached so that naming the function doesn't generate its code twice.
+        """
         hooks = {}
         from reflex_base.compiler.templates import _render_hooks
 
@@ -467,12 +477,33 @@ let {_LANGUAGE!s} = match ? match[1] : '';
             hooks.update(comp._get_all_hooks())
         formatted_hooks = _render_hooks(hooks)
         return f"""
-        function {self._get_component_map_name()} () {{
             {formatted_hooks}
             return (
                 {LiteralVar.create(self.format_component_map())!s}
             )
-        }}
+        """
+
+    def _clear_compile_caches(self) -> None:
+        """Clear the cached function body along with the other compile caches."""
+        super()._clear_compile_caches()
+        vars(self).pop("_component_map_body", None)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> BaseComponent:
+        """Return a deep copy without the cached function body.
+
+        Args:
+            memo: The deepcopy memo mapping object ids to their copies.
+
+        Returns:
+            A deep-copied instance with compile-time caches dropped.
+        """
+        new = super().__deepcopy__(memo)
+        new._clear_compile_caches()
+        return new
+
+    def _get_custom_code(self) -> str | None:
+        return f"""
+        function {self._get_component_map_name()} () {{{self._component_map_body}}}
         """
 
     def _render(self) -> CommonTag:
