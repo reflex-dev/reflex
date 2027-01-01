@@ -561,6 +561,8 @@ def test_event_namespace(mocker: MockerFixture, kwargs, expected):
     ("backend_path", "path", "expected"),
     [
         ("", "/ping", "/ping"),
+        ("/", "/ping", "/ping"),
+        ("//", "/ping", "/ping"),
         ("/api", "/ping", "/api/ping"),
         ("api", "/ping", "/api/ping"),
         ("/api/", "/ping", "/api/ping"),
