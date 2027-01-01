@@ -17,6 +17,7 @@ import showError from "$/utils/helpers/show_error";
  * @param getToken Function to get the Reflex token.
  * @param waitForSession Wait for the session cookie before starting HTTP traffic.
  * @param devMode Whether the app runs in development mode.
+ * @param on_upload_error The function to call when the upload fails, but not when it is cancelled.
  *
  * @returns The response from posting to the UPLOADURL endpoint.
  */
@@ -33,18 +34,31 @@ export const uploadFiles = async (
   getToken,
   waitForSession,
   devMode,
+  on_upload_error,
 ) => {
   files = files ?? [];
 
   const upload_ref_name = `__upload_controllers_${upload_id}`;
 
-  if (refs[upload_ref_name]) {
-    console.log("Upload already in progress for ", upload_id);
+  // Keep the payload in sync with UploadErrorInfo in reflex_base.event.
+  const fail = (reason, status = null) => {
+    on_upload_error?.({ reason, status });
     return false;
+  };
+
+  // A cancelled upload does not hold up the next one.
+  if (refs[upload_ref_name]?.signal.aborted === false) {
+    console.log("Upload already in progress for ", upload_id);
+    return fail("busy");
   }
 
   const controller = new AbortController();
   refs[upload_ref_name] = controller;
+  const release = () => {
+    if (refs[upload_ref_name] === controller) {
+      delete refs[upload_ref_name];
+    }
+  };
   if (waitForSession) {
     let abortWaiting;
     const cancelled = new Promise((resolve) => {
@@ -55,15 +69,15 @@ export const uploadFiles = async (
       await Promise.race([waitForSession(), cancelled]);
     } catch (error) {
       console.log("Upload session error:", error.message);
-      delete refs[upload_ref_name];
-      return false;
+      release();
+      return fail("network");
     } finally {
       controller.signal.removeEventListener("abort", abortWaiting);
     }
   }
   if (controller.signal.aborted || !socket.connected) {
-    delete refs[upload_ref_name];
-    return false;
+    release();
+    return controller.signal.aborted ? false : fail("network");
   }
 
   // Track how many partial updates have been processed for this upload.
@@ -71,7 +85,8 @@ export const uploadFiles = async (
   // Set when the server ends the stream with an error frame (handler raised).
   let stream_error;
   const eventHandler = (responseText, complete = false) => {
-    const event_callbacks = socket._callbacks.$event;
+    // None are left once the app disposed of the socket.
+    const event_callbacks = socket._callbacks.$event ?? [];
     // Whenever called, responseText will contain the entire response so far.
     const response = responseText.trim();
     if (!response) {
@@ -134,7 +149,8 @@ export const uploadFiles = async (
         eventHandler(xhr.responseText, true);
       }
       if (stream_error !== undefined) {
-        reject(new Error(stream_error));
+        // The status it would have had, had the response not started yet.
+        reject(Object.assign(new Error(stream_error), { status: 500 }));
       } else if (ok) {
         resolve({
           data: xhr.responseText,
@@ -145,8 +161,11 @@ export const uploadFiles = async (
           },
         });
       } else {
-        /** @type {Error & { rejection?: string }} */
-        const error = new Error(`HTTP error! status: ${xhr.status}`);
+        /** @type {Error & { status: number, rejection?: string }} */
+        const error = Object.assign(
+          new Error(`HTTP error! status: ${xhr.status}`),
+          { status: xhr.status },
+        );
         if (xhr.status >= 400 && xhr.status < 500) {
           // The server refused the request before the event handler ran, so
           // no backend error reaches the page for it. Only development shows
@@ -224,9 +243,13 @@ export const uploadFiles = async (
       reject(error);
     }
   })
+    .finally(release)
     .catch((error) => {
       console.log("Upload error:", error.message);
-      if (error.rejection) {
+      if (controller.signal.aborted) {
+        return false;
+      }
+      if (error.rejection && !on_upload_error) {
         // Show it as a failed event handler is shown.
         showError(
           refs.__toast,
@@ -235,9 +258,6 @@ export const uploadFiles = async (
           "upload_error",
         );
       }
-      return false;
-    })
-    .finally(() => {
-      delete refs[upload_ref_name];
+      return error.status ? fail("response", error.status) : fail("network");
     });
 };

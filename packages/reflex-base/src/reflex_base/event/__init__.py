@@ -1623,6 +1623,20 @@ def passthrough_event_spec(*event_types: type[T]) -> IdentityEventReturn[T]:  # 
     return inner
 
 
+class UploadErrorInfo(TypedDict):
+    """Information about why an upload failed."""
+
+    # "busy": an upload with the same id is still running, so this one did not start.
+    # "network": the backend could not be reached, or the connection broke.
+    # "response": the backend, or a proxy in front of it, answered with an error.
+    reason: Literal["busy", "network", "response"]
+    # The HTTP status of that answer, None for the other reasons.
+    status: int | None
+
+
+_on_upload_error_args_spec = passthrough_event_spec(UploadErrorInfo)
+
+
 @dataclasses.dataclass(
     init=True,
     frozen=True,
@@ -1633,6 +1647,7 @@ class FileUpload:
     upload_id: str | None = None
     on_upload_progress: EventHandler | Callable | None = None
     extra_headers: dict[str, str] | None = None
+    on_upload_error: "EventType[()] | EventType[UploadErrorInfo] | None" = None
 
     @staticmethod
     def on_upload_progress_args_spec(_prog: Var[dict[str, int | float | bool]]):
@@ -1659,10 +1674,6 @@ class FileUpload:
 
         Returns:
             The upload EventSpec.
-
-        Raises:
-            BackendVarFormatError: If the on_upload_progress is a field with no frontend var.
-            ValueError: If the on_upload_progress is not a valid event handler.
         """
         from reflex_components_core.core.upload import (
             DEFAULT_UPLOAD_ID,
@@ -1709,41 +1720,17 @@ class FileUpload:
                     upload_files_var,
                 ),
             )
-        if self.on_upload_progress is not None:
-            on_upload_progress = self.on_upload_progress
-            if isinstance(on_upload_progress, EventHandler):
-                events = [
-                    call_event_handler(
-                        on_upload_progress,
-                        self.on_upload_progress_args_spec,
-                    ),
-                ]
-            elif isinstance(on_upload_progress, Callable):
-                # Call the lambda to get the event chain.
-                events = call_event_fn(
-                    on_upload_progress, self.on_upload_progress_args_spec
-                )
-            elif isinstance(on_upload_progress, Field):
-                raise on_upload_progress._no_frontend_var_error()
-            else:
-                msg = f"{on_upload_progress!s} is not a valid event handler."
-                raise ValueError(msg)
-            if isinstance(events, Var):
-                msg = f"{on_upload_progress} cannot return a var {events}."
-                raise ValueError(msg)
-            on_upload_progress_chain = EventChain(
-                events=[*events],
-                args_spec=self.on_upload_progress_args_spec,
-            )
-            formatted_chain = str(format.format_prop(on_upload_progress_chain))
-            spec_args.append(
-                (
-                    Var(_js_expr="on_upload_progress"),
-                    FunctionStringVar(
-                        formatted_chain.strip("{}"),
-                    ).to(FunctionVar, EventChain),
-                ),
-            )
+        for name, trigger, args_spec in (
+            (
+                "on_upload_progress",
+                self.on_upload_progress,
+                self.on_upload_progress_args_spec,
+            ),
+            ("on_upload_error", self.on_upload_error, _on_upload_error_args_spec),
+        ):
+            if trigger is not None:
+                chain = EventChain.create(trigger, args_spec=args_spec, key=name)
+                spec_args.append((Var(_js_expr=name), LiteralVar.create(chain)))
         return EventSpec(
             handler=handler,
             client_handler_name=client_handler_name,
@@ -3903,6 +3890,7 @@ class EventNamespace:
 
     # File Upload
     FileUpload: TypeAlias = FileUpload
+    UploadErrorInfo: TypeAlias = UploadErrorInfo
     UploadFilesChunk: TypeAlias = UploadFilesChunk
 
     # Type Aliases

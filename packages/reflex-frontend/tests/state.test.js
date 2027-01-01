@@ -16,6 +16,7 @@ import {
   applyDelta,
   applyEvent,
   applyEventActions,
+  applyRestEvent,
   encodeFormDataArgs,
   generateUUID,
   getBackendURL,
@@ -895,6 +896,73 @@ describe("events", () => {
       ["text/plain;charset=utf-8", "hé"],
       ["text/csv", "a,b"],
     ]);
+  });
+});
+
+describe("upload events", () => {
+  // Sends an upload with the payload, and finishes its request with `finish`.
+  const upload = (payload, finish) => {
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        upload = {};
+        open() {}
+        setRequestHeader() {}
+        send(form) {
+          finish(this, form);
+        }
+      },
+    );
+    applyRestEvent(
+      ReflexEvent(
+        "state.upload",
+        { files: [], upload_id: "upload1", ...payload },
+        {},
+        "uploadFiles",
+      ),
+      connectedSocket(),
+      vi.fn(),
+      { current: {} },
+    );
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete refs.__toast;
+  });
+
+  test("a failed upload calls its on_upload_error", async () => {
+    const error = await new Promise((on_upload_error) => {
+      upload({ on_upload_error }, (request) => request.onerror());
+    });
+    expect(error).toEqual({ reason: "network", status: null });
+  });
+
+  const bound = { on_upload_progress: "half", on_upload_error: "ignore" };
+  test.each([
+    [
+      "a bound argument",
+      { ...bound, __reflex_event_arg_names: Object.keys(bound) },
+      bound,
+    ],
+    [
+      "the files parameter",
+      { on_upload_progress: [], on_upload_error: [] },
+      null,
+    ],
+  ])("%s named like a callback the upload lacks is not called", async (_, payload, args) => {
+    refs.__toast = { error: vi.fn() };
+    let sent;
+    upload(payload, (request, form) => {
+      sent = JSON.parse(form.get("__reflex_event_args"));
+      request.upload.onprogress?.({
+        lengthComputable: true,
+        loaded: 1,
+        total: 2,
+      });
+      Object.assign(request, { status: 413, responseText: "" }).onload();
+    });
+    await vi.waitFor(() => expect(refs.__toast.error).toHaveBeenCalledOnce());
+    expect(sent).toEqual(args);
   });
 });
 

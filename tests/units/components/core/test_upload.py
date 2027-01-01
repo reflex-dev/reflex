@@ -22,6 +22,7 @@ from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
     UPLOAD_EVENT_ARGS_FIELD,
+    UploadChunk,
     UploadChunkIterator,
     _buffered_upload_args,
     _decode_event_args,
@@ -88,6 +89,34 @@ class UploadStateTest(State):
         self, files: list[rx.UploadFile], upload_id: str
     ):
         """Handle uploaded files with a bound arg that shadows a reserved key."""
+
+    @event
+    def upload_progress(self, progress: dict, label: str):
+        """Handle the progress of an upload.
+
+        Args:
+            progress: The progress of the upload.
+            label: The label of the upload.
+        """
+
+    @event
+    def upload_over(self):
+        """Handle the end of an upload."""
+
+    @event
+    def upload_failed(self, error: rx.event.UploadErrorInfo, label: str):
+        """Handle a failed upload.
+
+        Args:
+            error: Why the upload failed.
+            label: The label of the upload.
+        """
+
+
+class UploadLabelStateTest(State):
+    """Test state whose var the upload triggers pass on."""
+
+    label: rx.Field[str] = rx.field("")
 
 
 class StreamingUploadStateTest(State):
@@ -616,6 +645,70 @@ def test_upload_files_event_uses_shared_selection(
     assert any(imp.tag == "refs" for imp in dict(data.imports)["$/utils/state"])
 
 
+@pytest.mark.parametrize("streaming", [False, True], ids=["buffered", "streaming"])
+@pytest.mark.parametrize(
+    ("trigger", "handler", "param", "arg"),
+    [
+        ("on_upload_progress", UploadStateTest.upload_progress, "progress", "__prog"),
+        ("on_upload_error", UploadStateTest.upload_failed, "error", "_ev_0"),
+    ],
+    ids=["progress", "error"],
+)
+def test_upload_files_trigger_keeps_the_hooks_of_its_events(
+    streaming: bool, trigger: str, handler: Any, param: str, arg: str
+):
+    """A var in the event of an upload trigger reaches the page with its hooks.
+
+    Args:
+        streaming: Whether the handler receives streamed chunks.
+        trigger: The name of the upload trigger.
+        handler: The handler of the trigger.
+        param: The handler's parameter for the payload of the trigger.
+        arg: The frontend name of that payload.
+    """
+    upload = rx.upload_files_chunk if streaming else rx.upload_files
+    upload_handler = (
+        StreamingUploadStateTest.chunk_upload_alias_handler
+        if streaming
+        else UploadStateTest.upload_alias_handler
+    )
+    spec = upload(
+        **cast(Any, {trigger: lambda info: handler(info, UploadLabelStateTest.label)})
+    ).as_event_spec(cast(EventHandler, upload_handler))
+
+    *_, (name, chain) = spec.args
+    label = UploadLabelStateTest.label
+    assert str(name) == trigger
+    assert str(chain) == (
+        f"(({arg}) => (addEvents([(ReflexEvent("
+        f'"{UploadStateTest.get_full_name()}.{handler.fn.__name__}", '
+        f'({{ ["{param}"] : {arg}, ["label"] : {label!s} }}), ({{  }})))], '
+        f"[{arg}], ({{  }}))))"
+    )
+    data, label_data = chain._get_all_var_data(), label._get_all_var_data()
+    assert data is not None
+    assert label_data is not None
+    assert data.hooks == label_data.hooks
+
+
+def test_upload_files_trigger_queues_a_list_of_events():
+    """An upload trigger takes several events, like the trigger of a component."""
+    spec = rx.upload_files(
+        on_upload_error=[UploadStateTest.upload_over, rx.toast.error("Upload failed.")]
+    ).as_event_spec(cast(EventHandler, UploadStateTest.upload_alias_handler))
+
+    *_, (name, chain) = spec.args
+    assert str(name) == "on_upload_error"
+    assert str(chain) == (
+        "((_ev_0) => {(addEvents([(ReflexEvent("
+        f'"{UploadStateTest.get_full_name()}.upload_over", ({{  }}), ({{  }})))], '
+        "[_ev_0], ({  })));(addEvents([(ReflexEvent("
+        '"_call_function", ({ ["function"] : '
+        """(() => (refs['__toast']?.["error"]("Upload failed."))), """
+        '["callback"] : null }), ({  })))], [_ev_0], ({  })));})'
+    )
+
+
 def test_upload_files_preserves_dynamic_id_metadata():
     """A dynamic upload ID retains its own imports and hooks."""
     id_data = VarData(
@@ -974,6 +1067,21 @@ async def _run_chunk_parser(
         [chunk.data for chunk in chunks],
         [chunk.filename for chunk in chunks],
     )
+
+
+async def test_handler_that_stops_reading_fails_the_next_chunk_only():
+    """A chunked upload notices at its next chunk that its handler is over, not at its end."""
+    chunk = UploadChunk(
+        filename="a.txt", offset=0, content_type="text/plain", data=b"hello"
+    )
+    chunks = UploadChunkIterator()
+    handler = asyncio.get_running_loop().create_future()
+    chunks.set_consumer_task(handler)
+    await chunks.push(chunk)
+    handler.set_result(None)
+    with pytest.raises(RuntimeError, match="before consuming all upload chunks"):
+        await chunks.push(chunk)
+    await chunks.finish()
 
 
 async def test_chunk_parser_captures_bound_args_before_file():

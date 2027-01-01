@@ -1,0 +1,1 @@
+Fix replacing a running upload in one event chain, such as `on_click=[rx.cancel_upload("avatar"), State.handle_upload(rx.upload_files("avatar"))]`. The new upload was dropped because the cancelled one still counted as running.

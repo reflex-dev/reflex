@@ -15,6 +15,9 @@ class _UploadState(State):
     @event(background=True)
     async def chunks(self, chunks: rx.UploadChunkIterator) -> None: ...
 
+    @event
+    def failed(self, error: rx.event.UploadErrorInfo) -> None: ...
+
 
 # The upload spec stands in for the files, or the chunks, the handler receives.
 assert_type(_UploadState.files(rx.upload_files(upload_id="upload")), EventSpec)
@@ -22,3 +25,7 @@ assert_type(
     _UploadState.chunks(rx.upload_files_chunk(upload_id="upload")),
     EventSpec,
 )
+
+# on_upload_error takes what the event trigger of a component takes.
+rx.upload_files(on_upload_error=_UploadState.failed)
+rx.upload_files_chunk(on_upload_error=[_UploadState.failed, rx.toast.error("Failed")])

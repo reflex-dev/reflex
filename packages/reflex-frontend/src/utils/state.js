@@ -1460,13 +1460,18 @@ export const applyRestEvent = async (event, socket, navigate, params) => {
     for (const name of event.payload.__reflex_event_arg_names ?? []) {
       extra_args[name] = event.payload[name];
     }
+    // A parameter of the handler may have the name of a callback the upload lacks.
+    const callback = (name) => {
+      const value = event.payload[name];
+      return typeof value === "function" ? value : undefined;
+    };
     // The helper reserves its cancellation controller before waiting for cookies.
     // Do not await it here: ordinary WebSocket events must keep draining.
     void uploadFiles(
       event.name,
       event.payload.files,
       event.payload.upload_id,
-      event.payload.on_upload_progress,
+      callback("on_upload_progress"),
       event.payload.extra_headers,
       extra_args,
       socket,
@@ -1475,6 +1480,7 @@ export const applyRestEvent = async (event, socket, navigate, params) => {
       getToken,
       waitForSession,
       app.isDevMode,
+      callback("on_upload_error"),
     );
   }
 };

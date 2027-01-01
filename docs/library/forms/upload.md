@@ -597,16 +597,20 @@ def chunked_upload_component():
     )
 ```
 
-Returning early from the handler will fail the upload because the remaining
-chunks were not consumed.
+Returning early from the handler fails the upload as soon as the backend receives
+another chunk of it. If all of them have arrived by then, the upload succeeds even
+though the handler did not read the last ones.
 
 If you want a progress bar or a cancel button, `rx.upload_files_chunk(...)`
 supports the same `on_upload_progress` callback as uploads, and
-you can stop the upload with `rx.cancel_upload(upload_id)`.
+you can stop the upload with `rx.cancel_upload(upload_id)`. To react to a failed
+upload, pass [`on_upload_error`](#failed-uploads).
 
 ## Cancellation
 
 The `id` provided to the `rx.upload` component can be passed to the special event handler `rx.cancel_upload(id)` to stop uploading on demand. Cancellation can be triggered directly by a frontend event trigger, or it can be returned from a backend event handler.
+
+A new upload does not start while another one with the same `id` is running. To replace the running one, cancel it first: `on_click=[rx.cancel_upload("upload"), State.handle_upload(rx.upload_files("upload"))]`.
 
 ## Progress
 
@@ -676,3 +680,71 @@ The `progress` dictionary contains the following keys:
     "progress": 0.6630525183185255,
 }
 ```
+
+## Failed Uploads
+
+Both `rx.upload_files` and `rx.upload_files_chunk` accept an `on_upload_error`
+event trigger, which fires when an upload fails. Use it to tell the user or to
+end a loading state. Stopping an upload with `rx.cancel_upload` does not fire it.
+
+```python
+class AvatarState(rx.State):
+    @rx.event
+    async def handle_upload(self, files: list[rx.UploadFile]):
+        for file in files:
+            data = await file.read()
+            (rx.get_upload_dir() / file.name).write_bytes(data)
+
+    @rx.event
+    def handle_upload_error(self, error: rx.event.UploadErrorInfo):
+        if error["reason"] == "busy":
+            return rx.toast.info("Your last upload is still running.")
+        if error["status"] == 413:
+            return rx.toast.error("This file is too large.")
+        return rx.toast.error("The upload failed. Please try again.")
+
+
+def avatar_upload():
+    return rx.upload(
+        rx.text("Drop a picture here or click to select one"),
+        id="avatar",
+        on_drop=AvatarState.handle_upload(
+            rx.upload_files(
+                upload_id="avatar",
+                on_upload_error=AvatarState.handle_upload_error,
+            ),
+        ),
+    )
+```
+
+The `error` dictionary contains the following keys:
+
+- `reason`: why the upload failed.
+  - `"busy"`: another upload with the same `upload_id` is still running. That one
+    goes on, and the new one did not start.
+  - `"network"`: the backend could not be reached, or the connection broke.
+  - `"response"`: the backend, or a proxy in front of it, answered with an error.
+- `status`: the HTTP status of that answer, or `None` for the other reasons. A
+  proxy that limits the size of a request answers with 413. If the upload handler
+  raised, the status is 500.
+
+An error page without CORS headers from a proxy on another origin counts as
+`"network"`, because the browser hides its status from the app.
+
+An `rx.upload_files_chunk` upload ends when its last chunk arrives, often before
+the handler has read it. A handler that raises or returns while more chunks are
+still arriving fires `on_upload_error` with the status 400. One that fails later
+does not, so let the handler itself report what goes wrong while it processes the
+chunks.
+
+An upload goes on when the user opens another page of the app, and
+`on_upload_error` can fire there. To stop an upload together with its page, add
+`on_unmount=rx.cancel_upload("avatar")` to a component of that page.
+
+Without `on_upload_error`, an upload rejected with a 4xx status shows an
+"Upload failed." toast. With it, telling the user is up to your app.
+
+An event handler of a state can only run once the browser is connected to the
+backend. To react while the user is offline, use events that run in the browser,
+such as `rx.toast.error(...)` and
+[`dispatch_value`](/docs/events/special-events/#speculative-updates).
