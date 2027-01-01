@@ -18,7 +18,13 @@ const pySetKeyValue = (x) => {
   if (typeof x === "number" && !Number.isFinite(x)) return "n" + x;
   if (Array.isArray(x)) return x.map(pySetKeyValue);
   if (x !== null && typeof x === "object") {
-    return ["o", Object.entries(x).map(([k, v]) => [k, pySetKeyValue(v)])];
+    // Python compares dicts by their entries, not by the order they were added.
+    return [
+      "o",
+      Object.keys(x)
+        .sort()
+        .map((k) => [k, pySetKeyValue(x[k])]),
+    ];
   }
   return x;
 };
