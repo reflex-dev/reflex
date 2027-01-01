@@ -834,8 +834,11 @@ class Config(BaseConfig):
         Returns:
             The path with the prefix prepended if it begins with a slash, otherwise the original path.
         """
-        if prefix and path.startswith("/"):
-            return f"/{prefix.strip('/')}{path}"
+        # A prefix of only slashes ("/") names the root, so it adds nothing:
+        # prepending it would turn "/_event" into "//_event".
+        normalized = prefix.strip("/")
+        if normalized and path.startswith("/"):
+            return f"/{normalized}{path}"
         return path
 
     def prepend_frontend_path(self, path: str) -> str:
