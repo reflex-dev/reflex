@@ -1102,6 +1102,23 @@ def test_on_submit_typed_dict_skips_dynamic_field_identifiers():
         )
 
 
+@pytest.mark.parametrize("create", [rx.el.textarea, rx.text_area])
+@pytest.mark.parametrize("on_change", [None, rx.console_log("changed")])
+def test_textarea_optional_value_renders_empty_string(create, on_change):
+    """A None value becomes an empty string, so React clears the textarea."""
+    value = Var(_js_expr="note", _var_type=str | None)
+    component = create(value=value, on_change=on_change)
+    assert str(component._render().props["value"]) == (
+        '(isNotNullOrUndefined(note) ? note : "")'
+    )
+
+
+def test_textarea_required_value_is_unchanged():
+    """A value that can't be None is passed to React as it is."""
+    component = rx.el.textarea(value=Var(_js_expr="note", _var_type=str))
+    assert str(component._render().props["value"]) == "note"
+
+
 def test_textarea_enter_key_submit_emits_helper():
     """`enter_key_submit=True` must inject the onKeyDown helper into the page."""
     ta = Textarea.create(enter_key_submit=True)
