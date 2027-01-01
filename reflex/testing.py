@@ -24,7 +24,7 @@ import types
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, ParamSpec, Self, TypeVar
 
 from granian.constants import Interfaces
 from granian.errors import FatalError
@@ -76,6 +76,7 @@ except ImportError:
 DEFAULT_TIMEOUT = 15
 POLL_INTERVAL = 0.25
 FRONTEND_POPEN_ARGS = {}
+P = ParamSpec("P")
 T = TypeVar("T")
 TimeoutType = int | float | None
 
@@ -153,6 +154,7 @@ class _EmbeddedServer:
         self._serving = False
         # Set once the server serves or stops.
         self._settled = threading.Event()
+        self._stopped = False
         self._loop: asyncio.AbstractEventLoop | None = None
         self._server: _PreboundGranian | None = None
 
@@ -292,7 +294,31 @@ class _EmbeddedServer:
         """
         if scope["type"] == "lifespan":
             return self._lifespan(scope, receive, send)
-        return self.app(scope, receive, send)
+        return self.app(scope, self._until_stopped(receive), self._until_stopped(send))
+
+    def _until_stopped(
+        self, call: Callable[P, Awaitable[T]]
+    ) -> Callable[P, Awaitable[T]]:
+        """Fail a connection's ASGI call made after the server stopped.
+
+        Granian never answers such a call, so awaiting it would keep the thread
+        from ending. Engine.io makes one: cancelled, it still closes its
+        websocket.
+
+        Args:
+            call: the connection's ASGI receive or send callable.
+
+        Returns:
+            The callable to pass to the app.
+        """
+
+        def call_until_stopped(*args: P.args, **kwargs: P.kwargs) -> Awaitable[T]:
+            if self._stopped:
+                msg = f"Server on port {self.port} has stopped."
+                raise OSError(msg)
+            return call(*args, **kwargs)
+
+        return call_until_stopped
 
     async def _lifespan(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Run the app's lifespan, marking the server serving after startup.
@@ -339,6 +365,7 @@ class _EmbeddedServer:
                 with contextlib.suppress(FatalError):
                     await server.serve()
         finally:
+            self._stopped = True
             server.release_socket(served=self._serving)
             await self.shutdown()
 

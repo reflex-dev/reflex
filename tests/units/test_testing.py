@@ -25,6 +25,7 @@ from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.types import ASGIApp
 from starlette.applications import Starlette
+from websockets.sync.client import connect
 
 import reflex.constants
 import reflex.reflex as reflex_cli
@@ -745,6 +746,35 @@ def test_embedded_server_stop_releases_port():
         server.wait_started(timeout=15)
     shutdown.assert_awaited_once()
     _assert_port_free(server.host, server.port)
+
+
+def test_embedded_server_stop_fails_the_late_close_of_a_websocket():
+    """A handler closing its websocket after the server stopped does not hold the stop up."""
+    accepted = threading.Event()
+    late_closes: list[str] = []
+
+    async def app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            await _asgi_app()(scope, receive, send)
+            return
+        await send({"type": "websocket.accept"})
+        accepted.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            try:
+                await send({"type": "websocket.close"})
+            except OSError as err:
+                late_closes.append(str(err))
+
+    server = reflex_testing._EmbeddedServer(app)
+    with _running(server) as thread:
+        server.wait_started(timeout=15)
+        with connect(f"ws://{server.host}:{server.port}/"):
+            assert accepted.wait(timeout=15)
+            server.should_exit = True
+            thread.join(timeout=15)
+    assert late_closes == [f"Server on port {server.port} has stopped."]
 
 
 def test_embedded_server_stopped_before_run_never_serves():
