@@ -19,6 +19,15 @@ defaults:
   run:
     shell: bash
 
+env:
+  PYTHONUNBUFFERED: 1
+  # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
+  # cores where psutil is installed, as it is in the dev dependencies.
+  # Work stealing, because the default hands each worker a thousand tests up
+  # front: whichever got the compiler's then ran alone for minutes at the end.
+  # The slowest tests are listed so a slow job's log says what to look at.
+  PYTEST_ADDOPTS: --numprocesses logical --dist worksteal --durations 40 --durations-min 1
+
 jobs:
   # This filter cannot live on the pull_request trigger: a workflow that a path
   # filter skips never reports its checks at all, so a branch rule requiring
@@ -63,34 +72,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         # Each configuration the suite runs under is a job of its own, so they
         # run side by side rather than one after another in a single job.
         suite: [no-db, default, redis, redis-oplock, workflow-postgres]
-        exclude:
-          - os: windows-latest
-            suite: redis
-          - os: windows-latest
-            suite: redis-oplock
-          - os: windows-latest
-            suite: workflow-postgres
         # Coverage is only measured, and its threshold only enforced, on this
         # leg: it runs the most code (redis, postgres), and from 3.14 coverage
         # measures branches with sys.monitoring. Older interpreters fall back to
         # a trace function that made the 3.12 suite about 50% slower, pushing
         # those legs into the timeout.
         include:
-          - os: ubuntu-latest
-            python-version: "3.14"
+          - python-version: "3.14"
             coverage: true
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     env:
-      PYTHONUNBUFFERED: 1
-      # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
-      # cores where psutil is installed, as it is in the dev dependencies.
-      # The slowest tests are listed so a slow job's log says what to look at.
-      PYTEST_ADDOPTS: --numprocesses logical --durations 40 --durations-min 1
       COV: ${{ matrix.coverage && '--cov --no-cov-on-fail --cov-report=' || '' }}
       REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
 
@@ -174,6 +169,42 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Apart from the Linux suites, so the coverage report, which needs only those,
+  # does not wait for these slower jobs.
+  unit-tests-windows:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        suite: [no-db, default]
+    runs-on: windows-latest
+    env:
+      REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-uv-sync: true
+          pyi-stubs: false
+
+      - name: Run unit tests without db dependencies
+        if: ${{ matrix.suite == 'no-db' }}
+        run: |
+          uv pip uninstall pydantic alembic sqlalchemy sqlmodel
+          uv run --no-sync pytest tests/units
+      - name: Run unit tests
+        if: ${{ matrix.suite == 'default' }}
+        run: uv run pytest tests/units
+
   # Combines the coverage the suites measured on the coverage leg into one report.
   coverage-report:
     needs: unit-tests
@@ -244,9 +275,6 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     runs-on: macos-latest
-    env:
-      PYTHONUNBUFFERED: 1
-      PYTEST_ADDOPTS: --numprocesses logical
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,7 +300,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   unit-tests-gate:
-    needs: [changes, unit-tests, coverage-report, js-unit-tests, unit-tests-macos]
+    needs: [changes, unit-tests, unit-tests-windows, coverage-report, js-unit-tests, unit-tests-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:
