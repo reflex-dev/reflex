@@ -283,23 +283,6 @@ def _call_messages(
     ]
 
 
-def _defined_names(node: ast.stmt) -> list[str]:
-    """The names a module's top-level statement defines.
-
-    Args:
-        node: The statement.
-
-    Returns:
-        The function's or class's name, or the plain names it assigns.
-    """
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return [node.name]
-    targets = node.targets if isinstance(node, ast.Assign) else []
-    if isinstance(node, ast.AnnAssign):
-        targets = [node.target]
-    return [target.id for target in targets if isinstance(target, ast.Name)]
-
-
 def _import_base(
     node: ast.ImportFrom, module: str | None, is_package: bool
 ) -> str | None:
@@ -352,10 +335,216 @@ def _import_bindings(
             yield alias.asname or alias.name, f"{base}.{alias.name}"
 
 
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_NESTED_SCOPES = (*_FUNCTIONS, ast.ClassDef, *_COMPREHENSIONS)
+
+
+def _arguments(args: ast.arguments) -> list[ast.arg]:
+    """Every parameter of a function or lambda.
+
+    Args:
+        args: Its arguments node.
+
+    Returns:
+        The positional-only, positional, keyword-only and variadic parameters.
+    """
+    variadic = [arg for arg in (args.vararg, args.kwarg) if arg is not None]
+    return [*args.posonlyargs, *args.args, *args.kwonlyargs, *variadic]
+
+
+def _enclosing_parts(node: ast.AST) -> list[ast.AST]:
+    """The parts of a nested scope's node its enclosing scope evaluates.
+
+    Args:
+        node: A function, lambda, class or comprehension.
+
+    Returns:
+        Its decorators, type parameters, base classes, default values and
+        annotations, or a comprehension's first iterable.
+    """
+    if isinstance(node, _COMPREHENSIONS):
+        return [node.generators[0].iter]
+    parts: list[ast.AST] = []
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        # type_params exists from Python 3.12 on.
+        parts += [*node.decorator_list, *getattr(node, "type_params", ())]
+    if isinstance(node, ast.ClassDef):
+        parts += [*node.bases, *node.keywords]
+    if isinstance(node, _FUNCTIONS):
+        args = node.args
+        parts += [*args.defaults, *(value for value in args.kw_defaults if value)]
+        parts += [arg.annotation for arg in _arguments(args) if arg.annotation]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns:
+        parts.append(node.returns)
+    return parts
+
+
+def _own_parts(node: ast.AST) -> list[ast.AST]:
+    """The parts of a scope's node it evaluates itself.
+
+    Args:
+        node: A module, function, lambda, class or comprehension.
+
+    Returns:
+        Its body, or a comprehension's targets, conditions, further iterables
+        and elements.
+    """
+    if isinstance(node, _COMPREHENSIONS):
+        parts: list[ast.AST] = []
+        for index, generator in enumerate(node.generators):
+            parts += [generator.target, *generator.ifs]
+            if index:
+                parts.append(generator.iter)
+        if isinstance(node, ast.DictComp):
+            return [*parts, node.key, node.value]
+        return [*parts, node.elt]
+    if isinstance(node, ast.Lambda):
+        return [node.body]
+    if isinstance(
+        node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    ):
+        return list(node.body)
+    return []
+
+
+def _parameters(node: ast.AST) -> list[str]:
+    """The names a function's or lambda's parameters bind.
+
+    Args:
+        node: A scope's node.
+
+    Returns:
+        The parameter names, none for any other node.
+    """
+    if not isinstance(node, _FUNCTIONS):
+        return []
+    return [arg.arg for arg in _arguments(node.args)]
+
+
+def _scope_nodes(parts: list[ast.AST]) -> Iterator[ast.AST]:
+    """The nodes of one scope, in source order.
+
+    Args:
+        parts: The parts of the scope's node it evaluates itself.
+
+    Yields:
+        Each node down to the nested scopes' nodes, whose enclosing parts
+        follow them, but not their own.
+    """
+    stack = list(reversed(parts))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, _NESTED_SCOPES):
+            stack.extend(reversed(_enclosing_parts(node)))
+        else:
+            stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+@dataclasses.dataclass
+class _Scope:
+    """The names a module, class, function or comprehension binds."""
+
+    # The enclosing scope, None for the module's.
+    parent: _Scope | None
+    # Whether it is a class body, whose names its nested scopes do not see.
+    is_class: bool
+    # Each bound name's full dotted name, None for a local value.
+    bindings: dict[str, str | None] = dataclasses.field(default_factory=dict)
+    # The names it declares global or nonlocal, bound outside it.
+    globals: set[str] = dataclasses.field(default_factory=set)
+    nonlocals: set[str] = dataclasses.field(default_factory=set)
+
+    def lookup(self, name: str) -> str | None:
+        """The full dotted name a name stands for here, as Python resolves it.
+
+        Args:
+            name: The name.
+
+        Returns:
+            The full dotted name, or None for a local value or an unbound name.
+        """
+        scope = self
+        while True:
+            if name in scope.globals:
+                while scope.parent is not None:
+                    scope = scope.parent
+                return scope.bindings.get(name)
+            visible = scope is self or not scope.is_class
+            if visible and name not in scope.nonlocals and name in scope.bindings:
+                return scope.bindings[name]
+            if scope.parent is None:
+                return None
+            scope = scope.parent
+
+
+def _node_bindings(
+    node: ast.AST, module: str | None, is_package: bool
+) -> Iterator[tuple[str, str | None]]:
+    """The names a node of a scope binds.
+
+    Args:
+        node: The node.
+        module: The module's dotted name, if known.
+        is_package: Whether the module is a package's ``__init__``.
+
+    Yields:
+        Each name, with the full dotted name an import binds it to, or None
+        for a value of the scope's own.
+    """
+    match node:
+        case ast.Import() | ast.ImportFrom():
+            yield from _import_bindings(node, module, is_package)
+        case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+            yield name, None
+        case ast.ClassDef(name=name) | ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+            yield name, None
+        case ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name):
+            yield name, None
+        case ast.MatchStar(name=str() as name) | ast.MatchMapping(rest=str() as name):
+            yield name, None
+
+
+def _scope(
+    node: ast.AST, parent: _Scope | None, module: str | None, is_package: bool
+) -> tuple[_Scope, list[ast.AST]]:
+    """Collect the names a scope binds, the later of two for the same name.
+
+    A module's own values stand for ``<module>.<name>``; a function's or
+    class's hide the enclosing names they repeat.
+
+    Args:
+        node: The scope's node.
+        parent: The enclosing scope, None for the module's.
+        module: The module's dotted name, if known.
+        is_package: Whether the module is a package's ``__init__``.
+
+    Returns:
+        The scope, and its nodes.
+    """
+    scope = _Scope(parent, isinstance(node, ast.ClassDef))
+    nodes = list(_scope_nodes(_own_parts(node)))
+    scope.bindings = dict.fromkeys(_parameters(node))
+    for child in nodes:
+        if isinstance(child, ast.Global):
+            scope.globals.update(child.names)
+        elif isinstance(child, ast.Nonlocal):
+            scope.nonlocals.update(child.names)
+        else:
+            scope.bindings.update(_node_bindings(child, module, is_package))
+    if parent is None and module is not None:
+        scope.bindings = {
+            name: f"{module}.{name}" if target is None else target
+            for name, target in scope.bindings.items()
+        }
+    return scope, nodes
+
+
 def _module_bindings(
     tree: ast.Module, module: str | None, is_package: bool
-) -> dict[str, str]:
-    """The full dotted names a module's names stand for.
+) -> dict[str, str | None]:
+    """The full dotted names a module's own names stand for.
 
     Args:
         tree: The parsed module.
@@ -363,22 +552,34 @@ def _module_bindings(
         is_package: Whether it is a package's ``__init__``.
 
     Returns:
-        For each name its top level imports or defines, in their order, or an
-        import elsewhere in it binds (e.g. inside a function), the full dotted
-        name it stands for.
+        Each name its module scope binds, with the full dotted name it stands
+        for (None for a value of a module whose name is unknown).
     """
-    bindings: dict[str, str] = {}
-    for statement in tree.body:
-        if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            bindings.update(_import_bindings(statement, module, is_package))
-        elif module is not None:
-            for name in _defined_names(statement):
-                bindings[name] = f"{module}.{name}"
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for name, target in _import_bindings(node, module, is_package):
-                bindings.setdefault(name, target)
-    return bindings
+    return _scope(tree, None, module, is_package)[0].bindings
+
+
+def _resolved_calls(
+    scope: _Scope, nodes: list[ast.AST], module: str | None, is_package: bool
+) -> Iterator[tuple[ast.Call, str]]:
+    """The calls of a scope and the scopes nested in it, with their targets' names.
+
+    Args:
+        scope: The scope.
+        nodes: Its nodes.
+        module: The module's dotted name, if known.
+        is_package: Whether the module is a package's ``__init__``.
+
+    Yields:
+        Each call whose target resolves to a full dotted name, and that name.
+    """
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            head, dot, rest = (_dotted_name(node.func) or "").partition(".")
+            if head and (target := scope.lookup(head)) is not None:
+                yield node, target + dot + rest
+        elif isinstance(node, _NESTED_SCOPES):
+            nested, nested_nodes = _scope(node, scope, module, is_package)
+            yield from _resolved_calls(nested, nested_nodes, module, is_package)
 
 
 def _parse(source: bytes) -> ast.Module | None:
@@ -433,7 +634,7 @@ class KeywordScan:
     _keywords: dict[str, ExtractKeyword] = dataclasses.field(init=False, repr=False)
     # The names each of the package's modules binds, None for a name that is
     # no module of the package.
-    _bindings: dict[str, dict[str, str] | None] = dataclasses.field(
+    _bindings: dict[str, dict[str, str | None] | None] = dataclasses.field(
         default_factory=dict, init=False, repr=False
     )
     # The keyword a resolved name matches, if any.
@@ -470,7 +671,7 @@ class KeywordScan:
             parts.pop()
         return ".".join([self.package, *parts]), is_package
 
-    def _module_bindings(self, module: str) -> dict[str, str] | None:
+    def _module_bindings(self, module: str) -> dict[str, str | None] | None:
         """The names one of the package's modules binds.
 
         Args:
@@ -546,17 +747,12 @@ class KeywordScan:
             Babel extraction results, in source order.
         """
         module, is_package = self._module(path) or (None, False)
-        bindings = _module_bindings(tree, module, is_package)
+        scope, nodes = _scope(tree, None, module, is_package)
         if module is not None:
-            self._bindings[module] = bindings
+            self._bindings[module] = scope.bindings
         found = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            head, dot, rest = (_dotted_name(node.func) or "").partition(".")
-            if (target := bindings.get(head)) is None:
-                continue
-            if (keyword := self._keyword(target + dot + rest)) is not None:
+        for node, name in _resolved_calls(scope, nodes, module, is_package):
+            if (keyword := self._keyword(name)) is not None:
                 found.extend(_call_messages(node, keyword))
         found.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
         for node, forms, context in found:

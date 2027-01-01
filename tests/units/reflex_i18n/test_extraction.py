@@ -231,6 +231,61 @@ _FORMS = (
 _VALUES = "names an argument by a position from 0 or a keyword that is an identifier"
 
 
+def test_a_call_resolves_in_its_lexical_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A function's imports and names hide the module's, and stay in it."""
+    monkeypatch.chdir(tmp_path)
+    lib = _write_lib(
+        tmp_path,
+        page=(
+            "from other import instruction\n"
+            "from mylib import blocks\n"
+            "\n"
+            "def imports_its_own():\n"
+            "    from mylib.blocks import instruction\n"
+            '    instruction("Nested import", "")\n'
+            "\n"
+            'instruction("Module import of another function", "")\n'
+            "\n"
+            "def takes_one(\n"
+            '    blocks: Annotated[object, blocks.instruction("Annotation", "")],\n'
+            "):\n"
+            '    blocks.instruction("Parameter", "")\n'
+            "\n"
+            "def assigns_one():\n"
+            "    blocks = load()\n"
+            '    blocks.instruction("Local value", "")\n'
+            "\n"
+            'def uses_the_modules(title=blocks.instruction("Default value", "")):\n'
+            '    blocks.instruction("Enclosing import", "")\n'
+            '    [blocks.instruction("Comprehension target", "") for blocks in others]\n'
+            '    return lambda blocks: blocks.instruction("Lambda parameter", "")\n'
+            "\n"
+            "def declares_it_global():\n"
+            "    global blocks\n"
+            '    blocks.instruction("Global", "")\n'
+            "    blocks = None\n"
+            "\n"
+            "class Page:\n"
+            "    from mylib.blocks import check_list\n"
+            '    items = check_list("Class body")\n'
+            "\n"
+            "    def render(self):\n"
+            '        return check_list("Method of the class")\n'
+        ),
+    )
+
+    assert [m.id for m in scan_sources(lib, keywords=_KEYWORDS) if m.id] == [
+        "Nested import",
+        "Annotation",
+        "Default value",
+        "Enclosing import",
+        "Global",
+        "Class body",
+    ]
+
+
 @pytest.mark.parametrize(
     ("kwargs", "error", "message"),
     [
