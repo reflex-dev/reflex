@@ -6,7 +6,7 @@ import re
 from collections.abc import Generator
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Dialog, Page, expect
 
 from reflex.testing import AppHarness
 
@@ -280,13 +280,20 @@ def test_state_inheritance(
     for element_id, expected in initial_values.items():
         expect(opened_page.locator(f"#{element_id}")).to_have_text(expected)
 
-    # Mixins may return browser dialogs; dismiss each and verify its message.
-    for element_id in ("base1-mixin-btn", "child2-mixin-btn", "child3-mixin-btn"):
-        with opened_page.expect_event("dialog") as dialog_info:
-            opened_page.locator(f"#{element_id}").click()
-        dialog = dialog_info.value
-        assert dialog.message == "clicked"
+    # Mixins may return browser dialogs; dismiss each and verify its message. An
+    # open dialog blocks the page, so it is accepted from the event handler: the
+    # click that opened it may still be waiting for the page to respond.
+    messages: list[str] = []
+
+    def accept(dialog: Dialog):
+        messages.append(dialog.message)
         dialog.accept()
+
+    opened_page.on("dialog", accept)
+    for element_id in ("base1-mixin-btn", "child2-mixin-btn", "child3-mixin-btn"):
+        with opened_page.expect_event("dialog"):
+            opened_page.locator(f"#{element_id}").click()
+    assert messages == ["clicked"] * 3
 
     opened_page.locator("#child1-other-mixin-btn").click()
     expect(opened_page.locator("#child1-other-mixin")).to_have_text("Child1.clicked.1")

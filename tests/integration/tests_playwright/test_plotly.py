@@ -339,7 +339,10 @@ def test_plotly_map_bundles(page: Page, plotly_locale_app: AppHarness):
     page.on(
         "console",
         lambda message: (
-            warnings.append(message.text) if message.type == "warning" else None
+            # The graphics driver reports a slow first read from the map's canvas.
+            warnings.append(message.text)
+            if message.type == "warning" and "GL Driver Message" not in message.text
+            else None
         ),
     )
     page.goto(f"{plotly_locale_app.frontend_url.rstrip('/')}/maps")

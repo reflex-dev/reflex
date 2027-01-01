@@ -48,6 +48,8 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          # A full clone: the container copies this checkout as another user, who
+          # may not read the .promisor files a partial clone leaves in .git.
           persist-credentials: false
 
       - shell: bash

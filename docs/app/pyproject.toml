@@ -32,6 +32,7 @@ dev = [
     "playwright",
     "pre-commit",
     "pytest-playwright",
+    "pytest-split",
     "pytest",
     "ruff",
 ]

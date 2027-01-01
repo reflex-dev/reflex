@@ -24,6 +24,8 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          # Versions come from the history and its tags, never from old file contents.
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
@@ -37,6 +39,7 @@ jobs:
           clean: false
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - run: uv run pre-commit run --all-files --show-diff-on-failure
       # Partial/explicit-target generator runs merge into pyi_hashes.json rather

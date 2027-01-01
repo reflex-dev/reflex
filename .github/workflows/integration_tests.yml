@@ -71,11 +71,14 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          # Versions come from the history and its tags, never from old file contents.
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
 
       - name: Clone Reflex Examples Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,6 +146,7 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # Install sfw BEFORE any dependency installation so all packages are scanned.
@@ -231,11 +235,13 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: "3.14"
           run-uv-sync: true
+          pyi-stubs: false
 
       - name: Create app directory
         run: mkdir rx-shout-from-template
@@ -279,6 +285,7 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
@@ -310,9 +317,9 @@ jobs:
         image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 50
         ports:
           - 6379:6379
     steps:
@@ -320,11 +327,13 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
           install-bun: true
       - name: Run non-browser integration tests
         env:
@@ -339,7 +348,9 @@ jobs:
       matrix:
         state_manager: ["redis", "memory"]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        split_index: [1, 2]
+        # Five, because fewer leave a shard waiting on one worker for most of
+        # test_backend_path.py, the slowest file by far.
+        split_index: [1, 2, 3, 4, 5]
       fail-fast: false
     runs-on: ubuntu-22.04
     services:
@@ -347,9 +358,9 @@ jobs:
         image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 50
         ports:
           - 6379:6379
     steps:
@@ -357,11 +368,13 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
           install-bun: true
       - name: Install Playwright Chromium
         run: uv run playwright install chromium --only-shell
@@ -370,7 +383,7 @@ jobs:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
         # Each module's app is built once, so a module stays on one xdist
         # worker (loadscope) and the workers share the runner's CPUs.
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 5 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
 
   bun-only-startup:
     needs: changes
@@ -390,11 +403,13 @@ jobs:
         with:
           fetch-tags: true
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup_build_env
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          pyi-stubs: false
       - name: Read the Bun version Reflex pins
         id: bun
         run: |
