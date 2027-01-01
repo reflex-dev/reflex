@@ -937,22 +937,30 @@ describe("upload events", () => {
     expect(error).toEqual({ reason: "network", status: null });
   });
 
-  test("an argument named like a callback the upload lacks only reaches the handler", async () => {
+  const bound = { on_upload_progress: "half", on_upload_error: "ignore" };
+  test.each([
+    [
+      "a bound argument",
+      { ...bound, __reflex_event_arg_names: Object.keys(bound) },
+      bound,
+    ],
+    [
+      "the files parameter",
+      { on_upload_progress: [], on_upload_error: [] },
+      null,
+    ],
+  ])("%s named like a callback the upload lacks is not called", async (_, payload, args) => {
     refs.__toast = { error: vi.fn() };
-    const args = { on_upload_progress: "half", on_upload_error: "ignore" };
     let sent;
-    upload(
-      { ...args, __reflex_event_arg_names: Object.keys(args) },
-      (request, form) => {
-        sent = JSON.parse(form.get("__reflex_event_args"));
-        request.upload.onprogress?.({
-          lengthComputable: true,
-          loaded: 1,
-          total: 2,
-        });
-        Object.assign(request, { status: 413, responseText: "" }).onload();
-      },
-    );
+    upload(payload, (request, form) => {
+      sent = JSON.parse(form.get("__reflex_event_args"));
+      request.upload.onprogress?.({
+        lengthComputable: true,
+        loaded: 1,
+        total: 2,
+      });
+      Object.assign(request, { status: 413, responseText: "" }).onload();
+    });
     await vi.waitFor(() => expect(refs.__toast.error).toHaveBeenCalledOnce());
     expect(sent).toEqual(args);
   });
