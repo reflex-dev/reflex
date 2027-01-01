@@ -17,8 +17,9 @@ no conditionals. That rules out naming CI jobs directly:
   on *"Expected — Waiting for status to be reported"* forever. A job skipped by
   `if:` is the opposite: it reports `skipped`, which counts as a pass.
 - **Matrix job names move.** `unit-tests` alone expands to dozens of check names,
-  and `build` and `check-min-deps` used to run one job per directory in
-  `packages/*/`, so their names changed whenever a package was added. That is how
+  and `build` and `check-min-deps` used to run jobs named after each package
+  (`check-min-deps` one per Python version), so their names changed whenever a
+  package was added. That is how
   `build (reflex-build-sdk, …)` and `build (reflex-otel, …)` went missing from
   the hand-kept list this replaces.
 

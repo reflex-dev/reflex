@@ -12,6 +12,7 @@ merge.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,13 @@ def test_pull_request_workflow_contributes_a_required_check(name):
 @pytest.mark.parametrize("name", REQUIRED_PR_WORKFLOWS)
 def test_pull_request_workflow_cancels_superseded_runs(name):
     concurrency = WORKFLOWS[name].get("concurrency", {})
-    assert "github.event.pull_request." in concurrency.get("group", ""), (
+    # The pull request's own identity: a group keyed by anything that moves with
+    # a push, such as head.sha, would never hold two runs to cancel one of.
+    assert re.fullmatch(
+        r"\$\{\{ github\.workflow \}\}-"
+        r"\$\{\{ github\.event\.pull_request\.(id|number)( \|\| github\.(sha|run_id))? \}\}",
+        concurrency.get("group", ""),
+    ), (
         f"{name} has no concurrency group per pull request, so every push leaves "
         "the previous push's run going to the end for a result nobody reads."
     )
