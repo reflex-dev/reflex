@@ -899,36 +899,63 @@ describe("events", () => {
   });
 });
 
-test("an upload event that fails calls its on_upload_error", async () => {
-  vi.stubGlobal(
-    "XMLHttpRequest",
-    class {
-      upload = {};
-      open() {}
-      setRequestHeader() {}
-      send() {
-        this.onerror();
-      }
-    },
-  );
-  try {
+describe("upload events", () => {
+  // Sends an upload with the payload, and finishes its request with `finish`.
+  const upload = (payload, finish) => {
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        upload = {};
+        open() {}
+        setRequestHeader() {}
+        send(form) {
+          finish(this, form);
+        }
+      },
+    );
+    applyRestEvent(
+      ReflexEvent(
+        "state.upload",
+        { files: [], upload_id: "upload1", ...payload },
+        {},
+        "uploadFiles",
+      ),
+      connectedSocket(),
+      vi.fn(),
+      { current: {} },
+    );
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete refs.__toast;
+  });
+
+  test("a failed upload calls its on_upload_error", async () => {
     const error = await new Promise((on_upload_error) => {
-      applyRestEvent(
-        ReflexEvent(
-          "state.upload",
-          { files: [], upload_id: "upload1", on_upload_error },
-          {},
-          "uploadFiles",
-        ),
-        connectedSocket(),
-        vi.fn(),
-        { current: {} },
-      );
+      upload({ on_upload_error }, (request) => request.onerror());
     });
     expect(error).toEqual({ reason: "network", status: null });
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  });
+
+  test("an argument named like a callback the upload lacks only reaches the handler", async () => {
+    refs.__toast = { error: vi.fn() };
+    const args = { on_upload_progress: "half", on_upload_error: "ignore" };
+    let sent;
+    upload(
+      { ...args, __reflex_event_arg_names: Object.keys(args) },
+      (request, form) => {
+        sent = JSON.parse(form.get("__reflex_event_args"));
+        request.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 1,
+          total: 2,
+        });
+        Object.assign(request, { status: 413, responseText: "" }).onload();
+      },
+    );
+    await vi.waitFor(() => expect(refs.__toast.error).toHaveBeenCalledOnce());
+    expect(sent).toEqual(args);
+  });
 });
 
 describe("events too large for the backend", () => {

@@ -1454,20 +1454,23 @@ const currentRouteKey = () => {
  */
 export const applyRestEvent = async (event, socket, navigate, params) => {
   if (event.handler === "uploadFiles") {
-    // The compiled event names its extra bound handler args; collect just those
-    // so they reach the backend handler (no need to know the reserved keys).
+    // The compiled event names its extra bound handler args; move just those
+    // out so they reach the backend handler (no need to know the reserved keys)
+    // and none is taken for a callback the upload does not have.
+    const payload = { ...event.payload };
     const extra_args = {};
-    for (const name of event.payload.__reflex_event_arg_names ?? []) {
-      extra_args[name] = event.payload[name];
+    for (const name of payload.__reflex_event_arg_names ?? []) {
+      extra_args[name] = payload[name];
+      delete payload[name];
     }
     // The helper reserves its cancellation controller before waiting for cookies.
     // Do not await it here: ordinary WebSocket events must keep draining.
     void uploadFiles(
       event.name,
-      event.payload.files,
-      event.payload.upload_id,
-      event.payload.on_upload_progress,
-      event.payload.extra_headers,
+      payload.files,
+      payload.upload_id,
+      payload.on_upload_progress,
+      payload.extra_headers,
       extra_args,
       socket,
       refs,
@@ -1475,7 +1478,7 @@ export const applyRestEvent = async (event, socket, navigate, params) => {
       getToken,
       waitForSession,
       app.isDevMode,
-      event.payload.on_upload_error,
+      payload.on_upload_error,
     );
   }
 };

@@ -294,6 +294,17 @@ for (const [name, fail, error] of [
   });
 }
 
+test("an upload answered after its socket was disposed of makes way for the next one", async () => {
+  const upload = await pendingUpload();
+  const pending = upload.start();
+  await upload.sent();
+  // What `socket.off()` leaves.
+  upload.socket._callbacks = {};
+  await respond(200, '{"delta": {}}\n')(upload);
+  assert.equal((await pending).status, 200);
+  assert.equal(upload.refs.__upload_controllers_test, undefined);
+});
+
 test("on_upload_error can start the upload again", async (t) => {
   t.mock.method(console, "log", () => {});
   const upload = await pendingUpload();

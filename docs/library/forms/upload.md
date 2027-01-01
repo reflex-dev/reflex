@@ -597,8 +597,9 @@ def chunked_upload_component():
     )
 ```
 
-Returning early from the handler will fail the upload because the remaining
-chunks were not consumed.
+Returning early from the handler fails the upload as soon as the backend receives
+another chunk of it. If all of them have arrived by then, the upload succeeds even
+though the handler did not read the last ones.
 
 If you want a progress bar or a cancel button, `rx.upload_files_chunk(...)`
 supports the same `on_upload_progress` callback as uploads, and
@@ -725,13 +726,20 @@ The `error` dictionary contains the following keys:
   - `"response"`: the backend, or a proxy in front of it, answered with an error.
 - `status`: the HTTP status of that answer, or `None` for the other reasons. A
   proxy that limits the size of a request answers with 413. If the upload handler
-  raised, the status is 500, or 400 if it left chunks of an
-  `rx.upload_files_chunk` upload unread.
+  raised, the status is 500.
 
 An error page without CORS headers from a proxy on another origin counts as
-`"network"`, because the browser hides its status from the app. A chunked upload
-ends with its last chunk, so a handler that raises after that does not fire
-`on_upload_error`.
+`"network"`, because the browser hides its status from the app.
+
+An `rx.upload_files_chunk` upload ends when its last chunk arrives, often before
+the handler has read it. A handler that raises or returns while more chunks are
+still arriving fires `on_upload_error` with the status 400. One that fails later
+does not, so let the handler itself report what goes wrong while it processes the
+chunks.
+
+An upload goes on when the user opens another page of the app, and
+`on_upload_error` can fire there. To stop an upload together with its page, add
+`on_unmount=rx.cancel_upload("avatar")` to a component of that page.
 
 Without `on_upload_error`, an upload rejected with a 4xx status shows an
 "Upload failed." toast. With it, telling the user is up to your app.

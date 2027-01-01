@@ -22,6 +22,7 @@ from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
     UPLOAD_EVENT_ARGS_FIELD,
+    UploadChunk,
     UploadChunkIterator,
     _buffered_upload_args,
     _decode_event_args,
@@ -1066,6 +1067,21 @@ async def _run_chunk_parser(
         [chunk.data for chunk in chunks],
         [chunk.filename for chunk in chunks],
     )
+
+
+async def test_handler_that_stops_reading_fails_the_next_chunk_only():
+    """A chunked upload notices at its next chunk that its handler is over, not at its end."""
+    chunk = UploadChunk(
+        filename="a.txt", offset=0, content_type="text/plain", data=b"hello"
+    )
+    chunks = UploadChunkIterator()
+    handler = asyncio.get_running_loop().create_future()
+    chunks.set_consumer_task(handler)
+    await chunks.push(chunk)
+    handler.set_result(None)
+    with pytest.raises(RuntimeError, match="before consuming all upload chunks"):
+        await chunks.push(chunk)
+    await chunks.finish()
 
 
 async def test_chunk_parser_captures_bound_args_before_file():

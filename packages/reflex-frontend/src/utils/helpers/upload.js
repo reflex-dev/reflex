@@ -85,7 +85,8 @@ export const uploadFiles = async (
   // Set when the server ends the stream with an error frame (handler raised).
   let stream_error;
   const eventHandler = (responseText, complete = false) => {
-    const event_callbacks = socket._callbacks.$event;
+    // None are left once the app disposed of the socket.
+    const event_callbacks = socket._callbacks.$event ?? [];
     // Whenever called, responseText will contain the entire response so far.
     const response = responseText.trim();
     if (!response) {
