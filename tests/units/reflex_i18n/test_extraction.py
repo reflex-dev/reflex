@@ -186,6 +186,64 @@ def test_a_keyword_call_in_its_own_module(
     assert _messages(lib) == [("Welcome", None, [("mylib/blocks.py", line)])]
 
 
+def _write_subpackage(root: Path, **modules: str) -> Path:
+    """Write the modules of the app.site package, below the app package.
+
+    Args:
+        root: The directory to create the packages in.
+        modules: The source of each module, by its name below app.site.
+
+    Returns:
+        The app.site package directory.
+    """
+    site = root / "app" / "site"
+    site.mkdir(parents=True)
+    (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (site / "__init__.py").write_text("", encoding="utf-8")
+    for name, source in modules.items():
+        path = site / f"{name.replace('.', '/')}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    return site
+
+
+def test_a_keyword_call_resolves_in_a_subpackage_scanned_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    site = _write_subpackage(
+        tmp_path,
+        # scanned before the helpers package that re-exports the keyword
+        page='from app.site.helpers import Text\nText("Hello")\n',
+        **{
+            "helpers.__init__": "from app.site.helpers.texts import Text\n",
+            "helpers.texts": "def Text(text):\n    return text\n",
+        },
+    )
+
+    catalog = scan_sources(
+        site, keywords=[ExtractKeyword("app.site.helpers.texts.Text", messages=[0])]
+    )
+
+    assert [(m.id, m.locations) for m in catalog if m.id] == [
+        ("Hello", [("app/site/page.py", 2)])
+    ]
+
+
+def test_a_reexported_module_the_scan_cannot_read_ends_the_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    site = _write_subpackage(
+        tmp_path,
+        page='from app.site.widgets import image\nimage("No keyword")\n',
+        # the image module is not there to read, as a compiled extension's source
+        **{"widgets.__init__": "from app.site.widgets.image import image\n"},
+    )
+
+    assert [m.id for m in scan_sources(site) if m.id] == []
+
+
 def test_a_name_no_import_binds_is_no_keyword_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

@@ -685,7 +685,7 @@ class KeywordScan:
             return self._bindings[module]
         bindings = None
         if module == self.package or module.startswith(f"{self.package}."):
-            base = self.root.joinpath(*module.split(".")[1:])
+            base = self.root.joinpath(*module.removeprefix(self.package).split(".")[1:])
             for path, is_package in (
                 (base / "__init__.py", True),
                 (base.with_suffix(".py"), False),
@@ -706,6 +706,10 @@ class KeywordScan:
             The name, then each one the module it names imports it from.
         """
         seen: set[str] = set()
+        # The names resolved through a module's bindings. One resolved again is
+        # a cycle the names themselves do not show: a re-exported submodule the
+        # scan cannot read names itself once more with each step.
+        resolved: set[str] = set()
         while name not in seen:
             seen.add(name)
             yield name
@@ -713,9 +717,11 @@ class KeywordScan:
             for index in range(len(parts) - 1, 0, -1):
                 bindings = self._module_bindings(".".join(parts[:index]))
                 if bindings is not None:
+                    prefix = ".".join(parts[: index + 1])
                     target = bindings.get(parts[index])
-                    if target is None:
+                    if target is None or prefix in resolved:
                         return
+                    resolved.add(prefix)
                     name = ".".join([target, *parts[index + 1 :]])
                     break
             else:
