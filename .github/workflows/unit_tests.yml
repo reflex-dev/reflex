@@ -89,7 +89,8 @@ jobs:
       PYTHONUNBUFFERED: 1
       # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
       # cores where psutil is installed, as it is in the dev dependencies.
-      PYTEST_ADDOPTS: --numprocesses logical
+      # The slowest tests are listed so a slow job's log says what to look at.
+      PYTEST_ADDOPTS: --numprocesses logical --durations 40 --durations-min 1
       COV: ${{ matrix.coverage && '--cov --no-cov-on-fail --cov-report=' || '' }}
       REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
 
