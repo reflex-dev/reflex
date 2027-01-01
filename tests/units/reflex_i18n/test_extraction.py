@@ -1,5 +1,6 @@
 """Tests for extraction keywords: literal arguments of an app's own calls as messages."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -283,6 +284,29 @@ def test_a_call_resolves_in_its_lexical_scope(
         "Enclosing import",
         "Global",
         "Class body",
+    ]
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 15), reason="unpacking comprehensions came in 3.15"
+)
+def test_a_dict_unpacking_comprehension_is_scanned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """``{**mapping for ...}`` has no value; its key and iterables are still scanned."""
+    monkeypatch.chdir(tmp_path)
+    lib = _write_lib(
+        tmp_path,
+        page=(
+            "from mylib.blocks import check_list\n"
+            "\n"
+            'merged = {**check_list("Key") for rows in check_list("Iterable")}\n'
+        ),
+    )
+
+    assert sorted(m.id for m in scan_sources(lib, keywords=_KEYWORDS) if m.id) == [
+        "Iterable",
+        "Key",
     ]
 
 

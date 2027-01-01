@@ -397,7 +397,8 @@ def _own_parts(node: ast.AST) -> list[ast.AST]:
             if index:
                 parts.append(generator.iter)
         if isinstance(node, ast.DictComp):
-            return [*parts, node.key, node.value]
+            # an unpacking comprehension, {**mapping for ...}, has no value (3.15+)
+            return [*parts, node.key, *([node.value] if node.value else [])]
         return [*parts, node.elt]
     if isinstance(node, ast.Lambda):
         return [node.body]
