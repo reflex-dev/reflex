@@ -61,6 +61,8 @@ def _run_granian_reload_test_app(app_dir: str, port_queue: Queue) -> None:
             port_queue.put(listener.getsockname()[1])
         return listener
 
+    # granian 3 imports trio where it is installed, which needs the real class.
+    importlib.import_module("granian.server")
     with patch.object(exec_utils.socket, "socket", side_effect=report_listener):
         exec_utils.run_granian_backend("127.0.0.1", 0, exec_utils.LogLevel.ERROR)
 

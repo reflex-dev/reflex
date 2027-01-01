@@ -30,7 +30,6 @@ from granian.constants import Interfaces
 from granian.errors import FatalError
 from granian.log import LogLevels
 from granian.net import SocketHolder  # pyright: ignore[reportPrivateImportUsage]
-from granian.server.embed import Server as EmbeddedGranian
 from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
@@ -52,6 +51,14 @@ from reflex.utils.export import export
 from reflex.utils.token_manager import TokenManager
 
 logger = logging.getLogger(__name__)
+
+try:
+    from granian.server.embed import Server as EmbeddedGranian
+except ImportError:
+    # granian 3 has an embedded server per async library.
+    from granian.server.embed.asyncio import (  # pyright: ignore[reportMissingImports]
+        Server as EmbeddedGranian,
+    )
 
 try:
     from selenium import webdriver
@@ -80,7 +87,7 @@ else:
     FRONTEND_POPEN_ARGS["start_new_session"] = True
 
 
-class _PreboundGranian(EmbeddedGranian):
+class _PreboundGranian(EmbeddedGranian):  # pyright: ignore[reportGeneralTypeIssues]
     """Embedded granian server serving a listening socket bound beforehand."""
 
     def __init__(self, listener: socket.socket, *args, **kwargs) -> None:

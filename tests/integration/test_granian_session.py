@@ -13,7 +13,6 @@ import httpx
 import pytest
 import socketio
 from granian.constants import Interfaces
-from granian.server.embed import Server
 from reflex_base.registry import RegistrationContext
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
@@ -27,6 +26,7 @@ from reflex.event_namespace import (
 )
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.state import BaseState
+from reflex.testing import EmbeddedGranian
 
 
 class _EventSocket(ABC):
@@ -278,7 +278,7 @@ async def test_granian_session_roundtrip(
         app = rx.App(_state=CounterState, api_transformer=hold_exchange)
         app._state_manager = StateManagerMemory()
         monkeypatch.setattr(app, "_compile", Mock())
-        server = Server(
+        server = EmbeddedGranian(
             app(), interface=Interfaces.ASGI, port=unused_tcp_port, log_enabled=False
         )
         server_task = asyncio.create_task(server.serve())

@@ -724,12 +724,14 @@ def test_failed_backend_startup_logs_and_fails_fast(tmp_path, capsys):
         starlette_tb.tb_frame.f_code.co_qualname != "Router.lifespan"
     ):
         starlette_tb = starlette_tb.tb_next
-    assert capsys.readouterr().out == (
-        f"[ERROR] {''.join(traceback.format_exception(type(boom), boom, starlette_tb))}\n"
-        "[ERROR] ASGI lifespan startup failed\n"
-        f"{''.join(traceback.format_exception(boom))}"
-        "[ERROR] Unexpected exit from worker-1\n"
-    )
+    records = capsys.readouterr().out.split("[ERROR] ")
+    # granian 3 also logs the error that ends its worker.
+    assert [r for r in records if not r.startswith("Exception in worker-1\n")] == [
+        "",
+        f"{''.join(traceback.format_exception(type(boom), boom, starlette_tb))}\n",
+        f"ASGI lifespan startup failed\n{''.join(traceback.format_exception(boom))}",
+        "Unexpected exit from worker-1\n",
+    ]
     # The socket is released although no worker ever served it.
     _assert_port_free(server.host, server.port)
 
