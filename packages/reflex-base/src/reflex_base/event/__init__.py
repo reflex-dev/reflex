@@ -2184,18 +2184,18 @@ def download(
                 mime_type = "text/plain"
             # Need to check on the frontend if the Var already looks like a data: URI.
 
-            is_data_url = (data.js_type() == "string") & (
-                data.to(str).startswith("data:")
-            )
+            is_string = data.js_type() == "string"
+            is_data_url = is_string & data.to(str).startswith("data:")
 
-            # If it's a data: URI, use it as is, otherwise convert the Var to JSON in a data: URI.
-            # The JSON is percent-encoded: a raw `#` would end the URL there and
+            # If it's a data: URI, use it as is. Any other string is the content of
+            # the file, and everything else is converted to JSON.
+            # The content is percent-encoded: a raw `#` would end the URL there and
             # `%XX` sequences would be decoded, corrupting the downloaded file.
+            content = cond(is_string, data.to(str), data.to_string()).to(str)
             url = cond(
                 is_data_url,
                 data.to(str),
-                f"data:{mime_type},"
-                + ENCODE_URI_COMPONENT.call(data.to_string()).to(str),
+                f"data:{mime_type}," + ENCODE_URI_COMPONENT.call(content).to(str),
             )
         elif isinstance(data, bytes):
             if mime_type is None:

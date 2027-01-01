@@ -814,13 +814,16 @@ def test_remove_local_storage():
     )
 
 
-def _download_var_data_url() -> Var:
-    """Build the data: URL an ``rx.download`` of a list-typed Var produces.
+def _download_var_data_url(var_type: Any = list[dict[str, str]]) -> Var:
+    """Build the data: URL an ``rx.download`` of a Var produces.
+
+    Args:
+        var_type: The type of the downloaded Var.
 
     Returns:
         The ``url`` argument of the download event.
     """
-    data = Var(_js_expr="data", _var_type=list[dict[str, str]]).guess_type()
+    data = Var(_js_expr="data", _var_type=var_type).guess_type()
     return rx.download(data=data, filename="data.json").args[0][1]
 
 
@@ -829,7 +832,8 @@ def test_download_var_data_is_percent_encoded():
     assert str(_download_var_data_url()) == (
         '(pyAnd(((typeof(data))?.valueOf?.() === "string"?.valueOf?.()), '
         '() => (data.startsWith("data:"))) ? data : '
-        '("data:text/plain,"+(encodeURIComponent((JSON.stringify(data))))))'
+        '("data:text/plain,"+(encodeURIComponent((((typeof(data))?.valueOf?.() === '
+        '"string"?.valueOf?.()) ? data : (JSON.stringify(data)))))))'
     )
 
 
@@ -855,6 +859,34 @@ def test_download_var_data_url_keeps_hash_and_percent():
         timeout=30,
     )
     assert result.stdout == json.dumps(rows, separators=(",", ":"))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("var_type", [str, str | None, Any])
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ('name,note\nAnn,"50%25 #4"\n', 'name,note\nAnn,"50%25 #4"\n'),
+        ("", ""),
+        ("data:text/plain,a%20b", "a b"),
+    ],
+)
+def test_download_string_var_data_is_not_json(var_type: Any, data: str, expected: str):
+    """A Var holding a string downloads the string itself, like a plain ``str``."""
+    script = (
+        "const pyAnd = (a, b) => (a ? b() : a);\n"
+        f"const data = {json.dumps(data)};\n"
+        f"fetch({_download_var_data_url(var_type)!s})"
+        ".then((r) => r.text()).then((t) => process.stdout.write(t));\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout == expected
 
 
 def test_event_actions():
