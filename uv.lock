@@ -4536,6 +4536,7 @@ dev = [
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-playwright" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
 ]
 
@@ -4570,6 +4571,7 @@ dev = [
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-playwright" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
 ]
 

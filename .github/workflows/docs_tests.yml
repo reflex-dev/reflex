@@ -142,14 +142,17 @@ jobs:
           run-uv-sync: true
           pyi-stubs: false
           working-directory: ./docs/app
+          install-bun: true
       - name: Install chromium
         working-directory: ./docs/app
         run: uv run --no-sync playwright install --only-shell chromium
+      # Each worker runs its own copy of the app. A fourth one leaves the 4-core
+      # runner no faster: the apps and browsers already keep it busy.
       - name: Run docs demo tests
         working-directory: ./docs/app
         env:
           SELECT: ${{ matrix.select }}
-        run: uv run --no-sync pytest tests/demos -v -k "$SELECT" --reflex-run-mode=dev
+        run: uv run --no-sync pytest tests/demos -v -k "$SELECT" --reflex-run-mode=dev --numprocesses 3 --dist loadscope
 
   # The one status check the branch rules require from this workflow. Naming the
   # jobs above directly does not survive: check names follow the matrix and the
