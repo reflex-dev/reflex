@@ -32,6 +32,7 @@ from reflex_base.utils.imports import ImportDict
 from reflex_base.utils.types import (
     get_required_typed_dict_keys,
     get_typed_dict_field_types,
+    is_optional,
     value_inside_optional,
 )
 from reflex_base.vars import VarData
@@ -1107,6 +1108,15 @@ class Textarea(RawTextBaseHTML):
         enter_key_submit = props.get("enter_key_submit")
         auto_height = props.get("auto_height")
         custom_attrs = props.setdefault("custom_attrs", {})
+        value = props.get("value")
+
+        # React expects an empty string(instead of null) for controlled inputs.
+        if value is not None and is_optional(
+            (value_var := Var.create(value))._var_type
+        ):
+            props["value"] = ternary_operation(
+                value_var.is_not_none(), value_var, Var.create("")
+            )
 
         if enter_key_submit is not None:
             enter_key_submit = Var.create(enter_key_submit)
