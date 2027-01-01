@@ -671,6 +671,11 @@ marker. Given these building blocks
 
 ```python
 # my_app/help/blocks.py
+import dataclasses
+
+import reflex as rx
+
+
 def instruction(title: str, text: str) -> rx.Component: ...
 
 
