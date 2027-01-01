@@ -348,7 +348,9 @@ jobs:
       matrix:
         state_manager: ["redis", "memory"]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        split_index: [1, 2, 3]
+        # Five, because fewer leave a shard waiting on one worker for most of
+        # test_backend_path.py, the slowest file by far.
+        split_index: [1, 2, 3, 4, 5]
       fail-fast: false
     runs-on: ubuntu-22.04
     services:
@@ -381,7 +383,7 @@ jobs:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
         # Each module's app is built once, so a module stays on one xdist
         # worker (loadscope) and the workers share the runner's CPUs.
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 3 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 5 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
 
   bun-only-startup:
     needs: changes
