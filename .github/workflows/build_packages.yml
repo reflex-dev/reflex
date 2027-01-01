@@ -132,6 +132,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.14"]
+        shard: [0, 1]
     steps:
       # fetch-tags/fetch-depth are required: the package is installed editable via
       # uv-dynamic-versioning, which derives the version from git tags/history.
@@ -150,9 +151,16 @@ jobs:
         with:
           name: wheels
           path: wheelhouse
-      # Every checkable package, one per CPU at a time: the script reports them all.
+      # Every second checkable package, one per CPU at a time: the script reports
+      # them all. Given no packages it checks every one, so a listing that failed
+      # leaves nothing unchecked.
       - name: Check minimum declared dependency versions
-        run: uv run --no-sync python scripts/check_min_deps.py --python "${{ matrix.python-version }}" --wheelhouse wheelhouse --jobs "$(nproc)"
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          packages=$(uv run --no-sync python scripts/check_min_deps.py --list | jq -r --argjson shard "$SHARD" '.[range($shard; length; 2)]')
+          # shellcheck disable=SC2086
+          uv run --no-sync python scripts/check_min_deps.py --python "${{ matrix.python-version }}" --wheelhouse wheelhouse --jobs "$(nproc)" $packages
 
   # The one status check the branch rules require from this workflow. Naming the
   # jobs above directly does not survive: check names follow the matrix and the
