@@ -48,6 +48,7 @@ from .config import (
     set_active_i18n_config,
     source_locale,
 )
+from .extraction import ExtractKeyword
 from .machine_translation import MachineTranslationProvider
 from .registry import collected_messages, format_message_list, untranslated_messages
 from .routing import (
@@ -419,6 +420,9 @@ class I18nPlugin(Plugin):
     content_locale: str | None = None
     # Drafts missing translations for ``reflex i18n translate``.
     machine_translation: MachineTranslationProvider | None = None
+    # The app's functions and classes whose literal string arguments
+    # ``reflex i18n extract`` collects as messages, besides gettext's and rx.t's.
+    extract_keywords: Sequence[ExtractKeyword] = ()
     # The validated configuration built from the fields above.
     _i18n_config: I18nConfig = dataclasses.field(init=False, repr=False, compare=False)
     # The app's absolute catalog directory, resolved when the config was activated.
@@ -453,8 +457,10 @@ class I18nPlugin(Plugin):
         """Activate the i18n config and register framework state.
 
         Raises:
-            TypeError: If ``routing`` is not a PathPrefixRouting.
-            ValueError: If ``catalog_locations`` is not a known choice.
+            TypeError: If ``routing`` is not a PathPrefixRouting, or an extract
+                keyword no ExtractKeyword.
+            ValueError: If ``catalog_locations`` is not a known choice, or two
+                extract keywords name the same function.
         """
         if self.catalog_locations not in get_args(CatalogLocations):
             msg = (
@@ -462,6 +468,18 @@ class I18nPlugin(Plugin):
                 f"{get_args(CatalogLocations)!r}; got {self.catalog_locations!r}."
             )
             raise ValueError(msg)
+        names: set[str] = set()
+        for keyword in self.extract_keywords:
+            if not isinstance(keyword, ExtractKeyword):
+                msg = (
+                    "I18nPlugin.extract_keywords must hold ExtractKeyword "
+                    f"instances; got {keyword!r}."
+                )
+                raise TypeError(msg)
+            if keyword.name in names:
+                msg = f"I18nPlugin.extract_keywords names {keyword.name!r} twice."
+                raise ValueError(msg)
+            names.add(keyword.name)
         if self.routing is not None and not isinstance(self.routing, PathPrefixRouting):
             # The shipped client runtime (hreflang, language switcher, locale
             # detection) only understands path-prefix URLs.

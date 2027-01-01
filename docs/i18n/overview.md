@@ -662,6 +662,74 @@ A translation tool writing the same catalogs should use the same wrapping
 extracted, so a new message never conflicts with the revision date a
 translation tool stamps into the header.
 
+### Your own functions as extraction keywords
+
+An app whose own functions or classes take the text they show, and translate
+it themselves, can name them as extraction keywords: `extract` then collects
+the text of their calls as it does the text of `N_`, so the calls need no
+marker. Given these building blocks
+
+```python
+# my_app/help/blocks.py
+def instruction(title: str, text: str) -> rx.Component: ...
+
+
+def check_list(*texts: str) -> rx.Component: ...
+
+
+@dataclasses.dataclass
+class Note:
+    kind: str
+    text: str
+    title: str = ""
+
+
+def menu_item(context: str, label: str) -> rx.Component: ...
+```
+
+the plugin names each by its full dotted name, the module defining it and its
+name there, and the arguments holding a message:
+
+```python
+from reflex_i18n import ExtractKeyword
+
+I18nPlugin(
+    locales=["en", "de"],
+    extract_keywords=[
+        ExtractKeyword(
+            "my_app.help.blocks.instruction", messages=[(0, "title"), (1, "text")]
+        ),
+        ExtractKeyword("my_app.help.blocks.check_list", messages_from=0),
+        ExtractKeyword("my_app.help.blocks.Note", messages=["text", "title"]),
+        ExtractKeyword("my_app.help.blocks.menu_item", messages=[1], context=0),
+    ],
+)
+```
+
+and in a module importing `from my_app.help import blocks as b`,
+`b.instruction("Open the menu", "Press the menu key.")`,
+`b.check_list("Power on", "Wait for the beep")` and
+`b.Note(kind="tip", text="Keep the receipt.")` put their texts into the
+catalogs, `b.menu_item("file menu", "Open")` its label in the context
+`file menu`.
+
+- An argument is named by its position (from 0), its keyword, or both as
+  `(position, keyword)` for a parameter a call may pass either way.
+  `messages_from=n` makes every positional argument from position `n` on a
+  message, for a `*texts` parameter. `context=` names the argument holding the
+  messages' context, `plural=` the one holding the plural of a single message
+  (`messages=[0], plural=1` for a function called like `ngettext`).
+- A call matches however its module imports the function: `from my_app.help
+  import blocks as b`, `from my_app.help.blocks import instruction as step`, a
+  relative import, or a package of the app re-exporting it. A function of the
+  same name from anywhere else is left alone.
+- Only string literals are collected, implicitly concatenated ones too. A
+  variable, an f-string, an empty string or any other expression is left out,
+  and a call whose context or plural is no literal is left out entirely. Text
+  inside a tuple or list argument is not found either: mark it with `N_`.
+- The keywords also apply to the catalogs of a package managed with
+  `--package`, when the command runs where the plugin is configured.
+
 ### Machine translation drafts
 
 `reflex i18n translate` fills each catalog's missing translations with drafts
@@ -729,9 +797,9 @@ reflex i18n extract --package my_lib   # update the catalogs after changing text
 reflex i18n check --package my_lib     # fail on untranslated messages (CI)
 ```
 
-Extraction finds `gettext`-family calls, `N_` markers and `rx.t` calls with
-literal text. Text computed at runtime is invisible to it, so mark it with `N_`
-where it is defined.
+Extraction finds `gettext`-family calls, `N_` markers, `rx.t` calls and the
+calls of an app's extraction keywords with literal text. Text computed at
+runtime is invisible to it, so mark it with `N_` where it is defined.
 
 An app uses a package's translations by listing the package:
 

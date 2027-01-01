@@ -16,7 +16,7 @@ import re
 import sys
 from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Literal
+from typing import IO, TYPE_CHECKING, Any, Literal
 
 import click
 from reflex_base.config import get_config
@@ -25,6 +25,13 @@ from reflex_base.utils import log
 
 from .catalog import is_left_untranslated, is_translated, new_catalog, read_po_file
 from .config import PACKAGE_CATALOG_DIR, find_package_dir, validate_locale
+from .extraction import (
+    CONTEXT_KEYWORD,
+    MESSAGE_KEYWORD,
+    ExtractKeyword,
+    KeywordResult,
+    KeywordScan,
+)
 from .machine_translation import (
     MachineTranslationError,
     MachineTranslationProvider,
@@ -35,13 +42,9 @@ from .registry import MessageKey, capped_lines, collected_messages
 
 if TYPE_CHECKING:
     from babel.messages.catalog import Catalog, Message
-    from babel.messages.extract import _ExtractionResult, _PyOptions
+    from babel.messages.extract import _ExtractionResult
 
 logger = logging.getLogger(__name__)
-
-# An rx.t call as Babel extraction methods report one: line, keyword, messages,
-# comments.
-_TCall = tuple[int, str, tuple[str, ...], list[str]]
 
 # Call names extracted for server-side (dynamic) translation, and the markers
 # for text translated later. Matched syntactically by Babel, so the
@@ -56,24 +59,16 @@ _GETTEXT_KEYWORDS = {
     "pgettext_noop": ((1, "c"), 2),
 }
 
-# Babel keyword specs for the literal rx.t calls _extract_python reports, under
-# names no real call has. The context variant passes the context first, as
-# pgettext does.
-_T_KEYWORD = "rx.t"
-_T_CONTEXT_KEYWORD = "rx.t(context)"
+# Babel keyword specs for the rx.t and extraction keyword messages
+# _extract_python reports: a message, or a message and its plural.
 _KEYWORDS = {
     **_GETTEXT_KEYWORDS,
-    _T_KEYWORD: {1: (1,), 2: (1, 2)},
-    _T_CONTEXT_KEYWORD: {2: ((1, "c"), 2), 3: ((1, "c"), 2, 3)},
+    MESSAGE_KEYWORD: {1: (1,), 2: (1, 2)},
+    CONTEXT_KEYWORD: {2: ((1, "c"), 2), 3: ((1, "c"), 2, 3)},
 }
 
-# The attribute paths rx.t is reachable under from each module that exposes it.
-_T_PATHS = {
-    "reflex": ("t", "i18n.t"),
-    "reflex.i18n": ("t",),
-    "reflex_i18n": ("t", "vars.t"),
-    "reflex_i18n.vars": ("t",),
-}
+# The Babel option handing _extract_python the scan of the directory.
+_SCAN_OPTION = "reflex_i18n_scan"
 
 _POT_FILENAME = "messages.pot"
 
@@ -139,10 +134,12 @@ def _extract_template() -> Catalog:
     from reflex.utils import prerequisites
 
     prerequisites.get_compiled_app(dry_run=True, use_rich=False)
+    plugin = _resolve_plugin()
     return extract_catalog(
         _app_source_dir(),
         collected_messages(),
-        [_package_dir(package) for package in _resolve_plugin().catalog_packages],
+        [_package_dir(package) for package in plugin.catalog_packages],
+        plugin.extract_keywords,
     )
 
 
@@ -164,120 +161,19 @@ def _package_dir(package: str) -> Path:
         raise click.ClickException(str(exc)) from exc
 
 
-def _dotted_name(node: ast.expr) -> str | None:
-    """The dotted name a call target spells, e.g. ``rx.i18n.t``.
-
-    Args:
-        node: The call's ``func`` expression.
-
-    Returns:
-        The dotted name, or None if it is not a plain (attribute) name.
-    """
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name):
-        return None
-    parts.append(node.id)
-    return ".".join(reversed(parts))
-
-
-def _t_call_names(tree: ast.Module) -> set[str]:
-    """The dotted names rx.t is reachable under in a module, from its imports.
-
-    Args:
-        tree: The parsed module.
-
-    Returns:
-        The names a call to rx.t is spelled as, e.g. ``{"rx.t", "rx.i18n.t"}``.
-    """
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                # `import a.b as x` binds the submodule; `import a.b` binds `a`.
-                module = alias.name if alias.asname else alias.name.split(".")[0]
-                bound = alias.asname or module
-                names.update(f"{bound}.{path}" for path in _T_PATHS.get(module, ()))
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            for alias in node.names:
-                bound = alias.asname or alias.name
-                if alias.name == "t" and node.module in _T_PATHS:
-                    names.add(bound)
-                else:
-                    paths = _T_PATHS.get(f"{node.module}.{alias.name}", ())
-                    names.update(f"{bound}.{path}" for path in paths)
-    return names
-
-
-def _string_literal(node: ast.expr) -> str | None:
-    """The value of a string literal.
-
-    Args:
-        node: The expression.
-
-    Returns:
-        The string, or None if the expression is not a string literal.
-    """
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    return None
-
-
-def _t_calls(tree: ast.Module) -> Iterator[_TCall]:
-    """Find the rx.t calls whose message, plural and context are literals.
-
-    Args:
-        tree: The parsed module.
-
-    Yields:
-        Babel extraction results, in source order.
-    """
-    names = _t_call_names(tree)
-    if not names:
-        return
-    calls = sorted(
-        (
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and _dotted_name(node.func) in names
-        ),
-        key=lambda call: (call.lineno, call.col_offset),
-    )
-    for call in calls:
-        message = _string_literal(call.args[0]) if call.args else None
-        if message is None:
-            continue
-        options = {
-            keyword.arg: _string_literal(keyword.value)
-            for keyword in call.keywords
-            if keyword.arg in ("plural", "context")
-        }
-        if None in options.values():
-            # A computed plural or context cannot be extracted reliably.
-            continue
-        plural = options.get("plural")
-        forms = (message,) if plural is None else (message, plural)
-        if context := options.get("context"):
-            yield call.lineno, _T_CONTEXT_KEYWORD, (context, *forms), []
-        else:
-            yield call.lineno, _T_KEYWORD, forms, []
-
-
 def _extract_python(
     fileobj: IO[bytes],
     keywords: Collection[str],
     comment_tags: Collection[str],
-    options: _PyOptions,
-) -> Iterator[_ExtractionResult | _TCall]:
-    """Babel extraction method: gettext-family calls plus literal rx.t calls.
+    options: dict[str, Any],
+) -> Iterator[_ExtractionResult | KeywordResult]:
+    """Babel extraction method: gettext-family calls, then rx.t and keyword calls.
 
     Args:
         fileobj: The source file.
         keywords: The gettext-family call names to extract.
         comment_tags: Comment tags to collect as translator comments.
-        options: Babel extraction options.
+        options: Babel extraction options, with the scan of the directory.
 
     Yields:
         Babel extraction results.
@@ -285,25 +181,33 @@ def _extract_python(
     from babel.messages.extract import extract_python
 
     # Babel hands a method the keyword names only; the specs apply afterwards.
-    yield from extract_python(fileobj, dict.fromkeys(keywords), comment_tags, options)
+    yield from extract_python(fileobj, dict.fromkeys(keywords), comment_tags, {})
     fileobj.seek(0)
     try:
         tree = ast.parse(fileobj.read())
     except (SyntaxError, ValueError):
         # Babel tokenizes what it can; a module Python cannot parse has no
-        # rx.t calls to add.
+        # rx.t or keyword calls to add.
         return
-    yield from _t_calls(tree)
+    scan: KeywordScan = options[_SCAN_OPTION]
+    # Babel opens each file by its path.
+    yield from scan.calls(Path(fileobj.name), tree)
 
 
-def scan_sources(source_dir: Path, exclude: Collection[Path] = ()) -> Catalog:
-    """Extract the messages marked in a source tree: gettext, N_ and rx.t calls.
+def scan_sources(
+    source_dir: Path,
+    exclude: Collection[Path] = (),
+    keywords: Sequence[ExtractKeyword] = (),
+) -> Catalog:
+    """Extract a source tree's messages: gettext, N_, rx.t and keyword calls.
 
     Args:
         source_dir: The directory to scan. Source locations are recorded
             relative to the working directory, the project root.
         exclude: Directories below it to leave out, e.g. nested packages with
             catalogs of their own.
+        keywords: The app's extraction keywords, whose calls' literal
+            arguments are messages too.
 
     Returns:
         A catalog holding every message found (untranslated template).
@@ -336,6 +240,7 @@ def scan_sources(source_dir: Path, exclude: Collection[Path] = ()) -> Catalog:
     for filename, lineno, message, _comments, context in extract_from_dir(
         source_dir,
         method_map=[("**.py", f"{__name__}:{_extract_python.__name__}")],
+        options_map={"**.py": {_SCAN_OPTION: KeywordScan(source_dir, keywords)}},
         keywords=_KEYWORDS,
         directory_filter=directory_filter,
     ):
@@ -351,6 +256,7 @@ def extract_catalog(
     app_dir: Path,
     used_messages: tuple[MessageKey, ...],
     package_dirs: Sequence[Path] = (),
+    keywords: Sequence[ExtractKeyword] = (),
 ) -> Catalog:
     """Build the app's message template from its sources and its rx.t registry.
 
@@ -365,6 +271,8 @@ def extract_catalog(
             including computed ones the source scan cannot see.
         package_dirs: Catalog packages' directories; the messages they mark
             are translated by the packages' own catalogs, not the app's.
+        keywords: The app's extraction keywords, whose calls' literal
+            arguments are messages too.
 
     Returns:
         A catalog holding every message the app translates (untranslated
@@ -384,7 +292,7 @@ def extract_catalog(
         nested = [
             other for other in roots if other != root and other.is_relative_to(root)
         ]
-        return scan_sources(root, exclude=nested)
+        return scan_sources(root, exclude=nested, keywords=keywords)
 
     catalog = scan(roots[0])
     package_messages = {
@@ -652,9 +560,13 @@ def _managed_catalogs(
     Returns:
         The message template, then what :func:`_catalog_set` returns.
     """
-    template = (
-        _extract_template() if package is None else scan_sources(_package_dir(package))
-    )
+    if package is None:
+        template = _extract_template()
+    else:
+        # Without a plugin, e.g. in the package's own repository, there are
+        # no extraction keywords.
+        plugin = get_plugin(I18nPlugin) or I18nPlugin
+        template = scan_sources(_package_dir(package), keywords=plugin.extract_keywords)
     return template, *_catalog_set(package)
 
 
