@@ -330,7 +330,35 @@ describe("python string operations", () => {
       a: 1,
       b: 2,
     });
-    expect(() => spreadArraysOrObjects(1, 2)).toThrow();
+    expect(() => spreadArraysOrObjects(1, 2)).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects([1, 2], { a: 1 })).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects({ a: 1 }, [1, 2])).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects(null, { a: 1 })).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects({ a: 1 }, null)).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects(null, null)).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(spreadArraysOrObjects([], [])).toEqual([]);
+    expect(spreadArraysOrObjects({}, {})).toEqual({});
+    expect(() => spreadArraysOrObjects(undefined, { a: 1 })).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects({ a: 1 }, undefined)).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
+    expect(() => spreadArraysOrObjects([], {})).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
   });
 });
 
