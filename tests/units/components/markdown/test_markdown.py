@@ -1,15 +1,23 @@
+import copy
+import functools
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+
 import pytest
 from reflex_base.components.component import Component
 from reflex_base.components.memo import memo
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.utils import memo_paths
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import Var, VarData
 from reflex_components_code.code import CodeBlock
 from reflex_components_code.shiki_code_block import ShikiHighLevelCodeBlock
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.markdown_component_map import MarkdownComponentMap
-from reflex_components_markdown.markdown import Markdown
+from reflex_components_markdown.markdown import Markdown, get_base_component_map
 from reflex_components_radix.themes.layout.box import Box
 from reflex_components_radix.themes.typography.heading import Heading
 
@@ -334,3 +342,291 @@ def test_markdown_invalid_child():
     assert str(err.value) == (
         "Markdown component must have exactly one child containing the markdown source."
     )
+
+
+def _colored_heading(value: Var[str], color: str) -> Component:
+    return rx.heading(value, color=color)
+
+
+def _heading_closure(color: str) -> Callable:
+    def heading(value: Var[str]) -> Component:
+        return _colored_heading(value, color)
+
+    return heading
+
+
+def _heading_lambda(color: str) -> Callable:
+    return lambda value: _colored_heading(value, color)
+
+
+def _heading_partial(color: str) -> Callable:
+    return functools.partial(_colored_heading, color=color)
+
+
+def _heading_from_module(color: str) -> Callable:
+    heading = _heading_closure(color)
+    heading.__module__ = f"{color}_headings"
+    return heading
+
+
+def _heading_with_hook(color: str) -> Callable:
+    def heading(value: Var[str]) -> Component:
+        hook = VarData(hooks={f"const headingColor = {color!r};": None})
+        return rx.heading(value, color=Var("headingColor", _var_data=hook))
+
+    return heading
+
+
+def _pre_closure(language_color: str) -> Callable:
+    def pre(value: Var[str], language: Var[str] | None = None) -> Component:
+        if language is None:
+            return rx.el.pre(value)
+        return rx.el.pre(language, value, color=language_color)
+
+    return pre
+
+
+class _HeadingFactory:
+    """A callable object that also offers its heading as a method."""
+
+    def __init__(self, color: str):
+        self.color = color
+
+    def __call__(self, value: Var[str]) -> Component:
+        return _colored_heading(value, self.color)
+
+    def heading(self, value: Var[str]) -> Component:
+        return _colored_heading(value, self.color)
+
+
+def _heading_method(color: str) -> Callable:
+    return _HeadingFactory(color).heading
+
+
+class _PlainPre(rx.el.Pre, MarkdownComponentMap):
+    """A pre element that customizes nothing."""
+
+
+class _CustomArgsPre(_PlainPre):
+    """The same element, generated with other function arguments."""
+
+    @classmethod
+    def get_fn_args(cls) -> tuple[str, ...]:
+        return ("node", "children", "id", "...props")
+
+
+class _CustomCodePre(_PlainPre):
+    """The same element, generated with extra code in the ``pre`` function."""
+
+    @classmethod
+    def get_component_map_custom_code(cls) -> Var:
+        return Var("_language = _language.toUpperCase()")
+
+
+def _plain_pre(value: Var[str], language: Var[str] | None = None) -> Component:
+    return _PlainPre.create(value)
+
+
+def _custom_args_pre(value: Var[str]) -> Component:
+    return _CustomArgsPre.create(value)
+
+
+def _custom_code_pre(value: Var[str], language: Var[str] | None = None) -> Component:
+    return _CustomCodePre.create(value)
+
+
+def _hook_without_language_pre(
+    value: Var[str], language: Var[str] | None = None
+) -> Component:
+    if language is not None:
+        return _PlainPre.create(value)
+    hook = VarData(hooks={"const preColor = 'red';": None})
+    return _PlainPre.create(value, color=Var("preColor", _var_data=hook))
+
+
+def _component_map_names(*component_maps: dict[str, Callable]) -> list[str]:
+    """Compile one page with a markdown per map and list the functions it declares.
+
+    Args:
+        *component_maps: The component map of each markdown on the page.
+
+    Returns:
+        The name of every component map function declared in the output.
+    """
+    root = Fragment.create(*[
+        rx.markdown("# header", component_map=component_map)
+        for component_map in component_maps
+    ])
+    return re.findall(r"function (ComponentMap_\w+)", _compile_page_output(root))
+
+
+_HEADING_FACTORIES = [
+    pytest.param("h1", _heading_closure, id="closure"),
+    pytest.param("h1", _heading_lambda, id="lambda"),
+    pytest.param("h1", _heading_partial, id="partial"),
+    pytest.param("h1", _HeadingFactory, id="callable-object"),
+    pytest.param("h1", _heading_method, id="bound-method"),
+    pytest.param("h1", _heading_from_module, id="same-name-other-module"),
+    pytest.param("h1", _heading_with_hook, id="hook"),
+    pytest.param("pre", _pre_closure, id="code-block-language"),
+]
+
+
+@pytest.mark.parametrize(("tag", "factory"), _HEADING_FACTORIES)
+def test_markdown_component_map_different_output(tag: str, factory: Callable):
+    """Maps that generate different code never declare the same function twice.
+
+    Args:
+        tag: The markdown tag to map.
+        factory: Makes a component function for a color.
+    """
+    names = _component_map_names({tag: factory("red")}, {tag: factory("blue")})
+    assert len(names) == 2
+    assert len(set(names)) == 2
+
+
+@pytest.mark.parametrize(("tag", "factory"), _HEADING_FACTORIES)
+def test_markdown_component_map_same_output(tag: str, factory: Callable):
+    """Maps that generate the same code share one function.
+
+    Args:
+        tag: The markdown tag to map.
+        factory: Makes a component function for a color.
+    """
+    names = _component_map_names({tag: factory("red")}, {tag: factory("red")})
+    assert len(names) == 1
+
+
+@pytest.mark.parametrize(
+    ("tag", "component"),
+    [
+        pytest.param("h1", _custom_args_pre, id="function-arguments"),
+        pytest.param("pre", _custom_code_pre, id="custom-code"),
+        pytest.param("pre", _hook_without_language_pre, id="hook-without-language"),
+    ],
+)
+def test_markdown_component_map_same_element(tag: str, component: Callable):
+    """Functions that only differ around the element they render are told apart.
+
+    Args:
+        tag: The markdown tag to map.
+        component: Renders the same element as ``_plain_pre`` for that tag.
+    """
+    names = _component_map_names({tag: _plain_pre}, {tag: component})
+    assert len(names) == 2
+    assert len(set(names)) == 2
+
+
+def test_markdown_component_map_not_called_on_create():
+    """A custom function may use names defined after the markdown is created."""
+    calls = []
+
+    def heading(value: Var[str]) -> Component:
+        calls.append(value)
+        return rx.heading(value)
+
+    rx.markdown("# header", component_map={"h1": heading})
+    assert calls == []
+
+
+def test_markdown_component_map_code_generated_once():
+    """The code generated to name the function is reused when it is written out."""
+    calls = []
+
+    def heading(value: Var[str]) -> Component:
+        calls.append(value)
+        return rx.heading(value)
+
+    markdown = Markdown.create("# header", component_map={"h1": heading})
+    markdown.render()
+    calls.clear()
+    markdown._get_custom_code()
+    assert calls == []
+
+
+@pytest.mark.parametrize("copy_markdown", [copy.copy, copy.deepcopy])
+def test_markdown_component_map_replaced_on_copy(copy_markdown: Callable):
+    """A copy writes out its own component map, not the one already rendered.
+
+    Args:
+        copy_markdown: Makes the copy.
+    """
+    red, blue = (
+        Markdown.create("# header", component_map={"h1": _heading_closure(color)})
+        for color in ("red", "blue")
+    )
+    red.render()
+    copied = copy_markdown(red).set(component_map=vars(blue)["component_map"])
+    assert copied._get_custom_code() == blue._get_custom_code()
+
+
+def test_markdown_equal_after_render():
+    """Rendering a markdown doesn't change what it is equal to."""
+    component_map = {"h1": _heading_closure("red")}
+    markdown = Markdown.create("# header", component_map=component_map)
+    markdown.render()
+    assert markdown == Markdown.create("# header", component_map=component_map)
+
+
+def test_markdown_component_map_default_replaced(monkeypatch: pytest.MonkeyPatch):
+    """Functions put in the default map are told apart like custom ones.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    markdowns = []
+    for color in ("red", "blue"):
+        monkeypatch.setitem(get_base_component_map(), "h1", _heading_lambda(color))
+        markdowns.append(rx.markdown("# header"))
+    output = _compile_page_output(Fragment.create(*markdowns))
+    names = re.findall(r"function (ComponentMap_\w+)", output)
+    assert len(names) == 2
+    assert len(set(names)) == 2
+
+
+def test_markdown_component_map_inherited_create():
+    """Components passed directly are told apart though they share one ``create``."""
+    names = _component_map_names({"h1": rx.el.h1}, {"h1": rx.el.h2})
+    assert len(names) == 2
+    assert len(set(names)) == 2
+
+
+def test_markdown_component_map_default_is_not_rendered(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Default maps share one function, and naming it renders no component.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    assert len(_component_map_names({}, {})) == 1
+
+    rendered = []
+    monkeypatch.setattr(Component, "render", rendered.append)
+    Markdown.create("# header")._get_component_map_name()  # pyright: ignore [reportAttributeAccessIssue]
+    assert rendered == []
+
+
+def test_markdown_component_map_name_is_stable_across_processes():
+    """The function name depends only on the component map, not on the process."""
+    script = """
+import reflex as rx
+def heading_closure(color):
+    def heading(value):
+        return rx.heading(value, color=color, class_name="title", id="top")
+    return heading
+for component_map in ({}, {"h1": heading_closure("red")}):
+    print(rx.markdown("# header", component_map=component_map).children[0]._get_component_map_name())
+"""
+    outputs = [
+        subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        for seed in ("0", "1")
+    ]
+    assert len(set(outputs[0])) == 2
+    assert outputs[0] == outputs[1]
