@@ -37,6 +37,15 @@ test("set operations on present sets", () => {
   expect(pySetIsDisjoint(a, b)).toBe(false);
 });
 
+test("objects compare whatever order their keys arrive in", () => {
+  const a = { x: 1, y: { p: 1, q: 2 } };
+  const b = { y: { q: 2, p: 1 }, x: 1 };
+  expect(pySetKey(b)).toBe(pySetKey(a));
+  expect(pySetHas([a], b)).toBe(true);
+  expect(pySetUnion([a], [b])).toEqual([a]);
+  expect(pySetDifference([a], [b])).toEqual([]);
+});
+
 test("set elements compare by value", () => {
   expect(pySetHas([[1, 2]], [1, 2])).toBe(true);
   expect(pySetHas([[1, 2]], "o[1,2]")).toBe(false);
