@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
@@ -1628,6 +1628,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/36/e2/0f5d8ed08766bc6dcd3eebf5a6623d83cbca33a6e4c90aef57156ce745ad/griffelib-2.4.1.tar.gz", hash = "sha256:40c028dd2e623f464423f0e11e3c553158f1cf4f1368239a370534d73e1407ff", size = 245153, upload-time = "2026-10-22T11:20:03.705Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/de/02/1156d5f5307f573b901b14373848b84e69ca6cab09169b8cc97d16a181f9/griffelib-2.4.1-py3-none-any.whl", hash = "sha256:76bc562f936ad1ce198d2cf6d0731bd5c92a7d934b69ef828ef22ee0ffdb62ce", size = 172983, upload-time = "2026-10-22T11:19:59.843Z" },
+]
+
+[[package]]
+name = "gunicorn"
+version = "27.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/fc/7fd4bbebc1d17394a5c98f0ef565da3341dbb664748d1bebedefead356ee/gunicorn-27.0.1.tar.gz", hash = "sha256:b1514965361c8b7e8107a80aa2a92636878df1ccfac6dd204a676426e04d9e3e", size = 876901, upload-time = "2026-11-12T22:41:11.334Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f7/46/19ce73424bc4bcac3f0c104950fa776abdfa4515f25104916a62b63b672a/gunicorn-27.0.1-py3-none-any.whl", hash = "sha256:378b26b9a38adcf4592f28828233c1716acc55e833ea06bf48719782efaa0d10", size = 263696, upload-time = "2026-11-12T22:41:09.798Z" },
 ]
 
 [[package]]
@@ -4022,9 +4031,7 @@ dependencies = [
     { name = "httpx2" },
     { name = "packaging" },
     { name = "psutil", marker = "sys_platform == 'win32'" },
-    { name = "python-engineio" },
     { name = "python-multipart" },
-    { name = "python-socketio" },
     { name = "redis" },
     { name = "reflex-base" },
     { name = "reflex-components-code" },
@@ -4056,10 +4063,18 @@ db = [
 pydantic = [
     { name = "reflex-base", extra = ["pydantic"] },
 ]
+socketio = [
+    { name = "python-engineio" },
+    { name = "python-socketio" },
+]
 testing = [
     { name = "psutil" },
     { name = "selenium" },
+]
+uvicorn = [
+    { name = "gunicorn" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -4102,6 +4117,7 @@ dev = [
     { name = "pytest-split" },
     { name = "pytest-xdist" },
     { name = "python-dotenv" },
+    { name = "python-socketio" },
     { name = "pyyaml" },
     { name = "reflex-bench" },
     { name = "reflex-build-sdk", extra = ["aiohttp", "httpx", "httpx2", "triggers"] },
@@ -4127,16 +4143,17 @@ requires-dist = [
     { name = "aiosqlite", marker = "extra == 'db'", specifier = ">=0.20.0" },
     { name = "alembic", marker = "extra == 'db'", specifier = ">=1.15.2,<2.0" },
     { name = "click", specifier = ">=8.2" },
-    { name = "granian", extras = ["reload"], specifier = ">=2.7.4" },
+    { name = "granian", extras = ["reload"], specifier = ">=2.8.9" },
     { name = "greenlet", marker = "extra == 'db'", specifier = ">=3.3" },
+    { name = "gunicorn", marker = "extra == 'uvicorn'", specifier = ">=23.0" },
     { name = "httpx2", specifier = ">=2.15.1,<3.0" },
     { name = "packaging", specifier = ">=24.2,<27" },
     { name = "psutil", marker = "sys_platform == 'win32'", specifier = ">=7.0.0,<8.0" },
     { name = "psutil", marker = "extra == 'testing'", specifier = ">=7.0.0,<8.0" },
     { name = "pydantic", marker = "extra == 'db'", specifier = ">=2.12.0,<3.0" },
-    { name = "python-engineio", specifier = ">=4.13.2,<5.0" },
+    { name = "python-engineio", marker = "extra == 'socketio'", specifier = ">=4.13.2,<5.0" },
     { name = "python-multipart", specifier = ">=0.0.32,<1.0" },
-    { name = "python-socketio", specifier = ">=5.16.2,<6.0" },
+    { name = "python-socketio", marker = "extra == 'socketio'", specifier = ">=5.16.2,<6.0" },
     { name = "redis", specifier = ">=6.4,<9.0" },
     { name = "reflex-base", editable = "packages/reflex-base" },
     { name = "reflex-base", extras = ["pydantic"], marker = "extra == 'pydantic'", editable = "packages/reflex-base" },
@@ -4158,9 +4175,10 @@ requires-dist = [
     { name = "sqlmodel", marker = "extra == 'db'", specifier = ">=0.0.24" },
     { name = "starlette", specifier = ">=1.3.1" },
     { name = "typing-extensions", specifier = ">=4.13.0" },
-    { name = "uvicorn", marker = "extra == 'testing'", specifier = ">=0.34.0,<1.0" },
+    { name = "uvicorn", marker = "extra == 'uvicorn'", specifier = ">=0.20.0" },
+    { name = "websockets", marker = "extra == 'uvicorn'", specifier = ">=13.0" },
 ]
-provides-extras = ["db", "pydantic", "testing"]
+provides-extras = ["db", "pydantic", "socketio", "testing", "uvicorn"]
 
 [package.metadata.requires-dev]
 bench = [
@@ -4201,6 +4219,7 @@ dev = [
     { name = "pytest-split" },
     { name = "pytest-xdist" },
     { name = "python-dotenv" },
+    { name = "python-socketio" },
     { name = "pyyaml" },
     { name = "reflex-bench", editable = "packages/reflex-bench" },
     { name = "reflex-build-sdk", extras = ["aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
@@ -4514,7 +4533,7 @@ dependencies = [
     { name = "pandas" },
     { name = "plotly" },
     { name = "python-frontmatter" },
-    { name = "reflex", extra = ["db"] },
+    { name = "reflex", extra = ["db", "socketio"] },
     { name = "reflex-components-internal" },
     { name = "reflex-docgen" },
     { name = "reflex-enterprise" },
@@ -4548,7 +4567,7 @@ requires-dist = [
     { name = "pandas" },
     { name = "plotly" },
     { name = "python-frontmatter" },
-    { name = "reflex", extras = ["db"], editable = "." },
+    { name = "reflex", extras = ["db", "socketio"], editable = "." },
     { name = "reflex-components-internal", editable = "packages/reflex-components-internal" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-enterprise", specifier = ">=0.10.0" },

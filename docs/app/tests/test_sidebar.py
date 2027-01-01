@@ -72,6 +72,7 @@ def test_upgrade_guide_leads_the_changelog_section():
     upgrading = changelog_items[0]
     assert upgrading.names == "Upgrading"
     assert [(child.names, child.link) for child in upgrading.children] == [
+        ("Upgrading to 0.13", "/changelog/upgrading/upgrading-to-0-13/"),
         ("Upgrading to 0.12", "/changelog/upgrading/upgrading-to-0-12/"),
         ("Upgrading to 0.11", "/changelog/upgrading/upgrading-to-0-11/"),
         ("Upgrading to 0.10", "/changelog/upgrading/upgrading-to-0-10/"),
@@ -210,6 +211,7 @@ def test_api_reference_groups_related_symbols():
         "CLI",
         "Browser Storage",
         "Browser Javascript",
+        "Channels",
         "Plugins",
         "Utils",
         "Telemetry",

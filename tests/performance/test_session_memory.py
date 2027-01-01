@@ -30,7 +30,7 @@ def _handler_payload(suffix: str) -> dict[str, Any]:
         suffix: Handler method name.
 
     Returns:
-        Socket.IO event payload targeting the handler.
+        Event payload targeting the handler.
     """
     handler_name = next(
         name
@@ -54,7 +54,7 @@ def _held_sessions(
     """Hold primed sessions from a subprocess so client memory stays external.
 
     Args:
-        url: Backend Socket.IO URL.
+        url: Backend URL.
         token_prefix: Unique token prefix for this batch.
         count: Number of sessions to hold.
         payload: Priming event payload sent once per session.

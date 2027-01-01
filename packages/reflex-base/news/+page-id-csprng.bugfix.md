@@ -1,0 +1,1 @@
+The page id a tab connects with, and the ids `generateUUID` makes for components, now come from `crypto.getRandomValues` instead of `Math.random`, so they cannot be predicted, also on an app served over plain http.
