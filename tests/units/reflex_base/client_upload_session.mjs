@@ -66,12 +66,14 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
   });
   await module.evaluate();
   let finish;
-  const readiness = new Promise((resolve) => {
+  let refuse;
+  const readiness = new Promise((resolve, reject) => {
     finish = resolve;
+    refuse = reject;
   });
   const refs = {};
   const socket = { connected: true, _callbacks: { $event: [] } };
-  const start = (devMode = false) =>
+  const start = ({ devMode = false, on_upload_error } = {}) =>
     module.namespace.uploadFiles(
       "handler",
       [],
@@ -85,8 +87,24 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
       () => "token",
       () => readiness,
       devMode,
+      on_upload_error,
     );
-  return { start, finish, refs, requests, socket };
+  /** Finish the cookie exchange and wait for the request that follows it. */
+  const sent = async () => {
+    finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    return requests.at(-1);
+  };
+  return { start, finish, refuse, sent, refs, requests, socket };
+}
+
+/** Record the errors an upload reports, as objects of this realm. */
+function recordErrors() {
+  const errors = [];
+  return {
+    errors,
+    on_upload_error: (error) => errors.push({ ...error }),
+  };
 }
 
 test("queued uploads are cancellable before the cookie exchange finishes", async () => {
@@ -102,39 +120,45 @@ test("queued uploads are cancellable before the cookie exchange finishes", async
 
 test("teardown prevents a queued upload from starting later", async () => {
   const upload = await pendingUpload();
-  const pending = upload.start();
+  const { errors, on_upload_error } = recordErrors();
+  const pending = upload.start({ on_upload_error });
   assert.equal(upload.requests.length, 0);
   upload.socket.connected = false;
   upload.finish();
   assert.equal(await pending, false);
   assert.equal(upload.requests.length, 0);
   assert.equal(upload.refs.__upload_controllers_test, undefined);
+  assert.deepEqual(errors, [{ reason: "network", status: null }]);
 });
 
 test("duplicate queued uploads reserve their controller before readiness", async () => {
   const upload = await pendingUpload();
-  const pending = upload.start();
-  assert.equal(await upload.start(), false);
+  const first = recordErrors();
+  const duplicate = recordErrors();
+  const pending = upload.start(first);
+  assert.equal(await upload.start(duplicate), false);
   assert.equal(upload.requests.length, 0);
+  assert.deepEqual(duplicate.errors, [{ reason: "busy", status: null }]);
   upload.refs.__upload_controllers_test.abort();
   upload.finish();
   await pending;
+  assert.deepEqual(first.errors, []);
 });
 
 test("a ready upload starts once and cleans up its controller", async () => {
   const upload = await pendingUpload();
-  const pending = upload.start();
+  const { errors, on_upload_error } = recordErrors();
+  const pending = upload.start({ on_upload_error });
   assert.equal(upload.requests.length, 0);
-  upload.finish();
-  await new Promise((resolve) => setImmediate(resolve));
+  const request = await upload.sent();
   assert.equal(upload.requests.length, 1);
-  const request = upload.requests[0];
   assert.equal(request.withCredentials, true);
   request.status = 200;
   request.responseText = "";
   request.onload();
   assert.equal((await pending).status, 200);
   assert.equal(upload.refs.__upload_controllers_test, undefined);
+  assert.deepEqual(errors, []);
 });
 
 const SESSION_REASON = "The session does not authorize this client token.";
@@ -186,10 +210,8 @@ for (const [name, devMode, status, reason, description, page] of [
     const upload = await pendingUpload(page);
     const shown = [];
     upload.refs.__toast = { error: (...args) => shown.push(args) };
-    const pending = upload.start(devMode);
-    upload.finish();
-    await new Promise((resolve) => setImmediate(resolve));
-    const request = upload.requests[0];
+    const pending = upload.start({ devMode });
+    const request = await upload.sent();
     request.status = status;
     request.responseText = reason;
     request.onload();
@@ -204,15 +226,86 @@ for (const [name, devMode, status, reason, description, page] of [
   });
 }
 
-test("a cancelled upload shows no error", async (t) => {
+const respond = (status, responseText) => async (upload) =>
+  Object.assign(await upload.sent(), { status, responseText }).onload();
+
+for (const [name, reach] of [
+  ["waiting for the cookie exchange", () => {}],
+  ["sending", (upload) => upload.sent()],
+]) {
+  test(`an upload cancelled while ${name} makes way without an error`, async (t) => {
+    t.mock.method(console, "log", () => {});
+    const upload = await pendingUpload();
+    const shown = [];
+    upload.refs.__toast = { error: (...args) => shown.push(args) };
+    const { errors, on_upload_error } = recordErrors();
+    const pending = upload.start({ on_upload_error });
+    await reach(upload);
+    upload.refs.__upload_controllers_test.abort();
+    const next = upload.start({ on_upload_error });
+    const controller = upload.refs.__upload_controllers_test;
+    assert.equal(await pending, false);
+    assert.equal(upload.refs.__upload_controllers_test, controller);
+    await respond(200, "")(upload);
+    assert.equal((await next).status, 200);
+    assert.deepEqual(shown, []);
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const [name, fail, error] of [
+  [
+    "the cookie exchange fails",
+    (upload) => upload.refuse(new Error("Session connection closed")),
+    { reason: "network", status: null },
+  ],
+  [
+    "the connection breaks",
+    async (upload) => (await upload.sent()).onerror(),
+    { reason: "network", status: null },
+  ],
+  [
+    "the server refuses it",
+    respond(413, "Request body too large"),
+    { reason: "response", status: 413 },
+  ],
+  [
+    "the handler raises",
+    respond(500, "The upload handler raised an exception."),
+    { reason: "response", status: 500 },
+  ],
+  [
+    "the handler raises after an update",
+    respond(200, '{"delta": {}}\n{"error": "handler failed"}\n'),
+    { reason: "response", status: 500 },
+  ],
+]) {
+  test(`on_upload_error takes the place of the toast when ${name}`, async (t) => {
+    t.mock.method(console, "log", () => {});
+    const upload = await pendingUpload();
+    const shown = [];
+    upload.refs.__toast = { error: (...args) => shown.push(args) };
+    const { errors, on_upload_error } = recordErrors();
+    const pending = upload.start({ on_upload_error });
+    await fail(upload);
+    assert.equal(await pending, false);
+    assert.deepEqual(errors, [error]);
+    assert.deepEqual(shown, []);
+  });
+}
+
+test("on_upload_error can start the upload again", async (t) => {
   t.mock.method(console, "log", () => {});
   const upload = await pendingUpload();
-  const shown = [];
-  upload.refs.__toast = { error: (...args) => shown.push(args) };
-  const pending = upload.start();
-  upload.finish();
-  await new Promise((resolve) => setImmediate(resolve));
-  upload.requests[0].abort();
+  let retried;
+  const pending = upload.start({
+    on_upload_error: () => {
+      retried = upload.start();
+    },
+  });
+  (await upload.sent()).onerror();
   assert.equal(await pending, false);
-  assert.deepEqual(shown, []);
+  await respond(200, "")(upload);
+  assert.equal((await retried).status, 200);
+  assert.equal(upload.requests.length, 2);
 });

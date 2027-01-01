@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import shutil
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 from reflex_base.constants.event import Endpoint
 
 import reflex as rx
@@ -28,6 +28,7 @@ def UploadFile():
         upload_done: bool = False
         progress_dicts: list[dict] = []
         stream_progress_dicts: list[dict] = []
+        upload_errors: list[rx.event.UploadErrorInfo] = []
         large_data: str = ""
         quaternary_names: list[str] = []
         quaternary_field: str = ""
@@ -49,6 +50,10 @@ def UploadFile():
         async def handle_upload_secondary(self, files: list[rx.UploadFile]):
             self.upload_done = False
             for file in files:
+                if file.name == "raise.txt":
+                    yield
+                    msg = "The upload handler failed after an update."
+                    raise ValueError(msg)
                 target = rx.get_upload_dir() / (file.name or "INVALID")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(await file.read())
@@ -59,6 +64,10 @@ def UploadFile():
         def upload_progress(self, progress: dict):
             assert progress
             self.progress_dicts.append(progress)
+
+        @rx.event
+        def upload_failed(self, error: rx.event.UploadErrorInfo):
+            self.upload_errors.append(error)
 
         @rx.event
         def chain_event(self):
@@ -156,6 +165,9 @@ def UploadFile():
                 read_only=True,
                 id="upload_done",
             ),
+            rx.text(
+                cast(Any, UploadState.upload_errors).to_string(), id="upload_errors"
+            ),
             rx.button(
                 "Clear Uploaded Files",
                 id="clear_uploads",
@@ -181,6 +193,7 @@ def UploadFile():
                     rx.upload_files(
                         upload_id="secondary",
                         on_upload_progress=UploadState.upload_progress,
+                        on_upload_error=UploadState.upload_failed,
                     )
                 ),
                 id="upload_button_secondary",
@@ -256,6 +269,7 @@ def UploadFile():
                         rx.upload_files_chunk(
                             upload_id="streaming",
                             on_upload_progress=UploadState.stream_upload_progress,
+                            on_upload_error=UploadState.upload_failed,
                         ),
                     ),
                     "stream-field",
@@ -588,7 +602,7 @@ def test_cancel_upload(
     size: int,
     partial_subdir: str | None,
 ):
-    """Cancel active buffered and streaming uploads without final progress.
+    """Cancel active buffered and streaming uploads without final progress or error.
 
     Args:
         tmp_path: pytest tmp_path fixture.
@@ -626,6 +640,7 @@ def test_cancel_upload(
         record["progress"] != 1
         for record in _wait_for_progress_to_stop(page, progress_selector)
     )
+    expect(page.locator("#upload_errors")).to_have_text("[]")
     assert not (rx.get_upload_dir() / filename).exists()
     if partial_subdir:
         partial = rx.get_upload_dir() / partial_subdir / filename
@@ -640,6 +655,90 @@ def test_cancel_upload(
             "latency": 0,
         },
     )
+
+
+@pytest.mark.parametrize(
+    ("upload_id", "filename", "answer", "error"),
+    [
+        pytest.param(
+            "secondary",
+            "test.txt",
+            lambda route: route.abort(),
+            '[{"reason":"network","status":null}]',
+            id="buffered-unreachable",
+        ),
+        pytest.param(
+            "streaming",
+            "test.txt",
+            lambda route: route.fulfill(status=413),
+            '[{"reason":"response","status":413}]',
+            id="streaming-refused",
+        ),
+        pytest.param(
+            "secondary",
+            "raise.txt",
+            lambda route: route.continue_(),
+            '[{"reason":"response","status":500}]',
+            id="buffered-handler-raises",
+            marks=pytest.mark.ignore_console_error,
+        ),
+    ],
+)
+def test_upload_error(
+    tmp_path: Path,
+    upload_file: AppHarness,
+    opened_page: Page,
+    upload_id: str,
+    filename: str,
+    answer: Callable[[Route], None],
+    error: str,
+):
+    """An upload that fails tells its error handler why.
+
+    Args:
+        tmp_path: pytest tmp_path fixture.
+        upload_file: harness for UploadFile app.
+        opened_page: Playwright page opened at the app.
+        upload_id: ID of the upload component under test.
+        filename: name of the file to upload.
+        answer: what happens to the upload request.
+        error: the errors the page shows afterwards.
+    """
+    page = opened_page
+    page.route("**/_upload", answer)
+    target = _write_file(tmp_path, filename, "test file contents!")
+    _file_input(page, upload_id).set_input_files(target)
+    page.locator(f"#upload_button_{upload_id}").click()
+    expect(page.locator("#upload_errors")).to_have_text(error)
+
+
+def test_upload_while_another_one_runs(
+    tmp_path: Path, upload_file: AppHarness, opened_page: Page
+):
+    """A second upload with the same ID is reported as busy, the first one succeeds.
+
+    Args:
+        tmp_path: pytest tmp_path fixture.
+        upload_file: harness for UploadFile app.
+        opened_page: Playwright page opened at the app.
+    """
+    page = opened_page
+    held: list[Route] = []
+
+    def hold(route: Route):
+        held.append(route)
+
+    page.route("**/_upload", hold)
+    target = _write_file(tmp_path, "test.txt", "test file contents!")
+    _file_input(page, "secondary").set_input_files(target)
+    page.locator("#upload_button_secondary").click()
+    page.locator("#upload_button_secondary").click()
+    errors = page.locator("#upload_errors")
+    expect(errors).to_have_text('[{"reason":"busy","status":null}]')
+    (request,) = held
+    request.continue_()
+    _upload_done(page)
+    expect(errors).to_have_text('[{"reason":"busy","status":null}]')
 
 
 def test_upload_chunk_file(tmp_path: Path, upload_file: AppHarness, opened_page: Page):

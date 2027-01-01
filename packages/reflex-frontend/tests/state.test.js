@@ -16,6 +16,7 @@ import {
   applyDelta,
   applyEvent,
   applyEventActions,
+  applyRestEvent,
   encodeFormDataArgs,
   generateUUID,
   getBackendURL,
@@ -896,6 +897,38 @@ describe("events", () => {
       ["text/csv", "a,b"],
     ]);
   });
+});
+
+test("an upload event that fails calls its on_upload_error", async () => {
+  vi.stubGlobal(
+    "XMLHttpRequest",
+    class {
+      upload = {};
+      open() {}
+      setRequestHeader() {}
+      send() {
+        this.onerror();
+      }
+    },
+  );
+  try {
+    const error = await new Promise((on_upload_error) => {
+      applyRestEvent(
+        ReflexEvent(
+          "state.upload",
+          { files: [], upload_id: "upload1", on_upload_error },
+          {},
+          "uploadFiles",
+        ),
+        connectedSocket(),
+        vi.fn(),
+        { current: {} },
+      );
+    });
+    expect(error).toEqual({ reason: "network", status: null });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("events too large for the backend", () => {

@@ -412,11 +412,15 @@ def test_backend_var_event_action_raises_format_error(action: Callable[[Any], An
         str(Var.create(action(BackendTriggerState._secret)))
 
 
-def test_backend_var_upload_progress_raises_format_error():
-    """A backend var passed as on_upload_progress raises the backend var format error."""
+@pytest.mark.parametrize("trigger", ["on_upload_progress", "on_upload_error"])
+def test_backend_var_upload_trigger_raises_format_error(trigger: str):
+    """A backend var passed as an upload trigger raises the backend var format error.
+
+    Args:
+        trigger: The name of the upload trigger.
+    """
     upload = rx.upload_files(
-        upload_id="u",
-        on_upload_progress=BackendTriggerState._secret,  # pyright: ignore[reportArgumentType]
+        upload_id="u", **cast(Any, {trigger: BackendTriggerState._secret})
     )
     with pytest.raises(
         BackendVarFormatError,

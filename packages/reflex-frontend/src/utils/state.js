@@ -1475,6 +1475,7 @@ export const applyRestEvent = async (event, socket, navigate, params) => {
       getToken,
       waitForSession,
       app.isDevMode,
+      event.payload.on_upload_error,
     );
   }
 };
