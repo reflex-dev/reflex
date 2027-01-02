@@ -366,6 +366,7 @@ _CONTENT_SUFFIXES = {
     ".txt",
     ".csv",
     ".html",
+    ".po",
     ".rst",
 }
 

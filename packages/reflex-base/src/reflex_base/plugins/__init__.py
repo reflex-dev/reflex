@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     )
     from .base import (
         CommonContext,
+        ExpandRoutesContext,
         Plugin,
         PostBuildContext,
         PostCompileContext,
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
         "CompilerHooks",
         "ComponentAndChildren",
         "EmbedPlugin",
+        "ExpandRoutesContext",
         "PageContext",
         "PageDefinition",
         "Plugin",
@@ -75,6 +77,7 @@ _SUBMODULES: set[str] = {
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "base": [
         "CommonContext",
+        "ExpandRoutesContext",
         "Plugin",
         "PostBuildContext",
         "PostCompileContext",
