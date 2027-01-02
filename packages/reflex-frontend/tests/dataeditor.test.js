@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 
 let formatCell;
+let formatDataEditorCells;
 
 beforeAll(async () => {
   const sourcePath = `${__WEB_ROOT__}/utils/helpers/dataeditor.js`;
@@ -23,7 +24,27 @@ beforeAll(async () => {
     })};`,
   );
   const moduleUrl = `data:text/javascript;base64,${Buffer.from(testSource).toString("base64")}`;
-  ({ formatCell } = await import(moduleUrl));
+  ({ formatCell, formatDataEditorCells } = await import(moduleUrl));
+});
+
+describe("DataEditor cell lookup", () => {
+  test.each([
+    [{ name: "Ada", score: 42 }],
+    [["Ada", 42]],
+  ])("reads %j without modifying the column definition", (row) => {
+    const columns = [
+      Object.freeze({ id: "name", type: "str" }),
+      Object.freeze({ id: "score", type: "int", editable: false }),
+    ];
+
+    expect(formatDataEditorCells(1, 0, columns, [row])).toStrictEqual({
+      kind: "number",
+      data: 42,
+      displayData: "42",
+      readonly: true,
+      allowOverlay: false,
+    });
+  });
 });
 
 describe("unsupported DataEditor column types", () => {
