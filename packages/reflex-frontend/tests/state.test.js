@@ -43,6 +43,7 @@ import {
   pyStrChars,
   pyStrip,
   pyStrLength,
+  spreadArraysOrObjects,
   pyStrSlice,
   pyStrSplit,
   pyTitle,
@@ -1283,5 +1284,31 @@ describe("_download urls", () => {
       ["Blocked _download with a javascript: url."],
       ["Blocked _download with a vbscript: url."],
     ]);
+  });
+});
+
+describe("spreadArraysOrObjects", () => {
+  test("merges two arrays", () => {
+    expect(spreadArraysOrObjects([1, 2], [3, 4])).toEqual([1, 2, 3, 4]);
+  });
+
+  test("merges two plain objects", () => {
+    expect(spreadArraysOrObjects({ a: 1 }, { b: 2 })).toEqual({ a: 1, b: 2 });
+  });
+
+  test.each([
+    [[1, 2], { a: 1 }],
+    [{ a: 1 }, [1, 2]],
+    [null, { a: 1 }],
+    [{ a: 1 }, null],
+    [null, null],
+    [[1, 2], null],
+    [null, [1, 2]],
+    [1, { a: 1 }],
+    ["a", "b"],
+  ])("throws on invalid argument pair (%j, %j)", (first, second) => {
+    expect(() => spreadArraysOrObjects(first, second)).toThrow(
+      "Both parameters must be either arrays or objects.",
+    );
   });
 });

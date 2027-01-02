@@ -3357,7 +3357,14 @@ export const getRefValues = (refs) => {
 export const spreadArraysOrObjects = (first, second) => {
   if (Array.isArray(first) && Array.isArray(second)) {
     return [...first, ...second];
-  } else if (typeof first === "object" && typeof second === "object") {
+  } else if (
+    first !== null &&
+    second !== null &&
+    typeof first === "object" &&
+    typeof second === "object" &&
+    !Array.isArray(first) &&
+    !Array.isArray(second)
+  ) {
     return { ...first, ...second };
   } else {
     throw new Error("Both parameters must be either arrays or objects.");
