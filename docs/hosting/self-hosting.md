@@ -53,8 +53,9 @@ from a single server on port `3000`. Pass `--frontend-port` or
 the server runs up to 8 backend workers by default (`2 * cpu_count + 1`, capped at 8).
 When using Granian, set `GRANIAN_WORKERS` to override the default, including to use more workers.
 Granian replaces a worker that dies; if a replaced worker dies again within a few
-seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the
-server when any worker dies instead, for example when a process supervisor restarts it.
+seconds, or a worker cannot load the app, it stops the server. Set
+`GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the server when any worker dies instead,
+for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
 
 Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it

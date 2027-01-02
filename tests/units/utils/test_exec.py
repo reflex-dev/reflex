@@ -11,9 +11,11 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from http.client import HTTPConnection
 from multiprocessing.queues import Queue
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -61,6 +63,19 @@ def _run_granian_reload_test_app(app_dir: str, port_queue: Queue) -> None:
 
     with patch.object(exec_utils.socket, "socket", side_effect=report_listener):
         exec_utils.run_granian_backend("127.0.0.1", 0, exec_utils.LogLevel.ERROR)
+
+
+def _run_broken_granian_prod_app(app_dir: str) -> None:
+    """Run the production launcher on an app that cannot load, in a child process.
+
+    Args:
+        app_dir: Directory containing the broken app module.
+    """
+    sys.path.insert(0, app_dir)
+    exec_utils._get_backend_workers = lambda: 3
+    exec_utils.run_granian_backend_prod(
+        "127.0.0.1", 0, exec_utils.LogLevel.ERROR, app_target="broken_app:app"
+    )
 
 
 def _request_reload_test_app(port: int, timeout: float = 5) -> tuple[int, bytes, float]:
@@ -1063,6 +1078,127 @@ def test_run_granian_backend_prod_respawns_failed_workers(
     options = _granian_prod_options(mocker)
 
     assert options["respawn_failed_workers"] is expected
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(RuntimeError("broken app"), id="exception"),
+        pytest.param(SystemExit("missing setting"), id="sys_exit"),
+    ],
+)
+def test_load_app_or_exit_reports_the_error(
+    capsys: pytest.CaptureFixture[str], error: BaseException
+):
+    """A worker that cannot load the app prints why and exits with its own code."""
+
+    def load_app():
+        """Fail as an app module does.
+
+        Raises:
+            error: The error of the app.
+        """
+        raise error
+
+    with pytest.raises(SystemExit) as exited:
+        exec_utils._load_app_or_exit(load_app)
+
+    assert exited.value.code == exec_utils._APP_LOAD_ERROR
+    assert capsys.readouterr().err == "".join(traceback.format_exception(error))
+
+
+def test_load_app_or_exit_returns_the_app():
+    """The loaded app is handed to Granian unchanged."""
+    app = object()
+
+    assert exec_utils._load_app_or_exit(lambda: app) is app
+
+
+@pytest.mark.parametrize(
+    ("inner", "respawn_failed_workers"),
+    [
+        pytest.param({"exitcode": exec_utils._APP_LOAD_ERROR}, False, id="load_error"),
+        pytest.param({"exitcode": 1}, True, id="crash"),
+        pytest.param({}, True, id="thread_worker"),
+    ],
+)
+def test_run_granian_backend_prod_replaces_only_workers_that_loaded_the_app(
+    mocker: MockerFixture, inner: dict[str, int], respawn_failed_workers: bool
+):
+    """Only a worker that cannot load the app turns off the respawn of workers."""
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    mocker.patch.object(exec_utils, "_backend_start_method", return_value=None)
+    granian_server = pytest.importorskip("granian.server")
+    calls: list[tuple[str, bool]] = []
+
+    class FakeGranian:
+        """Granian server whose only worker has already exited."""
+
+        def __init__(self, *_args: Any, respawn_failed_workers: bool, **_kwargs: Any):
+            """Keep the option the launcher sets.
+
+            Args:
+                _args: The positional options, unused.
+                respawn_failed_workers: Whether failed workers are replaced.
+                _kwargs: The other options, unused.
+            """
+            self.respawn_failed_workers = respawn_failed_workers
+
+        def _spawn_worker(self, idx: int, target: Any, callback_loader: Any):
+            """Create a worker that has exited.
+
+            Args:
+                idx: The index of the worker, unused.
+                target: The worker entrypoint, unused.
+                callback_loader: The loader for the ASGI app, unused.
+
+            Returns:
+                The worker.
+            """
+            return SimpleNamespace(
+                inner=SimpleNamespace(join=lambda: None, **inner),
+                _watcher=lambda: calls.append(("watcher", self.respawn_failed_workers)),
+            )
+
+        def serve(self):
+            """Spawn the worker and watch it."""
+            self._spawn_worker(0, None, None)._watcher()
+
+    mocker.patch.object(granian_server, "Server", FakeGranian)
+
+    exec_utils.run_granian_backend_prod(
+        host="127.0.0.1", port=8000, loglevel=exec_utils.LogLevel.DEBUG
+    )
+
+    assert calls == [("watcher", respawn_failed_workers)]
+
+
+def test_run_granian_backend_prod_stops_when_no_worker_can_load_the_app(
+    tmp_path: Path,
+):
+    """An app that raises on import ends the server instead of crashing forever.
+
+    Granian on its own keeps replacing the workers, because it forgets when it
+    respawned one as soon as it respawns another.
+    """
+    pytest.importorskip("granian")
+    (tmp_path / "broken_app.py").write_text('raise RuntimeError("broken test app")\n')
+    process = multiprocessing.get_context("spawn").Process(
+        target=_run_broken_granian_prod_app, args=(str(tmp_path),)
+    )
+    process.start()
+    try:
+        process.join(timeout=20)
+        assert process.exitcode == 1
+    finally:
+        process.terminate()
+        process.join(timeout=10)
+        if process.is_alive():
+            process.kill()
+            process.join()
 
 
 def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(

@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import threading
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict
@@ -46,6 +47,9 @@ _FRONTEND_STOP_TIMEOUT = 5
 
 DEV_BACKEND_RELOAD_MARKER = ".reflex_dev_backend_started"
 _GRANIAN_RESPAWN_ENV = "GRANIAN_RESPAWN_FAILED_WORKERS"
+
+# The exit code of a Granian worker that cannot load the app; gunicorn's for the same.
+_APP_LOAD_ERROR = 4
 
 
 def get_dev_backend_reload_marker() -> Path:
@@ -596,6 +600,26 @@ def _backend_app():
         gc.collect()
         gc.freeze()
     return asgi_app
+
+
+def _load_app_or_exit(load_app: Callable[[], Any]) -> Any:
+    """Load the app in a Granian worker, with an exit code of its own on failure.
+
+    Args:
+        load_app: Granian's loader for the app.
+
+    Returns:
+        The ASGI app.
+
+    Raises:
+        SystemExit: If the app cannot be loaded.
+    """
+    try:
+        return load_app()
+    except (Exception, SystemExit) as err:
+        # One write, so the tracebacks of several workers do not mix.
+        sys.stderr.write("".join(traceback.format_exception(err)))
+        raise SystemExit(_APP_LOAD_ERROR) from err
 
 
 def get_app_instance():
@@ -1277,7 +1301,38 @@ def run_granian_backend_prod(
         raise EnvironmentVarValueError(msg) from None
 
     class Granian(Server):  # pyright: ignore[reportGeneralTypeIssues]
-        """Granian server that reports the start of its shutdown."""
+        """Granian server that reports its shutdown and stops when the app is broken."""
+
+        def _spawn_worker(self, idx: int, target: Any, callback_loader: Any):
+            """Spawn a worker that stops the server if it cannot load the app.
+
+            Its replacement would fail as well, and with several workers Granian
+            does not notice that they keep crashing.
+
+            Args:
+                idx: The index of the worker.
+                target: The worker entrypoint.
+                callback_loader: The loader for the ASGI app.
+
+            Returns:
+                The spawned worker.
+            """
+            wrk = super()._spawn_worker(
+                idx=idx,
+                target=target,
+                callback_loader=functools.partial(_load_app_or_exit, callback_loader),
+            )
+            granian_watcher = wrk._watcher
+
+            def watcher():
+                wrk.inner.join()
+                # Thread workers have no exit code and keep granian's handling.
+                if getattr(wrk.inner, "exitcode", None) == _APP_LOAD_ERROR:
+                    self.respawn_failed_workers = False
+                granian_watcher()
+
+            wrk._watcher = watcher
+            return wrk
 
         def shutdown(self, exit_code: int = 0):
             """Report the shutdown, then stop the workers.
