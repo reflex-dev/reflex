@@ -112,17 +112,17 @@ def test_literal_arguments_of_keyword_calls_are_messages(
         ),
     )
 
-    # Keyword arguments in the order written, empty and computed texts left
-    # out, a computed context leaving out the whole call, the N_ marker
-    # extracted as usual.
+    # In source order, keyword arguments in the order written, empty and
+    # computed texts left out, a computed context leaving out the whole call,
+    # the N_ marker extracted as usual (before the keyword calls of its line).
     assert _messages(lib) == [
-        ("2", None, [("mylib/page.py", 10)]),
         ("Open the menu", None, [("mylib/page.py", 3)]),
         ("Press the menu key.", None, [("mylib/page.py", 3)]),
         ("230 V", None, [("mylib/page.py", 4)]),
         ("Voltage", None, [("mylib/page.py", 4)]),
         ("Power on", None, [("mylib/page.py", 6)]),
         ("Wait for the beep", None, [("mylib/page.py", 7)]),
+        ("2", None, [("mylib/page.py", 10)]),
         ("1", None, [("mylib/page.py", 10)]),
         ("A step without a title.", None, [("mylib/page.py", 11)]),
         ("Open", "file menu", [("mylib/page.py", 13)]),

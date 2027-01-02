@@ -161,13 +161,25 @@ def _package_dir(package: str) -> Path:
         raise click.ClickException(str(exc)) from exc
 
 
+def _line(result: _ExtractionResult | KeywordResult) -> int:
+    """The line an extraction result was found on.
+
+    Args:
+        result: A Babel extraction result.
+
+    Returns:
+        Its line number.
+    """
+    return result[0]
+
+
 def _extract_python(
     fileobj: IO[bytes],
     keywords: Collection[str],
     comment_tags: Collection[str],
     options: dict[str, Any],
 ) -> Iterator[_ExtractionResult | KeywordResult]:
-    """Babel extraction method: gettext-family calls, then rx.t and keyword calls.
+    """Babel extraction method: gettext-family, rx.t and keyword calls.
 
     Args:
         fileobj: The source file.
@@ -176,22 +188,28 @@ def _extract_python(
         options: Babel extraction options, with the scan of the directory.
 
     Yields:
-        Babel extraction results.
+        Babel extraction results, in source order.
     """
     from babel.messages.extract import extract_python
 
     # Babel hands a method the keyword names only; the specs apply afterwards.
-    yield from extract_python(fileobj, dict.fromkeys(keywords), comment_tags, {})
+    results: list[_ExtractionResult | KeywordResult] = list(
+        extract_python(fileobj, dict.fromkeys(keywords), comment_tags, {})
+    )
     fileobj.seek(0)
     try:
         tree = ast.parse(fileobj.read())
     except (SyntaxError, ValueError):
         # Babel tokenizes what it can; a module Python cannot parse has no
         # rx.t or keyword calls to add.
+        yield from results
         return
     scan: KeywordScan = options[_SCAN_OPTION]
     # Babel opens each file by its path.
-    yield from scan.calls(Path(fileobj.name), tree)
+    results.extend(scan.calls(Path(fileobj.name), tree))
+    # A catalog lists a file's messages in the order extracted. The sort is
+    # stable, so the calls of one line keep Babel's order before the others.
+    yield from sorted(results, key=_line)
 
 
 def scan_sources(

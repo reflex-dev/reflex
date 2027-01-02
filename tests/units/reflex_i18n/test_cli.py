@@ -408,14 +408,14 @@ def test_scan_sources_finds_literal_rx_t_calls(
 
     catalog = scan_sources(lib)
 
-    # gettext calls first, then the rx.t calls of the same file; computed
-    # messages, plurals and foreign `.t` calls are skipped.
+    # rx.t and gettext calls in source order; computed messages, plurals and
+    # foreign `.t` calls are skipped.
     assert [(m.id, m.context, m.locations) for m in catalog if m.id] == [
-        ("Server", None, [("mylib/ui.py", 12)]),
         ("Save", None, [("mylib/ui.py", 5)]),
         (("{count} row", "{count} rows"), None, [("mylib/ui.py", 6)]),
         ("Open", "menu", [("mylib/ui.py", 7)]),
         (("{count} file", "{count} files"), "disk", [("mylib/ui.py", 8)]),
+        ("Server", None, [("mylib/ui.py", 12)]),
     ]
 
 
