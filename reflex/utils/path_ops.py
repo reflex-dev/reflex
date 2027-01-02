@@ -89,7 +89,8 @@ def rm(path: str | Path):
         if entry == path and func is os.rmdir and os.name == "posix":
             with contextlib.ExitStack() as restore:
                 parent = os.open(
-                    path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                    path.parent.resolve(strict=True),
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                 )
                 restore.callback(os.close, parent)
                 mode = stat.S_IMODE(os.fstat(parent).st_mode)

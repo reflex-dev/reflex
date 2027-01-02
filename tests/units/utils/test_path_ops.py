@@ -1064,17 +1064,26 @@ def test_rm_removes_a_read_only_tree(tmp_path: Path, mode: int) -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
-def test_rm_restores_permissions_on_read_only_parent(tmp_path: Path) -> None:
-    """Removing a top-level directory must not leave its parent writable."""
+@pytest.mark.parametrize("linked_parent", [False, True])
+def test_rm_restores_permissions_on_read_only_parent(
+    tmp_path: Path, linked_parent: bool
+) -> None:
+    """Restore the parent mode even when the path reaches it through a symlink."""
     parent = tmp_path / "parent"
     root = parent / "tree"
     root.mkdir(parents=True)
+    if linked_parent:
+        alias = tmp_path / "alias"
+        alias.symlink_to(parent, target_is_directory=True)
+        root = alias / "tree"
     (root / "file.js").write_text("")
     read_only = stat.S_IRUSR | stat.S_IXUSR
     parent.chmod(read_only)
     try:
         path_ops.rm(root)
-        assert not root.exists()
+        assert not (parent / "tree").exists()
+        if linked_parent:
+            assert root.parent.is_symlink()
         assert stat.S_IMODE(parent.stat().st_mode) == read_only
     finally:
         parent.chmod(stat.S_IRWXU)
