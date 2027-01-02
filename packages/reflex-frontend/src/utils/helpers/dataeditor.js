@@ -1,18 +1,12 @@
 import { GridCellKind } from "@glideapps/glide-data-grid";
 
-export function getDEColumn(columns, col) {
-  const c = columns[col];
-  c.pos = col;
-  return c;
-}
-
 export function getDERow(data, row) {
   return data[row];
 }
 
-export function locateCell(row, column) {
+export function locateCell(row, column, position) {
   if (Array.isArray(row)) {
-    return row[column.pos];
+    return row[position];
   } else {
     return row[column.id];
   }
@@ -90,9 +84,9 @@ export function formatCell(value, column) {
 
 export function formatDataEditorCells(col, row, columns, data) {
   if (row < data.length && col < columns.length) {
-    const column = getDEColumn(columns, col);
+    const column = columns[col];
     const rowData = getDERow(data, row);
-    const cellData = locateCell(rowData, column);
+    const cellData = locateCell(rowData, column, col);
     return formatCell(cellData, column);
   }
   return { kind: GridCellKind.Loading };
