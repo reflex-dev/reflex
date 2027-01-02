@@ -16,11 +16,13 @@ import socket
 import subprocess
 import sys
 import threading
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict
 
 import click
+from packaging import version
 from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.constants.base import LogLevel
@@ -46,6 +48,9 @@ _FRONTEND_STOP_TIMEOUT = 5
 
 DEV_BACKEND_RELOAD_MARKER = ".reflex_dev_backend_started"
 _GRANIAN_RESPAWN_ENV = "GRANIAN_RESPAWN_FAILED_WORKERS"
+
+# The exit code of a Granian worker that cannot load the app; gunicorn's for the same.
+_APP_LOAD_ERROR = 4
 
 
 def get_dev_backend_reload_marker() -> Path:
@@ -598,6 +603,26 @@ def _backend_app():
     return asgi_app
 
 
+def _load_app_or_exit(load_app: Callable[[], Any]) -> Any:
+    """Load the app in a Granian worker, with an exit code of its own on failure.
+
+    Args:
+        load_app: Granian's loader for the app.
+
+    Returns:
+        The ASGI app.
+
+    Raises:
+        SystemExit: If the app cannot be loaded.
+    """
+    try:
+        return load_app()
+    except (Exception, SystemExit) as err:
+        # One write, so the tracebacks of several workers do not mix.
+        sys.stderr.write("".join(traceback.format_exception(err)))
+        raise SystemExit(_APP_LOAD_ERROR) from err
+
+
 def get_app_instance():
     """Get the ASGI factory target for the backend workers.
 
@@ -676,7 +701,10 @@ def run_backend(
         if not environment.REFLEX_STRICT_HOT_RELOAD.get():
             import multiprocessing
 
-            if multiprocessing.get_start_method() == "fork":
+            if (
+                multiprocessing.get_start_method() == "fork"
+                and _granian_honors_start_method()
+            ):
                 from reflex_base.utils import serializers
 
                 import reflex.app  # noqa: F401
@@ -1013,7 +1041,11 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
     # fresh on every restart. Only the framework pages are shared.
     # The supervisor forks again on every reload; the run-dev event was sent
     # before this point and nothing in it sends telemetry afterwards.
-    if multiprocessing.get_start_method() == "fork" and not _freeze_for_fork():
+    if (
+        multiprocessing.get_start_method() == "fork"
+        and _granian_honors_start_method()
+        and not _freeze_for_fork()
+    ):
         logger.debug("A telemetry send is still running; spawning the worker.")
         multiprocessing.set_start_method("spawn", force=True)
 
@@ -1190,6 +1222,19 @@ def set_dev_start_method() -> None:
         multiprocessing.set_start_method(start_method, force=True)
 
 
+def _granian_honors_start_method() -> bool:
+    """Check whether Granian starts its workers with the multiprocessing start method.
+
+    Granian 3 always spawns them, so they share nothing this process imports.
+
+    Returns:
+        Whether the installed Granian is older than 3.
+    """
+    from granian import __version__
+
+    return version.parse(__version__).major < 3
+
+
 def _freeze_for_fork() -> bool:
     """Stop the telemetry thread and freeze the heap before forking workers.
 
@@ -1263,7 +1308,11 @@ def run_granian_backend_prod(
         # Set before the preload so the app's import-time multiprocessing
         # objects use the requested context.
         multiprocessing.set_start_method(start_method, force=True)
-        if start_method == "fork" and not _preload_for_fork(app_target):
+        if (
+            start_method == "fork"
+            and _granian_honors_start_method()
+            and not _preload_for_fork(app_target)
+        ):
             logger.debug("A telemetry send is still running; spawning workers.")
             multiprocessing.set_start_method("spawn", force=True)
 
@@ -1277,7 +1326,38 @@ def run_granian_backend_prod(
         raise EnvironmentVarValueError(msg) from None
 
     class Granian(Server):  # pyright: ignore[reportGeneralTypeIssues]
-        """Granian server that reports the start of its shutdown."""
+        """Granian server that reports its shutdown and stops when the app is broken."""
+
+        def _spawn_worker(self, idx: int, target: Any, callback_loader: Any):
+            """Spawn a worker that stops the server if it cannot load the app.
+
+            Its replacement would fail as well, and with several workers Granian
+            does not notice that they keep crashing.
+
+            Args:
+                idx: The index of the worker.
+                target: The worker entrypoint.
+                callback_loader: The loader for the ASGI app.
+
+            Returns:
+                The spawned worker.
+            """
+            wrk = super()._spawn_worker(
+                idx=idx,
+                target=target,
+                callback_loader=functools.partial(_load_app_or_exit, callback_loader),
+            )
+            granian_watcher = wrk._watcher
+
+            def watcher():
+                wrk.inner.join()
+                # Thread workers have no exit code and keep granian's handling.
+                if getattr(wrk.inner, "exitcode", None) == _APP_LOAD_ERROR:
+                    self.respawn_failed_workers = False
+                granian_watcher()
+
+            wrk._watcher = watcher
+            return wrk
 
         def shutdown(self, exit_code: int = 0):
             """Report the shutdown, then stop the workers.

@@ -1020,7 +1020,8 @@ class EnvironmentVariables:
 
     # The multiprocessing start method for production backend workers. Unset means "fork" wherever
     # the interpreter itself defaults to a fork-based method (Linux), so workers share the app
-    # preloaded by the supervisor. Set to "spawn" for apps that are not fork-safe.
+    # preloaded by the supervisor. Set to "spawn" for apps that are not fork-safe. Granian 3 always
+    # spawns its workers.
     REFLEX_BACKEND_START_METHOD: EnvVar[
         Literal["fork", "spawn", "forkserver"] | None
     ] = env_var(None)
