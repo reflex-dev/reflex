@@ -10,7 +10,7 @@ const isPlainObject = (value) =>
  * surrogate pair from 0xD800) sorts before U+E000..U+FFFF. Comparing the code
  * points at the first differing unit fixes that without decoding the rest.
  */
-function compareStrings(lhs, rhs) {
+export function compareStrings(lhs, rhs) {
   const sharedLength = Math.min(lhs.length, rhs.length);
   for (let i = 0; i < sharedLength; i++) {
     if (lhs.charCodeAt(i) !== rhs.charCodeAt(i)) {

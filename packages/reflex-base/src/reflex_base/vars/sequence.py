@@ -1069,7 +1069,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(other, (StringVar, str)):
             raise_unsupported_operand_types("<", (type(self), type(other)))
 
-        return string_lt_operation(self, other)
+        return string_lt_operation(self._or_empty(), _string_or_empty(other))
 
     def __gt__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is greater than another string.
@@ -1083,7 +1083,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(other, (StringVar, str)):
             raise_unsupported_operand_types(">", (type(self), type(other)))
 
-        return string_gt_operation(self, other)
+        return string_gt_operation(self._or_empty(), _string_or_empty(other))
 
     def __le__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is less than or equal to another string.
@@ -1097,7 +1097,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(other, (StringVar, str)):
             raise_unsupported_operand_types("<=", (type(self), type(other)))
 
-        return string_le_operation(self, other)
+        return string_le_operation(self._or_empty(), _string_or_empty(other))
 
     def __ge__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is greater than or equal to another string.
@@ -1111,7 +1111,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(other, (StringVar, str)):
             raise_unsupported_operand_types(">=", (type(self), type(other)))
 
-        return string_ge_operation(self, other)
+        return string_ge_operation(self._or_empty(), _string_or_empty(other))
 
     @overload
     def replace(  # pyright: ignore [reportOverlappingOverload]
@@ -1141,6 +1141,50 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         return string_replace_operation(self._or_empty(), search_value, new_value)
 
 
+_COMPARE_STRINGS_VAR_DATA = VarData(
+    imports={
+        "$/utils/helpers/array.js": [ImportVar(tag="compareStrings", install=False)],
+    }
+)
+
+
+def _string_or_empty(value: StringVar | str) -> StringVar | str:
+    """View an optional string var as an empty string while it holds None.
+
+    Args:
+        value: A string var or a Python string.
+
+    Returns:
+        The value, guarded against None if it is a var whose type allows None.
+    """
+    return value._or_empty() if isinstance(value, StringVar) else value
+
+
+def _string_compare_operation(
+    lhs: StringVar[Any] | str,
+    rhs: StringVar[Any] | str,
+    operator: Literal["<", "<=", ">", ">="],
+) -> CustomVarOperationReturn[bool]:
+    """Order two strings by code point, like Python.
+
+    JS compares strings by UTF-16 code unit, which puts a character above
+    U+FFFF before U+E000..U+FFFF; ``compareStrings`` compares code points.
+
+    Args:
+        lhs: The left-hand side string.
+        rhs: The right-hand side string.
+        operator: The comparison operator.
+
+    Returns:
+        The result of the comparison.
+    """
+    return var_operation_return(
+        f"(compareStrings({lhs!s}, {rhs!s}) {operator} 0)",
+        bool,
+        _COMPARE_STRINGS_VAR_DATA,
+    )
+
+
 @var_operation
 def string_lt_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     """Check if a string is less than another string.
@@ -1152,7 +1196,7 @@ def string_lt_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string less than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} < {rhs!s}", var_type=bool)
+    return _string_compare_operation(lhs, rhs, "<")
 
 
 @var_operation
@@ -1166,7 +1210,7 @@ def string_gt_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string greater than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} > {rhs!s}", var_type=bool)
+    return _string_compare_operation(lhs, rhs, ">")
 
 
 @var_operation
@@ -1180,7 +1224,7 @@ def string_le_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string less than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} <= {rhs!s}", var_type=bool)
+    return _string_compare_operation(lhs, rhs, "<=")
 
 
 @var_operation
@@ -1194,7 +1238,7 @@ def string_ge_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
     Returns:
         The string greater than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} >= {rhs!s}", var_type=bool)
+    return _string_compare_operation(lhs, rhs, ">=")
 
 
 @var_operation
