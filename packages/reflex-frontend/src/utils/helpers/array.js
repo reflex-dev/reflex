@@ -7,15 +7,19 @@ const isPlainObject = (value) =>
 /** Order two strings by code point like Python.
  *
  * JS `<` orders UTF-16 code units, so a character above U+FFFF (stored as a
- * surrogate pair from 0xD800) sorts before U+E000..U+FFFF. Comparing the code
- * points at the first differing unit fixes that without decoding the rest.
+ * surrogate pair from 0xD800) sorts before U+E000..U+FFFF. Walking both
+ * strings one code point at a time fixes that, and keeps a lone surrogate
+ * (which Python allows in a str) its own code point.
  */
 export function compareStrings(lhs, rhs) {
-  const sharedLength = Math.min(lhs.length, rhs.length);
-  for (let i = 0; i < sharedLength; i++) {
-    if (lhs.charCodeAt(i) !== rhs.charCodeAt(i)) {
-      return lhs.codePointAt(i) < rhs.codePointAt(i) ? -1 : 1;
+  let i = 0;
+  while (i < lhs.length && i < rhs.length) {
+    const left = lhs.codePointAt(i);
+    const right = rhs.codePointAt(i);
+    if (left !== right) {
+      return left < right ? -1 : 1;
     }
+    i += left > 0xffff ? 2 : 1;
   }
   return Math.sign(lhs.length - rhs.length);
 }

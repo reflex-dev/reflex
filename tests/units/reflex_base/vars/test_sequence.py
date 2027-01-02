@@ -332,6 +332,10 @@ def test_string_ordering_compiles_to_compare_strings(
         ("\uff5e", "\U0001f600"),
         ("\ue000", "\U00010000"),
         ("a\U0001f600", "a\uffff"),
+        # A lone high surrogate, then a non-low-surrogate: two code points.
+        ("\U0001f600", "\ud83d\ue000"),
+        ("\ud83d\ue000", "\U0001f600"),
+        ("\ud83d", "\U0001f600"),
         ("ab", "abc"),
         ("b", "a"),
         ("same", "same"),
