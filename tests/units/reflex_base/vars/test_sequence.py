@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -118,6 +119,11 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     ),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
+    (lambda string: string < "x", '(compareStrings({}, "x") < 0)'),
+    (lambda string: string <= "x", '(compareStrings({}, "x") <= 0)'),
+    (lambda string: string > "x", '(compareStrings({}, "x") > 0)'),
+    (lambda string: string >= "x", '(compareStrings({}, "x") >= 0)'),
+    (lambda string: "x" < string, '(compareStrings({}, "x") > 0)'),  # noqa: SIM300
 ]
 
 
@@ -211,6 +217,15 @@ def test_string_replace_evaluates_new_value_once():
     assert json.loads(result.stdout) == ["a y b y c y", 1]
 
 
+_ARRAY_HELPERS = (
+    Path(__file__).parents[4]
+    / "packages"
+    / "reflex-frontend"
+    / "src"
+    / "utils"
+    / "helpers"
+    / "array.js"
+)
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)
 _COMPARE_DATETIME = ImportVar(tag="compareDatetime", is_default=True, install=False)
 
@@ -274,6 +289,84 @@ def test_date_array_ordering_passes_compare_datetime(items: list, expected: str)
         "$/utils/helpers/array.js": (_COMPARE_ARRAYS,),
         "$/utils/helpers/datetime.js": (_COMPARE_DATETIME,),
     }
+
+
+_COMPARE_STRINGS = ImportVar(tag="compareStrings", install=False)
+
+
+@pytest.mark.parametrize(
+    ("operation", "operator"),
+    [
+        (operator.lt, "<"),
+        (operator.le, "<="),
+        (operator.gt, ">"),
+        (operator.ge, ">="),
+    ],
+)
+def test_string_ordering_compiles_to_compare_strings(
+    operation: Callable[[Any, Any], Var], operator: str
+):
+    """String ordering compiles to a compareStrings call, not a raw JS comparison.
+
+    Args:
+        operation: The Python comparison operator function.
+        operator: The JS operator applied to the compareStrings result.
+    """
+    comparison = operation(_string(str, "state.a"), _string(str | None, "state.b"))
+    var_data = comparison._get_all_var_data()
+
+    assert str(comparison) == f'(compareStrings(state.a, (state.b ?? "")) {operator} 0)'
+    assert var_data is not None
+    assert dict(var_data.imports) == {"$/utils/helpers/array.js": (_COMPARE_STRINGS,)}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize(
+    "operation", [operator.lt, operator.le, operator.gt, operator.ge]
+)
+@pytest.mark.parametrize(
+    ("lhs", "rhs"),
+    [
+        # U+1F600 is a surrogate pair starting 0xD83D, below U+FF5E in UTF-16.
+        ("\U0001f600", "\uff5e"),
+        ("\uff5e", "\U0001f600"),
+        ("\ue000", "\U00010000"),
+        ("a\U0001f600", "a\uffff"),
+        # A lone high surrogate, then a non-low-surrogate: two code points.
+        ("\U0001f600", "\ud83d\ue000"),
+        ("\ud83d\ue000", "\U0001f600"),
+        ("\ud83d", "\U0001f600"),
+        ("ab", "abc"),
+        ("b", "a"),
+        ("same", "same"),
+    ],
+)
+def test_string_ordering_matches_python(
+    operation: Callable[[Any, Any], Var], lhs: str, rhs: str
+):
+    """Strings order by code point in the browser, like Python.
+
+    Args:
+        operation: The Python comparison operator function.
+        lhs: The left-hand side string.
+        rhs: The right-hand side string.
+    """
+    comparison = operation(_string(str, "lhs"), _string(str, "rhs"))
+    script = (
+        "const { compareStrings } = await import("
+        f"{json.dumps(_ARRAY_HELPERS.as_uri())});\n"
+        f"const lhs = {json.dumps(lhs)};\n"
+        f"const rhs = {json.dumps(rhs)};\n"
+        f"process.stdout.write(JSON.stringify({comparison!s}));\n"
+    )
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) is operation(lhs, rhs)
 
 
 def test_capitalize_imports_py_capitalize():

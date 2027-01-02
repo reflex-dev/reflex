@@ -1,0 +1,1 @@
+String var comparisons (`<`, `<=`, `>`, `>=`) now order strings by code point like Python, so a character above U+FFFF, such as an emoji, no longer sorts before U+E000 to U+FFFF in the browser. An optional string var that holds None compares as an empty string, like the other string operations.
