@@ -162,15 +162,27 @@ def test_run_backend_manages_nocompile_marker(
     assert marker.exists() is frontend_present
 
 
+@pytest.mark.parametrize(
+    ("start_method", "granian_version"),
+    [
+        pytest.param("spawn", "2.8.10", id="spawn"),
+        pytest.param("fork", "3.0.0", id="granian_3"),
+    ],
+)
 def test_run_backend_skips_app_preload_for_spawn(
-    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    start_method: str,
+    granian_version: str,
 ) -> None:
     """Spawned Granian workers cannot reuse modules imported by the supervisor."""
+    mocker.patch("granian.__version__", granian_version)
     mocker.patch.object(exec_utils, "get_web_dir", return_value=tmp_path)
     mocker.patch.object(exec_utils, "should_use_granian", return_value=True)
     run_granian = mocker.patch.object(exec_utils, "run_granian_backend")
     mocker.patch.object(exec_utils, "notify_backend")
-    mocker.patch.object(multiprocessing, "get_start_method", return_value="spawn")
+    mocker.patch.object(multiprocessing, "get_start_method", return_value=start_method)
     mocker.patch.object(multiprocessing, "set_start_method")
     monkeypatch.delenv(environment.REFLEX_BACKEND_START_METHOD.name, raising=False)
     monkeypatch.setenv(environment.REFLEX_STRICT_HOT_RELOAD.name, "False")
@@ -196,6 +208,7 @@ def test_run_backend_preloads_app_for_fork(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Forked Granian workers reuse the supervisor's imported app modules."""
+    mocker.patch("granian.__version__", "2.8.10")
     mocker.patch.object(exec_utils, "get_web_dir", return_value=tmp_path)
     mocker.patch.object(exec_utils, "should_use_granian", return_value=True)
     mocker.patch.object(exec_utils, "run_granian_backend")
@@ -342,9 +355,11 @@ def _fake_granian_dev(
     calls: list[str],
     start_method: str,
     telemetry_stopped: bool = True,
+    granian_version: str = "2.8.10",
 ):
     """Patch granian and the dev launcher's collaborators, recording call order."""
     granian_server = pytest.importorskip("granian.server")
+    mocker.patch("granian.__version__", granian_version)
 
     class FakeGranian:
         def __init__(self, *_args, **_kwargs):
@@ -380,16 +395,20 @@ def _fake_granian_dev(
 
 
 @pytest.mark.parametrize(
-    ("start_method", "expected"),
+    ("start_method", "granian_version", "expected"),
     [
-        ("fork", ["start:fork", "drain", "freeze", "serve"]),
-        ("spawn", ["start:spawn", "serve"]),
+        pytest.param(
+            "fork", "2.8.10", ["start:fork", "drain", "freeze", "serve"], id="fork"
+        ),
+        pytest.param("spawn", "2.8.10", ["start:spawn", "serve"], id="spawn"),
+        pytest.param("fork", "3.0.0", ["start:fork", "serve"], id="granian_3"),
     ],
 )
 def test_run_granian_backend_freezes_only_for_fork(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
     start_method: str,
+    granian_version: str,
     expected: list[str],
 ):
     """Forked reload workers share a frozen heap; the app is never preloaded.
@@ -400,7 +419,7 @@ def test_run_granian_backend_freezes_only_for_fork(
     monkeypatch.setenv(environment.REFLEX_BACKEND_START_METHOD.name, start_method)
     monkeypatch.setenv(environment.REFLEX_STRICT_HOT_RELOAD.name, "False")
     calls: list[str] = []
-    _fake_granian_dev(mocker, calls, start_method)
+    _fake_granian_dev(mocker, calls, start_method, granian_version=granian_version)
 
     exec_utils.run_granian_backend(
         host="0.0.0.0", port=8000, loglevel=exec_utils.LogLevel.INFO
@@ -669,10 +688,14 @@ def test_uvicorn_markdown_reload_requires_compile_cache(
 
 
 def _fake_granian_prod(
-    mocker: MockerFixture, calls: list[str], telemetry_stopped: bool = True
+    mocker: MockerFixture,
+    calls: list[str],
+    telemetry_stopped: bool = True,
+    granian_version: str = "2.8.10",
 ):
     """Patch granian and the prod launcher's collaborators, recording call order."""
     granian_server = pytest.importorskip("granian.server")
+    mocker.patch("granian.__version__", granian_version)
 
     class FakeGranian:
         def __init__(self, *_args, **_kwargs):
@@ -761,19 +784,29 @@ def test_run_granian_backend_prod_spawns_when_telemetry_is_stuck(
     ]
 
 
+@pytest.mark.parametrize(
+    ("start_method", "granian_version"),
+    [
+        pytest.param("spawn", "2.8.10", id="spawn"),
+        pytest.param("fork", "3.0.0", id="granian_3"),
+    ],
+)
 def test_run_granian_backend_prod_spawn_skips_preload(
-    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    start_method: str,
+    granian_version: str,
 ):
     """Spawned workers re-import the app, so the supervisor does not load it."""
-    monkeypatch.setenv(environment.REFLEX_BACKEND_START_METHOD.name, "spawn")
+    monkeypatch.setenv(environment.REFLEX_BACKEND_START_METHOD.name, start_method)
     calls: list[str] = []
-    _fake_granian_prod(mocker, calls)
+    _fake_granian_prod(mocker, calls, granian_version=granian_version)
 
     exec_utils.run_granian_backend_prod(
         host="0.0.0.0", port=8000, loglevel=exec_utils.LogLevel.INFO
     )
 
-    assert calls == ["start:spawn", "serve", "workers"]
+    assert calls == [f"start:{start_method}", "serve", "workers"]
 
 
 def test_run_granian_backend_prod_custom_target_only_freezes(

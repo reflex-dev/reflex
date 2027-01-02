@@ -1,0 +1,1 @@
+With Granian 3, `reflex run` no longer imports the app before it starts the backend workers. Granian 3 always spawns its workers, which import the app themselves, so the extra import only delayed the start.

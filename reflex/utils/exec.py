@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TypedDict
 
 import click
+from packaging import version
 from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.constants.base import LogLevel
@@ -700,7 +701,10 @@ def run_backend(
         if not environment.REFLEX_STRICT_HOT_RELOAD.get():
             import multiprocessing
 
-            if multiprocessing.get_start_method() == "fork":
+            if (
+                multiprocessing.get_start_method() == "fork"
+                and _granian_honors_start_method()
+            ):
                 from reflex_base.utils import serializers
 
                 import reflex.app  # noqa: F401
@@ -1037,7 +1041,11 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
     # fresh on every restart. Only the framework pages are shared.
     # The supervisor forks again on every reload; the run-dev event was sent
     # before this point and nothing in it sends telemetry afterwards.
-    if multiprocessing.get_start_method() == "fork" and not _freeze_for_fork():
+    if (
+        multiprocessing.get_start_method() == "fork"
+        and _granian_honors_start_method()
+        and not _freeze_for_fork()
+    ):
         logger.debug("A telemetry send is still running; spawning the worker.")
         multiprocessing.set_start_method("spawn", force=True)
 
@@ -1214,6 +1222,19 @@ def set_dev_start_method() -> None:
         multiprocessing.set_start_method(start_method, force=True)
 
 
+def _granian_honors_start_method() -> bool:
+    """Check whether Granian starts its workers with the multiprocessing start method.
+
+    Granian 3 always spawns them, so they share nothing this process imports.
+
+    Returns:
+        Whether the installed Granian is older than 3.
+    """
+    from granian import __version__
+
+    return version.parse(__version__).major < 3
+
+
 def _freeze_for_fork() -> bool:
     """Stop the telemetry thread and freeze the heap before forking workers.
 
@@ -1287,7 +1308,11 @@ def run_granian_backend_prod(
         # Set before the preload so the app's import-time multiprocessing
         # objects use the requested context.
         multiprocessing.set_start_method(start_method, force=True)
-        if start_method == "fork" and not _preload_for_fork(app_target):
+        if (
+            start_method == "fork"
+            and _granian_honors_start_method()
+            and not _preload_for_fork(app_target)
+        ):
             logger.debug("A telemetry send is still running; spawning workers.")
             multiprocessing.set_start_method("spawn", force=True)
 
