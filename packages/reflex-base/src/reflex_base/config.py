@@ -1,5 +1,6 @@
 """The Reflex config."""
 
+import copy
 import dataclasses
 import importlib
 import logging
@@ -1141,14 +1142,18 @@ def _imported_config(project_root: Path) -> Config | None:
     """Get the config of an rxconfig module that project code already imported.
 
     Executing rxconfig.py again would create a second copy of every class it
-    defines, distinct from the one the app module holds.
+    defines, distinct from the one the app module holds. The returned config is
+    a shallow copy instead of the module's own instance, so each
+    RegistrationContext can change its top-level fields without affecting the
+    module or another context; nested values and the classes they refer to stay
+    shared.
 
     Args:
         project_root: The resolved root the imported module must live under.
 
     Returns:
-        The imported module's config, or None when project code has not
-        imported rxconfig from project_root.
+        A shallow copy of the imported module's config, or None when project
+        code has not imported rxconfig from project_root.
     """
     module = sys.modules.get(constants.Config.MODULE)
     if module is None or module is _loaded_config_module:
@@ -1160,7 +1165,12 @@ def _imported_config(project_root: Path) -> Config | None:
         return None
     # Read directly: a module still mid-import has no config yet, and loading
     # rxconfig.py again from inside its own import would never finish.
-    return module.config
+    imported = module.config
+    config = copy.copy(imported)
+    # The shallow copy shares this set, and _set_persistent mutates it in
+    # place, so give the copy its own.
+    config._non_default_attributes = set(imported._non_default_attributes)
+    return config
 
 
 def _get_config(project_root: Path | None = None) -> Config:
