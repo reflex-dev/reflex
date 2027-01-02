@@ -51,6 +51,16 @@ LiteralAccentColor = Literal[
     "gray",
 ]
 
+# These render as the component they wrap, so an item inside them is still a part of its menu.
+_MENU_ITEM_WRAPPERS = (
+    "AlertDialogTrigger",
+    "DialogTrigger",
+    "DrawerTrigger",
+    "HoverCardTrigger",
+    "PopoverTrigger",
+    "Tooltip",
+)
+
 
 class CommonMarginProps(Component):
     """Many radix-themes elements accept shorthand margin props."""

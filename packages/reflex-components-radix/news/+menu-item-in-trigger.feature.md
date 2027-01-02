@@ -1,0 +1,1 @@
+`rx.tooltip` and the triggers of `rx.dialog`, `rx.alert_dialog`, `rx.drawer`, `rx.popover` and `rx.hover_card` can now wrap an `rx.menu.item` or `rx.context_menu.item`, so an item can have a tooltip or open a dialog and still works with the keyboard.

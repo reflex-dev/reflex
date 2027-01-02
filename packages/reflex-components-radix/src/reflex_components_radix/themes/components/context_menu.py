@@ -8,7 +8,11 @@ from reflex_base.event import EventHandler, no_args_event_spec, passthrough_even
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
-from reflex_components_radix.themes.base import LiteralAccentColor, RadixThemesComponent
+from reflex_components_radix.themes.base import (
+    _MENU_ITEM_WRAPPERS,
+    LiteralAccentColor,
+    RadixThemesComponent,
+)
 
 from .checkbox import Checkbox
 from .radio_group import HighLevelRadioGroup
@@ -272,6 +276,7 @@ class ContextMenuItem(RadixThemesComponent):
         "ContextMenuContent",
         "ContextMenuSubContent",
         "ContextMenuGroup",
+        *_MENU_ITEM_WRAPPERS,
     ]
 
     on_select: EventHandler[no_args_event_spec] = field(

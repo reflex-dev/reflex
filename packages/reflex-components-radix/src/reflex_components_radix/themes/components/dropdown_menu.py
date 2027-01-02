@@ -9,6 +9,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_radix.themes.base import (
+    _MENU_ITEM_WRAPPERS,
     LiteralAccentColor,
     RadixThemesComponent,
     RadixThemesTriggerComponent,
@@ -286,6 +287,7 @@ class DropdownMenuItem(RadixThemesComponent):
     _valid_parents: ClassVar[list[str]] = [
         "DropdownMenuContent",
         "DropdownMenuSubContent",
+        *_MENU_ITEM_WRAPPERS,
     ]
 
     on_select: EventHandler[no_args_event_spec] = field(
