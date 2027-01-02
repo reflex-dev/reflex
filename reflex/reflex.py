@@ -773,8 +773,9 @@ def _run(
     if running_mode.has_frontend() and prerequisites.needs_reinit():
         _init(name=config.app_name)
 
-    # Delete the states folder if it exists.
-    reset_disk_state_manager()
+    # Only a run that starts the backend owns the states on disk.
+    if running_mode.has_backend():
+        reset_disk_state_manager()
 
     # Apply the new ports and host to the config.
     if frontend_port != config.frontend_port:

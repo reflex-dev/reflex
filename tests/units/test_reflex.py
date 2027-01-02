@@ -295,6 +295,51 @@ def test_run_exports_secret_key_before_backend_starts(
 
 
 @pytest.mark.parametrize(
+    ("running_mode", "remaining"),
+    [
+        (constants.RunningMode.FULLSTACK, []),
+        (constants.RunningMode.BACKEND_ONLY, []),
+        (constants.RunningMode.FRONTEND_ONLY, ["session.pkl"]),
+    ],
+)
+def test_run_resets_disk_states_only_with_backend(
+    mocker,
+    monkeypatch,
+    tmp_path: pathlib.Path,
+    running_mode: constants.RunningMode,
+    remaining: list[str],
+):
+    """Delete the states on disk only in a run that starts the backend.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The environment override fixture.
+        tmp_path: A temporary directory.
+        running_mode: The parts of the app to run.
+        remaining: The state files the run must leave in place.
+    """
+    from reflex.utils import exec, prerequisites
+
+    states_dir = tmp_path / "states"
+    states_dir.mkdir()
+    (states_dir / "session.pkl").touch()
+    monkeypatch.setenv(environment.REFLEX_STATES_WORKDIR.name, str(states_dir))
+    mocker.patch.object(reflex, "get_config")
+    mocker.patch.object(exec, "output_system_info")
+    mocker.patch.object(prerequisites, "assert_in_reflex_dir")
+    mocker.patch.object(prerequisites, "needs_reinit", return_value=False)
+    # Stop before the servers start; the states are already reset by then.
+    mocker.patch.object(
+        prerequisites, "check_latest_package_version", side_effect=SystemExit
+    )
+
+    with pytest.raises(SystemExit):
+        reflex._run(running_mode=running_mode)
+
+    assert [path.name for path in states_dir.iterdir()] == remaining
+
+
+@pytest.mark.parametrize(
     ("codespaces", "args", "expected"),
     [
         # A Codespace forwards each port on its own origin behind GitHub
