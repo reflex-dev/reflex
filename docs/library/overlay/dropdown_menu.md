@@ -291,6 +291,56 @@ def test_dropdown_menu_on_open_change_counts(demo, page):
 The menu is modal by default: it opens on pointer down and blocks pointer events outside it, so the click that follows never reaches the element inside `menu.trigger`. Use `on_open_change` on `menu.root` to react to the menu opening, or `on_select` on a `menu.item` to react to a choice. If the trigger's child must handle the click itself, pass `modal=False` to `menu.root`.
 ```
 
+## Wrapping an Item in a Tooltip or a Dialog Trigger
+
+`rx.tooltip` and the triggers of the alert dialog, dialog, drawer, hover card and popover render as the component they wrap, so they can wrap a `menu.item`. The arrow keys still reach the item, and `Enter` opens the dialog as a click does.
+
+Selecting an item closes the menu and everything inside it. Pass `on_select=rx.prevent_default` to the item to keep the menu, and the dialog inside it, open.
+
+```python demo
+rx.menu.root(
+    rx.menu.trigger(
+        rx.button("Options", variant="soft"),
+    ),
+    rx.menu.content(
+        rx.tooltip(
+            rx.menu.item("Duplicate"),
+            content="Creates a copy next to the original",
+        ),
+        rx.alert_dialog.root(
+            rx.alert_dialog.trigger(
+                rx.menu.item("Delete", color="red", on_select=rx.prevent_default),
+            ),
+            rx.alert_dialog.content(
+                rx.alert_dialog.title("Delete the item?"),
+                rx.alert_dialog.description("This cannot be undone."),
+                rx.alert_dialog.cancel(rx.button("Cancel", margin_top="1em")),
+            ),
+        ),
+    ),
+)
+```
+
+```python test
+def test_dropdown_menu_item_in_tooltip_and_dialog_trigger(demo, page):
+    demo.get_by_role("button", name="Options").press("Enter")
+    expect(page.get_by_role("menuitem", name="Duplicate")).to_be_focused()
+    expect(page.get_by_role("tooltip")).to_have_text(
+        "Creates a copy next to the original"
+    )
+    page.keyboard.press("ArrowDown")
+    item = page.get_by_role("menuitem", name="Delete")
+    expect(item).to_be_focused()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Delete the item?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    expect(item).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+```
+
 ## Opening a Dialog from Menu using State
 
 Accessing an overlay component from within another overlay component is a common use case but does not always work exactly as expected.
