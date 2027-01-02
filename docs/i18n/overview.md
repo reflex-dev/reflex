@@ -722,11 +722,12 @@ In a module importing `from my_app.help import blocks as b`,
   inside a tuple or list argument is not found either: mark it with `N_`.
 - A function or class the app cannot decorate, e.g. a library's, is an
   extraction keyword of the plugin instead.
-  `I18nPlugin(extract_keywords=[ExtractKeyword.of(card, "title")])` takes the
-  imported object and names its parameters the same way;
-  `ExtractKeyword("library.cards.card", messages=[Argument(0, "title")])`
-  names the arguments by position, keyword or both without importing it
-  (`messages_from=`, `plural=` and `context=` as above). The plugin's keywords
+  `I18nPlugin(extract_keywords=[rx.i18n.ExtractKeyword.of(card, "title")])`
+  takes the imported object and names its parameters the same way;
+  `rx.i18n.ExtractKeyword("library.cards.card",
+  messages=[rx.i18n.Argument(0, "title")])` names the arguments by position,
+  keyword or both without importing it (`messages_from=`, `plural=` and
+  `context=` as above). The plugin's keywords
   also apply to the catalogs of a package managed with `--package`, when the
   command runs where the plugin is configured.
 
