@@ -19,7 +19,7 @@ from .config import (
     source_locale,
     validate_locale,
 )
-from .extraction import ExtractKeyword
+from .extraction import Argument, ExtractKeyword, messages
 
 # date/datetime/time use the alias form and are omitted from __all__ so
 # `from reflex_i18n import *` cannot shadow the stdlib names; they remain
@@ -90,6 +90,7 @@ __all__ = [
     "LOCALE_COOKIE_NAME",
     "N_",
     "PAGE_PATHS_KEY",
+    "Argument",
     "ExtractKeyword",
     "I18nConfig",
     "I18nPlugin",
@@ -123,6 +124,7 @@ __all__ = [
     "localized_url",
     "match_locale",
     "memo_per_locale",
+    "messages",
     "ngettext",
     "normalize_locale",
     "number",

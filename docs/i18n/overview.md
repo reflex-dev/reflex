@@ -665,9 +665,9 @@ translation tool stamps into the header.
 ### Your own functions as extraction keywords
 
 An app whose own functions or classes take the text they show, and translate
-it themselves, can name them as extraction keywords: `extract` then collects
-the text of their calls as it does the text of `N_`, so the calls need no
-marker. Given these building blocks
+it themselves, declares the parameters holding it with `rx.i18n.messages`:
+`extract` then collects the text of their calls as it does the text of `N_`,
+so the calls need no marker.
 
 ```python
 # my_app/help/blocks.py
@@ -676,12 +676,15 @@ import dataclasses
 import reflex as rx
 
 
+@rx.i18n.messages("title", "text")
 def instruction(title: str, text: str) -> rx.Component: ...
 
 
+@rx.i18n.messages("texts")
 def check_list(*texts: str) -> rx.Component: ...
 
 
+@rx.i18n.messages("text", "title")
 @dataclasses.dataclass
 class Note:
     kind: str
@@ -689,41 +692,26 @@ class Note:
     title: str = ""
 
 
-def menu_item(context: str, label: str) -> rx.Component: ...
+@rx.i18n.messages("label", context="area")
+def menu_item(area: str, label: str) -> rx.Component: ...
 ```
 
-the plugin names each by its full dotted name, the module defining it and its
-name there, and the arguments holding a message:
-
-```python
-from reflex_i18n import ExtractKeyword
-
-I18nPlugin(
-    locales=["en", "de"],
-    extract_keywords=[
-        ExtractKeyword(
-            "my_app.help.blocks.instruction", messages=[(0, "title"), (1, "text")]
-        ),
-        ExtractKeyword("my_app.help.blocks.check_list", messages_from=0),
-        ExtractKeyword("my_app.help.blocks.Note", messages=["text", "title"]),
-        ExtractKeyword("my_app.help.blocks.menu_item", messages=[1], context=0),
-    ],
-)
-```
-
-and in a module importing `from my_app.help import blocks as b`,
+In a module importing `from my_app.help import blocks as b`,
 `b.instruction("Open the menu", "Press the menu key.")`,
 `b.check_list("Power on", "Wait for the beep")` and
-`b.Note(kind="tip", text="Keep the receipt.")` put their texts into the
-catalogs, `b.menu_item("file menu", "Open")` its label in the context
-`file menu`.
+`b.Note("tip", "Keep the receipt.")` put their texts into the catalogs,
+`b.menu_item("file menu", "Open")` its label in the context `file menu`.
 
-- An argument is named by its position (from 0), its keyword, or both as
-  `(position, keyword)` for a parameter a call may pass either way.
-  `messages_from=n` makes every positional argument from position `n` on a
-  message, for a `*texts` parameter. `context=` names the argument holding the
-  messages' context, `plural=` the one holding the plural of a single message
-  (`messages=[0], plural=1` for a function called like `ngettext`).
+- `extract` reads the declarations from the source of the package it scans,
+  so `rxconfig.py` lists nothing and nothing is imported. It works out from
+  each signature, or a dataclass's or `NamedTuple`'s fields, which position
+  and keyword pass a parameter: positional-only and keyword-only parameters,
+  `kw_only` and `KW_ONLY` count. A `*texts` parameter makes every positional
+  argument from there on a message, `plural=` names the parameter holding the
+  plural of a single message. A subclass of a declared class is declared too;
+  one whose `__init__` comes from outside the package matches keyword
+  arguments only. The decorator returns the function or class unchanged and
+  raises `TypeError` at import for a name that is no parameter of it.
 - A call matches however its module imports the function: `from my_app.help
   import blocks as b`, `from my_app.help.blocks import instruction as step`, a
   relative import, or a package of the app re-exporting it. A function of the
@@ -732,8 +720,15 @@ catalogs, `b.menu_item("file menu", "Open")` its label in the context
   variable, an f-string, an empty string or any other expression is left out,
   and a call whose context or plural is no literal is left out entirely. Text
   inside a tuple or list argument is not found either: mark it with `N_`.
-- The keywords also apply to the catalogs of a package managed with
-  `--package`, when the command runs where the plugin is configured.
+- A function or class the app cannot decorate, e.g. a library's, is an
+  extraction keyword of the plugin instead.
+  `I18nPlugin(extract_keywords=[ExtractKeyword.of(card, "title")])` takes the
+  imported object and names its parameters the same way;
+  `ExtractKeyword("library.cards.card", messages=[Argument(0, "title")])`
+  names the arguments by position, keyword or both without importing it
+  (`messages_from=`, `plural=` and `context=` as above). The plugin's keywords
+  also apply to the catalogs of a package managed with `--package`, when the
+  command runs where the plugin is configured.
 
 ### Machine translation drafts
 

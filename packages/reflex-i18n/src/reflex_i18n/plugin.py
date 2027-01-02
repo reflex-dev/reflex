@@ -420,8 +420,9 @@ class I18nPlugin(Plugin):
     content_locale: str | None = None
     # Drafts missing translations for ``reflex i18n translate``.
     machine_translation: MachineTranslationProvider | None = None
-    # The app's functions and classes whose literal string arguments
-    # ``reflex i18n extract`` collects as messages, besides gettext's and rx.t's.
+    # Functions and classes whose literal string arguments ``reflex i18n
+    # extract`` collects as messages, for those the app cannot declare with
+    # ``rx.i18n.messages`` (e.g. a library's).
     extract_keywords: Sequence[ExtractKeyword] = ()
     # The validated configuration built from the fields above.
     _i18n_config: I18nConfig = dataclasses.field(init=False, repr=False, compare=False)

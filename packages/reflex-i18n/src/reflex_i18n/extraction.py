@@ -1,21 +1,22 @@
 """The calls whose literal arguments ``reflex i18n extract`` collects, beyond gettext.
 
-``rx.t`` and the :class:`ExtractKeyword` an app lists as
-``I18nPlugin(extract_keywords=[...])`` are matched by the full dotted name a
-call resolves to through its module's imports, so a function of the same name
-from elsewhere is left alone.
+``rx.t``, the functions and classes an app declares with :func:`messages` and
+the :class:`ExtractKeyword` it lists as ``I18nPlugin(extract_keywords=[...])``
+are matched by the full dotted name a call resolves to through its module's
+imports, so a function of the same name from elsewhere is left alone.
 """
 
 from __future__ import annotations
 
 import ast
 import dataclasses
-from collections.abc import Iterator, Sequence
+import inspect
+import sys
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Any, TypeVar
 
-# An argument of a call: its position (from 0), its keyword, or both as
-# (position, keyword) for a parameter a call may pass either way.
-Argument = int | str | tuple[int, str]
+_T = TypeVar("_T")
 
 # A matched call's message as Babel extraction methods report one: line,
 # keyword, messages, comments.
@@ -27,51 +28,129 @@ MESSAGE_KEYWORD = "extract-keyword"
 CONTEXT_KEYWORD = "extract-keyword(context)"
 
 
-def _parse_argument(argument: Argument, keyword: str) -> tuple[int | None, str | None]:
-    """Split an argument into its position and its keyword.
+@dataclasses.dataclass(frozen=True)
+class Argument:
+    """An argument of a call: its position (from 0), its keyword, or both.
+
+    Both name a parameter a call may pass either way.
+    """
+
+    position: int | None = None
+    keyword: str | None = None
+
+    def __post_init__(self):
+        """Validate the argument.
+
+        Raises:
+            TypeError: If the position is no integer or the keyword no string.
+            ValueError: If neither is given, the position is negative or the
+                keyword no identifier.
+        """
+        position, keyword = self.position, self.keyword
+        if (position is not None and (type(position) is not int)) or (
+            keyword is not None and not isinstance(keyword, str)
+        ):
+            msg = (
+                "An Argument has an integer position and a string keyword; got "
+                f"{self!r}."
+            )
+            raise TypeError(msg)
+        if (
+            (position is None and keyword is None)
+            or (position is not None and position < 0)
+            or (keyword is not None and not keyword.isidentifier())
+        ):
+            msg = (
+                "An Argument has a position from 0, a keyword that is an "
+                f"identifier, or both; got {self!r}."
+            )
+            raise ValueError(msg)
+
+
+# A parameter as the arguments of a call fill it: the argument passing it,
+# the position from which on a ``*args`` one takes every positional argument,
+# or None for a ``**kwargs`` one.
+Parameter = Argument | int | None
+
+
+def _signature_arguments(
+    target: object, owner: str, *, final: bool
+) -> dict[str, Parameter]:
+    """The parameters of a callable, or of a static or class method.
 
     Args:
-        argument: The argument as an :class:`ExtractKeyword` names it.
-        keyword: The name of the keyword naming it, for the error message.
+        target: The callable or method.
+        owner: How the error messages name what inspects it.
+        final: Whether no decorator still to come, e.g. ``@dataclass``, can
+            change the parameters of a class.
 
     Returns:
-        The position, or None if a call passes it by keyword only, and the
-        keyword, or None if a call passes it by position only.
+        Each parameter by its name.
 
     Raises:
-        TypeError: If the argument is none of the accepted forms.
-        ValueError: If its position is negative or its keyword no identifier.
+        TypeError: If the object is none of those or has no signature to read.
     """
-    parsed: tuple[int | None, str | None] | None
-    match argument:
-        case bool():
-            parsed = None
-        case int():
-            parsed = argument, None
-        case str():
-            parsed = None, argument
-        case tuple((int() as position, str() as name)) if not isinstance(
-            position, bool
-        ):
-            parsed = position, name
-        case _:
-            parsed = None
-    if parsed is None:
-        msg = (
-            f"ExtractKeyword {keyword!r} names an argument by its position, its "
-            f"keyword, or both as (position, keyword); got {argument!r}."
-        )
+    skip = 0
+    if isinstance(target, (classmethod, staticmethod)):
+        skip = int(isinstance(target, classmethod))
+        target = target.__func__
+    msg = (
+        f"{owner} takes a function, a class or a static or class method whose "
+        f"signature it can read; got {target!r}."
+    )
+    if not callable(target):
         raise TypeError(msg)
-    position, name = parsed
-    if (position is not None and position < 0) or (
-        name is not None and not name.isidentifier()
+    try:
+        parameters = list(inspect.signature(target).parameters.values())[skip:]
+    except (TypeError, ValueError):
+        raise TypeError(msg) from None
+    kinds = inspect.Parameter
+    if (
+        inspect.isclass(target)
+        and not final
+        and not {"__init__", "__dataclass_fields__"} & vars(target).keys()
     ):
-        msg = (
-            f"ExtractKeyword {keyword!r} names an argument by a position from 0 "
-            f"or a keyword that is an identifier; got {argument!r}."
+        # A @dataclass applied after the declaration adds the body's fields.
+        names = {parameter.name for parameter in parameters}
+        parameters += [
+            kinds(name, kinds.KEYWORD_ONLY)
+            for name in _annotation_names(target)
+            if name not in names
+        ]
+    arguments: dict[str, Parameter] = {}
+    position = 0
+    for parameter in parameters:
+        name, kind = parameter.name, parameter.kind
+        if kind is kinds.POSITIONAL_ONLY:
+            arguments[name] = Argument(position)
+        elif kind is kinds.POSITIONAL_OR_KEYWORD:
+            arguments[name] = Argument(position, name)
+        elif kind is kinds.VAR_POSITIONAL:
+            arguments[name] = position
+        elif kind is kinds.KEYWORD_ONLY:
+            arguments[name] = Argument(keyword=name)
+        else:
+            arguments[name] = None
+        position += kind in (kinds.POSITIONAL_ONLY, kinds.POSITIONAL_OR_KEYWORD)
+    return arguments
+
+
+def _annotation_names(cls: type) -> list[str]:
+    """The names a class's own body annotates, without evaluating them.
+
+    Args:
+        cls: The class.
+
+    Returns:
+        The annotated names, in the order written.
+    """
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        return list(
+            annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
         )
-        raise ValueError(msg)
-    return position, name
+    return list(inspect.get_annotations(cls))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,7 +159,9 @@ class ExtractKeyword:
 
     ``reflex i18n extract`` collects them as it does the text of ``N_``, so
     its calls need no marker. Only string literals are collected, implicitly
-    concatenated ones too; any other argument is left out.
+    concatenated ones too; any other argument is left out. An app declares its
+    own functions and classes with :func:`messages` instead; this names one it
+    cannot decorate, best with :meth:`of`.
     """
 
     # The function's or class's full dotted name: the module defining it and
@@ -102,7 +183,7 @@ class ExtractKeyword:
 
         Raises:
             TypeError: If ``messages`` is a string, ``messages_from`` no
-                integer, or an argument none of the accepted forms.
+                integer, or an argument no :class:`Argument`.
             ValueError: If the name is not a full dotted name, no argument
                 holds a message, a plural goes with other than one message, or
                 an argument is named twice.
@@ -121,10 +202,15 @@ class ExtractKeyword:
             )
             raise TypeError(msg)
         object.__setattr__(self, "messages", tuple(self.messages))
+        for argument in (*self.messages, self.plural, self.context):
+            if argument is not None and not isinstance(argument, Argument):
+                msg = (
+                    f"ExtractKeyword {self.name!r} names its arguments as "
+                    f"Argument(position, keyword); got {argument!r}."
+                )
+                raise TypeError(msg)
         start = self.messages_from
-        if start is not None and (
-            not isinstance(start, int) or isinstance(start, bool)
-        ):
+        if start is not None and type(start) is not int:
             msg = (
                 f"ExtractKeyword {self.name!r}: messages_from is a position; "
                 f"got {start!r}."
@@ -148,16 +234,16 @@ class ExtractKeyword:
                 "message argument and no messages_from."
             )
             raise ValueError(msg)
-        parsed = [
-            _parse_argument(argument, self.name)
+        arguments = [
+            argument
             for argument in (*self.messages, self.plural, self.context)
             if argument is not None
         ]
-        positions = [position for position, _ in parsed if position is not None]
-        names = [name for _, name in parsed if name is not None]
+        positions = [a.position for a in arguments if a.position is not None]
+        keywords = [a.keyword for a in arguments if a.keyword is not None]
         if (
             len(set(positions)) != len(positions)
-            or len(set(names)) != len(names)
+            or len(set(keywords)) != len(keywords)
             or (start is not None and any(position >= start for position in positions))
         ):
             msg = (
@@ -167,12 +253,247 @@ class ExtractKeyword:
             )
             raise ValueError(msg)
 
+    @classmethod
+    def of(
+        cls,
+        target: Callable[..., Any]
+        | classmethod[Any, ..., Any]
+        | staticmethod[..., Any],
+        *messages: str,
+        plural: str | None = None,
+        context: str | None = None,
+    ) -> ExtractKeyword:
+        """The keyword of a function or class, its arguments named by parameter.
+
+        For one an app cannot decorate with :func:`messages`, e.g. a library's:
+        the keyword's name and the arguments' positions come from the object.
+
+        Args:
+            target: The function or class, a method of a class, or a static or
+                class method.
+            messages: The names of the parameters holding a message each; a
+                ``*texts`` parameter holds one in every positional argument.
+            plural: The name of the parameter holding the plural of the one
+                message.
+            context: The name of the parameter holding the messages' context.
+
+        Returns:
+            The keyword.
+
+        Raises:
+            TypeError: If the object has no full dotted name, e.g. a function
+                defined in another one, or no parameter of a name given.
+        """
+        declaration = _Declaration(messages, plural, context)
+        function = (
+            target.__func__
+            if isinstance(target, (classmethod, staticmethod))
+            else target
+        )
+        module = getattr(function, "__module__", None)
+        qualname = getattr(function, "__qualname__", None)
+        if (
+            not isinstance(module, str)
+            or not isinstance(qualname, str)
+            or "<locals>" in qualname
+        ):
+            msg = (
+                "ExtractKeyword.of takes a function or class defined at the top "
+                f"level of a module, or a method of such a class; got {target!r}."
+            )
+            raise TypeError(msg)
+        name = f"{module}.{qualname}"
+        owner = f"ExtractKeyword.of({name})"
+        arguments = declaration.check(target, owner, final=True)
+        return declaration.keyword(name, arguments)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Declaration:
+    """The parameters of a function or class that hold messages, by name."""
+
+    messages: tuple[str, ...]
+    plural: str | None
+    context: str | None
+
+    def __post_init__(self):
+        """Validate the names.
+
+        Raises:
+            TypeError: If no parameter is named, a name is no identifier, one
+                is named twice, or a plural goes with other than one message.
+        """
+        names = [*self.messages, *(n for n in (self.plural, self.context) if n)]
+        if (
+            not self.messages
+            or not all(isinstance(n, str) and n.isidentifier() for n in names)
+            or len(set(names)) != len(names)
+            or (self.plural is not None and len(self.messages) != 1)
+        ):
+            msg = (
+                "messages() names the parameters holding a message, each once, "
+                "and a plural only for exactly one of them; got "
+                f"{self._spelled()}."
+            )
+            raise TypeError(msg)
+
+    def _spelled(self) -> str:
+        """The declaration as its decorator call reads.
+
+        Returns:
+            The call, e.g. ``messages('title', context='area')``.
+        """
+        parts = [repr(name) for name in self.messages]
+        parts += [
+            f"{option}={value!r}"
+            for option, value in (("plural", self.plural), ("context", self.context))
+            if value is not None
+        ]
+        return f"messages({', '.join(parts)})"
+
+    def check(self, target: object, owner: str, *, final: bool) -> dict[str, Parameter]:
+        """Check that the declared object has the parameters named.
+
+        Args:
+            target: The function, class, or static or class method.
+            owner: How the error messages name the declaration.
+            final: Whether no decorator still to come can change the
+                parameters of a class.
+
+        Returns:
+            The object's parameters by name.
+
+        Raises:
+            TypeError: If a name is no parameter of it that holds one text: a
+                ``**kwargs`` one, or a ``*args`` one for a plural, a context or
+                the message of a plural.
+        """
+        arguments = _signature_arguments(target, owner, final=final)
+        if (missing := self.unmatched(arguments)) is not None:
+            msg = (
+                f"{owner}: {self._spelled()} names {missing!r}, which is no "
+                "parameter of it that holds one text: parameters are "
+                f"{', '.join(arguments) or 'none'}."
+            )
+            raise TypeError(msg)
+        return arguments
+
+    def unmatched(self, arguments: Mapping[str, Parameter]) -> str | None:
+        """The first name declared that no parameter holding a text has.
+
+        Args:
+            arguments: The declared object's parameters by name.
+
+        Returns:
+            The name, or None if every one has such a parameter.
+        """
+        for name in (*self.messages, self.plural, self.context):
+            if name is None:
+                continue
+            argument = arguments.get(name)
+            if argument is None or (
+                isinstance(argument, int)
+                and (name not in self.messages or self.plural is not None)
+            ):
+                return name
+        return None
+
+    def keyword(self, name: str, arguments: Mapping[str, Parameter]) -> ExtractKeyword:
+        """The extraction keyword of the declared object.
+
+        Args:
+            name: The object's full dotted name.
+            arguments: Its parameters by name, as :meth:`check` accepts them.
+
+        Returns:
+            The keyword.
+        """
+        messages: list[Argument] = []
+        messages_from = None
+        for message in self.messages:
+            argument = arguments[message]
+            if isinstance(argument, Argument):
+                messages.append(argument)
+            else:
+                messages_from = argument
+        plural, context = (
+            arguments[option] if option is not None else None
+            for option in (self.plural, self.context)
+        )
+        assert plural is None or isinstance(plural, Argument)
+        assert context is None or isinstance(context, Argument)
+        return ExtractKeyword(
+            name,
+            messages=messages,
+            messages_from=messages_from,
+            plural=plural,
+            context=context,
+        )
+
+
+def messages(
+    *parameters: str, plural: str | None = None, context: str | None = None
+) -> Callable[[_T], _T]:
+    """Declare the parameters of a function or class that hold messages.
+
+    ``reflex i18n extract`` collects the literal text a call passes for them as
+    it does the text of ``N_``, so the calls need no marker. It reads the
+    declaration from the source, so nothing needs listing in ``rxconfig.py``;
+    a subclass of a declared class is declared too.
+
+    Args:
+        parameters: The names of the parameters holding a message each; a
+            ``*texts`` parameter holds one in every positional argument.
+        plural: The name of the parameter holding the plural of the one message.
+        context: The name of the parameter holding the messages' context.
+
+    Returns:
+        A decorator for a function, a class (a dataclass's fields are its
+        parameters, whichever of the two decorators comes first), or a static
+        or class method, returning it unchanged.
+
+    Example:
+        ```python
+        @rx.i18n.messages("title", "text")
+        def instruction(title: str, text: str) -> rx.Component: ...
+        ```
+    """
+    declaration = _Declaration(parameters, plural, context)
+
+    def declare(target: _T) -> _T:
+        """Check that the object has the declared parameters.
+
+        Args:
+            target: The function, class, or static or class method.
+
+        Returns:
+            The object, unchanged.
+        """
+        declaration.check(
+            target, f"{declaration._spelled()} on {target!r}", final=False
+        )
+        return target
+
+    return declare
+
 
 # rx.t under every module that exposes it.
 BUILTIN_KEYWORDS = tuple(
-    ExtractKeyword(name, messages=[0], plural="plural", context="context")
+    ExtractKeyword(
+        name,
+        messages=[Argument(0)],
+        plural=Argument(keyword="plural"),
+        context=Argument(keyword="context"),
+    )
     for name in ("reflex.t", "reflex.i18n.t", "reflex_i18n.t", "reflex_i18n.vars.t")
 )
+
+# messages() under every module that exposes it.
+DECLARATION_DECORATORS = frozenset({
+    "reflex.i18n.messages",
+    "reflex_i18n.messages",
+    "reflex_i18n.extraction.messages",
+})
 
 
 def _dotted_name(node: ast.expr) -> str | None:
@@ -223,24 +544,22 @@ def _positional(call: ast.Call) -> list[ast.expr]:
     return call.args
 
 
-def _argument(call: ast.Call, argument: Argument, keyword: str) -> ast.expr | None:
+def _argument(call: ast.Call, argument: Argument) -> ast.expr | None:
     """The expression a call passes for an argument.
 
     Args:
         call: The call.
         argument: The argument, as an :class:`ExtractKeyword` names it.
-        keyword: The name of that keyword.
 
     Returns:
         The expression, or None if the call does not pass the argument.
     """
-    position, name = _parse_argument(argument, keyword)
     for passed in call.keywords:
-        if name is not None and passed.arg == name:
+        if argument.keyword is not None and passed.arg == argument.keyword:
             return passed.value
     positional = _positional(call)
-    if position is not None and position < len(positional):
-        return positional[position]
+    if argument.position is not None and argument.position < len(positional):
+        return positional[argument.position]
     return None
 
 
@@ -260,7 +579,7 @@ def _call_messages(
     """
     options: dict[str, str | None] = {}
     for option, argument in (("plural", keyword.plural), ("context", keyword.context)):
-        node = None if argument is None else _argument(call, argument, keyword.name)
+        node = None if argument is None else _argument(call, argument)
         if node is None:
             continue
         if (value := _string_literal(node)) is None:
@@ -270,7 +589,7 @@ def _call_messages(
     nodes = [
         node
         for argument in keyword.messages
-        if (node := _argument(call, argument, keyword.name)) is not None
+        if (node := _argument(call, argument)) is not None
     ]
     if keyword.messages_from is not None:
         nodes += _positional(call)[keyword.messages_from :]
@@ -616,13 +935,130 @@ def _package_name(directory: Path) -> str:
     return ".".join(reversed(parts))
 
 
+# What a class body's names stand for, as the declarations' parameters read
+# them; names no import binds stay bare (builtins).
+_CLASSVAR = frozenset({"typing.ClassVar", "typing_extensions.ClassVar", "ClassVar"})
+_KW_ONLY = frozenset({"dataclasses.KW_ONLY"})
+_FIELD = frozenset({"dataclasses.field"})
+_NAMED_TUPLE = frozenset({"typing.NamedTuple", "typing_extensions.NamedTuple"})
+# Bases that add no parameters.
+_NO_FIELDS = frozenset({
+    "object",
+    "abc.ABC",
+    "typing.Generic",
+    "typing.Protocol",
+    "typing_extensions.Generic",
+    "typing_extensions.Protocol",
+})
+_CLASSMETHOD = frozenset({"classmethod", "builtins.classmethod"})
+_STATICMETHOD = frozenset({"staticmethod", "builtins.staticmethod"})
+
+
+def _literal_declaration(call: ast.Call) -> _Declaration | None:
+    """The declaration a messages() decorator's call spells.
+
+    Args:
+        call: The decorator's call.
+
+    Returns:
+        The declaration, or None if it passes anything but string literals
+        (which its import would reject) or declares nothing valid.
+    """
+    names = [_string_literal(node) for node in call.args]
+    options: dict[str, str | None] = {"plural": None, "context": None}
+    for keyword in call.keywords:
+        if keyword.arg not in options:
+            return None
+        if not (
+            isinstance(keyword.value, ast.Constant) and keyword.value.value is None
+        ):
+            options[keyword.arg] = _string_literal(keyword.value)
+            if options[keyword.arg] is None:
+                return None
+    if None in names:
+        return None
+    try:
+        return _Declaration(tuple(n for n in names if n is not None), **options)
+    except TypeError:
+        return None
+
+
+def _function_parameters(args: ast.arguments, skip: int = 0) -> dict[str, Parameter]:
+    """The parameters of a function as its source declares them.
+
+    Args:
+        args: The function's arguments node.
+        skip: How many leading positional parameters a call does not pass,
+            e.g. 1 for a method's ``self`` or ``cls``.
+
+    Returns:
+        Each parameter by its name.
+    """
+    positional = [*args.posonlyargs, *args.args][skip:]
+    only = max(len(args.posonlyargs) - skip, 0)
+    parameters: dict[str, Parameter] = {
+        arg.arg: Argument(index) if index < only else Argument(index, arg.arg)
+        for index, arg in enumerate(positional)
+    }
+    if args.vararg is not None:
+        parameters[args.vararg.arg] = len(positional)
+    parameters.update({arg.arg: Argument(keyword=arg.arg) for arg in args.kwonlyargs})
+    if args.kwarg is not None:
+        parameters[args.kwarg.arg] = None
+    return parameters
+
+
+def _bool_keyword(call: ast.expr, name: str) -> bool | None:
+    """The literal boolean a call passes as a keyword argument.
+
+    Args:
+        call: The expression, a call or not.
+        name: The keyword.
+
+    Returns:
+        The value, or None if the call does not pass a literal one.
+    """
+    if isinstance(call, ast.Call):
+        for keyword in call.keywords:
+            if keyword.arg == name and isinstance(keyword.value, ast.Constant):
+                value = keyword.value.value
+                return value if isinstance(value, bool) else None
+    return None
+
+
+def _top_level(tree: ast.Module | ast.ClassDef, name: str) -> ast.stmt | None:
+    """The last function or class of a name a module or class body defines.
+
+    Args:
+        tree: The module or class.
+        name: The name.
+
+    Returns:
+        Its definition, or None if the body defines none of that name.
+    """
+    found = None
+    for node in tree.body:
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and node.name == name
+        ):
+            found = node
+    return found
+
+
+# A field of a dataclass as its ``__init__`` takes it: keyword-only, taken at all.
+_Field = tuple[bool, bool]
+
+
 @dataclasses.dataclass
 class KeywordScan:
     """Finds the calls of extraction keywords in the modules of a package.
 
     A call matches by the name it resolves to through its module's imports,
     or the name that one is imported from in the package's own modules (a
-    package re-exporting a function of its submodule).
+    package re-exporting a function of its submodule). Besides the configured
+    keywords, a function or class of the package that :func:`messages`
+    declares is one, read from its module's source.
     """
 
     # The package's directory.
@@ -640,6 +1076,15 @@ class KeywordScan:
     )
     # The keyword a resolved name matches, if any.
     _matches: dict[str, ExtractKeyword | None] = dataclasses.field(
+        default_factory=dict, init=False, repr=False
+    )
+    # Each of the package's modules parsed, and whether it is a package's
+    # ``__init__``; None for a name that is no module of the package.
+    _trees: dict[str, tuple[ast.Module, bool] | None] = dataclasses.field(
+        default_factory=dict, init=False, repr=False
+    )
+    # The keyword each full dotted name's messages() declaration makes.
+    _declared: dict[str, ExtractKeyword | None] = dataclasses.field(
         default_factory=dict, init=False, repr=False
     )
 
@@ -672,6 +1117,31 @@ class KeywordScan:
             parts.pop()
         return ".".join([self.package, *parts]), is_package
 
+    def _tree(self, module: str) -> tuple[ast.Module, bool] | None:
+        """One of the package's modules, parsed.
+
+        Args:
+            module: A dotted name.
+
+        Returns:
+            The parsed module and whether it is a package's ``__init__``, or
+            None if it names no module of the package.
+        """
+        if module in self._trees:
+            return self._trees[module]
+        found = None
+        if module == self.package or module.startswith(f"{self.package}."):
+            base = self.root.joinpath(*module.removeprefix(self.package).split(".")[1:])
+            for path, is_package in (
+                (base / "__init__.py", True),
+                (base.with_suffix(".py"), False),
+            ):
+                if path.is_file() and (tree := _parse(path.read_bytes())) is not None:
+                    found = tree, is_package
+                    break
+        self._trees[module] = found
+        return found
+
     def _module_bindings(self, module: str) -> dict[str, str | None] | None:
         """The names one of the package's modules binds.
 
@@ -681,20 +1151,12 @@ class KeywordScan:
         Returns:
             The names, or None if it names no module of the package.
         """
-        if module in self._bindings:
-            return self._bindings[module]
-        bindings = None
-        if module == self.package or module.startswith(f"{self.package}."):
-            base = self.root.joinpath(*module.removeprefix(self.package).split(".")[1:])
-            for path, is_package in (
-                (base / "__init__.py", True),
-                (base.with_suffix(".py"), False),
-            ):
-                if path.is_file() and (tree := _parse(path.read_bytes())) is not None:
-                    bindings = _module_bindings(tree, module, is_package)
-                    break
-        self._bindings[module] = bindings
-        return bindings
+        if module not in self._bindings:
+            found = self._tree(module)
+            self._bindings[module] = (
+                None if found is None else _module_bindings(found[0], module, found[1])
+            )
+        return self._bindings[module]
 
     def _names(self, name: str) -> Iterator[str]:
         """A name, then the names it is imported from in the package's modules.
@@ -738,10 +1200,294 @@ class KeywordScan:
         """
         if name not in self._matches:
             self._matches[name] = next(
-                (self._keywords[n] for n in self._names(name) if n in self._keywords),
+                (
+                    keyword
+                    for n in self._names(name)
+                    if (keyword := self._keywords.get(n) or self._declaration(n))
+                ),
                 None,
             )
         return self._matches[name]
+
+    def _resolve(self, module: str, node: ast.expr) -> Iterator[str]:
+        """The names an expression of a module's top level stands for.
+
+        Args:
+            module: The module's dotted name.
+            node: A decorator, base class or annotation; of a call, subscript
+                or string annotation the name it calls, subscripts or holds.
+
+        Yields:
+            Its full dotted name, then the names that one is imported from in
+            the package; a name no import binds as it is spelled.
+        """
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            try:
+                node = ast.parse(node.value, mode="eval").body
+            except SyntaxError:
+                return
+        if isinstance(node, (ast.Call, ast.Subscript)):
+            node = node.func if isinstance(node, ast.Call) else node.value
+        dotted = _dotted_name(node)
+        if dotted is None:
+            return
+        head, dot, rest = dotted.partition(".")
+        target = (self._module_bindings(module) or {}).get(head)
+        yield from self._names(dotted if target is None else target + dot + rest)
+
+    def _stands_for(self, module: str, node: ast.expr, names: frozenset[str]) -> bool:
+        """Whether an expression of a module's top level stands for one of some names.
+
+        Args:
+            module: The module's dotted name.
+            node: The expression.
+            names: The full dotted names.
+
+        Returns:
+            Whether it resolves to one of them.
+        """
+        return any(name in names for name in self._resolve(module, node))
+
+    def _definition(self, name: str) -> tuple[str, ast.stmt, bool] | None:
+        """Where the package defines a function, class, or method of a class.
+
+        Args:
+            name: A full dotted name.
+
+        Returns:
+            The defining module, the definition, and whether it is a method;
+            None if the package defines no such function or class.
+        """
+        parts = name.split(".")
+        for depth in (1, 2):
+            found = self._tree(".".join(parts[:-depth])) if len(parts) > depth else None
+            if found is None:
+                continue
+            node = _top_level(found[0], parts[-depth])
+            if depth == 2 and isinstance(node, ast.ClassDef):
+                node = _top_level(node, parts[-1])
+            elif depth == 2:
+                node = None
+            if node is not None:
+                return ".".join(parts[:-depth]), node, depth == 2
+            return None
+        return None
+
+    def _declaration(self, name: str) -> ExtractKeyword | None:
+        """The keyword a messages() declaration makes of a function or class.
+
+        Args:
+            name: The full dotted name a call resolved to.
+
+        Returns:
+            The keyword, or None if the package declares no such function or
+            class.
+        """
+        if name in self._declared:
+            return self._declared[name]
+        # None while it is worked out, so a cycle of base classes ends.
+        self._declared[name] = None
+        keyword = None
+        if (found := self._definition(name)) is not None:
+            module, node, is_method = found
+            declaration = self._declared_messages(module, node, set())
+            parameters = self._parameters(module, node, is_method, set())
+            if declaration is not None:
+                if parameters is None:
+                    # No known layout: the arguments a call passes by keyword.
+                    parameters = {
+                        n: Argument(keyword=n)
+                        for n in (
+                            *declaration.messages,
+                            declaration.plural,
+                            declaration.context,
+                        )
+                        if n is not None
+                    }
+                if declaration.unmatched(parameters) is None:
+                    keyword = declaration.keyword(name, parameters)
+        self._declared[name] = keyword
+        return keyword
+
+    def _declared_messages(
+        self, module: str, node: ast.stmt, seen: set[tuple[str, str]]
+    ) -> _Declaration | None:
+        """The messages() declaration of a definition, a class's inherited too.
+
+        Args:
+            module: The defining module.
+            node: The definition.
+            seen: The classes already looked at, which end a cycle of bases.
+
+        Returns:
+            The declaration, or None if it has none or no literal one.
+        """
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return None
+        for decorator in node.decorator_list:
+            if isinstance(decorator, ast.Call) and self._stands_for(
+                module, decorator, DECLARATION_DECORATORS
+            ):
+                return _literal_declaration(decorator)
+        if not isinstance(node, ast.ClassDef) or (module, node.name) in seen:
+            return None
+        seen.add((module, node.name))
+        for base in node.bases:
+            if (found := self._class(module, base)) is not None:
+                inherited = self._declared_messages(*found, seen)
+                if inherited is not None:
+                    return inherited
+        return None
+
+    def _class(self, module: str, node: ast.expr) -> tuple[str, ast.ClassDef] | None:
+        """The class of the package a base class expression names.
+
+        Args:
+            module: The module holding the expression.
+            node: The expression.
+
+        Returns:
+            The defining module and the class, or None if it names none of
+            the package's classes.
+        """
+        for name in self._resolve(module, node):
+            found = self._definition(name)
+            if (
+                found is not None
+                and isinstance(found[1], ast.ClassDef)
+                and not found[2]
+            ):
+                return found[0], found[1]
+        return None
+
+    def _parameters(
+        self, module: str, node: ast.stmt, is_method: bool, seen: set[tuple[str, str]]
+    ) -> dict[str, Parameter] | None:
+        """The parameters a call of a function, class or method passes.
+
+        Args:
+            module: The defining module.
+            node: The definition.
+            is_method: Whether it is a method of a class.
+            seen: The classes already looked at, which end a cycle of bases.
+
+        Returns:
+            Each parameter by its name, or None if the source does not show
+            them: an instance method, or a class whose ``__init__`` comes from
+            outside the package.
+        """
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not is_method:
+                return _function_parameters(node.args)
+            for decorator in node.decorator_list:
+                if self._stands_for(module, decorator, _CLASSMETHOD):
+                    return _function_parameters(node.args, skip=1)
+                if self._stands_for(module, decorator, _STATICMETHOD):
+                    return _function_parameters(node.args)
+            return None
+        if not isinstance(node, ast.ClassDef) or (module, node.name) in seen:
+            return None
+        seen = seen | {(module, node.name)}
+        init = _top_level(node, "__init__")
+        if isinstance(init, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return _function_parameters(init.args, skip=1)
+        if self._dataclass(module, node) is not None or any(
+            self._stands_for(module, base, _NAMED_TUPLE) for base in node.bases
+        ):
+            fields = self._fields(module, node, seen)
+            if fields is None:
+                return None
+            positional = [
+                name for name, (kw_only, init) in fields.items() if init and not kw_only
+            ]
+            parameters: dict[str, Parameter] = {
+                name: Argument(index, name) for index, name in enumerate(positional)
+            }
+            parameters.update({
+                name: Argument(keyword=name)
+                for name, (kw_only, init) in fields.items()
+                if init and kw_only
+            })
+            return parameters
+        # An __init__ it inherits: its first base's.
+        for base in node.bases[:1]:
+            if (found := self._class(module, base)) is not None:
+                return self._parameters(*found, False, seen)
+        return None
+
+    def _dataclass(self, module: str, node: ast.ClassDef) -> ast.expr | None:
+        """A class's dataclass decorator.
+
+        Args:
+            module: The defining module.
+            node: The class.
+
+        Returns:
+            The decorator, or None if the class is no dataclass.
+        """
+        for decorator in node.decorator_list:
+            if any(
+                name.rpartition(".")[2] == "dataclass"
+                for name in self._resolve(module, decorator)
+            ):
+                return decorator
+        return None
+
+    def _fields(
+        self, module: str, node: ast.ClassDef, seen: set[tuple[str, str]]
+    ) -> dict[str, _Field] | None:
+        """The fields of a dataclass or NamedTuple, its bases' first.
+
+        Args:
+            module: The defining module.
+            node: The class.
+            seen: The classes already looked at, which end a cycle of bases.
+
+        Returns:
+            Each field in order: keyword-only, taken by ``__init__``; None if
+            a base from outside the package may add some.
+        """
+        fields: dict[str, _Field] = {}
+        for base in reversed(node.bases):
+            if self._stands_for(module, base, _NO_FIELDS | _NAMED_TUPLE):
+                continue
+            found = self._class(module, base)
+            if found is None or (found[0], found[1].name) in seen:
+                return None
+            base_module, base_node = found
+            base_fields = self._fields(
+                base_module, base_node, seen | {(base_module, base_node.name)}
+            )
+            if base_fields is None:
+                return None
+            fields.update(base_fields)
+        decorator = self._dataclass(module, node)
+        if decorator is None and not any(
+            self._stands_for(module, base, _NAMED_TUPLE) for base in node.bases
+        ):
+            # A plain class adds no fields, but passes on those it inherits.
+            return fields
+        kw_only = decorator is not None and bool(_bool_keyword(decorator, "kw_only"))
+        for statement in node.body:
+            if not isinstance(statement, ast.AnnAssign) or not isinstance(
+                statement.target, ast.Name
+            ):
+                continue
+            if self._stands_for(module, statement.annotation, _CLASSVAR):
+                continue
+            if self._stands_for(module, statement.annotation, _KW_ONLY):
+                kw_only = True
+                continue
+            init, field_kw_only = True, None
+            value = statement.value
+            if value is not None and self._stands_for(module, value, _FIELD):
+                init = _bool_keyword(value, "init") is not False
+                field_kw_only = _bool_keyword(value, "kw_only")
+            fields[statement.target.id] = (
+                kw_only if field_kw_only is None else field_kw_only,
+                init,
+            )
+        return fields
 
     def calls(self, path: Path, tree: ast.Module) -> Iterator[KeywordResult]:
         """Find the literal messages a module's keyword calls pass.
@@ -756,6 +1502,7 @@ class KeywordScan:
         module, is_package = self._module(path) or (None, False)
         scope, nodes = _scope(tree, None, module, is_package)
         if module is not None:
+            self._trees[module] = tree, is_package
             self._bindings[module] = scope.bindings
         found = []
         for node, name in _resolved_calls(scope, nodes, module, is_package):
@@ -772,8 +1519,11 @@ class KeywordScan:
 __all__ = [
     "BUILTIN_KEYWORDS",
     "CONTEXT_KEYWORD",
+    "DECLARATION_DECORATORS",
     "MESSAGE_KEYWORD",
+    "Argument",
     "ExtractKeyword",
     "KeywordResult",
     "KeywordScan",
+    "messages",
 ]
